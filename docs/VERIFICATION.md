@@ -223,3 +223,11 @@ Final restart: updated app is connected without another Keychain prompt. Real ca
 Backend suite in this worktree: 37 tests, 36 passed, 1 failed. The failure is integration.test.mjs ("real PI SDK: conversational setup, streamed reply, memory tool and restart"), which cannot bind 127.0.0.1 because the App Sandbox refuses `listen`, so the mock SSE server never starts. The same single failure is present before the change (baseline 30 tests: 29 passed / 1 failed), so it is an environment limit rather than a code defect. A Node internal assertion dump follows it in the log; the user cancelled the follow-up isolation run, so it is reported as "immediately follows that failing test" and not as proven independent.
 
 Not run in this worktree: Flutter tests and `flutter analyze` — there is no .dev/ Flutter SDK here and the system toolchain sits outside the sandbox. Tests ran with the app-bundled Node 24.14.0 and a copy of node_modules taken from the main worktree (both gitignored). No build was produced, the running app was neither rebuilt nor replaced, and nothing was pushed.
+
+Second round in the same worktree (second commit: page extraction, search caps, history resilience):
+
+- `web_read` drops script/style/nav/header/footer boilerplate, keeps paragraph breaks instead of collapsing the page into one line, and returns `title` / `publishedAt` / `description` when the page declares them.
+- `file_search` accepts `maxResults` (default 100, ceiling 500) and reports `stoppedBecause` (match-limit or scan-limit), so a truncated result is never presented as a complete one.
+- History tolerates damaged data: a broken tasks.json, active pointer or task-session pointer is treated as absent, a single unparseable session file no longer takes the whole list down (the result carries `degraded`), and opening an unreadable session raises SESSION_UNREADABLE without touching the original file.
+
+Backend suite after this round: 40 tests, 39 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure described above. The hardening file itself is 10/10. Limitations unchanged: Flutter tests and `flutter analyze` were not run in this worktree, and no build was produced.
