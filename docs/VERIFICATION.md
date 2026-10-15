@@ -254,3 +254,5 @@ Fifth round in the same worktree (fifth commit: credential environment scrub):
 - Audit of the tracked file list: 90 files, no credential-shaped file names, largest entry is the 1.3MB design reference. Nothing that should not be in version control was found.
 
 Backend suite after this round: 47 tests, 46 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. Limitations unchanged; no build was produced.
+
+Credential scrub follow-up (sixth commit): reviewing the widened pattern showed it still missed SECRET_KEY / PRIVATE_KEY style names — DJANGO_SECRET_KEY and SSL_PRIVATE_KEY would have been passed through. Both now match, and the same test covers them. This is a good example of why the audit started from the intent rather than from the first pattern that looked right.

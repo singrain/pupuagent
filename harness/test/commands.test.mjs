@@ -52,7 +52,7 @@ test('credential-looking environment variables never reach a command', async t =
   const { cwd } = await area(t);
   const { scrubbedEnvironment } = await import('../command-worker.mjs');
   const secretNames = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY_ID',
-    'GITHUB_TOKEN', 'DB_PASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS'];
+    'GITHUB_TOKEN', 'DB_PASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS', 'DJANGO_SECRET_KEY', 'SSL_PRIVATE_KEY'];
   const source = { PATH: '/usr/bin', HOME: '/Users/example', npm_config_cache: '/tmp/c' };
   for (const name of secretNames) source[name] = 'placeholder';
   const env = scrubbedEnvironment(source);

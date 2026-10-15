@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
+const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|SECRET_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
 // Credentials must never reach a user-approved command. Names are filtered by shape
 // because the intent is "no provider or cloud credentials"; an over-wide match is
 // cheaper than a leaked key. Values are never inspected or logged.

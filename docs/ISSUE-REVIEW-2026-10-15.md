@@ -56,5 +56,6 @@
 
 - **凭证环境变量清洗漏网**：原正则锚定名称结尾，`AWS_SECRET_ACCESS_KEY` / `AWS_ACCESS_KEY_ID` / `GOOGLE_APPLICATION_CREDENTIALS` 会原样传给用户确认过的命令。现已扩到 API_?KEY / ACCESS_KEY / KEY_ID / PASSWD / CREDENTIALS，抽出 `scrubbedEnvironment()` 并加单测与端到端验证（普通变量如 PATH、HOME、npm_config_cache 保留）。原实现这一块没有测试覆盖。
 - **已提交文件审计**：90 个文件，无凭证形态文件名，最大条目 1.3MB，未发现不该入库的内容。
+- **补记（第六次提交）**：第五轮扩过的清洗规则仍漏 `SECRET_KEY` / `PRIVATE_KEY` 形态（`DJANGO_SECRET_KEY`、`SSL_PRIVATE_KEY` 会原样透传）。已补入规则并扩展测试。教训：按形态清洗容易只想到自己熟悉的那几种命名。
 
 测试结果与未覆盖范围见 VERIFICATION.md 同日记录；本表其余结论未变。
