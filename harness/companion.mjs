@@ -109,11 +109,21 @@ export class Companion {
       return this.view('最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。');
     }
     if (/^(?:查看记忆|你记住了什么|我的记忆)[？?。]*$/.test(text)) {
-      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• ${m.text}`).join('\n')}` : '还没有保存长期记忆。你可以跟我说「记住……」。');
+      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• ${m.text}`).join('\n')}\n\n要改就说「改记忆 旧内容 → 新内容」；要删就说「忘记 关键词」。` : '还没有保存长期记忆。你可以跟我说「记住……」。');
     }
     if (/^忘记\s*.+/.test(text)) {
-      const fact = text.replace(/^忘记\s*/, ''); await this.store.forget(fact);
-      return this.view('好，相关的长期记忆已移除。之前的聊天记录仍保留。');
+      const fact = text.replace(/^忘记\s*/, '').trim();
+      try {
+        const removed = await this.store.forget(fact);
+        return this.view(`好，只移除了这一条（之前的聊天记录仍保留）：\n• ${removed.text}`);
+      } catch (error) { return this.view(String(error?.message || error)); }
+    }
+    const memoryEdit = /^(?:改记忆|修改记忆)\s*[:：]?\s*(.+?)\s*(?:→|->|=>|改成|改为)\s*(.+)$/.exec(text);
+    if (memoryEdit) {
+      try {
+        const { entry, before } = await this.store.updateMemory(memoryEdit[1].trim(), memoryEdit[2].trim());
+        return this.view(`改好了：\n• 原来：${before}\n• 现在：${entry.text}`, { mood: 'happy' });
+      } catch (error) { return this.view(String(error?.message || error)); }
     }
     // Never store an accidentally pasted key, even outside setup.
     if (/^(?:sk-[\w-]{10,}|Bearer\s+\S+)$/.test(text)) return this.view('这看起来是密钥。请先说「设置模型」，我会用安全输入接收它。', { hideMessage: true });

@@ -3,9 +3,14 @@ import { join } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
 import { readJson, writeJson } from './store.mjs';
 
+// Finished tasks and unread notices stay in the live file only up to these
+// limits; anything older moves to tasks-archive.json instead of being dropped.
+export const TASK_HISTORY_LIMIT = 200;
+export const EVENT_HISTORY_LIMIT = 50;
+
 export class Scheduler {
   constructor(root, { now = () => Date.now(), execute, notify, onActivity } = {}) {
-    this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.tasks = []; this.events = []; this.running = false;
+    this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.tasks = []; this.events = []; this.running = false;
   }
   async init() {
     const saved = await readJson(this.path, { tasks: [], events: [] });
@@ -18,7 +23,26 @@ export class Scheduler {
     }
     await this.save();
   }
-  async save() { await writeJson(this.path, { schemaVersion: 1, tasks: this.tasks, events: this.events }); }
+  async prune() {
+    const finished = this.tasks.filter(task => !['pending', 'running'].includes(task.status));
+    const obsoleteTasks = finished.length > TASK_HISTORY_LIMIT ? finished.slice(0, finished.length - TASK_HISTORY_LIMIT) : [];
+    const obsoleteEvents = this.events.length > EVENT_HISTORY_LIMIT ? this.events.slice(0, this.events.length - EVENT_HISTORY_LIMIT) : [];
+    if (!obsoleteTasks.length && !obsoleteEvents.length) return false;
+    const taskIds = new Set(obsoleteTasks.map(task => task.id));
+    const eventIds = new Set(obsoleteEvents.map(event => event.id));
+    this.tasks = this.tasks.filter(task => !taskIds.has(task.id));
+    this.events = this.events.filter(event => !eventIds.has(event.id));
+    const path = join(this.root, 'tasks-archive.json');
+    const archive = await readJson(path, { tasks: [], events: [] });
+    archive.tasks.push(...obsoleteTasks);
+    archive.events.push(...obsoleteEvents);
+    await writeJson(path, archive);
+    return true;
+  }
+  async save() {
+    await this.prune();
+    await writeJson(this.path, { schemaVersion: 1, tasks: this.tasks, events: this.events });
+  }
   event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, title: task.title, text, createdAt: new Date(this.now()).toISOString() }; }
   async create({ kind, title, text, dueAt, repeatMinutes }) {
     if (!['reminder', 'action'].includes(kind)) throw new Error('任务类型必须是 reminder 或 action。');

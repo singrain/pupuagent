@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition } from '@earendil-works/pi-coding-agent';
 const inside = (path, root) => path === root || path.startsWith(`${root}${sep}`);
+const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif|ico)$/i;
 
 export class FileAccess {
   constructor(protectedRoot, host) { this.protectedRoot = resolve(protectedRoot); this.roots = []; this.host = host; }
@@ -40,7 +41,15 @@ export class FileAccess {
   tools() {
     if (!this.roots.length) return [];
     const cwd = this.roots[0];
-    const guardedRead = async path => this.read(await this.guard(path));
+    const guardedRead = async path => {
+      const resolved = await this.guard(path);
+      // Never hand image or binary payloads to the model as bytes: it reads text
+      // only, so the raw data would burn the context window and stay useless.
+      if (IMAGE_FILE.test(resolved)) return Buffer.from(`[图片文件：${resolved}] 当前模型不支持图像输入，看不到图片内容。请直接告诉用户你看不了这张图，不要再尝试读取。`, 'utf8');
+      const bytes = await this.read(resolved);
+      if (bytes.subarray(0, 4096).includes(0)) return Buffer.from(`[二进制文件：${resolved}] 这个文件不是文本，读不出内容。请告诉用户读不了。`, 'utf8');
+      return bytes;
+    };
     const guardedWrite = async (path, content) => this.host ? this.host('fileOp', { op: 'write', path: await this.guard(path, true), content }) : writeFile(await this.guard(path, true), content);
     const definitions = [
       createReadToolDefinition(cwd, { operations: { readFile: guardedRead, access: async path => this.stats(await this.guard(path)) } }),
