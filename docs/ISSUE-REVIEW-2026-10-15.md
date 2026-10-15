@@ -52,4 +52,9 @@
 - **归档任务没有会话标题**：`taskSessionTitles()` 同时读 tasks.json 与 tasks-archive.json，归档任务的只读会话仍显示原任务名。
 - **重设模型丢配置**：重新走「设置模型」会保留已声明的容量与思考档位；选择命名服务时仍会清掉旧的自定义端点，避免两者混用。
 
+第五轮（同日，单独提交，以审计为主）：
+
+- **凭证环境变量清洗漏网**：原正则锚定名称结尾，`AWS_SECRET_ACCESS_KEY` / `AWS_ACCESS_KEY_ID` / `GOOGLE_APPLICATION_CREDENTIALS` 会原样传给用户确认过的命令。现已扩到 API_?KEY / ACCESS_KEY / KEY_ID / PASSWD / CREDENTIALS，抽出 `scrubbedEnvironment()` 并加单测与端到端验证（普通变量如 PATH、HOME、npm_config_cache 保留）。原实现这一块没有测试覆盖。
+- **已提交文件审计**：90 个文件，无凭证形态文件名，最大条目 1.3MB，未发现不该入库的内容。
+
 测试结果与未覆盖范围见 VERIFICATION.md 同日记录；本表其余结论未变。

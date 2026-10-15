@@ -3,6 +3,16 @@ import { spawn } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
+const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
+// Credentials must never reach a user-approved command. Names are filtered by shape
+// because the intent is "no provider or cloud credentials"; an over-wide match is
+// cheaper than a leaked key. Values are never inspected or logged.
+export function scrubbedEnvironment(source) {
+  const env = { ...source };
+  for (const name of Object.keys(env)) if (CREDENTIAL_NAME.test(name)) delete env[name];
+  return env;
+}
+
 export async function executeCommand({ command, cwd, timeoutSeconds = 45 }, signal) {
   if (typeof command !== 'string' || !command.trim() || command.length > 8000 || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 60) throw new Error('命令参数不正确。');
   cwd = await realpath(cwd);
@@ -14,8 +24,7 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45 }, sign
   for (const path of ['/Library/Developer/CommandLineTools/usr/bin', '/Applications/Xcode.app/Contents/Developer/usr/bin']) {
     try { await access(join(path, 'git')); developerBins.push(path); } catch {}
   }
-  const env = { ...process.env, PATH: [...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' };
-  for (const name of Object.keys(env)) if (/(?:API_KEY|TOKEN|SECRET|PASSWORD)$/i.test(name)) delete env[name];
+  const env = scrubbedEnvironment({ ...process.env, PATH: [...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' });
   return new Promise((resolve, reject) => {
     const child = spawn('/bin/zsh', ['-f', '-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = Buffer.alloc(0), truncated = false, timedOut = false, cancelled = false;

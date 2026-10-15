@@ -247,3 +247,10 @@ Fourth round in the same worktree (fourth commit: command-cache exclusion, archi
 - Re-running the model wizard now carries declared capacity (contextWindow / maxTokens / modelMaxOutput) and thinkingLevel forward. Choosing a named provider still clears the old custom endpoint so the two cannot mix.
 
 Backend suite after this round: 46 tests, 45 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. The hardening file itself is 16/16. Limitations unchanged; no build was produced.
+
+Fifth round in the same worktree (fifth commit: credential environment scrub):
+
+- Audit of the command path found the credential filter anchored only on names ending in API_KEY / TOKEN / SECRET / PASSWORD, so AWS_SECRET_ACCESS_KEY, AWS_ACCESS_KEY_ID and GOOGLE_APPLICATION_CREDENTIALS were passed straight into a user-approved command. The pattern now also covers API_?KEY, ACCESS_KEY, KEY_ID, PASSWD and CREDENTIALS, extracted into an exported `scrubbedEnvironment()` with a unit test plus an end-to-end check that a real command cannot see such a variable. Values are never inspected or logged, and ordinary variables (PATH, HOME, npm_config_cache) survive.
+- Audit of the tracked file list: 90 files, no credential-shaped file names, largest entry is the 1.3MB design reference. Nothing that should not be in version control was found.
+
+Backend suite after this round: 47 tests, 46 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. Limitations unchanged; no build was produced.

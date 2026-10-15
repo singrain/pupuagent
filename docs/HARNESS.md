@@ -14,7 +14,7 @@ Flutter 只依赖 CompanionHarness。Mac 本机通过 JSON 行协议连接内嵌
 
 密钥阶段切换为隐藏字符输入并关闭自动纠正与建议。验证成功才替换非敏感连接配置，并保存密钥；验证失败保留旧配置。用户可取消或说“更换模型”。每次验证会向用户选择的服务发起一次小型模型请求，可能计费；无需调用模型来解析设置。未知自定义服务可在配置里显式声明 contextWindow / maxTokens / modelMaxOutput；声明值经校验后优先于保守回退（输出上限始终不超过上下文窗口），避免只有白名单内的服务才能拿到真实容量。思考档位可选 off / low / medium / high，默认 off，非法值不写入配置；重新走一次「设置模型」不会丢掉这些已声明的设置，但选择命名服务时会清掉旧的自定义端点，避免两者混用。
 
-当前开放 remember_fact、edit_memory、weather_query、web_read、web_search；授权文件夹后开放 PI 原生 read/write/edit/ls 的受限适配工具和文件搜索、移动；另有逐次确认的命令工具和应用自己的定时任务工具。原生 NSOpenPanel 与安全书签保存授权，文件实际操作通过 Swift broker 执行，不向嵌入 Node 开放任意本机访问。路径规范化、符号链接、硬链接和应用私有数据保护在原生层检查；未授权路径拒绝访问。不开放删除工具。测试只使用项目自建测试文件。
+当前开放 remember_fact、edit_memory、weather_query、web_read、web_search；授权文件夹后开放 PI 原生 read/write/edit/ls 的受限适配工具和文件搜索、移动；另有逐次确认的命令工具和应用自己的定时任务工具。命令只在授权目录内运行，须用户逐次确认；它继承 App Sandbox 与全部已有授权，cwd 不是隔离边界。环境按名称形态剔除疑似凭证变量（以 API_?KEY / ACCESS_KEY / KEY_ID / TOKEN / SECRET / PASSWORD / PASSWD / CREDENTIALS 结尾），不读取也不记录变量值，普通变量（PATH、HOME、缓存路径）保留。原生 NSOpenPanel 与安全书签保存授权，文件实际操作通过 Swift broker 执行，不向嵌入 Node 开放任意本机访问。路径规范化、符号链接、硬链接和应用私有数据保护在原生层检查；未授权路径拒绝访问。不开放删除工具。测试只使用项目自建测试文件。
 
 图片与二进制文件不交给模型：读取时直接返回一句说明，而不是把原始字节塞进上下文——模型只接受文本输入，倒字节既看不懂又白烧上下文。
 
