@@ -258,4 +258,8 @@ Fifth round in the same worktree (fifth commit: credential environment scrub):
 
 Backend suite after this round: 47 tests, 46 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. Limitations unchanged; no build was produced.
 
+Setup wizard coverage added: the provider → model → address → key state machine had **no unit tests**; its only coverage was the PI integration test, which cannot run under the sandbox. Five tests now lock down the happy path and its stage transitions, rejection of a credential-bearing or query-bearing endpoint, loopback acceptance for a custom service, dropping a stale custom endpoint when switching to a named service, refusing a model name outside the service list, the key stage refusing anything but a bare key **without firing a connection probe**, cancel returning to chat, and a pasted key being intercepted instead of written into history. Full suite is now 52 tests, 51 passed, 1 failed (the same sandbox failure).
+
+Observation from writing those tests (not changed): a key-shaped string pasted **before** setup completes is handled by the wizard as an attempted service name, so the user sees "告诉我服务的名字就好" rather than the key warning. Nothing is stored or forwarded either way, so this is a UX wart rather than a leak; the wizard's own stages deliberately take precedence while they are active.
+
 Credential scrub follow-up (sixth commit): reviewing the widened pattern showed it still missed SECRET_KEY / PRIVATE_KEY style names — DJANGO_SECRET_KEY and SSL_PRIVATE_KEY would not have been removed from an inherited environment either. Both now match, and the same test covers them. This is a good example of why the audit started from the intent rather than from the first pattern that looked right.
