@@ -1,0 +1,231 @@
+import 'package:flutter/material.dart';
+
+import 'pupu_icon.dart';
+
+class PupuSettings extends StatelessWidget {
+  const PupuSettings({
+    super.key,
+    required this.displayMode,
+    required this.onDisplayMode,
+    required this.shortcut,
+    required this.longPress,
+    required this.onShortcut,
+    required this.onLongPress,
+    required this.onAction,
+    required this.onKeyboardSettings,
+    required this.folders,
+    required this.foldersBusy,
+    required this.foldersError,
+    required this.onReloadFolders,
+    required this.onAddFolders,
+    required this.onRemoveFolder,
+  });
+  final List<String> folders;
+  final bool foldersBusy;
+  final String? foldersError;
+  final VoidCallback onReloadFolders, onAddFolders;
+  final ValueChanged<String> onRemoveFolder;
+  final String displayMode;
+  final ValueChanged<String> onDisplayMode;
+  final String shortcut;
+  final bool longPress;
+  final ValueChanged<String> onShortcut;
+  final ValueChanged<bool> onLongPress;
+  final ValueChanged<String> onAction;
+  final VoidCallback onKeyboardSettings;
+  static const shortcuts = {
+    'control': 'Control',
+    'option': 'Option',
+    'controlOption': 'Control + Option',
+    'controlShift': 'Control + Shift',
+    'commandOption': 'Command + Option',
+    'off': '关闭快捷键',
+  };
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '设置',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            '显示模式',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'desktop', label: Text('桌面宠物')),
+              ButtonSegment(value: 'island', label: Text('灵动岛')),
+            ],
+            selected: {displayMode},
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+            ),
+            onSelectionChanged: (value) => onDisplayMode(value.first),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '灵动岛常驻屏幕顶部，点击展开聊天。',
+            style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
+          ),
+          const Divider(height: 28),
+          const Text(
+            '语音输入',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.6,
+              color: Color(0xFF888888),
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Text('长按快捷键', style: TextStyle(fontSize: 12)),
+          DropdownButton<String>(
+            isExpanded: true,
+            value: shortcut,
+            style: const TextStyle(fontSize: 12, color: Color(0xFF333333)),
+            items: shortcuts.entries
+                .map(
+                  (e) => DropdownMenuItem(value: e.key, child: Text(e.value)),
+                )
+                .toList(),
+            onChanged: (value) {
+              if (value != null) onShortcut(value);
+            },
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('长按 Pupu 使用语音输入', style: TextStyle(fontSize: 12)),
+            value: longPress,
+            onChanged: onLongPress,
+          ),
+          TextButton(
+            onPressed: onKeyboardSettings,
+            child: const Text('打开 Mac 语音识别权限', style: TextStyle(fontSize: 12)),
+          ),
+          const Divider(height: 28),
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const PupuIcon(PupuSymbol.settings, size: 17),
+            title: const Text('设置模型', style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_right, size: 16),
+            onTap: () => onAction('设置模型'),
+          ),
+          const Divider(height: 28),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '已授权文件夹',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: foldersBusy ? null : onAddFolders,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('添加', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const Text(
+            '移除只取消访问权限，不会删除文件。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.6,
+              color: Color(0xFF888888),
+            ),
+          ),
+          if (foldersBusy)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (!foldersBusy && folders.isEmpty && foldersError == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                '还没有授权文件夹',
+                style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
+              ),
+            ),
+          for (final path in folders)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const PupuIcon(PupuSymbol.folder, size: 17),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          path
+                                  .split('/')
+                                  .where((part) => part.isNotEmpty)
+                                  .lastOrNull ??
+                              path,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          path,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.4,
+                            color: Color(0xFF888888),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '移除授权：$path',
+                    onPressed: foldersBusy ? null : () => onRemoveFolder(path),
+                    icon: const PupuIcon(PupuSymbol.trash, size: 16),
+                  ),
+                ],
+              ),
+            ),
+          if (foldersError != null)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    foldersError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFAA5145),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: foldersBusy ? null : onReloadFolders,
+                  child: const Text('重试'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    ),
+  );
+}

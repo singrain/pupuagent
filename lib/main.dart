@@ -1,0 +1,1711 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'agent/companion_harness.dart';
+import 'agent/pi_harness.dart';
+import 'pupu/pupu_painter.dart';
+import 'widgets/message_markdown.dart';
+import 'widgets/pupu_icon.dart';
+import 'widgets/pupu_settings.dart';
+import 'widgets/thinking_indicator.dart';
+
+void main() => runApp(const PupuApp());
+
+class PupuApp extends StatelessWidget {
+  const PupuApp({super.key, this.harness});
+  final CompanionHarness? harness;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'pupu',
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF77BFE8)),
+      fontFamily: '.AppleSystemUIFont',
+      fontFamilyFallback: const ['PingFang SC', 'Helvetica Neue', 'Arial'],
+      iconTheme: const IconThemeData(color: Color(0xFF686868)),
+      textTheme: const TextTheme(
+        bodyMedium: TextStyle(color: Color(0xFF292929)),
+      ),
+    ),
+    home: CompanionDesktop(harness: harness),
+  );
+}
+
+class CompanionDesktop extends StatefulWidget {
+  const CompanionDesktop({super.key, this.harness});
+  final CompanionHarness? harness;
+  @override
+  State<CompanionDesktop> createState() => _CompanionDesktopState();
+}
+
+class _CompanionDesktopState extends State<CompanionDesktop>
+    with SingleTickerProviderStateMixin {
+  static const _desktop = MethodChannel('pupu/desktop');
+  static const _petScale = 0.6;
+  static const _petLeft = 130.0;
+  static const _petTop = 410.0;
+  static const _petWidth = 200 * _petScale;
+  static const _petHeight = 180 * _petScale;
+  late final CompanionHarness _harness;
+  final _input = TextEditingController();
+  late final _inputFocus = FocusNode(onKeyEvent: _handleInputKey);
+  late final AnimationController _clock;
+  PupuMood _mood = PupuMood.idle;
+  Offset _gaze = Offset.zero;
+  Rect? _desktopClip;
+  String? _dockSide;
+  bool _chat = false;
+  bool _expanded = false;
+  String _displayMode = 'desktop';
+  double _islandBarHeight = 24;
+  double _islandNotchWidth = 0;
+  bool get _island => _displayMode == 'island';
+  bool _settings = false;
+  List<String> _folders = [];
+  bool _foldersBusy = false;
+  String? _foldersError;
+  bool _detailFromSettings = false;
+  String _voiceShortcut = 'control';
+  bool _longPressVoice = true;
+  int _voiceRevision = 0;
+  bool _petVoiceHeld = false;
+  bool _voiceListening = false;
+  int? _voiceSession;
+  String _voicePrefix = '';
+  String _voiceSuffix = '';
+  bool _historyLoading = false;
+  int _historyRevision = 0;
+  String? _historyError;
+  String? _selectedSession;
+  bool _viewingTask = false;
+  List<CompanionSession> _sessions = [];
+  List<CompanionMessage> _thread = [];
+  final _threadScroll = ScrollController();
+  bool _openingChat = false;
+  bool _busy = false;
+  String _partial = '';
+  double _press = 0;
+  String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
+  String? _lastMessage;
+  ({String reply, String? message})? _conversation;
+  String? _detailTitle;
+  int _viewRevision = 0;
+  final _notices = <CompanionNotice>[];
+  CompanionNotice? get _notice => _notices.isEmpty ? null : _notices.first;
+  Timer? _moodTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _harness = widget.harness ?? PiHarness();
+    _reply = _harness.initialReply;
+    _harness.onPartial = (delta) {
+      if (mounted && _busy) {
+        final follow = _threadScroll.hasClients && _threadScroll.offset < 80;
+        setState(() => _partial += delta);
+        if (_expanded && follow) _scrollToLatest();
+      }
+    };
+    _harness.onActivity = () {
+      if (mounted) setState(() {});
+    };
+    _harness.onNotice = (notice) {
+      if (!mounted || _notices.any((item) => item.id == notice.id)) return;
+      setState(() => _notices.add(notice));
+      unawaited(_revealNotice());
+    };
+    unawaited(_initializeHarness());
+    unawaited(_loadVoiceSettings());
+    unawaited(_loadDisplaySettings());
+    _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
+      ..repeat();
+    _desktop.setMethodCallHandler((call) async {
+      if (call.method == 'islandGeometry') {
+        final info = Map<String, dynamic>.from(call.arguments as Map);
+        setState(() => _readIslandGeometry(info));
+      }
+      if (call.method == 'speechEvent') {
+        final event = Map<String, dynamic>.from(call.arguments as Map);
+        if (event['id'] != _voiceSession) return;
+        if (event['text'] case final String text) {
+          final value = '$_voicePrefix$text$_voiceSuffix';
+          _input.value = TextEditingValue(
+            text: value,
+            selection: TextSelection.collapsed(
+              offset: _voicePrefix.length + text.length,
+            ),
+          );
+        }
+        if (event['recording'] case final bool recording) {
+          setState(() => _voiceListening = recording);
+        }
+        if (event['error'] case final String message) _toast(message);
+      }
+      if (call.method == 'beginPetVoice') {
+        _petVoiceHeld = true;
+        setState(() => _press = 1);
+        await _startVoice();
+      }
+      if (call.method == 'endPetVoice') {
+        setState(() => _press = 0);
+        await _endVoice();
+      }
+      if (call.method == 'beginVoice') await _startVoice();
+      if (call.method == 'endVoice') await _endVoice();
+      if (call.method == 'openSettings') await _openSettings();
+      if (call.method == 'setExpanded') {
+        await _setExpanded(call.arguments == true, notifyNative: false);
+      }
+      if (call.method == 'setPaused') {
+        if (call.arguments == true) {
+          _clock.stop();
+        } else {
+          _clock.repeat();
+        }
+      }
+      if (call.method == 'releaseDockClip') {
+        setState(() => _desktopClip = null);
+      }
+      if (call.method == 'setDockClip') {
+        final clip = call.arguments as Map<Object?, Object?>?;
+        setState(() {
+          _dockSide = clip?['side'] as String?;
+          _desktopClip = clip == null
+              ? null
+              : Rect.fromLTWH(
+                  (clip['x'] as num).toDouble(),
+                  (clip['y'] as num).toDouble(),
+                  (clip['w'] as num).toDouble(),
+                  (clip['h'] as num).toDouble(),
+                );
+        });
+      }
+      if (call.method == 'closeChat') {
+        _setChat(false);
+      }
+      if (call.method == 'openChat') {
+        _setChat(true);
+      }
+      if (call.method == 'setMood') {
+        _moodTimer?.cancel();
+        setState(
+          () => _mood = PupuMood.values.byName(call.arguments as String),
+        );
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncRegions());
+  }
+
+  Future<void> _native(String method, [Object? arguments]) async {
+    try {
+      await _desktop.invokeMethod<void>(method, arguments);
+    } on MissingPluginException {
+      /* Widget previews run without the Mac shell. */
+    }
+  }
+
+  void _readIslandGeometry(Map<String, dynamic> info) {
+    final inset = (info['topInset'] as num?)?.toDouble() ?? 0;
+    _islandBarHeight =
+        (info['barHeight'] as num?)?.toDouble() ?? (inset > 0 ? inset : 24);
+    _islandNotchWidth = (info['notchWidth'] as num?)?.toDouble() ?? 0;
+  }
+
+  Future<void> _loadDisplaySettings() async {
+    try {
+      final info = await _desktop.invokeMapMethod<String, dynamic>(
+        'getDisplaySettings',
+      );
+      if (!mounted || info == null) return;
+      setState(() {
+        _displayMode = info['mode'] == 'island' ? 'island' : 'desktop';
+        _readIslandGeometry(info);
+      });
+      _syncRegions();
+    } on MissingPluginException {
+      /* Widget preview. */
+    }
+  }
+
+  Future<void> _changeDisplayMode(String mode) async {
+    if (mode == _displayMode) return;
+    await _cancelVoice();
+    if (_expanded) await _setExpanded(false);
+    try {
+      final info = await _desktop.invokeMapMethod<String, dynamic>(
+        'setDisplayMode',
+        mode,
+      );
+      if (!mounted) return;
+      setState(() {
+        _displayMode = mode;
+        _readIslandGeometry(info ?? {});
+        _desktopClip = null;
+        _dockSide = null;
+      });
+      _syncRegions();
+    } on MissingPluginException {
+      if (mounted) setState(() => _displayMode = mode);
+    } on PlatformException {
+      _toast('显示模式未能切换，请重试。');
+    }
+  }
+
+  Future<void> _loadVoiceSettings() async {
+    try {
+      final data = await _desktop.invokeMapMethod<String, dynamic>(
+        'getVoiceSettings',
+      );
+      if (mounted && data != null) {
+        setState(() {
+          _voiceShortcut = data['shortcut'] as String? ?? 'control';
+          _longPressVoice = data['longPress'] as bool? ?? true;
+        });
+      }
+    } on MissingPluginException {
+      /* Local preview. */
+    }
+  }
+
+  Future<void> _saveVoiceSettings({String? shortcut, bool? longPress}) async {
+    final nextShortcut = shortcut ?? _voiceShortcut;
+    final nextLongPress = longPress ?? _longPressVoice;
+    await _cancelVoice();
+    try {
+      await _native('setVoiceSettings', {
+        'shortcut': nextShortcut,
+        'longPress': nextLongPress,
+      });
+      if (mounted) {
+        setState(() {
+          _voiceShortcut = nextShortcut;
+          _longPressVoice = nextLongPress;
+        });
+      }
+    } on PlatformException {
+      _toast('设置没能保存，请重试。');
+    }
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        duration: const Duration(seconds: 3),
+        persist: false,
+      ),
+    );
+  }
+
+  Future<void> _startVoice() async {
+    if (_harness.sensitiveInput || _viewingTask || _historyLoading || _busy) {
+      _toast('请先回到普通聊天再使用语音。');
+      return;
+    }
+    if (_voiceListening) return;
+    final revision = ++_voiceRevision;
+    if (_settings) setState(() => _settings = false);
+    if (_conversation != null) {
+      _detailFromSettings = false;
+      await _closeOrReturn(stopVoice: false);
+    }
+    if (!_expanded) await _setChat(true);
+    if (!mounted || revision != _voiceRevision) return;
+    await _focusInput();
+    if (!mounted || revision != _voiceRevision) return;
+    final selection = _input.selection;
+    final start = selection.isValid ? selection.start : _input.text.length;
+    final end = selection.isValid ? selection.end : _input.text.length;
+    _voicePrefix = _input.text.substring(0, start);
+    _voiceSuffix = _input.text.substring(end);
+    _voiceSession = revision;
+    setState(() => _voiceListening = true);
+    try {
+      final started = await _desktop.invokeMethod<bool>(
+        'startSpeechInput',
+        revision,
+      );
+      if (!mounted || revision != _voiceRevision) return;
+      if (started != true) {
+        setState(() => _voiceListening = false);
+        _voiceSession = null;
+        _toast('语音输入未启动，请检查麦克风和语音识别权限。');
+      }
+    } on MissingPluginException {
+      if (mounted) setState(() => _voiceListening = false);
+    } on PlatformException catch (error) {
+      if (!mounted || revision != _voiceRevision) return;
+      setState(() => _voiceListening = false);
+      _voiceSession = null;
+      _toast(error.message ?? '语音暂时不可用，请检查系统权限。');
+    }
+  }
+
+  Future<void> _endVoice() async {
+    ++_voiceRevision;
+    if (mounted) setState(() => _voiceListening = false);
+    await _native('stopSpeechInput');
+  }
+
+  Future<void> _cancelVoice() async {
+    ++_voiceRevision;
+    _voiceSession = null;
+    if (mounted) setState(() => _voiceListening = false);
+    await _native('cancelSpeechInput');
+  }
+
+  Future<void> _openSettings() async {
+    unawaited(_cancelVoice());
+    if (_conversation != null && _harness.sensitiveInput) {
+      await _closeOrReturn();
+    }
+    if (!_expanded) await _setChat(true, focus: false);
+    if (!mounted) return;
+    setState(() => _settings = true);
+    unawaited(_loadFolders());
+    _inputFocus.unfocus();
+  }
+
+  Future<void> _loadFolders() async {
+    if (_foldersBusy) return;
+    setState(() {
+      _foldersBusy = true;
+      _foldersError = null;
+    });
+    try {
+      final roots = await _harness.listFolders();
+      if (mounted) setState(() => _folders = roots);
+    } catch (_) {
+      if (mounted) setState(() => _foldersError = '暂时无法读取授权，请重试。');
+    } finally {
+      if (mounted) setState(() => _foldersBusy = false);
+    }
+  }
+
+  Future<void> _changeFolders({String? remove}) async {
+    if (_foldersBusy || _busy || _harness.backgroundBusy) {
+      _toast('请等当前任务完成后再设置。');
+      return;
+    }
+    setState(() {
+      _foldersBusy = true;
+      _foldersError = null;
+    });
+    try {
+      final roots = remove == null
+          ? await _harness.addFolders()
+          : await _harness.removeFolder(remove);
+      if (mounted && roots != null) setState(() => _folders = roots);
+    } catch (_) {
+      // Native authorization may already have changed before the harness failed.
+      // Always refresh from macOS instead of displaying a stale permission list.
+      try {
+        final roots = await _harness.listFolders();
+        if (mounted) setState(() => _folders = roots);
+      } catch (_) {}
+      if (mounted) setState(() => _foldersError = '授权更新未完成，请重试；如仍失败，请重启 Pupu。');
+    } finally {
+      if (mounted) setState(() => _foldersBusy = false);
+    }
+  }
+
+  void _settingsAction(String text) {
+    if (_busy || _harness.backgroundBusy) {
+      _toast('请等当前任务完成后再设置。');
+      return;
+    }
+    setState(() {
+      _settings = false;
+      _detailFromSettings = true;
+    });
+    unawaited(_send(text));
+  }
+
+  Future<void> _initializeHarness() async {
+    await _harness.initialize();
+    if (mounted && !_busy && _lastMessage == null) {
+      setState(() => _reply = _harness.initialReply);
+    }
+  }
+
+  void _syncRegions() {
+    _native('setRegions', {
+      'chat': _chat,
+      'petBounds': {
+        'x': _petLeft + 18 * _petScale,
+        'y': _petTop + 26 * _petScale,
+        'w': 164 * _petScale,
+        'h': 138 * _petScale,
+      },
+      'regions': [
+        {
+          'x': _petLeft + 19 * _petScale,
+          'y': _petTop + 18 * _petScale,
+          'w': 162 * _petScale,
+          'h': 145 * _petScale,
+          'ellipse': true,
+        },
+        if (_chat)
+          {'x': 16.0, 'y': 16.0, 'w': 348.0, 'h': 332.0, 'ellipse': false},
+      ],
+    });
+  }
+
+  Future<void> _setChat(bool open, {bool focus = true}) async {
+    if (_openingChat || open == _chat) {
+      return;
+    }
+    if (open) {
+      _openingChat = true;
+      await _native('prepareChat');
+      if (!mounted) {
+        return;
+      }
+      _openingChat = false;
+    }
+    setState(() {
+      _chat = open;
+      if (_mood == PupuMood.sleep) {
+        _mood = PupuMood.idle;
+      }
+    });
+    if (!open) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    _syncRegions();
+    if (open && focus) {
+      _focusInput();
+    }
+  }
+
+  Future<void> _revealNotice() async {
+    await _native('showNotice');
+    if (mounted) await _setChat(true, focus: false);
+  }
+
+  void _dismissNotice() {
+    final notice = _notice;
+    if (notice == null) return;
+    setState(() => _notices.removeAt(0));
+    unawaited(_harness.acknowledgeNotice(notice.id));
+  }
+
+  Future<void> _focusInput() async {
+    if (!_chat || _settings || _viewingTask || _historyLoading) return;
+    await _native('focusChat');
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_chat || _settings || _viewingTask || _historyLoading) {
+      return;
+    }
+    _inputFocus.requestFocus();
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && _chat && _inputFocus.hasFocus) {
+      await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    }
+  }
+
+  KeyEventResult _handleInputKey(FocusNode node, KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.enter &&
+        event.logicalKey != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (!keyboard.isShiftPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    // Let the input method finish selecting a candidate before handling editing.
+    if (!_input.value.composing.isCollapsed) return KeyEventResult.ignored;
+    if (event is KeyDownEvent && !_harness.sensitiveInput) {
+      final value = _input.value;
+      final selection = value.selection.isValid
+          ? value.selection
+          : TextSelection.collapsed(offset: value.text.length);
+      final text = value.text.replaceRange(
+        selection.start,
+        selection.end,
+        '\n',
+      );
+      if (text.characters.length <= 4096) {
+        unawaited(_cancelVoice());
+        _input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: selection.start + 1),
+        );
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _closeOrReturn({bool stopVoice = true}) async {
+    if (stopVoice) unawaited(_cancelVoice());
+    if (_settings) {
+      setState(() => _settings = false);
+      return;
+    }
+    if (_notice != null) {
+      _dismissNotice();
+      return;
+    }
+    if (_conversation == null) {
+      if (_expanded) {
+        await _setExpanded(false);
+        return;
+      }
+      await _setChat(false);
+      return;
+    }
+    final saved = _conversation!;
+    ++_viewRevision;
+    if (_busy) await _harness.cancel();
+    await _harness.leaveDetail();
+    if (!mounted) return;
+    setState(() {
+      _reply = saved.reply;
+      _lastMessage = saved.message;
+      _conversation = null;
+      _detailTitle = null;
+      _settings = _detailFromSettings;
+      _detailFromSettings = false;
+      _partial = '';
+      _busy = false;
+      _mood = PupuMood.idle;
+      _input.clear();
+    });
+    if (!_settings) unawaited(_focusInput());
+  }
+
+  Future<void> _send([String? preset]) async {
+    unawaited(_cancelVoice());
+    final text = (preset ?? _input.text).trim();
+    if (_busy || _historyLoading || _viewingTask || text.isEmpty) {
+      return;
+    }
+    final revision = ++_viewRevision;
+    const details = {
+      '查看记忆': '记忆',
+      '我的记忆': '记忆',
+      '你记住了什么': '记忆',
+      '查看任务': '任务',
+      '我的任务': '任务',
+      '有哪些定时任务': '任务',
+      '我的能力': '能力',
+      '你的能力': '能力',
+      '设置模型': '连接大脑',
+      '更换模型': '连接大脑',
+      '授权文件夹': '文件授权',
+      '取消文件授权': '文件授权',
+    };
+    final title = details[text.replaceAll(RegExp(r'[？?。]+$'), '')];
+    if (title == null &&
+        _conversation != null &&
+        _detailTitle != '连接大脑' &&
+        !_harness.sensitiveInput) {
+      // A normal follow-up leaves informational pages. Otherwise closing the
+      // card later restores the snapshot from before that follow-up.
+      await _harness.leaveDetail();
+      if (!mounted || revision != _viewRevision) return;
+      _conversation = null;
+      _detailTitle = null;
+      _detailFromSettings = false;
+    }
+    if (title != null && !_harness.sensitiveInput) {
+      _conversation ??= (reply: _reply, message: _lastMessage);
+      _detailTitle = title;
+    }
+    _moodTimer?.cancel();
+    if (_notice != null) _dismissNotice();
+    _input.clear();
+    setState(() {
+      _busy = true;
+      _partial = '';
+      _lastMessage =
+          (_harness.sensitiveInput &&
+                  !['取消设置', '设置模型', '更换模型'].contains(text)) ||
+              RegExp(r'^sk-[\w-]{10,}').hasMatch(text)
+          ? '密钥已安全提交'
+          : text;
+      _mood = PupuMood.think;
+      if (_expanded && title == null && !_harness.sensitiveInput) {
+        _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
+      }
+    });
+    final response = await _harness.respond(text);
+    if (!mounted || revision != _viewRevision) {
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _reply = response.text;
+      _mood = response.mood;
+      if (_expanded && _conversation == null && !_harness.sensitiveInput) {
+        _thread = [..._thread, CompanionMessage('assistant', response.text)];
+      }
+    });
+    if (_expanded) {
+      unawaited(
+        _loadHistory(
+          loadMessages:
+              _conversation == null &&
+              !['跳一下', '休息一下', '授权文件夹', '取消文件授权'].contains(text),
+        ),
+      );
+      _scrollToLatest();
+    }
+    if (_chat) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _chat) {
+          _inputFocus.requestFocus();
+        }
+      });
+    }
+    if (_mood != PupuMood.sleep) {
+      _moodTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) {
+          setState(() => _mood = PupuMood.idle);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _moodTimer?.cancel();
+    unawaited(_native('cancelSpeechInput'));
+    _desktop.setMethodCallHandler(null);
+    _clock.dispose();
+    _threadScroll.dispose();
+    _input.dispose();
+    _inputFocus.dispose();
+    _harness.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: _expanded ? Colors.white : Colors.transparent,
+    body: _expanded
+        ? _largeWindow()
+        : _island
+        ? _islandWindow()
+        : ClipRect(
+            clipper: _DesktopClipper(_desktopClip),
+            child: SizedBox.expand(
+              child: Stack(
+                children: [
+                  if (_chat)
+                    Positioned(
+                      left: 16,
+                      top: 16,
+                      width: 348,
+                      height: 332,
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: _chatCard(),
+                        builder: (_, progress, child) => Opacity(
+                          opacity: progress,
+                          child: Transform.translate(
+                            offset: Offset(0, 10 * (1 - progress)),
+                            child: Transform.scale(
+                              scale: 0.97 + 0.03 * progress,
+                              alignment: Alignment.bottomCenter,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    key: const ValueKey('desktop-pet'),
+                    left: _petLeft,
+                    top: _petTop,
+                    width: _petWidth,
+                    height: _petHeight,
+                    child: Semantics(
+                      label: 'pupu，点击聊天，拖动移动',
+                      button: true,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        onHover: (event) => setState(
+                          () => _gaze = Offset(
+                            (event.localPosition.dx - _petWidth / 2) /
+                                (_petWidth / 2),
+                            (event.localPosition.dy - _petHeight / 2) /
+                                (_petHeight / 2),
+                          ),
+                        ),
+                        onExit: (_) => setState(() => _gaze = Offset.zero),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: (_) {
+                            _petVoiceHeld = false;
+                            setState(() => _press = 1);
+                          },
+                          onTapUp: (_) {
+                            setState(() => _press = 0);
+                            if (!_petVoiceHeld) _setChat(!_chat);
+                          },
+                          onTapCancel: () => setState(() => _press = 0),
+                          onPanStart: (_) {
+                            setState(() => _press = .3);
+                          },
+                          onPanEnd: (_) {
+                            setState(() => _press = 0);
+                          },
+                          onPanCancel: () {
+                            setState(() => _press = 0);
+                          },
+                          child: AnimatedBuilder(
+                            animation: _clock,
+                            builder: (_, _) => AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 160),
+                              child: CustomPaint(
+                                key: ValueKey(_dockSide),
+                                size: const Size(_petWidth, _petHeight),
+                                painter: PupuPainter(
+                                  time: _clock.value * 86400,
+                                  mood: _mood,
+                                  gaze: _gaze,
+                                  press: _press,
+                                  dockSide: _dockSide,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+  );
+
+  void _scrollToLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _threadScroll.hasClients) {
+        _threadScroll.jumpTo(0);
+      }
+    });
+  }
+
+  Widget _islandWindow() => ClipRRect(
+    borderRadius: BorderRadius.vertical(
+      bottom: Radius.circular(_chat ? 24 : 10),
+    ),
+    child: ColoredBox(
+      color: Colors.black,
+      child: Column(
+        children: [
+          Semantics(
+            key: const ValueKey('island-header'),
+            label: 'Pupu 灵动岛，点击聊天，长按语音输入',
+            button: true,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => _petVoiceHeld = false,
+                onTapUp: (_) {
+                  if (!_petVoiceHeld) unawaited(_setChat(!_chat));
+                },
+                child: SizedBox(
+                  height: _islandBarHeight,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: AnimatedBuilder(
+                            animation: _clock,
+                            builder: (_, _) => CustomPaint(
+                              key: const ValueKey('island-face'),
+                              size: Size(
+                                _islandBarHeight * .85,
+                                _islandBarHeight * .8,
+                              ),
+                              painter: PupuPainter(
+                                time: _clock.value * 86400,
+                                mood: _mood,
+                                gaze: Offset.zero,
+                                press: _voiceListening ? .3 : 0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        key: const ValueKey('island-camera-gap'),
+                        width: _islandNotchWidth,
+                        height: _islandBarHeight,
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Tooltip(
+                            message: _voiceListening
+                                ? '正在听'
+                                : _notice != null
+                                ? '有新消息'
+                                : _busy || _harness.backgroundBusy
+                                ? '正在忙'
+                                : _chat
+                                ? '收起'
+                                : '点击聊天',
+                            child: _busy || _harness.backgroundBusy
+                                ? const SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.5,
+                                      color: Color(0xFF77BFE8),
+                                    ),
+                                  )
+                                : PupuIcon(
+                                    _voiceListening
+                                        ? PupuSymbol.mic
+                                        : _notice != null
+                                        ? PupuSymbol.clock
+                                        : _chat
+                                        ? PupuSymbol.close
+                                        : PupuSymbol.chat,
+                                    size: 14,
+                                    color: _voiceListening || _notice != null
+                                        ? const Color(0xFF77BFE8)
+                                        : const Color(0xFFB7B7B7),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_chat)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 180),
+                  builder: (_, progress, child) =>
+                      Opacity(opacity: progress, child: child),
+                  child: _chatCard(),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _setExpanded(bool expanded, {bool notifyNative = true}) async {
+    if (_expanded == expanded) return;
+    if (expanded && !_chat) await _setChat(true);
+    if (notifyNative) await _native('setExpanded', expanded);
+    if (!mounted) return;
+    setState(() {
+      _expanded = expanded;
+      _desktopClip = null;
+      _dockSide = null;
+    });
+    _syncRegions();
+    if (expanded) {
+      await _loadHistory();
+    } else if (_viewingTask) {
+      _viewingTask = false;
+      await _loadHistory();
+      if (mounted) {
+        setState(() {
+          _lastMessage = _thread
+              .where((m) => m.role == 'user')
+              .lastOrNull
+              ?.text;
+          _reply =
+              _thread.where((m) => m.role == 'assistant').lastOrNull?.text ??
+              _harness.initialReply;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadHistory({bool loadMessages = true}) async {
+    final revision = ++_historyRevision;
+    try {
+      final catalog = await _harness.listSessions();
+      if (!mounted || revision != _historyRevision) return;
+      final id = _viewingTask ? _selectedSession : catalog.activeId;
+      final messages = loadMessages && id != null && !_busy
+          ? await _harness.openSession(id)
+          : null;
+      if (!mounted || revision != _historyRevision) return;
+      setState(() {
+        _sessions = catalog.sessions;
+        _selectedSession = id;
+        if (messages != null) _thread = messages;
+        _historyError = null;
+      });
+      if (messages != null) _scrollToLatest();
+    } catch (_) {
+      if (mounted && revision == _historyRevision) {
+        setState(() => _historyError = '历史暂时没加载成功，点一下重试。');
+      }
+    }
+  }
+
+  Future<void> _selectSession(CompanionSession? session) async {
+    unawaited(_cancelVoice());
+    if (_busy || _historyLoading || _harness.backgroundBusy) return;
+    ++_historyRevision;
+    setState(() => _historyLoading = true);
+    try {
+      await _harness.leaveDetail();
+      final selected = session ?? await _harness.newSession();
+      if (selected == null) return;
+      final messages = await _harness.openSession(
+        selected.id,
+        activate: selected.kind == 'chat',
+      );
+      if (!mounted) return;
+      setState(() {
+        _settings = false;
+        _detailFromSettings = false;
+        _selectedSession = selected.id;
+        _viewingTask = selected.kind == 'task';
+        _thread = messages;
+        _conversation = null;
+        _detailTitle = null;
+        _lastMessage = messages.where((m) => m.role == 'user').lastOrNull?.text;
+        _reply =
+            messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
+            '新对话开始啦，想聊什么？';
+        _input.clear();
+        _historyError = null;
+      });
+      await _loadHistory(loadMessages: false);
+      _scrollToLatest();
+    } catch (_) {
+      if (mounted) setState(() => _historyError = '这段会话暂时没打开，请重试。');
+    } finally {
+      if (mounted) setState(() => _historyLoading = false);
+    }
+  }
+
+  Future<void> _deleteSession(CompanionSession session) async {
+    if (session.isDefault ||
+        _busy ||
+        _historyLoading ||
+        _harness.backgroundBusy) {
+      return;
+    }
+    ++_historyRevision;
+    setState(() => _historyLoading = true);
+    try {
+      final deletingSelected = _selectedSession == session.id;
+      await _harness.deleteSession(session.id);
+      if (!mounted) return;
+      if (_selectedSession == session.id) {
+        await _harness.leaveDetail();
+        _viewingTask = false;
+        _conversation = null;
+        _detailTitle = null;
+        _input.clear();
+      }
+      await _loadHistory();
+      if (!mounted) return;
+      if (deletingSelected) {
+        setState(() {
+          _lastMessage = _thread
+              .where((m) => m.role == 'user')
+              .lastOrNull
+              ?.text;
+          _reply =
+              _thread.where((m) => m.role == 'assistant').lastOrNull?.text ??
+              _harness.initialReply;
+        });
+      }
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('会话已删除'),
+          duration: const Duration(seconds: 3),
+          persist: false,
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => _restoreSession(session.id),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _historyError = '这段会话没能删除，请重试。');
+    } finally {
+      if (mounted) setState(() => _historyLoading = false);
+    }
+  }
+
+  Future<void> _restoreSession(String id) async {
+    if (_busy || _historyLoading || _harness.backgroundBusy) return;
+    setState(() => _historyLoading = true);
+    try {
+      await _harness.restoreSession(id);
+      await _loadHistory(loadMessages: false);
+    } catch (_) {
+      if (mounted) setState(() => _historyError = '这段会话没能恢复，请重试。');
+    } finally {
+      if (mounted) setState(() => _historyLoading = false);
+    }
+  }
+
+  Widget _largeWindow() => Row(
+    children: [
+      Container(
+        width: MediaQuery.sizeOf(context).width < 800 ? 192 : 232,
+        decoration: const BoxDecoration(
+          color: Color(0xFFF7F7F7),
+          border: Border(right: BorderSide(color: Color(0xFFEAEAEA))),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 42, 16, 18),
+                child: Text(
+                  'pupu',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF292929),
+                    letterSpacing: -0.4,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF333333),
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: _busy || _historyLoading || _harness.backgroundBusy
+                      ? null
+                      : () => _selectSession(null),
+                  icon: const PupuIcon(PupuSymbol.compose, size: 17),
+                  label: const Text(
+                    '新对话',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 24, 16, 8),
+                child: Text(
+                  '一起聊过的',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF898989)),
+                ),
+              ),
+              if (_historyError != null)
+                TextButton(
+                  onPressed: _loadHistory,
+                  child: Text(_historyError!),
+                ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  children: [
+                    if (_sessions.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          '聊起来后，会话会保存在这里。',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF898989),
+                          ),
+                        ),
+                      ),
+                    ..._sessions.map(
+                      (session) => Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: ListTile(
+                          dense: true,
+                          visualDensity: const VisualDensity(vertical: -1),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                          ),
+                          minLeadingWidth: 16,
+                          horizontalTitleGap: 10,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          selected: session.id == _selectedSession,
+                          enabled:
+                              !_busy &&
+                              !_historyLoading &&
+                              !_harness.backgroundBusy,
+                          selectedTileColor: const Color(0xFFE9E9E9),
+                          textColor: const Color(0xFF505050),
+                          selectedColor: const Color(0xFF202020),
+                          leading: PupuIcon(
+                            session.kind == 'task'
+                                ? PupuSymbol.clock
+                                : PupuSymbol.chat,
+                            size: 15,
+                            color: const Color(0xFF7A7A7A),
+                          ),
+                          title: Text(
+                            session.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                          trailing: session.isDefault
+                              ? null
+                              : IconButton(
+                                  tooltip: '删除会话',
+                                  onPressed:
+                                      _busy ||
+                                          _historyLoading ||
+                                          _harness.backgroundBusy
+                                      ? null
+                                      : () => _deleteSession(session),
+                                  icon: const PupuIcon(
+                                    PupuSymbol.trash,
+                                    size: 14,
+                                    color: Color(0xFF999999),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  padding: const EdgeInsets.all(4),
+                                ),
+                          subtitle: session.isDefault
+                              ? const Text(
+                                  '默认会话',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: Color(0xFF999999),
+                                  ),
+                                )
+                              : session.kind == 'task'
+                              ? const Text(
+                                  '任务记录 · 只读',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: Color(0xFF999999),
+                                  ),
+                                )
+                              : null,
+                          onTap: () => _selectSession(session),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: ListTile(
+                  dense: true,
+                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
+                  title: const Text('设置', style: TextStyle(fontSize: 12)),
+                  onTap: _openSettings,
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text(
+                  '你的个人伙伴',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF999999)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      Expanded(
+        child: Column(
+          children: [
+            Expanded(child: _chatCard()),
+            SizedBox(
+              height: 64,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 22),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (_settings || _notice != null || _conversation != null)
+                      IconButton(
+                        tooltip: '返回聊天',
+                        onPressed: _closeOrReturn,
+                        icon: const PupuIcon(PupuSymbol.close, size: 16),
+                      ),
+                    IconButton(
+                      tooltip: '回到桌面',
+                      onPressed: () => _setExpanded(false),
+                      icon: const PupuIcon(PupuSymbol.collapse, size: 16),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      '我在这里，慢慢来。',
+                      style: TextStyle(color: Color(0xFF999999), fontSize: 11),
+                    ),
+                    const SizedBox(width: 10),
+                    Semantics(
+                      label: 'pupu，大窗口里的小伙伴',
+                      button: true,
+                      child: GestureDetector(
+                        onTap: _focusInput,
+                        onLongPressStart: _longPressVoice
+                            ? (_) => _startVoice()
+                            : null,
+                        onLongPressEnd: _longPressVoice
+                            ? (_) => _endVoice()
+                            : null,
+                        child: AnimatedBuilder(
+                          animation: _clock,
+                          builder: (_, _) => CustomPaint(
+                            size: const Size(64, 58),
+                            painter: PupuPainter(
+                              time: _clock.value * 86400,
+                              mood: _mood,
+                              gaze: _gaze,
+                              press: 0,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _messageBody() {
+    if (_settings) {
+      return PupuSettings(
+        displayMode: _displayMode,
+        onDisplayMode: _changeDisplayMode,
+        shortcut: _voiceShortcut,
+        longPress: _longPressVoice,
+        onShortcut: (value) => _saveVoiceSettings(shortcut: value),
+        onLongPress: (value) => _saveVoiceSettings(longPress: value),
+        onAction: _settingsAction,
+        folders: _folders,
+        foldersBusy: _foldersBusy,
+        foldersError: _foldersError,
+        onReloadFolders: _loadFolders,
+        onAddFolders: () => _changeFolders(),
+        onRemoveFolder: (path) => _changeFolders(remove: path),
+        onKeyboardSettings: () => _native('openSpeechSettings'),
+      );
+    }
+    final current =
+        _notice?.text ??
+        (_busy
+            ? (_partial.isEmpty
+                  ? (_harness.sensitiveInput ? '我正在验证连接…' : '唔，让我想一下…')
+                  : _partial)
+            : _reply);
+    final thinking = _busy && _partial.isEmpty && _notice == null;
+    if (_expanded &&
+        _conversation == null &&
+        _notice == null &&
+        _thread.isNotEmpty) {
+      final messages = [
+        ..._thread,
+        if (_busy) CompanionMessage('assistant', current),
+      ];
+      return ListView.builder(
+        controller: _threadScroll,
+        reverse: true,
+        itemCount: messages.length,
+        itemBuilder: (_, index) {
+          final message = messages[messages.length - 1 - index];
+          final user = message.role == 'user';
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 26),
+            child: Column(
+              crossAxisAlignment: user
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
+              children: [
+                Text(
+                  user ? '你' : 'Pupu',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: user
+                        ? const Color(0xFF999999)
+                        : const Color(0xFF777777),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                if (user)
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 600),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF4F4F4),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: SelectableText(
+                      message.text,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Color(0xFF292929),
+                        height: 1.7,
+                      ),
+                    ),
+                  )
+                else if (thinking && index == 0)
+                  ThinkingIndicator(verifying: _harness.sensitiveInput)
+                else
+                  MessageMarkdown(
+                    data: message.text,
+                    onOpenLink: (url) => _native('openExternalLink', url),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_notice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _notice!.title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          if (_notice == null && _lastMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                '你：$_lastMessage',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF7890A0)),
+              ),
+            ),
+          if (thinking)
+            ThinkingIndicator(verifying: _harness.sensitiveInput)
+          else
+            MessageMarkdown(
+              data: current,
+              onOpenLink: (url) => _native('openExternalLink', url),
+            ),
+        ],
+      ),
+    );
+  }
+
+  PupuSymbol _actionSymbol(String text) => switch (text) {
+    '查看记忆' => PupuSymbol.memory,
+    '授权文件夹' || '取消文件授权' => PupuSymbol.folder,
+    '查看任务' => PupuSymbol.clock,
+    '设置模型' => PupuSymbol.settings,
+    '休息一下' => PupuSymbol.moon,
+    _ => PupuSymbol.spark,
+  };
+
+  Widget _chatCard() => Align(
+    alignment: Alignment.topCenter,
+    child: Container(
+      constraints: _expanded ? const BoxConstraints(maxWidth: 800) : null,
+      decoration: BoxDecoration(
+        color: _expanded ? Colors.white : const Color(0xFFF9FCFF),
+        borderRadius: BorderRadius.circular(_expanded ? 0 : 24),
+        border: _expanded ? null : Border.all(color: const Color(0xFFDDECF4)),
+        boxShadow: _expanded
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x180E2945),
+                  blurRadius: 18,
+                  offset: Offset(0, 5),
+                ),
+              ],
+      ),
+      padding: _expanded
+          ? const EdgeInsets.fromLTRB(32, 12, 32, 0)
+          : const EdgeInsets.fromLTRB(20, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!_expanded)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _expanded
+                        ? (_sessions
+                                  .where((s) => s.id == _selectedSession)
+                                  .firstOrNull
+                                  ?.title ??
+                              '新对话')
+                        : 'pupu',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF555555),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Text(
+                  _notice == null
+                      ? (_detailTitle ??
+                            (_viewingTask ? '任务记录' : _harness.label))
+                      : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF999999),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '设置',
+                  onPressed: _openSettings,
+                  icon: const PupuIcon(PupuSymbol.settings, size: 17),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  tooltip: _expanded ? '回到桌面' : '展开窗口',
+                  onPressed: () => _setExpanded(!_expanded),
+                  icon: PupuIcon(
+                    _expanded ? PupuSymbol.collapse : PupuSymbol.expand,
+                    size: 17,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                if (!_expanded || _notice != null || _conversation != null)
+                  IconButton(
+                    tooltip:
+                        _settings || _notice != null || _conversation != null
+                        ? '返回聊天'
+                        : '收起',
+                    onPressed: _closeOrReturn,
+                    icon: const PupuIcon(PupuSymbol.close, size: 18),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          SizedBox(height: _expanded ? 12 : 8),
+          Expanded(child: _messageBody()),
+          if (!_settings)
+            ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.trackpad,
+                  PointerDeviceKind.stylus,
+                },
+              ),
+              child: SingleChildScrollView(
+                key: const ValueKey('quick-actions'),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children:
+                      (_notice == null
+                              ? _harness.suggestions
+                                    .where(
+                                      (text) =>
+                                          _harness.sensitiveInput ||
+                                          _detailTitle == '连接大脑' ||
+                                          ![
+                                            '设置模型',
+                                            '授权文件夹',
+                                            '取消文件授权',
+                                          ].contains(text),
+                                    )
+                                    .toList()
+                              : ['知道了'])
+                          .map(
+                            (text) => Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                avatar: _expanded
+                                    ? PupuIcon(
+                                        _actionSymbol(text),
+                                        size: 14,
+                                        color: const Color(0xFF777777),
+                                      )
+                                    : null,
+                                label: Text(
+                                  text,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                                onPressed: _notice != null
+                                    ? _dismissNotice
+                                    : _busy
+                                    ? null
+                                    : () => _send(text),
+                                backgroundColor: _expanded
+                                    ? const Color(0xFFF6F6F6)
+                                    : const Color(0xFFEAF4FB),
+                                side: BorderSide.none,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    _expanded ? 7 : 16,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                ),
+              ),
+            ),
+          if (!_settings) const SizedBox(height: 10),
+          if (!_settings)
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(_expanded ? 18 : 15),
+                border: Border.all(
+                  color: _expanded
+                      ? const Color(0xFFE0E0E0)
+                      : const Color(0xFFDDEAF2),
+                ),
+              ),
+              padding: const EdgeInsets.only(left: 12, right: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      enabled: !_viewingTask && !_historyLoading,
+                      controller: _input,
+                      focusNode: _inputFocus,
+                      onTap: _focusInput,
+                      autofocus: false,
+                      minLines: 1,
+                      maxLines: _harness.sensitiveInput ? 1 : 4,
+                      keyboardType: _harness.sensitiveInput
+                          ? TextInputType.text
+                          : TextInputType.multiline,
+                      textInputAction: TextInputAction.send,
+                      onEditingComplete: () {},
+                      maxLength: 4096,
+                      obscureText: _harness.sensitiveInput,
+                      autocorrect: !_harness.sensitiveInput,
+                      enableSuggestions: !_harness.sensitiveInput,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF333333),
+                      ),
+                      decoration: InputDecoration(
+                        hintText: _viewingTask
+                            ? '这是任务记录，请从左侧选择对话'
+                            : _harness.sensitiveInput
+                            ? '在这里安全粘贴密钥…'
+                            : _voiceListening
+                            ? '正在听…松开或点麦克风结束'
+                            : '跟 pupu 说句话…',
+                        hintStyle: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF999999),
+                        ),
+                        contentPadding: EdgeInsets.symmetric(
+                          vertical: _expanded ? 19 : 12,
+                        ),
+                        border: InputBorder.none,
+                        counterText: '',
+                      ),
+                      onChanged: (_) {
+                        if (_voiceSession != null) unawaited(_cancelVoice());
+                      },
+                      onSubmitted: (_) => _send(),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: _voiceListening ? '结束语音输入' : '语音输入',
+                    onPressed: _voiceListening ? _endVoice : _startVoice,
+                    icon: PupuIcon(
+                      _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
+                      size: 17,
+                      color: _voiceListening ? const Color(0xFF3F94C6) : null,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  IconButton(
+                    tooltip: _busy || _harness.backgroundBusy ? '停止' : '发送',
+                    onPressed: _busy || _harness.backgroundBusy
+                        ? _harness.cancel
+                        : () => _send(),
+                    icon: PupuIcon(
+                      _busy || _harness.backgroundBusy
+                          ? PupuSymbol.stop
+                          : PupuSymbol.send,
+                      size: 18,
+                      color: _expanded ? Colors.white : const Color(0xFF3F94C6),
+                    ),
+                    style: _expanded
+                        ? IconButton.styleFrom(
+                            backgroundColor: const Color(0xFF292929),
+                            shape: const CircleBorder(),
+                            minimumSize: const Size(32, 32),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _DesktopClipper extends CustomClipper<Rect> {
+  const _DesktopClipper(this.desktop);
+  final Rect? desktop;
+  @override
+  Rect getClip(Size size) =>
+      desktop?.intersect(Offset.zero & size) ?? Offset.zero & size;
+  @override
+  bool shouldReclip(covariant _DesktopClipper oldClipper) =>
+      desktop != oldClipper.desktop;
+}

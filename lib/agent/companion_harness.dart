@@ -1,0 +1,112 @@
+enum PupuMood { idle, listen, think, happy, sleep }
+
+class CompanionReply {
+  const CompanionReply(this.text, this.mood);
+  final String text;
+  final PupuMood mood;
+}
+
+class CompanionNotice {
+  const CompanionNotice({
+    required this.id,
+    required this.title,
+    required this.text,
+    required this.kind,
+  });
+  final String id, title, text, kind;
+}
+
+class CompanionSession {
+  const CompanionSession({
+    required this.id,
+    required this.title,
+    this.kind = 'chat',
+    this.updatedAt = '',
+    this.isDefault = false,
+  });
+  final String id, title, kind, updatedAt;
+  final bool isDefault;
+  factory CompanionSession.fromJson(Map<String, dynamic> data) =>
+      CompanionSession(
+        isDefault: data['isDefault'] == true,
+        id: data['id'] as String,
+        title: data['title'] as String,
+        kind: data['kind'] as String? ?? 'chat',
+        updatedAt: data['updatedAt'] as String? ?? '',
+      );
+}
+
+class CompanionMessage {
+  const CompanionMessage(this.role, this.text);
+  final String role, text;
+}
+
+class CompanionHistory {
+  const CompanionHistory(this.sessions, this.activeId);
+  final List<CompanionSession> sessions;
+  final String? activeId;
+}
+
+/// The presentation only depends on this contract. Model/tool adapters come later.
+abstract class CompanionHarness {
+  String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
+  String get label => '本地互动预览';
+  bool get sensitiveInput => false;
+  bool get backgroundBusy => false;
+  void Function()? onActivity;
+  List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];
+  void Function(String)? onPartial;
+  void Function(CompanionNotice)? onNotice;
+  Future<void> acknowledgeNotice(String id) async {}
+  Future<void> initialize() async {}
+  Future<List<String>> listFolders() async => [];
+  Future<List<String>?> addFolders() async => null;
+  Future<List<String>> removeFolder(String path) async => [];
+  Future<CompanionReply> respond(String message);
+  Future<void> cancel() async {}
+  Future<void> leaveDetail() async {}
+  Future<CompanionHistory> listSessions() async =>
+      const CompanionHistory([], null);
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async => [];
+  Future<CompanionSession?> newSession() async => null;
+  Future<void> deleteSession(String id) async {}
+  Future<void> restoreSession(String id) async {}
+  void dispose() {}
+}
+
+/// A local interaction preview, with no model, network, or persistent memory.
+class PreviewHarness extends CompanionHarness {
+  String? _name;
+
+  @override
+  Future<CompanionReply> respond(String message) async {
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    final name = RegExp(r'^(?:我叫|叫我)\s*(.{1,16})$').firstMatch(message.trim());
+    if (name != null) {
+      _name = name.group(1);
+      return CompanionReply('好呀，$_name。这个会话里，我记住你的名字啦。', PupuMood.happy);
+    }
+    if (message.contains('休息') || message.contains('睡')) {
+      return const CompanionReply('好，我眯一会儿。点点我就能叫醒我。', PupuMood.sleep);
+    }
+    if (message.contains('开心') || message.contains('谢谢')) {
+      return const CompanionReply('收到！给你一个小小的快乐弹跳。', PupuMood.happy);
+    }
+    if (message.contains('名字') && _name != null) {
+      return CompanionReply('你是 $_name，我是 pupu。', PupuMood.happy);
+    }
+    if (message.contains('你好') || message.contains('招呼')) {
+      return CompanionReply(
+        '${_name == null ? '嗨' : '嗨，$_name'}，我是 pupu。很高兴待在你身边。',
+        PupuMood.happy,
+      );
+    }
+    return const CompanionReply(
+      '我听到啦。这一版先体验我的动作和互动，还没有接入大模型或任务执行。试试「叫我小明」，或者让我开心一下？',
+      PupuMood.listen,
+    );
+  }
+}

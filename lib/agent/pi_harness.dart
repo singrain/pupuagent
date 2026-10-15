@@ -1,0 +1,348 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import 'companion_harness.dart';
+
+/// PI runs behind a line-based host boundary; app-owned data and Keychain stay
+/// separate from the model provider and from PI's global configuration.
+class PiHarness extends CompanionHarness {
+  static const _data = MethodChannel('pupu/data');
+  Process? _process;
+  final _pending = <int, Completer<Map<String, dynamic>>>{};
+  int _sequence = 0;
+  int? _activeSend;
+  bool _disposed = false;
+  bool _sensitive = false;
+  String? _stage;
+  bool _cancelled = false;
+  bool _backgroundBusy = false;
+  List<String> _suggestions = const ['设置模型'];
+  String _label = '准备中';
+  String _greeting = '嗨，我是 Pupu。稍等，我正在准备好和你聊天。';
+  Future<void>? _initializing;
+
+  @override
+  String get initialReply => _greeting;
+  @override
+  String get label => _backgroundBusy ? '执行任务中' : _label;
+  @override
+  bool get backgroundBusy => _backgroundBusy;
+  @override
+  bool get sensitiveInput => _sensitive;
+  @override
+  List<String> get suggestions => _suggestions;
+
+  @override
+  Future<void> initialize() => _initializing ??= _start();
+
+  Future<void> _start() async {
+    try {
+      final paths = Map<String, dynamic>.from(
+        (await _data.invokeMapMethod<String, dynamic>('paths'))!,
+      );
+      String? key;
+      try {
+        key = await _data.invokeMethod<String>('getKey');
+      } on PlatformException {
+        // The conversation can ask for the key again if Keychain is unavailable.
+      }
+      _process = await Process.start(
+        paths['node'] as String,
+        ['--no-warnings', paths['harness'] as String, paths['data'] as String],
+        workingDirectory: paths['data'] as String,
+        environment: {'PI_CODING_AGENT_DIR': '${paths['data']}/pi'},
+      );
+      if (_disposed) {
+        _process!.kill();
+        return;
+      }
+      _process!.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen(
+            (line) {
+              try {
+                final event = jsonDecode(line) as Map<String, dynamic>;
+                if (event.containsKey('activity')) {
+                  _backgroundBusy = event['activity'] == true;
+                  onActivity?.call();
+                } else if (event['hostId'] != null) {
+                  unawaited(_handleHost(event));
+                } else if (event['notice'] is Map) {
+                  final notice = Map<String, dynamic>.from(
+                    event['notice'] as Map,
+                  );
+                  onNotice?.call(
+                    CompanionNotice(
+                      id: notice['id'] as String,
+                      title: notice['title'] as String,
+                      text: notice['text'] as String,
+                      kind: notice['kind'] as String,
+                    ),
+                  );
+                } else if (event['delta'] is String) {
+                  if (_pending.containsKey(event['id'])) {
+                    onPartial?.call(event['delta'] as String);
+                  }
+                } else {
+                  final request = _pending.remove(event['id']);
+                  if (request == null) return;
+                  if (event['error'] != null) {
+                    request.completeError(StateError('harness request failed'));
+                  } else {
+                    request.complete(
+                      Map<String, dynamic>.from(event['result'] as Map),
+                    );
+                  }
+                }
+              } on FormatException {
+                // Non-protocol diagnostics must never appear in the conversation.
+              }
+            },
+            onError: (_) => _failRequests(),
+            onDone: _failRequests,
+          );
+      // Drain diagnostics without persisting request contents or credentials.
+      _process!.stderr.listen((_) {});
+      unawaited(_process!.exitCode.then((_) => _failRequests()));
+      final result = await _request('init', {
+        'apiKey': key,
+        'roots': paths['roots'],
+        'timeZone': paths['timeZone'],
+      });
+      _apply(result);
+      _greeting = result['text'] as String;
+    } catch (_) {
+      _process?.kill();
+      _process = null;
+      _label = '连接未就绪';
+      _greeting = '我的连接模块暂时没启动起来。请重新打开 Pupu，我会再试一次。';
+    }
+  }
+
+  Future<void> _handleHost(Map<String, dynamic> event) async {
+    final response = <String, dynamic>{'hostId': event['hostId']};
+    try {
+      if (![
+        'fileOp',
+        'runCommand',
+        'cancelCommand',
+      ].contains(event['method'])) {
+        throw StateError('unsupported host operation');
+      }
+      response['value'] = await _data.invokeMethod<Object?>(
+        event['method'] as String,
+        event['args'],
+      );
+    } on PlatformException catch (error) {
+      response['error'] = error.message ?? '文件操作失败。';
+      response['errorCode'] = error.code;
+    } catch (_) {
+      response['error'] = '文件操作失败。';
+    }
+    if (!_disposed) {
+      try {
+        _process?.stdin.writeln(jsonEncode(response));
+      } catch (_) {
+        /* Process exited. */
+      }
+    }
+  }
+
+  @override
+  Future<void> acknowledgeNotice(String id) async {
+    try {
+      await _request('ack_notice', {'noticeId': id});
+    } catch (_) {
+      /* Replayed after restart. */
+    }
+  }
+
+  void _apply(Map<String, dynamic> result) {
+    _sensitive = result['sensitive'] == true;
+    _stage = result['stage'] as String?;
+    _suggestions =
+        (result['suggestions'] as List?)?.cast<String>() ?? const ['设置模型'];
+    _label = result['label'] as String? ?? '陪着你';
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    if (_disposed || _process == null) throw StateError('harness unavailable');
+    final id = ++_sequence;
+    if (method == 'send') _activeSend = id;
+    final result = Completer<Map<String, dynamic>>();
+    _pending[id] = result;
+    _process!.stdin.writeln(jsonEncode({'id': id, 'method': method, ...args}));
+    try {
+      return await result.future.timeout(const Duration(seconds: 100));
+    } finally {
+      _pending.remove(id);
+      if (_activeSend == id) _activeSend = null;
+    }
+  }
+
+  void _failRequests() {
+    for (final request in _pending.values) {
+      if (!request.isCompleted) {
+        request.completeError(StateError('harness stopped'));
+      }
+    }
+    _pending.clear();
+  }
+
+  @override
+  Future<List<String>> listFolders() async =>
+      await _data.invokeListMethod<String>('listFolders') ?? [];
+
+  Future<void> _syncFolders(List<String> roots) async {
+    final result = await _request('set_roots', {'roots': roots});
+    _apply(result);
+  }
+
+  @override
+  Future<List<String>?> addFolders() async {
+    await initialize();
+    final roots = await _data.invokeListMethod<String>('chooseFolder');
+    if (roots != null) await _syncFolders(roots);
+    return roots;
+  }
+
+  @override
+  Future<List<String>> removeFolder(String path) async {
+    await initialize();
+    final roots =
+        await _data.invokeListMethod<String>('removeFolder', path) ?? [];
+    await _syncFolders(roots);
+    return roots;
+  }
+
+  @override
+  Future<CompanionReply> respond(String message) async {
+    await initialize();
+    _cancelled = false;
+    try {
+      if (!_sensitive && message.trim() == '取消文件授权') {
+        await _data.invokeMethod<void>('clearFolders');
+        await _request('set_roots', {'roots': <String>[]});
+        return const CompanionReply(
+          '文件夹授权已取消，之后需要重新选择文件夹才能访问。',
+          PupuMood.listen,
+        );
+      }
+      if (!_sensitive &&
+          RegExp(r'^(?:授权|选择|允许访问)文件夹[。！!]*$').hasMatch(message.trim())) {
+        final roots = await _data.invokeListMethod<String>('chooseFolder');
+        if (roots == null) {
+          return const CompanionReply('好，暂时不授权文件夹。', PupuMood.listen);
+        }
+        final result = await _request('set_roots', {'roots': roots});
+        _apply(result);
+        return CompanionReply(
+          '${result['text']}\n${roots.join('、')}',
+          PupuMood.happy,
+        );
+      }
+      final result = await _request('send', {'message': message});
+      _apply(result);
+      if (result['acceptedKey'] == true) {
+        try {
+          await _data.invokeMethod<void>('saveKey', message.trim());
+        } on PlatformException {
+          return const CompanionReply(
+            '已经连上啦，不过密钥没能保存到钥匙串。本次可以使用，下次打开需要重新提供。',
+            PupuMood.listen,
+          );
+        }
+      }
+      return CompanionReply(
+        _cancelled ? '好，先停在这里。' : result['text'] as String,
+        PupuMood.values.byName(result['mood'] as String? ?? 'idle'),
+      );
+    } catch (_) {
+      return const CompanionReply('连接暂时中断了，请重新打开 Pupu 后再试。', PupuMood.listen);
+    }
+  }
+
+  @override
+  Future<CompanionHistory> listSessions() async {
+    await initialize();
+    final result = await _request('list_sessions', {});
+    return CompanionHistory(
+      (result['items'] as List)
+          .map(
+            (item) => CompanionSession.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList(),
+      result['activeId'] as String?,
+    );
+  }
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async {
+    final result = await _request('open_session', {
+      'sessionId': id,
+      'activate': activate,
+    });
+    return (result['messages'] as List)
+        .map(
+          (item) =>
+              CompanionMessage(item['role'] as String, item['text'] as String),
+        )
+        .toList();
+  }
+
+  @override
+  Future<CompanionSession?> newSession() async {
+    final result = await _request('new_session', {});
+    return CompanionSession.fromJson(result);
+  }
+
+  @override
+  Future<void> deleteSession(String id) async {
+    await _request('delete_session', {'sessionId': id});
+  }
+
+  @override
+  Future<void> restoreSession(String id) async {
+    await _request('restore_session', {'sessionId': id});
+  }
+
+  @override
+  Future<void> leaveDetail() async {
+    if (_stage == null) return;
+    try {
+      _apply(await _request('send', {'message': '取消设置'}));
+    } catch (_) {
+      // Retain the sensitive state if the harness cannot acknowledge cancellation.
+    }
+  }
+
+  @override
+  Future<void> cancel() async {
+    _cancelled = true;
+    _process?.stdin.writeln(
+      jsonEncode({'method': 'abort', 'requestId': _activeSend}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    onPartial = null;
+    onNotice = null;
+    onActivity = null;
+    _process?.kill();
+    _failRequests();
+  }
+}

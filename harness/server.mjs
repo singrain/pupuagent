@@ -1,0 +1,73 @@
+import { createInterface } from 'node:readline';
+import { AppStore } from './store.mjs';
+import { PiEngine } from './pi-engine.mjs';
+import { Companion } from './companion.mjs';
+import { FileAccess } from './files.mjs';
+import { CommandAccess } from './commands.mjs';
+import { Scheduler } from './scheduler.mjs';
+import { SessionHistory } from './history.mjs';
+const root = process.argv[2];
+if (!root) process.exit(1);
+const store = new AppStore(root); await store.init();
+const engine = new PiEngine(store); await engine.init();
+const companion = new Companion(store, engine);
+const history = new SessionHistory(root);
+const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
+const hosts = new Map(); let hostSequence = 0;
+function requestHost(method, args) {
+  const hostId = ++hostSequence;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { hosts.delete(hostId); reject(new Error('文件操作响应超时。')); }, method === 'runCommand' ? 300000 : 30000);
+    hosts.set(hostId, { resolve, reject, timer }); output({ hostId, method, args });
+  });
+}
+engine.files = new FileAccess(root, requestHost);
+engine.commands = new CommandAccess(engine.files, requestHost);
+const scheduler = new Scheduler(root, {
+  execute: async task => {
+    if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
+    return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id });
+  }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
+});
+await scheduler.init(); engine.scheduler = scheduler;
+let queue = Promise.resolve(), ready = false, tickQueued = false;
+const cancelled = new Set();
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+input.on('line', line => {
+  let request; try { request = JSON.parse(line); } catch { return; }
+  if (request.hostId) {
+    const host = hosts.get(request.hostId); if (!host) return;
+    clearTimeout(host.timer); hosts.delete(request.hostId);
+    if (request.error) { const error = new Error(request.error); error.code = request.errorCode; host.reject(error); }
+    else host.resolve(request.value);
+    return;
+  }
+  if (request.method === 'abort') { if (request.requestId) cancelled.add(request.requestId); void engine.abort(); return; }
+  queue = queue.then(async () => {
+    try {
+      if (cancelled.delete(request.id)) { output({ id: request.id, result: companion.view('好，先停在这里。') }); return; }
+      let result;
+      if (request.method === 'init') {
+        await engine.files.setRoots(request.roots || []); engine.timeZone = request.timeZone || 'Asia/Shanghai'; scheduler.timeZone = engine.timeZone;
+        result = await companion.init(request.apiKey); ready = true;
+      } else if (request.method === 'set_roots') {
+        await engine.files.setRoots(request.roots || []); result = companion.view('文件夹已授权，现在可以让我操作里面的文件啦。');
+      } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
+      else if (request.method === 'list_sessions') result = await history.list();
+      else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);
+      else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
+      else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
+      else if (request.method === 'new_session') result = await history.create();
+      else result = await companion.send(request.message, delta => output({ id: request.id, delta }));
+      cancelled.delete(request.id);
+      output({ id: request.id, result });
+      if (request.method === 'init') for (const notice of scheduler.events) output({ notice });
+    } catch { output({ id: request.id, error: 'Pupu 暂时没能完成这次请求，请重试。' }); }
+  });
+});
+const timer = setInterval(() => {
+  if (!ready || tickQueued) return;
+  tickQueued = true;
+  queue = queue.then(() => scheduler.runDue()).catch(() => {}).finally(() => { tickQueued = false; });
+}, 1000);
+input.on('close', async () => { clearInterval(timer); await engine.abort(); process.exit(0); });

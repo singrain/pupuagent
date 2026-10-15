@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pupu/main.dart';
+import 'package:pupu/agent/companion_harness.dart';
+
+void main() {
+  testWidgets(
+    'expanded mode browses sessions, continues a chat and keeps Pupu',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 524);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const desktop = MethodChannel('pupu/desktop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, (call) async {
+            if (call.method == 'setExpanded') {
+              tester.view.physicalSize = call.arguments == true
+                  ? const Size(1000, 720)
+                  : const Size(380, 524);
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktop, null),
+      );
+      final harness = _HistoryHarness();
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      await tester.tap(find.byTooltip('展开窗口'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(find.text('一起聊过的'), findsOneWidget);
+      expect(find.text('我在这里，慢慢来。'), findsOneWidget);
+      expect(find.text('第二段回复'), findsOneWidget);
+      await tester.tap(find.text('旧会话'));
+      await tester.pump();
+      expect(harness.active, 'one');
+      expect(find.text('第一段回复'), findsOneWidget);
+      await tester.tap(find.byTooltip('删除会话').first);
+      await tester.pump();
+      expect(harness.active, 'two');
+      expect(find.text('旧会话'), findsNothing);
+      expect(find.text('会话已删除'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('撤销'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('旧会话'), findsOneWidget);
+      await tester.tap(find.text('旧会话'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '继续第一段');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      expect(harness.lastSession, 'one');
+      expect(find.text('新的回复'), findsOneWidget);
+      await tester.tap(find.byTooltip('删除会话').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('会话已删除'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('会话已删除'), findsNothing);
+      expect(find.text('撤销'), findsNothing);
+      await tester.tap(find.text('任务记录样本'));
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+      expect(harness.active, 'two');
+      await tester.tap(find.text('新对话'));
+      await tester.pump();
+      expect(harness.active, 'new');
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, true);
+      expect(find.text('新对话开始啦，想聊什么？'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('回到桌面'));
+      await tester.pump();
+      expect(find.text('一起聊过的'), findsNothing);
+      expect(find.byTooltip('展开窗口'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+class _HistoryHarness extends CompanionHarness {
+  String active = 'two';
+  String? lastSession;
+  final sessions = <CompanionSession>[
+    const CompanionSession(id: 'one', title: '旧会话'),
+    const CompanionSession(id: 'two', title: '当前会话', isDefault: true),
+    const CompanionSession(id: 'task', title: '任务记录样本', kind: 'task'),
+  ];
+  final messages = <String, List<CompanionMessage>>{
+    'one': [
+      const CompanionMessage('user', '第一段话题'),
+      const CompanionMessage('assistant', '第一段回复'),
+    ],
+    'two': [
+      ...List.generate(
+        80,
+        (index) => CompanionMessage('assistant', '较早消息 $index'),
+      ),
+      const CompanionMessage('user', '第二段话题'),
+      const CompanionMessage('assistant', '第二段回复'),
+    ],
+    'task': [const CompanionMessage('assistant', '后台任务结果')],
+  };
+  @override
+  Future<CompanionHistory> listSessions() async =>
+      CompanionHistory(sessions, active);
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async {
+    if (activate) active = id;
+    return [...messages[id]!];
+  }
+
+  @override
+  Future<CompanionSession?> newSession() async {
+    const session = CompanionSession(id: 'new', title: '新对话');
+    sessions.add(session);
+    messages['new'] = [];
+    active = 'new';
+    return session;
+  }
+
+  final deleted = <CompanionSession>[];
+  @override
+  Future<void> deleteSession(String id) async {
+    final session = sessions.firstWhere((s) => s.id == id);
+    if (session.isDefault) throw StateError('protected');
+    deleted.add(session);
+    sessions.remove(session);
+    if (active == id) active = 'two';
+  }
+
+  @override
+  Future<void> restoreSession(String id) async {
+    final session = deleted.firstWhere((s) => s.id == id);
+    sessions.insert(0, session);
+    deleted.remove(session);
+  }
+
+  @override
+  Future<CompanionReply> respond(String message) async {
+    lastSession = active;
+    messages[active]!.addAll([
+      CompanionMessage('user', message),
+      const CompanionMessage('assistant', '新的回复'),
+    ]);
+    return const CompanionReply('新的回复', PupuMood.happy);
+  }
+}

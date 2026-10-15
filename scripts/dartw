@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/dev-env.sh"
+cd "$PUPU_ROOT"
+exec "$PUPU_ROOT/.dev/flutter/bin/dart" "$@"

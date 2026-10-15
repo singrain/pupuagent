@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { SessionManager } from '@earendil-works/pi-coding-agent';
+import { SessionHistory } from '../history.mjs';
+import { writeJson } from '../store.mjs';
+
+test('history creates, resumes and switches PI sessions without erasing memories', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-history-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeJson(join(root, 'memory.json'), [{ text: '测试偏好' }]);
+  const history = new SessionHistory(root);
+  const one = await history.create();
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const manager = SessionManager.open(pointer.path, join(root, 'sessions'), root);
+  manager.appendMessage({ role: 'user', content: '第一段聊天', timestamp: Date.now() });
+  manager.appendMessage({ role: 'assistant', content: [{ type: 'thinking', thinking: '不可显示' }, { type: 'text', text: '**回答**' }], timestamp: Date.now() });
+  const two = await history.create();
+  assert.notEqual(one.id, two.id);
+  const list = await history.list();
+  assert.equal(list.items.find(s => s.id === two.id).title, '新对话');
+  assert.equal(list.activeId, two.id); assert.equal(list.items.length, 2);
+  assert.ok(!JSON.stringify(list).includes('path'));
+  const restored = await history.open(one.id, true);
+  assert.deepEqual(restored.messages.map(m => m.text), ['第一段聊天', '**回答**']);
+  assert.equal((await history.list()).activeId, one.id);
+  assert.equal(JSON.parse(await readFile(join(root, 'memory.json'), 'utf8'))[0].text, '测试偏好');
+  await assert.rejects(history.open('../../private/file', true), /SESSION_NOT_FOUND/);
+  await writeJson(join(root, 'task-session-test.json'), { path: pointer.path });
+  assert.equal((await history.open(one.id)).kind, 'task');
+  await assert.rejects(history.open(one.id, true), /TASK_SESSION_READ_ONLY/);
+  assert.equal((await new SessionHistory(root).list()).items.length, 2);
+});
+
+
+test('session deletion protects the first chat, restores safely and keeps memories and task pointers', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-history-delete-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeJson(join(root, 'memory.json'), { sentinel: 'keep' });
+  const history = new SessionHistory(root);
+  const first = await history.create();
+  const second = await history.create();
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const log = await readFile(pointer.path, 'utf8');
+  const list = await history.list();
+  assert.equal(list.items[0].id, first.id);
+  assert.equal(list.items[0].isDefault, true);
+  await assert.rejects(history.remove(first.id), /DEFAULT_SESSION_PROTECTED/);
+  await assert.rejects(history.remove('../../memory.json'), /SESSION_NOT_FOUND/);
+  await history.remove(second.id);
+  assert.equal((await history.list()).activeId, first.id);
+  assert.equal((await new SessionHistory(root).list()).items.length, 1);
+  await assert.rejects(history.open(second.id, true), /SESSION_NOT_FOUND/);
+  assert.equal(await readFile(pointer.path, 'utf8'), log);
+  assert.equal(JSON.parse(await readFile(join(root, 'memory.json'), 'utf8')).sentinel, 'keep');
+  await history.restore(second.id);
+  assert.equal((await history.list()).items.length, 2);
+  await writeJson(join(root, 'task-session-sample.json'), pointer);
+  await history.remove(second.id);
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'task-session-sample.json'), 'utf8')), pointer);
+  assert.equal((await history.list()).defaultId, first.id);
+});

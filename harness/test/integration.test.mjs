@@ -1,0 +1,352 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { AppStore } from '../store.mjs';
+import { PiEngine } from '../pi-engine.mjs';
+import { Companion } from '../companion.mjs';
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-pi-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new AppStore(root); await store.init();
+  const engine = new PiEngine(store); await engine.init();
+  return { root, store, engine, companion: new Companion(store, engine) };
+}
+async function allText(root) {
+  let text = '';
+  for (const file of await readdir(root, { withFileTypes: true })) {
+    text += file.isDirectory() ? await allText(join(root, file.name)) : await readFile(join(root, file.name), 'utf8');
+  }
+  return text;
+}
+function stream(res, delta, finish = 'stop') {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  for (const item of [delta, {}]) {
+    res.write(`data: ${JSON.stringify({ id: 'chatcmpl-test', object: 'chat.completion.chunk', created: 1,
+      model: 'pupu-test', choices: [{ index: 0, delta: item, finish_reason: item === delta ? null : finish }] })}\n\n`);
+  }
+  res.end('data: [DONE]\n\n');
+}
+
+test('real PI SDK: conversational setup, streamed reply, memory tool and restart', async t => {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); requests.push(body);
+    assert.equal(req.headers.authorization, 'Bearer pupu-test-secret');
+    const last = body.messages.at(-1);
+    if (last.role === 'user' && JSON.stringify(last.content).includes('记住')) {
+      stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'call-memory', type: 'function',
+        function: { name: 'remember_fact', arguments: '{"fact":"用户喜欢简短的回答"}' } }] }, 'tool_calls');
+    } else {
+      stream(res, { role: 'assistant', content: last.role === 'tool' ? '我记住啦。' : '你好，我是 Pupu。' });
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { root, store, companion, engine } = await fixture(t);
+  engine.network = { tools: () => [] }; // Simulate the previous memory-only release.
+  assert.equal((await companion.init('')).configured, false);
+  await companion.send('自定义服务');
+  await companion.send(`http：//127.0.0.1：${server.address().port}/v1`);
+  assert.equal((await companion.send('pupu-test')).sensitive, true);
+  const connected = await companion.send('pupu-test-secret');
+  assert.equal(connected.acceptedKey, true);
+  assert.equal(connected.configured, true);
+  let streamed = '';
+  const reply = await companion.send('你好', delta => streamed += delta);
+  assert.equal(reply.text, streamed);
+  assert.ok(streamed.includes('Pupu'));
+  assert.ok(requests.at(-1).messages.some(m => m.role === 'system' && m.content.includes('温暖')));
+  await companion.send('请记住我喜欢简短的回答');
+  assert.equal(store.memories[0].text, '用户喜欢简短的回答');
+  assert.ok((await companion.send('查看记忆')).text.includes('简短'));
+  const restored = new AppStore(root); await restored.init();
+  const nextEngine = new PiEngine(restored); await nextEngine.init();
+  const next = new Companion(restored, nextEngine);
+  assert.equal((await next.init('pupu-test-secret')).configured, true);
+  await next.send('你还记得我吗');
+  const lastRequest = requests.at(-1);
+  assert.equal(lastRequest.messages.filter(m => m.role === 'system').length, 1, 'resumed history uses one authoritative host system prompt');
+  assert.ok(lastRequest.tools.some(t => t.function.name === 'weather_query'), 'resumed old conversation receives newly available tools');
+  assert.ok(lastRequest.messages.length > 3, 'PI persisted conversation survives restart');
+  assert.ok(lastRequest.messages.some(m => m.role === 'system' && m.content.includes('用户喜欢简短的回答')));
+  assert.ok(!(await allText(root)).includes('pupu-test-secret'), 'credential never enters app data or PI sessions');
+  await next.send('忘记简短');
+  assert.equal(restored.memories.length, 0);
+});
+
+test('failed connection does not replace a working configuration or persist key', async t => {
+  const { root, store, companion, engine } = await fixture(t);
+  const original = { provider: 'deepseek', model: engine.modelNames('deepseek')[0] };
+  await store.saveConfig(original); await companion.init('old-secret');
+  engine.run = async () => { throw new Error('401 unauthorized sk-invalid-test-key'); };
+  await companion.send('更换模型'); await companion.send('DeepSeek');
+  await companion.send(original.model);
+  const failed = await companion.send('sk-invalid-test-key');
+  assert.equal(failed.sensitive, true);
+  assert.ok(!failed.text.includes('sk-invalid'));
+  assert.deepEqual(store.config, original);
+  assert.ok(!(await allText(root)).includes('sk-invalid'));
+  const cancelled = await companion.send('取消设置');
+  assert.equal(cancelled.configured, true);
+});
+
+test('custom endpoints reject credentials in URL; secret memory is rejected', async t => {
+  const { companion, store } = await fixture(t);
+  await companion.init(''); await companion.send('自定义服务');
+  assert.equal((await companion.send('https://host.example/v1?api_key=abc')).stage, 'url');
+  assert.equal((await companion.send('http://public.example/v1')).stage, 'url');
+  await assert.rejects(store.remember('我的密钥是 abc'));
+  assert.equal(store.memories.length, 0);
+});
+
+test('PI schedules an action and later invokes a real file tool in a separate session', async t => {
+  const { mkdir } = await import('node:fs/promises');
+  const { FileAccess } = await import('../files.mjs');
+  const { Scheduler } = await import('../scheduler.mjs');
+  const { root, store, engine, companion } = await fixture(t);
+  const workspace = `${root}-workspace`; await mkdir(workspace);
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  engine.files = new FileAccess(root); await engine.files.setRoots([workspace]);
+  const notices = [], requests = [];
+  const server = createServer(async (req,res) => {
+    let raw=''; for await (const bytes of req) raw += bytes;
+    const body=JSON.parse(raw); requests.push(body);
+    const last=body.messages.at(-1);
+    if(last.role==='user' && JSON.stringify(last.content).includes('schedule a note')) {
+      stream(res,{role:'assistant',tool_calls:[{index:0,id:'schedule',type:'function',function:{name:'schedule_task',arguments:JSON.stringify({kind:'action',title:'Write note',text:'create file now',dueAt:new Date(Date.now()+5000).toISOString()})}}]},'tool_calls');
+    } else if(last.role==='user' && JSON.stringify(last.content).includes('create file now')) {
+      stream(res,{role:'assistant',tool_calls:[{index:0,id:'write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:join(workspace,'scheduled.txt'),content:'Created by PI scheduled action'})}}]},'tool_calls');
+    } else stream(res,{role:'assistant',content:'Done.'});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const config={provider:'pupu-custom',model:'pupu-test',baseUrl:`http://127.0.0.1:${server.address().port}/v1`,api:'openai-completions'};
+  await store.saveConfig(config); await companion.init('test-secret');
+  engine.scheduler = new Scheduler(root,{execute:task=>engine.run(config,'test-secret',task.text,()=>{},false,{taskId:task.id}),notify:notice=>notices.push(notice)});
+  await engine.scheduler.init();
+  assert.ok((await companion.send('what harness and model do you use?')).text.includes('pupu-test'));
+  await companion.send('schedule a note');
+  assert.equal(engine.scheduler.tasks.length,1);
+  engine.scheduler.now=()=>Date.now()+10000;
+  await engine.scheduler.runDue();
+  assert.equal(await readFile(join(workspace,'scheduled.txt'),'utf8'),'Created by PI scheduled action');
+  assert.ok(notices[0].text.includes('已完成'));
+  assert.ok(!requests.at(-1).tools.some(tool=>tool.function.name==='schedule_task'));
+  assert.ok(await readFile(join(root,'active-session.json'),'utf8'));
+  assert.ok(await readFile(join(root,`task-session-${engine.scheduler.tasks[0].id}.json`),'utf8'));
+});
+
+test('real PI SDK calls weather tool and receives source-backed data', async t => {
+  const { NetworkAccess } = await import('../network.mjs');
+  const { store,engine,companion } = await fixture(t);
+  engine.network = new NetworkAccess(async url => ({url,fetchedAt:'2026-10-14T08:00:00Z',type:'application/json',body:JSON.stringify(url.includes('geocoding') ?
+    {results:[{name:'深圳',country:'中国',latitude:22.55,longitude:114.07}]} : {timezone:'Asia/Shanghai',current:{temperature_2m:27},current_units:{temperature_2m:'°C'}})}));
+  let toolResult;
+  const server = createServer(async(req,res) => {
+    let raw=''; for await(const bytes of req) raw+=bytes;
+    const body=JSON.parse(raw),last=body.messages.at(-1);
+    assert.ok(body.tools.some(t=>t.function.name==='weather_query'));
+    if(last.role==='user') stream(res,{role:'assistant',tool_calls:[{index:0,id:'weather',type:'function',function:{name:'weather_query',arguments:'{"city":"Shenzhen"}'}}]},'tool_calls');
+    else { toolResult=last.content; stream(res,{role:'assistant',content:'深圳27°C，来源Open-Meteo。'}); }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await store.saveConfig({provider:'pupu-custom',model:'pupu-test',baseUrl:`http://127.0.0.1:${server.address().port}/v1`});
+  await companion.init('test-secret');
+  assert.ok((await companion.send('查深圳天气')).text.includes('27°C'));
+  assert.ok(toolResult.includes('Open-Meteo')); assert.ok(toolResult.includes('2026-10-14T08:00:00Z'));
+});
+
+test('real PI SDK searches through the fallback tool and preserves all quick actions', async t => {
+  const { store,engine,companion } = await fixture(t);
+  let result;
+  engine.search.exa = async query => ({ backend: 'Exa', mode: 'pupu-search', fetchedAt:'2026-10-14T10:00:00Z', text:`${query}\nURL: https://example.com/news\nPublished: 2026-10-14` });
+  const server = createServer(async(req,res) => {
+    let raw=''; for await(const bytes of req) raw+=bytes;
+    const body=JSON.parse(raw),last=body.messages.at(-1);
+    if(last.role==='user') stream(res,{role:'assistant',tool_calls:[{index:0,id:'search',type:'function',function:{name:'web_search',arguments:'{"query":"test news today"}'}}]},'tool_calls');
+    else { result=last.content; stream(res,{role:'assistant',content:'Found test news: https://example.com/news'}); }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await store.saveConfig({provider:'pupu-custom',model:'pupu-test',baseUrl:`http://127.0.0.1:${server.address().port}/v1`});
+  const view = await companion.init('test-secret');
+  for (const action of ['跳一下','查看记忆','授权文件夹','查看任务','设置模型']) assert.ok(view.suggestions.includes(action));
+  assert.equal((await companion.send('跳一下')).mood,'happy');
+  assert.equal((await companion.send('休息一下')).mood,'sleep');
+  assert.ok((await companion.send('search test news')).text.includes('example.com/news'));
+  assert.ok(result.includes('Exa')); assert.ok(result.includes('2026-10-14'));
+});
+
+test('real PI SDK continues selected history, isolates a new chat and retains shared memory', async t => {
+  const { SessionHistory } = await import('../history.mjs');
+  const { root, store, engine } = await fixture(t);
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); requests.push(body);
+    stream(res, { role: 'assistant', content: '测试回复' });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  await store.remember('测试用户喜欢简短回复');
+  const history = new SessionHistory(root);
+  const first = await history.create();
+  await engine.run(config, 'test-secret', 'alpha-topic');
+  const second = await history.create();
+  await engine.run(config, 'test-secret', 'beta-topic');
+  assert.ok(!JSON.stringify(requests.at(-1).messages).includes('alpha-topic'));
+  assert.ok(JSON.stringify(requests.at(-1).messages).includes('测试用户喜欢简短回复'));
+  await history.open(first.id, true);
+  await engine.run({ ...config, model: 'another-test-model' }, 'test-secret', 'continue-alpha');
+  const resumed = JSON.stringify(requests.at(-1).messages);
+  assert.ok(resumed.includes('alpha-topic')); assert.ok(!resumed.includes('beta-topic'));
+  assert.equal((await history.open(second.id)).messages[0].text, 'beta-topic');
+});
+
+test('identity shortcut does not hijack model-related tasks or quoted capability text', async t => {
+  const { store, companion, engine } = await fixture(t);
+  await store.saveConfig({ provider: 'pupu-custom', model: 'test' });
+  await companion.init('test-secret');
+  const sent = [];
+  engine.run = async (_config, _key, message) => { sent.push(message); return `模型收到：${message}`; };
+  for (const message of ['帮我比较什么模型适合写代码', '你刚才说我的能力是这些，请继续上一个任务', '解释 harness 的设计', '你能做什么这个标题改一下']) {
+    assert.equal((await companion.send(message)).text, `模型收到：${message}`);
+  }
+  assert.equal(sent.length, 4);
+  for (const message of ['我的能力', '你用的什么模型？', '你是什么框架', 'what harness and model do you use?']) {
+    assert.match((await companion.send(message)).text, /PI SDK/);
+  }
+  assert.equal(sent.length, 4);
+});
+
+test('a truncated current attempt never returns an earlier assistant answer after PI recovery', { timeout: 20000 }, async t => {
+  const { store, engine, companion } = await fixture(t);
+  let truncate = false;
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* Drain the isolated test request. */ }
+    stream(res, truncate ? { role: 'assistant', reasoning_content: '…' } :
+      { role: 'assistant', content: 'OLD_ANSWER_MUST_NOT_REAPPEAR' }, truncate ? 'length' : 'stop');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  await store.saveConfig(config); await companion.init('test-secret');
+  assert.equal(await engine.run(config, 'test-secret', 'first topic'), 'OLD_ANSWER_MUST_NOT_REAPPEAR');
+  truncate = true;
+  const result = await companion.send('new unrelated question');
+  assert.ok(!result.text.includes('OLD_ANSWER_MUST_NOT_REAPPEAR'));
+  assert.match(result.text, /太长|有效内容|没连上/);
+});
+
+test('long default chat compacts within a small model budget and keeps full visible history', { timeout: 20000 }, async t => {
+  const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+  const { SessionHistory } = await import('../history.mjs');
+  const { root, store, engine } = await fixture(t);
+  const history = new SessionHistory(root);
+  const first = await history.create();
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const manager = SessionManager.open(pointer.path, join(root, 'sessions'), root);
+  const usage = { input: 27000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 28000,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  for (let i = 0; i < 24; i++) {
+    manager.appendMessage({ role: 'user', content: `old topic ${i}: ` + 'test '.repeat(600), timestamp: Date.now() });
+    manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: 'old answer ' + 'data '.repeat(600) }],
+      api: 'openai-completions', provider: 'pupu-custom', model: 'pupu-test', stopReason: 'stop', usage, timestamp: Date.now() });
+  }
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); requests.push(body);
+    const isReply = JSON.stringify(body.messages.at(-1).content).includes('LATEST_QUESTION');
+    stream(res, { role: 'assistant', content: isReply ? 'LATEST_ANSWER' : 'Summary: prior test topics; no pending task.' });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  assert.equal(await engine.run(config, 'test-secret', 'LATEST_QUESTION'), 'LATEST_ANSWER');
+  assert.ok(requests.length >= 2, 'summary request precedes current turn');
+  const final = requests.at(-1);
+  assert.ok(JSON.stringify(final.messages).length < 65000, 'old full transcript is compacted before sending');
+  assert.ok((final.max_tokens ?? final.max_completion_tokens) > 1, 'reply has an output budget');
+  assert.equal((await history.open(first.id)).messages.length, 50, 'all original turns remain in UI history');
+});
+
+test('configured OpenCode DeepSeek uses 1M and does not compact a 40K chat', async t => {
+  const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+  const { SessionHistory } = await import('../history.mjs');
+  const { root, engine } = await fixture(t);
+  await new SessionHistory(root).create();
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const manager = SessionManager.open(pointer.path, join(root, 'sessions'), root);
+  manager.appendMessage({ role: 'user', content: 'old question', timestamp: Date.now() });
+  manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: 'old answer' }],
+    api: 'openai-completions', provider: 'pupu-custom', model: 'deepseek-v4.1-flash', stopReason: 'stop',
+    usage: { input: 39000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 40000,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, timestamp: Date.now() });
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    requests.push(JSON.parse(raw)); stream(res, { role: 'assistant', content: 'current answer' });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'deepseek-v4.1-flash', baseUrl: 'https://opencode.ai/inference/go/v1' };
+  const resolveModel = engine.model.bind(engine);
+  engine.model = async (...args) => {
+    const model = await resolveModel(...args);
+    assert.equal(model.contextWindow, 1_000_000);
+    // Send test messages ONLY to the local fixture, never the real provider.
+    return { ...model, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  };
+  assert.equal(await engine.run(config, 'test-secret', 'current question'), 'current answer');
+  assert.equal(requests.length, 1, 'no premature summarization');
+  assert.equal(engine.runtimeInfo(config).compaction.threshold, 900000);
+  assert.equal(requests[0].max_tokens ?? requests[0].max_completion_tokens, 16384);
+});
+
+test('transient 429 retries the failed model call and never repeats a completed tool', async t => {
+  const { root, engine } = await fixture(t);
+  let remembers = 0, calls = 0;
+  engine.store.remember = async () => { remembers++; };
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); calls++;
+    if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'remember-once', type: 'function', function: { name: 'remember_fact', arguments: '{"fact":"test preference"}' } }] }, 'tool_calls');
+    else if (calls === 2) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'rate limit exceeded', type: 'rate_limit_error' } })); }
+    else {
+      assert.ok(body.messages.some(message => message.role === 'tool'));
+      stream(res, { role: 'assistant', content: 'Saved once.' });
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  assert.equal(await engine.run(config, 'test-secret', 'remember test preference'), 'Saved once.');
+  assert.equal(calls, 3); assert.equal(remembers, 1);
+});
+
+test('completed command result survives a failed model follow-up without rerunning command', async t => {
+  const { engine, root } = await fixture(t);
+  const { Type } = await import('@earendil-works/pi-ai');
+  let commands = 0, calls = 0;
+  engine.commands = { tools: () => [{ name: 'run_command', label: 'test', description: 'test command', parameters: Type.Object({}),
+    execute: async () => { commands++; return { content: [{ type: 'text', text: JSON.stringify({ exitCode: 0, output: 'COMMAND_ALREADY_DONE' }) }], details: {} }; } }] };
+  const server = createServer(async (req, res) => {
+    for await (const _part of req) {} calls++;
+    if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'command-once', type: 'function', function: { name: 'run_command', arguments: '{}' } }] }, 'tool_calls');
+    else { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'follow-up unavailable' } })); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const answer = await engine.run({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-secret', 'run safe test');
+  assert.ok(answer.includes('COMMAND_ALREADY_DONE')); assert.ok(answer.includes('不要因回复失败重复执行'));
+  assert.equal(commands, 1); assert.equal(calls, 2);
+  assert.ok(JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8')).path);
+});

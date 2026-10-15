@@ -1,0 +1,125 @@
+const providers = [
+  { id: 'deepseek', names: /deepseek|深度求索/i },
+  { id: 'openai', names: /openai|chatgpt/i },
+  { id: 'anthropic', names: /anthropic|claude/i },
+  { id: 'google', names: /google|gemini|谷歌/i },
+  { id: 'openrouter', names: /openrouter/i },
+];
+const setupCommand = /^(?:我想|我要|帮我)?(?:设置|配置|更换|切换|连接)(?:一下)?(?:大模型|模型|服务)[！!。\s]*$/;
+// Only standalone identity questions are shortcuts. Mentions inside a task,
+// quotation or follow-up must reach the model with their full context.
+const capabilityQuestion = /^(?:我的能力|你的能力|你能做什么|你有什么能力|当前模型|当前配置|(?:你|你现在|你目前|你当前)?(?:用的|使用的|用|使用|是)?(?:什么|哪个|哪种)(?:模型|框架|harness)|(?:你|你现在|你目前|你当前)(?:的)?(?:模型|框架|harness)(?:是|用的|使用的)?(?:什么|哪个|哪种)|what harness and model do you use)[？?！!。\s]*$/i;
+export function friendlyError(error) {
+  const message = String(error?.message || '');
+  if (/RESPONSE_TRUNCATED|CONTEXT_RECOVERY_FAILED/.test(message)) return '这次对话太长，模型没能完整回答。请重试；也可以新建对话，长期记忆仍会保留。';
+  if (/EMPTY_RESPONSE/.test(message)) return '这次模型没有返回有效内容，请重试。';
+  if (/401|403|api.?key|authentication|unauthorized/i.test(message)) return '密钥没有通过验证。可以再交给我一次，或说「取消设置」。';
+  if (/404|not.found|MODEL_NOT_FOUND/i.test(message)) return '没有找到这个模型。检查一下模型名称和服务地址，再说「更换模型」重新设置。';
+  if (/429|rate.limit|quota/i.test(message)) return '服务暂时限流或额度不足。稍后再试，或者说「更换模型」。';
+  return '这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。';
+}
+export class Companion {
+  constructor(store, engine) { this.store = store; this.engine = engine; this.stage = null; this.pending = null; this.key = ''; }
+  view(text, extra = {}) {
+    if (this.store.recoveries?.length) {
+      text += '\n检测到本地数据损坏，已从上一份有效备份恢复部分数据。损坏原件已保留，最近一次改动可能需要重新确认。';
+      this.store.recoveries = [];
+    }
+    return { text, mood: 'listen', label: this.stage ? '连接中' : this.store.config && this.key ? '陪着你' : '待连接',
+      suggestions: this.stage === 'key' || this.stage === 'url' ? ['取消设置'] :
+        this.stage === 'model' ? ['有哪些模型', '取消设置'] :
+        this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['跳一下', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
+      sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
+  }
+  startSetup() { this.stage = 'provider'; this.pending = {}; return this.view('我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。'); }
+  async init(key) {
+    this.key = key || '';
+    if (this.store.config && this.key) return this.view('我回来啦。大脑已连接，你想先聊什么？');
+    if (this.store.config) { this.pending = { ...this.store.config }; this.stage = 'key'; return this.view('我还记得你选的模型。把它的 API 密钥交给我，就可以继续啦。密钥会安全保存，不会留在聊天记录里。'); }
+    return this.view('嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。', { stage: 'provider' });
+  }
+  async send(message, onDelta = () => {}) {
+    const trimmed = message.trim();
+    // Chinese input methods may produce full-width punctuation in URLs.
+    const text = /^https?[：:]/i.test(trimmed) ? trimmed.replaceAll('：', ':').replaceAll('。', '.') : trimmed;
+    // Treat every entry in the secret step as a secret; never forward it as chat.
+    if (text === '取消设置') { this.stage = null; this.pending = null; return this.view('好，先不改。需要时跟我说「设置模型」就行。'); }
+    if (this.stage !== 'key') {
+      if (!this.stage && text === '跳一下') return this.view('嘿，看我的小弹跳！', { mood: 'happy' });
+      if (!this.stage && text === '休息一下') return this.view('好，我眯一会儿。需要我时点点我就好。', { mood: 'sleep' });
+      if (!this.stage && capabilityQuestion.test(text)) {
+        const info = this.engine.runtimeInfo(this.store.config);
+        return this.view(`我是 Pupu，使用 ${info.harness} ${info.version}。\n当前配置模型：${info.model || '还未设置'}${info.provider ? `（${info.provider}）` : ''}。这是服务配置标识。\n我可以聊天、保存记忆${info.scheduler ? '、安排提醒和定时执行任务' : ''}，也能联网查天气、搜索新闻和读取公开网页。\n${info.authorizedFolders.length ? `文件访问范围：${info.authorizedFolders.join('、')}；支持读取、搜索、创建、修改和移动文件；也能在你逐次确认后运行项目命令、测试和 Git 操作（包括你要求的 push）。` : '还没授权文件夹，点击「授权文件夹」后我才能操作里面的文件。'}\n定时任务需要 Pupu 保持运行；重启或唤醒后检查过期任务。`);
+      }
+      if (/^(?:查看任务|我的任务|有哪些定时任务)[？?。]*$/.test(text) && this.engine.scheduler) {
+        const tasks = this.engine.scheduler.list();
+        return this.view(tasks.length ? tasks.map(t => `${t.title} · ${t.status} · ${new Date(t.dueAt).toLocaleString('zh-CN', { timeZone: this.engine.timeZone })}\nID：${t.id}`).join('\n\n') : '还没有定时任务。可以说「10分钟后提醒我喝水」，或者告诉我什么时候要完成什么任务。');
+      }
+      const reminder = /^(\d+(?:\.\d+)?)\s*(秒钟?|分钟?|小时|s|sec(?:onds?)?|mins?|minutes?|h|hours?)\s*后\s*(?:提醒我|叫我|跟我|给我)[：:,，\s]*(.+)$/i.exec(text);
+      const englishReminder = /^remind me in (\d+) (seconds?|minutes?|hours?) to (.+)$/i.exec(text);
+      const match = reminder || englishReminder;
+      if (match && this.engine.scheduler) {
+        const multiplier = /^(?:小时|h|hours?)$/i.test(match[2]) ? 3600000 : /^(?:分|分钟|min|mins|minutes?)$/i.test(match[2]) ? 60000 : 1000;
+        const dueAt = new Date(Date.now() + Number(match[1]) * multiplier).toISOString();
+        const task = await this.engine.scheduler.create({ kind: 'reminder', title: match[3].slice(0, 100), text: match[3], dueAt });
+        return this.view(`安排好啦，${match[1]}${match[2]}后提醒你：${task.text}。到点我会在桌面弹出对话。`, { mood: 'happy' });
+      }
+    }
+    if (setupCommand.test(text)) return this.startSetup();
+    if (this.stage === 'key') {
+      if (!text || text.length > 4096 || /\s/.test(text)) return this.view('请只粘贴密钥本身，不需要加其他文字。');
+      try {
+        await this.engine.run(this.pending, text, 'OK', () => {}, true);
+        await this.store.saveConfig(this.pending);
+        this.key = text; this.stage = null; this.pending = null;
+        return this.view('连接成功，我准备好啦。你想让我怎么称呼你？', { mood: 'happy', acceptedKey: true });
+      } catch (error) { return this.view(friendlyError(error)); }
+    }
+    if (!this.stage && (!this.store.config || !this.key)) { this.stage = 'provider'; this.pending = {}; }
+    if (this.stage === 'provider') {
+      if (/自定义|兼容|第三方/i.test(text) || /^https?:\/\//i.test(text)) {
+        this.pending = { provider: 'pupu-custom', api: 'openai-completions' };
+        this.stage = 'url';
+        if (/^https?:\/\//i.test(text)) return this.send(text);
+        return this.view('把服务的 API 地址发给我，例如 https://你的服务/v1。默认按 OpenAI 兼容方式连接。');
+      }
+      const provider = providers.find(p => p.names.test(text));
+      if (!provider) return this.view('告诉我服务的名字就好，比如 DeepSeek、OpenAI；第三方地址可以选「自定义服务」。');
+      this.pending = { provider: provider.id }; this.stage = 'model';
+      const models = this.engine.modelNames(provider.id);
+      return this.view(`想用哪个模型？请发它的模型名称。${models.length ? `例如：${models.slice(0, 3).join('、')}。` : ''}也可以说「有哪些模型」。`);
+    }
+    if (this.stage === 'url') {
+      let url;
+      try { url = new URL(text); } catch { return this.view('这个地址没识别出来，请发完整的 API 地址。'); }
+      if (url.username || url.password || url.search || url.hash ||
+          !(url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+        return this.view('请使用不含密钥的 HTTPS API 地址；本机服务也可以用 HTTP。');
+      }
+      this.pending.baseUrl = url.href.replace(/\/$/, ''); this.stage = 'model';
+      return this.view('收到。接着告诉我这个服务的模型名称。');
+    }
+    if (this.stage === 'model') {
+      const models = this.engine.modelNames(this.pending.provider);
+      if (/哪些|列表|推荐/.test(text)) return this.view(models.length ? `可用名称有：${models.slice(0, 12).join('、')}。选一个发给我就好。` : '请使用服务提供方给出的模型名称。');
+      const model = text.replace(/^(?:用|使用|模型是|模型叫|模型[:：])\s*/, '').trim();
+      if (!model || /\s/.test(model) || model.length > 200) return this.view('请发模型的准确名称，不需要添加其他文字。');
+      if (!this.pending.baseUrl && !models.includes(model)) return this.view('这个名称不在该服务的模型列表中。说「有哪些模型」我帮你列出来；第三方模型可以选「自定义服务」。');
+      this.pending.model = model; this.stage = 'key';
+      return this.view('最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。');
+    }
+    if (/^(?:查看记忆|你记住了什么|我的记忆)[？?。]*$/.test(text)) {
+      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• ${m.text}`).join('\n')}` : '还没有保存长期记忆。你可以跟我说「记住……」。');
+    }
+    if (/^忘记\s*.+/.test(text)) {
+      const fact = text.replace(/^忘记\s*/, ''); await this.store.forget(fact);
+      return this.view('好，相关的长期记忆已移除。之前的聊天记录仍保留。');
+    }
+    // Never store an accidentally pasted key, even outside setup.
+    if (/^(?:sk-[\w-]{10,}|Bearer\s+\S+)$/.test(text)) return this.view('这看起来是密钥。请先说「设置模型」，我会用安全输入接收它。', { hideMessage: true });
+    try {
+      const reply = await this.engine.run(this.store.config, this.key, text, onDelta);
+      return this.view(reply, { mood: /休息|睡/.test(text) ? 'sleep' : 'idle' });
+    } catch (error) { return this.view(friendlyError(error)); }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "pupu-harness",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test test/*.test.mjs"},
+  "dependencies": {"@earendil-works/pi-coding-agent": "1.2.0"}
+}

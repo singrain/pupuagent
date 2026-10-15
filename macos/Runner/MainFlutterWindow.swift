@@ -1,0 +1,1012 @@
+import Cocoa
+import FlutterMacOS
+import Security
+import Speech
+import AVFoundation
+
+enum PupuDesktopGeometry {
+  static func bodyRect(origin: NSPoint, windowHeight: CGFloat, pet: NSRect) -> NSRect {
+    NSRect(x: origin.x + pet.minX, y: origin.y + windowHeight - pet.maxY,
+           width: pet.width, height: pet.height)
+  }
+
+  static func dragOrigin(_ proposed: NSPoint, windowHeight: CGFloat, pet: NSRect, screen: NSRect) -> NSPoint {
+    let body = bodyRect(origin: proposed, windowHeight: windowHeight, pet: pet)
+    // Horizontal edges permit a peek; vertical placement keeps the whole head accessible.
+    return NSPoint(x: proposed.x + min(max(body.midX, screen.minX), screen.maxX) - body.midX,
+                   y: proposed.y + min(max(body.minY, screen.minY), screen.maxY - body.height) - body.minY)
+  }
+
+  static func snapOrigin(_ origin: NSPoint, windowHeight: CGFloat, pet: NSRect, screen: NSRect) -> NSPoint? {
+    let body = bodyRect(origin: origin, windowHeight: windowHeight, pet: pet)
+    let left = max(0, body.minX - screen.minX)
+    let right = max(0, screen.maxX - body.maxX)
+    guard min(left, right) <= 16 else { return nil }
+    let edge = left <= right ? screen.minX : screen.maxX
+    return NSPoint(x: origin.x + edge - body.midX, y: origin.y)
+  }
+
+  static func chatOrigin(_ origin: NSPoint, size: NSSize, screen: NSRect) -> NSPoint {
+    NSPoint(x: min(max(origin.x, screen.minX), max(screen.minX, screen.maxX - size.width)),
+            y: min(max(origin.y, screen.minY), max(screen.minY, screen.maxY - size.height)))
+  }
+}
+
+final class PupuFileAccess {
+  private var urls: [URL] = []
+  private var unavailableBookmarks: [Data] = []
+  private let bookmarkKey = "pupu.authorizedFolders"
+  init() {
+    for data in UserDefaults.standard.array(forKey: bookmarkKey) as? [Data] ?? [] {
+      var stale = false
+      if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
+                            relativeTo: nil, bookmarkDataIsStale: &stale), url.startAccessingSecurityScopedResource() {
+        urls.append(url)
+      } else {
+        unavailableBookmarks.append(data)
+      }
+    }
+    persist()
+  }
+  var paths: [String] { urls.map { $0.resolvingSymlinksInPath().standardizedFileURL.path } }
+  func remove(_ path: String) {
+    let canonical = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    urls.removeAll { url in
+      guard url.resolvingSymlinksInPath().standardizedFileURL.path == canonical else { return false }
+      url.stopAccessingSecurityScopedResource()
+      return true
+    }
+    persist()
+  }
+  func clear() {
+    for url in urls { url.stopAccessingSecurityScopedResource() }
+    urls.removeAll(); unavailableBookmarks.removeAll(); persist()
+  }
+  private func persist() {
+    let bookmarks = urls.compactMap { try? $0.bookmarkData(options: .withSecurityScope,
+                                      includingResourceValuesForKeys: nil, relativeTo: nil) }
+    UserDefaults.standard.set(bookmarks + unavailableBookmarks, forKey: bookmarkKey)
+  }
+  func add(_ selected: [URL]) throws {
+    var known = Set(paths)
+    var added: [URL] = []
+    do {
+      for url in selected {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard known.insert(path).inserted else { continue }
+        guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
+        added.append(url)
+        _ = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+      }
+    } catch {
+      for url in added { url.stopAccessingSecurityScopedResource() }
+      throw error
+    }
+    urls.append(contentsOf: added)
+    persist()
+  }
+  static func check(_ path: String, roots: [String], protected: String, writing: Bool = false) throws -> URL {
+    // Foundation does not reliably resolve an intermediate symlink if the leaf
+    // does not exist yet. Resolve the nearest existing ancestor before appending
+    // the new path components (writes/mkdir also pass through this guard).
+    var ancestor = URL(fileURLWithPath: path).standardizedFileURL
+    var suffix: [String] = []
+    while !FileManager.default.fileExists(atPath: ancestor.path) {
+      let parent = ancestor.deletingLastPathComponent()
+      if parent.path == ancestor.path { break }
+      // A dangling symlink has no safe existing ancestor at this path.
+      if (try? FileManager.default.destinationOfSymbolicLink(atPath: ancestor.path)) != nil {
+        throw CocoaError(.fileReadNoPermission)
+      }
+      suffix.append(ancestor.lastPathComponent)
+      ancestor = parent
+    }
+    var url = ancestor.resolvingSymlinksInPath().standardizedFileURL
+    for component in suffix.reversed() { url.appendPathComponent(component) }
+    let canonical = url.path
+    func inside(_ root: String) -> Bool { canonical == root || canonical.hasPrefix(root.hasSuffix("/") ? root : root + "/") }
+    guard !inside(protected), roots.contains(where: inside) else { throw CocoaError(.fileReadNoPermission) }
+    if writing, let attrs = try? FileManager.default.attributesOfItem(atPath: canonical),
+       attrs[.type] as? FileAttributeType == .typeRegular, (attrs[.referenceCount] as? NSNumber)?.intValue ?? 1 > 1 {
+      throw CocoaError(.fileWriteNoPermission)
+    }
+    return url
+  }
+  static func operation(_ args: [String: Any], roots: [String], protected: String) throws -> Any {
+    guard let op = args["op"] as? String, let path = args["path"] as? String else { throw CocoaError(.fileReadInvalidFileName) }
+    let writing = ["write", "mkdir", "move"].contains(op) || args["writing"] as? Bool == true
+    let url = try check(path, roots: roots, protected: protected, writing: writing)
+    let fm = FileManager.default
+    switch op {
+    case "check": return url.path
+    case "stat":
+      let attrs = try fm.attributesOfItem(atPath: url.path)
+      return ["directory": attrs[.type] as? FileAttributeType == .typeDirectory,
+              "file": attrs[.type] as? FileAttributeType == .typeRegular,
+              "size": (attrs[.size] as? NSNumber)?.intValue ?? 0]
+    case "read":
+      let attrs = try fm.attributesOfItem(atPath: url.path)
+      guard (attrs[.size] as? NSNumber)?.intValue ?? 0 <= 10 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+      return try Data(contentsOf: url).base64EncodedString()
+    case "list":
+      return try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]).map { child -> [String: Any] in
+        let info = try child.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
+        return ["name": child.lastPathComponent, "directory": info.isDirectory ?? false,
+                "file": info.isRegularFile ?? false, "symlink": info.isSymbolicLink ?? false]
+      }
+    case "write":
+      guard let content = args["content"] as? String, content.utf8.count <= 10 * 1024 * 1024 else { throw CocoaError(.fileWriteInvalidFileName) }
+      try content.write(to: url, atomically: true, encoding: .utf8); return true
+    case "mkdir": try fm.createDirectory(at: url, withIntermediateDirectories: true); return true
+    case "move":
+      guard let target = args["to"] as? String else { throw CocoaError(.fileWriteInvalidFileName) }
+      let destination = try check(target, roots: roots, protected: protected, writing: true)
+      guard !fm.fileExists(atPath: destination.path) else { throw CocoaError(.fileWriteFileExists) }
+      try fm.moveItem(at: url, to: destination); return true
+    default: throw CocoaError(.featureUnsupported)
+    }
+  }
+  deinit { for url in urls { url.stopAccessingSecurityScopedResource() } }
+}
+
+enum PupuIslandGeometry {
+  static func frame(screen: NSRect, topInset: CGFloat, notchWidth: CGFloat, open: Bool, barHeight: CGFloat = 24) -> NSRect {
+    let compactWidth = notchWidth > 0 ? notchWidth + 96 : 148
+    let width = min(screen.width - 16, open ? max(420, compactWidth) : compactWidth)
+    let rowHeight = topInset > 0 ? topInset : max(22, barHeight)
+    let height = min(screen.height - 16, rowHeight + (open ? 420 : 0))
+    return NSRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)
+  }
+}
+
+// Only observe aggregate modifier state and key-down counts, never typed text.
+struct PupuHoldShortcut {
+  var began: TimeInterval?
+  var fired = false
+  var cancelled = false
+  var keyCount: UInt32 = 0
+  mutating func update(held: Bool, count: UInt32, time: TimeInterval) -> Int {
+    if !held {
+      let ended = fired
+      began = nil; fired = false; cancelled = false; keyCount = count
+      return ended ? -1 : 0
+    }
+    if began == nil { began = time; keyCount = count }
+    if count != keyCount { cancelled = true }
+    guard !fired && !cancelled, let start = began, time - start >= 0.45 else { return 0 }
+    fired = true
+    return 1
+  }
+}
+
+class MainFlutterWindow: NSWindow {
+  private var channel: FlutterMethodChannel?
+  private var dataChannel: FlutterMethodChannel?
+  private let fileAccess = PupuFileAccess()
+  private var commandProcesses: [String: Process] = [:]
+  private var commandAlerts: [String: NSAlert] = [:]
+  private let fileQueue = DispatchQueue(label: "pupu.files")
+  private let credentialQueue = DispatchQueue(label: "pupu.credentials")
+  private var statusItem: NSStatusItem?
+  private var pointerTimer: Timer?
+  private var transitionTimer: Timer?
+  private var openingChat = false
+  private var pointerMonitor: Any?
+  private var dragMoved = false
+  private var chatOpen = false
+  private var voiceShortcut = "control"
+  private var longPressVoice = true
+  private var shortcutHold = PupuHoldShortcut()
+  private var petHold = PupuHoldShortcut()
+  private let speechInput = PupuSpeechInput()
+  private var expandedMode = false
+  private var displayMode = "desktop"
+  private var desktopFrame: NSRect?
+  private var screenObserver: NSObjectProtocol?
+  private var compactFrame: NSRect?
+  private var expandedFrame: NSRect?
+  private var regions: [[String: Any]] = []
+  private var dragOrigin: NSPoint?
+  private var dragWindowOrigin: NSPoint?
+  private var petBounds = NSRect(x: 140.8, y: 425.6, width: 98.4, height: 82.8)
+  private var dockedOrigin: NSPoint?
+  private var dockScreen: NSScreen?
+  private var chatReturnOrigin: NSPoint?
+
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { true }
+
+  override func sendEvent(_ event: NSEvent) {
+    // Activate before Flutter handles the first click in an already open card.
+    // Waiting for TextField.onTap lets AppKit activation disturb that focus.
+    if event.type == .leftMouseDown && (chatOpen || expandedMode) && (!isKeyWindow || !NSApp.isActive) {
+      NSApp.activate(ignoringOtherApps: true)
+      makeKeyAndOrderFront(nil)
+    }
+    super.sendEvent(event)
+  }
+
+  override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+    if expandedMode { return super.constrainFrameRect(frameRect, to: screen) }
+    // A docked pet intentionally extends outside the display by half its body.
+    return frameRect
+  }
+
+  override func awakeFromNib() {
+    super.awakeFromNib()
+    title = "pupu"
+    styleMask = [.borderless]
+    isOpaque = false
+    backgroundColor = .clear
+    hasShadow = false
+    level = .floating
+    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    hidesOnDeactivate = false
+    isReleasedWhenClosed = false
+    isMovableByWindowBackground = false
+    animationBehavior = .none
+    let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    setFrame(NSRect(x: visible.maxX - 390, y: visible.minY + 20, width: 380, height: 524), display: true)
+
+    let controller = FlutterViewController()
+    controller.backgroundColor = .clear
+    contentViewController = controller
+    setContentSize(NSSize(width: 380, height: 524))
+    setFrame(NSRect(x: visible.maxX - 390, y: visible.minY + 20, width: 380, height: 524), display: true)
+    RegisterGeneratedPlugins(registry: controller)
+    dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
+    dataChannel?.setMethodCallHandler { call, result in
+      let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.personalagent.pupu.model", kSecAttrAccount as String: "current"]
+      switch call.method {
+      case "paths":
+        do {
+          let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                    appropriateFor: nil, create: true).appendingPathComponent("Pupu", isDirectory: true)
+          try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+          guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
+          result(["data": support.path, "harness": resources.appendingPathComponent("pupu-harness/server.mjs").path,
+                  "node": resources.appendingPathComponent("pupu-runtime/node").path,
+                  "roots": self.fileAccess.paths, "timeZone": TimeZone.current.identifier])
+        } catch { result(FlutterError(code: "storage", message: "无法打开 Pupu 的本地数据。", details: nil)) }
+      case "chooseFolder":
+        self.ignoresMouseEvents = false
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.title = "让 Pupu 访问文件夹"
+        panel.message = "可按住 Command 多选；新授权会保留已有文件夹。"
+        panel.prompt = "授权文件夹"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.begin { response in
+          guard response == .OK, !panel.urls.isEmpty else { result(nil); return }
+          do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
+          catch { result(FlutterError(code: "folder", message: "所选文件夹没能全部完成授权，已有授权保持不变。", details: nil)) }
+        }
+      case "listFolders":
+        result(self.fileAccess.paths)
+      case "removeFolder":
+        guard let path = call.arguments as? String else {
+          result(FlutterError(code: "folder", message: "请选择要移除的授权文件夹。", details: nil)); return
+        }
+        self.fileAccess.remove(path); result(self.fileAccess.paths)
+      case "clearFolders":
+        self.fileAccess.clear(); result([])
+      case "cancelCommand":
+        if let args = call.arguments as? [String: Any], let id = args["commandId"] as? String {
+          if let alert = self.commandAlerts[id] { self.endSheet(alert.window, returnCode: .cancel) }
+          self.commandProcesses[id]?.terminate()
+        }
+        result(true)
+      case "runCommand":
+        guard let args = call.arguments as? [String: Any], let id = args["commandId"] as? String,
+              let command = args["command"] as? String, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              command.utf8.count <= 32000, let cwd = args["cwd"] as? String,
+              let reason = args["reason"] as? String, reason.count <= 300 else {
+          result(FlutterError(code: "command", message: "命令请求不正确。", details: nil)); return
+        }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pupu").path
+        do {
+          let directory = try PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: support, writing: true)
+          guard (try directory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw CocoaError(.fileReadInvalidFileName) }
+          let alert = NSAlert()
+          alert.messageText = "允许 Pupu 运行这条命令？"
+          alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n命令可能修改文件或联网，包括推送代码。它继承 Pupu 的系统权限和全部文件夹授权；工作目录不是隔离边界。"
+          let commandView = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 130))
+          commandView.string = command; commandView.isEditable = false
+          commandView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+          let scroll = NSScrollView(frame: commandView.frame)
+          scroll.hasVerticalScroller = true; scroll.documentView = commandView
+          alert.accessoryView = scroll
+          alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "运行")
+          self.commandAlerts[id] = alert
+          self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true)
+          alert.beginSheetModal(for: self) { response in
+            self.commandAlerts.removeValue(forKey: id)
+            guard response == .alertSecondButtonReturn else { result(["cancelled": true, "output": "用户取消了命令，未执行。"]); return }
+            // Revalidate current grants after approval, not only before the prompt.
+            do {
+              _ = try PupuFileAccess.check(directory.path, roots: self.fileAccess.paths, protected: support, writing: true)
+              guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
+              let process = Process(), output = Pipe(), input = Pipe()
+              process.executableURL = resources.appendingPathComponent("pupu-runtime/node")
+              process.arguments = ["--no-warnings", resources.appendingPathComponent("pupu-harness/command-worker.mjs").path, "--host-worker"]
+              process.currentDirectoryURL = directory
+              process.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
+              process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
+              let payload = try JSONSerialization.data(withJSONObject: args)
+              self.commandProcesses[id] = process
+              try process.run()
+              input.fileHandleForWriting.write(payload + Data([10]))
+              self.fileQueue.async {
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                try? input.fileHandleForWriting.close()
+                let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                DispatchQueue.main.async {
+                  self.commandProcesses.removeValue(forKey: id)
+                  if let value = value { result(value) }
+                  else { result(FlutterError(code: "command", message: "命令未能启动或被系统权限阻止；未绕过 macOS 沙箱。", details: nil)) }
+                }
+              }
+            } catch {
+              self.commandProcesses.removeValue(forKey: id)
+              result(FlutterError(code: "command", message: "命令启动失败，请检查工作目录授权与系统权限。", details: nil))
+            }
+          }
+        } catch { result(FlutterError(code: "command", message: "命令工作目录未授权或不可用。", details: nil)) }
+      case "fileOp":
+        guard let args = call.arguments as? [String: Any] else { result(FlutterError(code: "file", message: "文件请求不正确。", details: nil)); return }
+        let roots = self.fileAccess.paths
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pupu").resolvingSymlinksInPath().path
+        self.fileQueue.async {
+          do {
+            let value = try PupuFileAccess.operation(args, roots: roots, protected: support)
+            DispatchQueue.main.async { result(value) }
+          } catch {
+            let error = error as NSError
+            let code = error.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(error.code) ? "ENOENT" : "file"
+            DispatchQueue.main.async { result(FlutterError(code: code, message: "文件操作失败：请检查文件夹授权、路径和文件状态。", details: nil)) }
+          }
+        }
+      case "getKey":
+        self.credentialQueue.async {
+          var request = query
+          request[kSecReturnData as String] = true
+          request[kSecMatchLimit as String] = kSecMatchLimitOne
+          var item: CFTypeRef?
+          let status = SecItemCopyMatching(request as CFDictionary, &item)
+          let key = (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
+          DispatchQueue.main.async {
+            if status == errSecItemNotFound { result(nil) }
+            else if status == errSecSuccess { result(key) }
+            else { result(FlutterError(code: "keychain", message: "暂时无法读取密钥，请完成系统钥匙串授权。", details: nil)) }
+          }
+        }
+      case "saveKey":
+        guard let key = call.arguments as? String, let bytes = key.data(using: .utf8) else {
+          result(FlutterError(code: "keychain", message: "密钥格式不正确。", details: nil)); return
+        }
+        var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
+        if status == errSecItemNotFound {
+          var item = query
+          item[kSecValueData as String] = bytes
+          item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+          status = SecItemAdd(item as CFDictionary, nil)
+        }
+        result(status == errSecSuccess ? nil : FlutterError(code: "keychain", message: "密钥未能保存。", details: nil))
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    channel = FlutterMethodChannel(name: "pupu/desktop", binaryMessenger: controller.engine.binaryMessenger)
+    channel?.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { result(nil); return }
+      switch call.method {
+      case "getDisplaySettings":
+        result(self.displaySettings())
+      case "setDisplayMode":
+        guard let mode = call.arguments as? String, ["desktop", "island"].contains(mode) else {
+          result(FlutterError(code: "DISPLAY_MODE", message: "显示模式不正确", details: nil)); return
+        }
+        self.speechInput.cancel()
+        if mode != self.displayMode {
+          if mode == "island" { self.desktopFrame = self.frame }
+          self.displayMode = mode
+          UserDefaults.standard.set(mode, forKey: "displayMode")
+          self.dockedOrigin = nil; self.dockScreen = nil; self.chatReturnOrigin = nil
+          self.clearDockClip()
+          if mode == "island" { self.placeIsland() }
+          else if !self.expandedMode {
+            self.level = .floating
+            self.setContentSize(NSSize(width: 380, height: 524))
+            if let original = self.desktopFrame { self.setFrame(original, display: true) }
+            else { self.returnHome() }
+          }
+        }
+        result(self.displaySettings())
+      case "setExpanded":
+        self.setExpandedMode(call.arguments as? Bool == true)
+        result(nil)
+      case "setRegions":
+        if self.expandedMode { self.ignoresMouseEvents = false; result(nil); return }
+        let args = call.arguments as? [String: Any]
+        let open = args?["chat"] as? Bool ?? false
+        if let pet = args?["petBounds"] as? [String: Double],
+           let x = pet["x"], let y = pet["y"], let w = pet["w"], let h = pet["h"] {
+          self.petBounds = NSRect(x: x, y: y, width: w, height: h)
+        }
+        if self.displayMode == "island" {
+          self.chatOpen = open
+          self.regions = args?["regions"] as? [[String: Any]] ?? []
+          self.placeIsland()
+          self.ignoresMouseEvents = false
+          result(nil); return
+        }
+        if open && !self.chatOpen {
+          self.chatReturnOrigin = self.dockedOrigin
+          self.clearDockClip()
+          self.bringChatOnscreen()
+        } else if !open && self.chatOpen, let origin = self.chatReturnOrigin {
+          self.setFrameOrigin(origin)
+          self.applyDockClip()
+          self.chatReturnOrigin = nil
+        }
+        self.chatOpen = open
+        self.regions = args?["regions"] as? [[String: Any]] ?? []
+        self.updatePointer()
+        result(nil)
+      case "prepareChat":
+        if self.expandedMode || self.displayMode == "island" { result(nil); return }
+        self.chatReturnOrigin = self.dockedOrigin
+        self.openingChat = true
+        self.ignoresMouseEvents = false
+        self.channel?.invokeMethod("releaseDockClip", arguments: nil)
+        let start = self.frame.origin
+        let body = PupuDesktopGeometry.bodyRect(origin: start, windowHeight: self.frame.height, pet: self.petBounds)
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: body.midX, y: body.midY)) }) ?? self.screen ?? NSScreen.main
+        let target = targetScreen.map { PupuDesktopGeometry.chatOrigin(start, size: self.frame.size, screen: $0.visibleFrame) } ?? start
+        if hypot(target.x - start.x, target.y - start.y) < 1 {
+          self.clearDockClip()
+          self.openingChat = false
+          result(nil)
+        } else {
+          let began = ProcessInfo.processInfo.systemUptime
+          let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard let self = self else { timer.invalidate(); result(nil); return }
+            let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.24)
+            let eased = 1 - pow(1 - t, 3)
+            self.setFrameOrigin(NSPoint(x: start.x + (target.x - start.x) * eased,
+                                       y: start.y + (target.y - start.y) * eased))
+            if t >= 1 {
+              timer.invalidate()
+              self.transitionTimer = nil
+              self.setFrameOrigin(target)
+              self.clearDockClip()
+              self.openingChat = false
+              result(nil)
+            }
+          }
+          self.transitionTimer = timer
+          RunLoop.main.add(timer, forMode: .common)
+        }
+      case "showNotice":
+        self.orderFrontRegardless()
+        self.channel?.invokeMethod("setPaused", arguments: false)
+        result(nil)
+      case "openExternalLink":
+        guard let value = call.arguments as? String, let url = URL(string: value),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+              url.host != nil, url.user == nil, url.password == nil else {
+          result(FlutterError(code: "INVALID_LINK", message: "无法打开这个链接", details: nil)); return
+        }
+        NSWorkspace.shared.open(url)
+        result(nil)
+      case "getVoiceSettings":
+        result(["shortcut": self.voiceShortcut, "longPress": self.longPressVoice])
+      case "setVoiceSettings":
+        guard let args = call.arguments as? [String: Any], let shortcut = args["shortcut"] as? String,
+              ["control", "option", "controlOption", "controlShift", "commandOption", "off"].contains(shortcut),
+              let longPress = args["longPress"] as? Bool else {
+          result(FlutterError(code: "VOICE_SETTINGS", message: "快捷键设置不正确", details: nil)); return
+        }
+        self.speechInput.cancel()
+        self.voiceShortcut = shortcut; self.longPressVoice = longPress
+        self.shortcutHold = PupuHoldShortcut(cancelled: true)
+        UserDefaults.standard.set(shortcut, forKey: "voiceShortcut")
+        UserDefaults.standard.set(longPress, forKey: "longPressVoice")
+        result(nil)
+      case "startSpeechInput":
+        guard let id = call.arguments as? Int else { result(false); return }
+        self.speechInput.start(id: id, completion: result)
+      case "stopSpeechInput":
+        self.speechInput.stop(); result(nil)
+      case "cancelSpeechInput":
+        self.speechInput.cancel(); result(nil)
+      case "openSpeechSettings":
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition")!)
+        result(nil)
+      case "focusChat":
+        if !self.expandedMode { self.bringChatOnscreen() }
+        self.ignoresMouseEvents = false
+        NSApp.activate(ignoringOtherApps: true)
+        self.makeKeyAndOrderFront(nil)
+        // Complete after AppKit's activation turn, then Flutter attaches its
+        // text input client. Do not replace Flutter's own first responder.
+        DispatchQueue.main.async { result(nil) }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    speechInput.event = { [weak self] value in self?.channel?.invokeMethod("speechEvent", arguments: value) }
+    voiceShortcut = UserDefaults.standard.string(forKey: "voiceShortcut") ?? "control"
+    longPressVoice = UserDefaults.standard.object(forKey: "longPressVoice") as? Bool ?? true
+    displayMode = UserDefaults.standard.string(forKey: "displayMode") == "island" ? "island" : "desktop"
+    if displayMode == "island" { placeIsland() }
+    screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+      guard let self = self, self.displayMode == "island" else { return }
+      self.placeIsland()
+      self.channel?.invokeMethod("islandGeometry", arguments: self.displaySettings())
+    }
+    installMenu()
+    pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+      if let self = self, event.window === self { self.handlePointerEvent(event) }
+      return event
+    }
+    pointerTimer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.updatePointer(); self?.updateVoiceShortcut(); self?.updatePetHold() }
+    RunLoop.main.add(pointerTimer!, forMode: .common)
+    orderFrontRegardless()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self = self else { return }
+      print("[pupu] visible=\(self.isVisible) panel=\(self.frame.size) content=\(self.contentView?.frame.size ?? .zero) hitRegions=\(self.regions.count)")
+      fflush(stdout)
+    }
+  }
+
+  private func islandScreen() -> NSScreen? {
+    NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
+  }
+
+  private func displaySettings() -> [String: Any] {
+    let target = islandScreen()
+    let inset = target?.safeAreaInsets.top ?? 0
+    let notch = target.flatMap { screen -> CGFloat? in
+      guard let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea else { return nil }
+      return max(0, right.minX - left.maxX)
+    } ?? 0
+    return ["mode": displayMode, "topInset": inset, "notchWidth": notch,
+      "barHeight": inset > 0 ? inset : max(22, NSStatusBar.system.thickness)]
+  }
+
+  private func placeIsland() {
+    guard displayMode == "island", !expandedMode, let target = islandScreen() else { return }
+    transitionTimer?.invalidate(); transitionTimer = nil; openingChat = false
+    let info = displaySettings()
+    let frame = PupuIslandGeometry.frame(screen: target.frame, topInset: info["topInset"] as? CGFloat ?? 0,
+      notchWidth: info["notchWidth"] as? CGFloat ?? 0, open: chatOpen, barHeight: info["barHeight"] as? CGFloat ?? 24)
+    level = .statusBar
+    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    setFrame(frame, display: true)
+    ignoresMouseEvents = false
+  }
+
+  private func setExpandedMode(_ expanded: Bool) {
+    guard expanded != expandedMode else { return }
+    transitionTimer?.invalidate()
+    transitionTimer = nil
+    openingChat = false
+    if expanded {
+      compactFrame = frame
+      expandedMode = true
+      clearDockClip()
+      styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+      titleVisibility = .hidden
+      titlebarAppearsTransparent = true
+      toolbar = nil
+      contentMinSize = NSSize(width: 740, height: 560)
+      isOpaque = true
+      backgroundColor = .windowBackgroundColor
+      hasShadow = true
+      level = .normal
+      collectionBehavior = [.managed, .fullScreenNone]
+      let visible = screen?.visibleFrame ?? NSScreen.main!.visibleFrame
+      let size = NSSize(width: min(1060, visible.width - 40), height: min(760, visible.height - 40))
+      let target = expandedFrame ?? NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height)
+      setFrame(target, display: true)
+      ignoresMouseEvents = false
+      makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+    } else {
+      expandedFrame = frame
+      expandedMode = false
+      contentMinSize = .zero
+      styleMask = [.borderless]
+      titlebarAppearsTransparent = false
+      isOpaque = false
+      backgroundColor = .clear
+      hasShadow = false
+      level = .floating
+      collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      setContentSize(NSSize(width: 380, height: 524))
+      if let compact = compactFrame { setFrame(compact, display: true) }
+      if displayMode == "island" { placeIsland() }
+      else if chatOpen { clearDockClip() } else { applyDockClip() }
+      updatePointer()
+    }
+  }
+
+  override func close() {
+    // Accessibility and some native close actions call close() directly instead
+    // of performClose(_:). Both paths must keep the desktop companion alive.
+    if expandedMode {
+      setExpandedMode(false)
+      channel?.invokeMethod("setExpanded", arguments: false)
+    } else { super.close() }
+  }
+
+  override func performClose(_ sender: Any?) {
+    if expandedMode {
+      setExpandedMode(false)
+      channel?.invokeMethod("setExpanded", arguments: false)
+    } else { super.performClose(sender) }
+  }
+
+  private func beginPointerDrag(at point: NSPoint) {
+    ignoresMouseEvents = false
+    dragOrigin = point
+    dragWindowOrigin = frame.origin
+    dragMoved = false
+    petHold = PupuHoldShortcut()
+    _ = petHold.update(held: true, count: 0, time: ProcessInfo.processInfo.systemUptime)
+  }
+
+  private func updatePetHold() {
+    guard dragOrigin != nil else { return }
+    let change = petHold.update(held: longPressVoice && !expandedMode, count: dragMoved ? 1 : 0, time: ProcessInfo.processInfo.systemUptime)
+    if change == 1 { channel?.invokeMethod("beginPetVoice", arguments: nil) }
+    if change == -1 { channel?.invokeMethod("endPetVoice", arguments: nil) }
+  }
+
+  private func handlePointerEvent(_ event: NSEvent) {
+    // A hold can open/reposition the chat before mouse-up; release must still finish it.
+    if event.type == .leftMouseUp {
+      if petHold.update(held: false, count: 0, time: ProcessInfo.processInfo.systemUptime) == -1 {
+        channel?.invokeMethod("endPetVoice", arguments: nil)
+      }
+      finishDrag()
+      return
+    }
+    guard !openingChat else { return }
+    if expandedMode {
+      // The sidebar's quiet logo area replaces the removed title bar as a drag handle.
+      let point = NSPoint(x: event.locationInWindow.x, y: frame.height - event.locationInWindow.y)
+      if event.type == .leftMouseDown && point.x > 85 && point.x < 190 && point.y < 85 {
+        performDrag(with: event)
+      }
+      return
+    }
+    if displayMode == "island" {
+      let point = NSPoint(x: event.locationInWindow.x, y: frame.height - event.locationInWindow.y)
+      let height = displaySettings()["barHeight"] as? CGFloat ?? 24
+      if event.type == .leftMouseDown && point.y >= 0 && point.y < height {
+        beginPointerDrag(at: convertPoint(toScreen: event.locationInWindow))
+      } else if event.type == .leftMouseDragged { moveWithPointer(to: convertPoint(toScreen: event.locationInWindow)) }
+      return
+    }
+    if event.type == .leftMouseDown {
+      let point = NSPoint(x: event.locationInWindow.x, y: frame.height - event.locationInWindow.y)
+      if petBounds.contains(point) { beginPointerDrag(at: convertPoint(toScreen: event.locationInWindow)) }
+    } else if event.type == .leftMouseDragged {
+      moveWithPointer(to: convertPoint(toScreen: event.locationInWindow))
+    }
+  }
+
+  private func moveWithPointer(to mouse: NSPoint) {
+    guard !petHold.fired, let start = dragOrigin, let origin = dragWindowOrigin else { return }
+    guard hypot(mouse.x - start.x, mouse.y - start.y) > (displayMode == "island" ? 8 : 3) || dragMoved else { return }
+    if displayMode == "island" { dragMoved = true; return }
+    if !dragMoved {
+      dockedOrigin = nil
+      dockScreen = nil
+      chatReturnOrigin = nil
+      clearDockClip()
+      if chatOpen {
+        chatOpen = false
+        channel?.invokeMethod("closeChat", arguments: nil)
+      }
+    }
+    dragMoved = true
+    let proposed = NSPoint(x: origin.x + mouse.x - start.x, y: origin.y + mouse.y - start.y)
+    let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? screen
+    if let bounds = targetScreen?.visibleFrame {
+      setFrameOrigin(PupuDesktopGeometry.dragOrigin(proposed, windowHeight: frame.height, pet: petBounds, screen: bounds))
+    } else { setFrameOrigin(proposed) }
+  }
+
+  private func finishDrag() {
+    guard dragOrigin != nil else { return }
+    dragOrigin = nil
+    dragWindowOrigin = nil
+    guard dragMoved else { return }
+    dragMoved = false
+    if displayMode == "island" { return }
+    print("[pupu] drag ended at \(frame.origin)")
+    fflush(stdout)
+    guard !chatOpen else { bringChatOnscreen(); return }
+    let body = PupuDesktopGeometry.bodyRect(origin: frame.origin, windowHeight: frame.height, pet: petBounds)
+    let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: body.midX, y: body.midY)) }) ?? screen
+    guard let bounds = targetScreen?.visibleFrame,
+          let target = PupuDesktopGeometry.snapOrigin(frame.origin, windowHeight: frame.height, pet: petBounds, screen: bounds) else { return }
+    dockedOrigin = target
+    dockScreen = targetScreen
+    print("[pupu] dock target \(target)")
+    fflush(stdout)
+    // AppKit's implicit origin animation can leave a borderless offscreen window at its old origin.
+    // Commit placement first, then switch to the dedicated peek pose at that exact boundary.
+    setFrameOrigin(target)
+    applyDockClip()
+    print("[pupu] dock placed \(frame.origin)")
+    fflush(stdout)
+  }
+
+  private func clearDockClip() {
+    channel?.invokeMethod("setDockClip", arguments: nil)
+  }
+
+  private func applyDockClip() {
+    guard let bounds = dockScreen?.visibleFrame, dockedOrigin != nil else { return }
+    let origin = frame.origin
+    // Clip at the usable desktop boundary, including menu bar, Dock and adjoining displays.
+    channel?.invokeMethod("setDockClip", arguments: [
+      "x": bounds.minX - origin.x,
+      "y": origin.y + frame.height - bounds.maxY,
+      "w": bounds.width, "h": bounds.height,
+      "side": abs(origin.x + petBounds.midX - bounds.minX) < abs(origin.x + petBounds.midX - bounds.maxX) ? "left" : "right"
+    ])
+  }
+
+  private func bringChatOnscreen() {
+    if displayMode == "island" { placeIsland(); return }
+    let body = PupuDesktopGeometry.bodyRect(origin: frame.origin, windowHeight: frame.height, pet: petBounds)
+    let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: body.midX, y: body.midY)) }) ?? screen ?? NSScreen.main
+    if let bounds = targetScreen?.visibleFrame {
+      setFrameOrigin(PupuDesktopGeometry.chatOrigin(frame.origin, size: frame.size, screen: bounds))
+    }
+  }
+
+  private func updatePointer() {
+    guard isVisible else { return }
+    if expandedMode || displayMode == "island" { ignoresMouseEvents = false; return }
+    let mouse = NSEvent.mouseLocation
+    if openingChat { ignoresMouseEvents = false; return }
+    if dragOrigin != nil {
+      // Native mouse-up owns drag completion. Polling button state can finish a drag too early.
+      ignoresMouseEvents = false
+      return
+    }
+    if chatOpen {
+      // An open input card is a normal interactive window. Keep it mouse-active
+      // so fast pointer moves followed by clicks cannot race click-through.
+      ignoresMouseEvents = false
+      return
+    }
+    if dockedOrigin != nil, let bounds = dockScreen?.visibleFrame, !bounds.contains(mouse) {
+      ignoresMouseEvents = true
+      return
+    }
+    let point = NSPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+    let hit = regions.contains { region in
+      guard let x = region["x"] as? Double, let y = region["y"] as? Double,
+            let width = region["w"] as? Double, let height = region["h"] as? Double else { return false }
+      let rect = NSRect(x: x, y: y, width: width, height: height)
+      if region["ellipse"] as? Bool == true {
+        let dx = (point.x - rect.midX) / (width / 2)
+        let dy = (point.y - rect.midY) / (height / 2)
+        return dx * dx + dy * dy <= 1
+      }
+      return rect.contains(point)
+    }
+    if ignoresMouseEvents == hit { ignoresMouseEvents = !hit }
+  }
+
+  private func updateVoiceShortcut() {
+    let masks: [String: NSEvent.ModifierFlags] = ["control": .control, "option": .option,
+      "controlOption": [.control, .option], "controlShift": [.control, .shift], "commandOption": [.command, .option]]
+    let flags = NSEvent.modifierFlags.intersection([.control, .option, .command, .shift])
+    let held = masks[voiceShortcut].map { flags == $0 } ?? false
+    let count = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+    let change = shortcutHold.update(held: held, count: count, time: ProcessInfo.processInfo.systemUptime)
+    if change == 1 { channel?.invokeMethod("beginVoice", arguments: nil) }
+    if change == -1 { channel?.invokeMethod("endVoice", arguments: nil) }
+  }
+
+  private func installMenu() {
+    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    statusItem?.button?.title = "pupu"
+    statusItem?.button?.toolTip = "你的桌面小伙伴"
+    let menu = NSMenu()
+    for (title, action) in [("找 pupu 聊聊", #selector(openChat)), ("设置", #selector(openSettings)), ("显示 / 隐藏 pupu", #selector(toggleVisible)), ("把 pupu 带回角落", #selector(returnHome))] {
+      let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+      item.target = self
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+    let quit = NSMenuItem(title: "退出 pupu", action: #selector(quitApp), keyEquivalent: "q")
+    quit.target = self
+    menu.addItem(quit)
+    statusItem?.menu = menu
+  }
+
+  @objc private func openChat() {
+    orderFrontRegardless()
+    channel?.invokeMethod("setPaused", arguments: false)
+    channel?.invokeMethod("openChat", arguments: nil)
+  }
+
+  @objc private func openSettings() {
+    orderFrontRegardless()
+    channel?.invokeMethod("openSettings", arguments: nil)
+  }
+
+  @objc private func toggleVisible() {
+    if isVisible { speechInput.cancel(); orderOut(nil) } else { orderFrontRegardless() }
+    channel?.invokeMethod("setPaused", arguments: !isVisible)
+  }
+
+  @objc private func returnHome() {
+    if expandedMode {
+      setExpandedMode(false)
+      channel?.invokeMethod("setExpanded", arguments: false)
+    }
+    if displayMode == "island" { placeIsland(); orderFrontRegardless(); return }
+    dockedOrigin = nil
+    dockScreen = nil
+    chatReturnOrigin = nil
+    clearDockClip()
+    if let visible = NSScreen.main?.visibleFrame {
+      setFrameOrigin(NSPoint(x: visible.maxX - 390, y: visible.minY + 20))
+    }
+    orderFrontRegardless()
+    channel?.invokeMethod("setPaused", arguments: false)
+  }
+
+  @objc private func quitApp() { NSApp.terminate(nil) }
+
+  deinit {
+    speechInput.cancel()
+    pointerTimer?.invalidate()
+    transitionTimer?.invalidate()
+    if let monitor = pointerMonitor { NSEvent.removeMonitor(monitor) }
+    if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
+  }
+}
+
+// Apple Speech recognition with app-owned capture and no system Dictation UI.
+// Audio stays in memory. This implementation requires on-device recognition.
+final class PupuSpeechInput {
+  var event: (([String: Any]) -> Void)?
+  private var recognizer: SFSpeechRecognizer?
+  private var engine: AVAudioEngine?
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+  private var token: UUID?
+  private var sessionID = 0
+  private var timeout: Timer?
+  private var tapped = false
+  private var recording = false
+
+  func start(id: Int, completion: @escaping FlutterResult) {
+    cancel()
+    let current = UUID()
+    token = current
+    sessionID = id
+    // Resolve permissions on main; a released hold must never start recording later.
+    SFSpeechRecognizer.requestAuthorization { [weak self] status in
+      DispatchQueue.main.async {
+        guard let self = self, self.token == current else { completion(false); return }
+        guard status == .authorized else {
+          self.cancel()
+          completion(FlutterError(code: "SPEECH_PERMISSION", message: "请在系统隐私设置中允许 Pupu 使用语音识别。", details: nil))
+          return
+        }
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+          DispatchQueue.main.async {
+            guard let self = self, self.token == current else { completion(false); return }
+            guard granted else {
+              self.cancel()
+              completion(FlutterError(code: "MIC_PERMISSION", message: "请在系统隐私设置中允许 Pupu 使用麦克风。", details: nil))
+              return
+            }
+            self.begin(current: current, completion: completion)
+          }
+        }
+      }
+    }
+  }
+
+  private func begin(current: UUID, completion: @escaping FlutterResult) {
+    let language = Locale.preferredLanguages.first ?? Locale.current.identifier
+    let locale = Locale(identifier: language.hasPrefix("zh") ? "zh-CN" : language)
+    guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable,
+          recognizer.supportsOnDeviceRecognition else {
+      cancel()
+      completion(FlutterError(code: "SPEECH_UNAVAILABLE", message: "当前语言的系统离线语音识别不可用，请检查系统语音资源和麦克风。", details: nil))
+      return
+    }
+    self.recognizer = recognizer
+    let audio = AVAudioEngine()
+    let input = audio.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      cancel()
+      completion(FlutterError(code: "MIC_UNAVAILABLE", message: "没有可用的麦克风，请检查系统声音输入。", details: nil))
+      return
+    }
+    let buffer = SFSpeechAudioBufferRecognitionRequest()
+    buffer.shouldReportPartialResults = true
+    buffer.requiresOnDeviceRecognition = true
+    buffer.taskHint = .dictation
+    buffer.contextualStrings = ["Pupu", "噗噗"]
+    engine = audio
+    request = buffer
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { samples, _ in
+      buffer.append(samples)
+    }
+    tapped = true
+    task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
+      DispatchQueue.main.async {
+        guard let self = self, self.token == current else { return }
+        if let result = result {
+          self.event?(["id": self.sessionID, "text": result.bestTranscription.formattedString])
+          if result.isFinal { self.cancel(); return }
+        }
+        if error != nil {
+          let wasRecording = self.recording
+          let id = self.sessionID
+          self.cancel()
+          if wasRecording { self.event?(["id": id, "error": "语音识别已停止，请重试。已识别的文字会保留。"] ) }
+        }
+      }
+    }
+    do {
+      audio.prepare()
+      try audio.start()
+      recording = true
+      event?(["id": sessionID, "recording": true])
+      timeout = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { [weak self] _ in self?.stop() }
+      completion(true)
+    } catch {
+      cancel()
+      completion(FlutterError(code: "MIC_START", message: "麦克风未能启动，请检查输入设备后重试。", details: nil))
+    }
+  }
+
+  private func stopCapture() {
+    timeout?.invalidate(); timeout = nil
+    if let audio = engine {
+      audio.stop()
+      if tapped { audio.inputNode.removeTap(onBus: 0); tapped = false }
+    }
+    engine = nil
+    if recording { event?(["id": sessionID, "recording": false]) }
+    recording = false
+  }
+
+  func stop() {
+    guard token != nil else { return }
+    guard engine != nil else { cancel(); return }
+    stopCapture()
+    request?.endAudio()
+    // Retain the task briefly for the final transcript after the microphone stops.
+    timeout = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in self?.cancel() }
+  }
+
+  func cancel() {
+    token = nil
+    stopCapture()
+    task?.cancel(); task = nil
+    request = nil
+    recognizer = nil
+  }
+
+  deinit { cancel() }
+}

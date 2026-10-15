@@ -1,0 +1,89 @@
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { SessionManager } from '@earendil-works/pi-coding-agent';
+import { readJson, writeJson } from './store.mjs';
+
+const contentText = content => typeof content === 'string' ? content :
+  (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
+
+export class SessionHistory {
+  constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); }
+  async inventory() {
+    await mkdir(this.directory, { recursive: true });
+    const taskPaths = new Map();
+    const tasks = (await readJson(join(this.root, 'tasks.json'), { tasks: [] })).tasks;
+    for (const file of await readdir(this.root)) {
+      if (!/^task-session-[\w-]+\.json$/.test(file)) continue;
+      const pointer = await readJson(join(this.root, file), null);
+      if (pointer?.path) {
+        const task = tasks.find(t => `task-session-${t.id}.json` === file);
+        taskPaths.set(resolve(pointer.path), task?.title || '定时任务');
+      }
+    }
+    const active = await readJson(this.activePath, null);
+    const items = await SessionManager.list(this.root, this.directory);
+    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
+    if (!index.defaultId) {
+      const first = items.filter(s => !taskPaths.has(resolve(s.path))).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0];
+      if (first) { index.defaultId = first.id; await writeJson(this.indexPath, index); }
+    }
+    const visible = items.filter(s => !index.deleted.includes(s.id) || s.id === index.defaultId);
+    visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
+    return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
+      items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
+        title: taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || '新对话',
+        kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
+        updatedAt: s.modified.toISOString(), messageCount: s.messageCount })) };
+  }
+  async list() {
+    const result = await this.inventory();
+    return { ...result, items: result.items.map(({ path, ...item }) => item) };
+  }
+  async open(id, activate = false) {
+    const { items } = await this.inventory();
+    const item = items.find(s => s.id === id);
+    if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    const manager = SessionManager.open(item.path, this.directory, this.root);
+    if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
+    if (activate) await writeJson(this.activePath, { path: item.path });
+    // Read the full selected branch, not the compacted model context. Never show
+    // thinking, tool arguments/results, system prompts or credentials in history.
+    const messages = manager.getBranch().filter(e => e.type === 'message' && ['user', 'assistant'].includes(e.message.role))
+      .map(e => ({ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }))
+      .filter(m => m.text.trim());
+    return { id: item.id, title: item.title, kind: item.kind, messages };
+  }
+  async remove(id) {
+    const { items, activeId, defaultId } = await this.inventory();
+    const item = items.find(s => s.id === id);
+    if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    if (id === defaultId) throw new Error('DEFAULT_SESSION_PROTECTED');
+    const index = await readJson(this.indexPath, { defaultId, deleted: [] });
+    // Retain the PI log for undo and for scheduler references. Only remove it
+    // from user-visible history; never touch memories, configuration or tasks.
+    if (activeId === id) {
+      const fallback = items.find(s => s.id === defaultId && s.kind === 'chat');
+      if (!fallback) throw new Error('DEFAULT_SESSION_NOT_FOUND');
+      await writeJson(this.activePath, { path: fallback.path });
+    }
+    index.deleted = [...new Set([...index.deleted, id])];
+    await writeJson(this.indexPath, index);
+    return this.list();
+  }
+  async restore(id) {
+    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
+    if (!index.deleted.includes(id)) throw new Error('SESSION_NOT_FOUND');
+    index.deleted = index.deleted.filter(value => value !== id);
+    await writeJson(this.indexPath, index);
+    return this.list();
+  }
+  async create() {
+    await mkdir(this.directory, { recursive: true });
+    const manager = SessionManager.create(this.root, this.directory);
+    // PI defers empty-session persistence until the first message; store just its
+    // own header so a newly created conversation can also survive app restart.
+    await writeFile(manager.getSessionFile(), `${JSON.stringify(manager.getHeader())}\n`, { flag: 'wx', mode: 0o600 });
+    await writeJson(this.activePath, { path: manager.getSessionFile() });
+    return this.open(manager.getSessionId());
+  }
+}
