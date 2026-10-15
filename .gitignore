@@ -50,3 +50,5 @@ app.*.map.json
 # External-drive-only development tools and caches
 .dev/
 harness/node_modules/
+# Command cache kept by run_command; never commit it.
+.pupu-runtime/

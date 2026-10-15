@@ -47,6 +47,11 @@ export function resolveReminderTime(text, now = new Date()) {
   if (due.getTime() <= now.getTime()) { due.setDate(due.getDate() + 1); return { due, label: `明天 ${clock}` }; }
   return { due, label: clock };
 }
+const TUNING_KEYS = ['contextWindow', 'maxTokens', 'modelMaxOutput', 'thinkingLevel'];
+// Declared capacity and reasoning effort belong to the setup, not to one key entry:
+// re-running the model wizard must not silently drop them.
+const tuningOf = config => Object.fromEntries(TUNING_KEYS.filter(key => config?.[key] != null).map(key => [key, config[key]]));
+
 export function friendlyError(error) {
   const message = String(error?.message || '');
   if (/RESPONSE_TRUNCATED|CONTEXT_RECOVERY_FAILED/.test(message)) return '这次对话太长，模型没能完整回答。请重试；也可以新建对话，长期记忆仍会保留。';
@@ -69,7 +74,7 @@ export class Companion {
         this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['跳一下', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
       sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
   }
-  startSetup() { this.stage = 'provider'; this.pending = {}; return this.view('我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。'); }
+  startSetup() { this.stage = 'provider'; this.pending = tuningOf(this.store.config); return this.view('我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。'); }
   async init(key) {
     this.key = key || '';
     if (this.store.config && this.key) return this.view('我回来啦。大脑已连接，你想先聊什么？');
@@ -122,17 +127,17 @@ export class Companion {
         return this.view('连接成功，我准备好啦。你想让我怎么称呼你？', { mood: 'happy', acceptedKey: true });
       } catch (error) { return this.view(friendlyError(error)); }
     }
-    if (!this.stage && (!this.store.config || !this.key)) { this.stage = 'provider'; this.pending = {}; }
+    if (!this.stage && (!this.store.config || !this.key)) { this.stage = 'provider'; this.pending = tuningOf(this.store.config); }
     if (this.stage === 'provider') {
       if (/自定义|兼容|第三方/i.test(text) || /^https?:\/\//i.test(text)) {
-        this.pending = { provider: 'pupu-custom', api: 'openai-completions' };
+        this.pending = { ...this.pending, provider: 'pupu-custom', api: 'openai-completions' };
         this.stage = 'url';
         if (/^https?:\/\//i.test(text)) return this.send(text);
         return this.view('把服务的 API 地址发给我，例如 https://你的服务/v1。默认按 OpenAI 兼容方式连接。');
       }
       const provider = providers.find(p => p.names.test(text));
       if (!provider) return this.view('告诉我服务的名字就好，比如 DeepSeek、OpenAI；第三方地址可以选「自定义服务」。');
-      this.pending = { provider: provider.id }; this.stage = 'model';
+      this.pending = { ...this.pending, provider: provider.id }; this.stage = 'model';
       const models = this.engine.modelNames(provider.id);
       return this.view(`想用哪个模型？请发它的模型名称。${models.length ? `例如：${models.slice(0, 3).join('、')}。` : ''}也可以说「有哪些模型」。`);
     }

@@ -227,3 +227,38 @@ test('reasoning effort is persisted only when it is a supported value', async t 
   await store.saveConfig({ ...base, thinkingLevel: 'unlimited' });
   assert.equal(JSON.parse(await readFile(join(app, 'model.json'), 'utf8')).thinkingLevel, undefined);
 });
+
+test('the command cache can never be committed', async () => {
+  const ignore = await readFile(new URL('../../.gitignore', import.meta.url), 'utf8');
+  assert.match(ignore, /^\.pupu-runtime\/$/m);
+});
+
+test('an archived task still names its session', async t => {
+  const { app } = await area(t);
+  const { taskSessionTitles } = await import('../history.mjs');
+  const sessionDir = join(app, 'sessions');
+  await mkdir(sessionDir, { recursive: true });
+  await writeFile(join(sessionDir, 'a.jsonl'), '');
+  await writeJson(join(app, 'tasks.json'), { tasks: [] });
+  await writeJson(join(app, 'tasks-archive.json'), { tasks: [{ id: 'old', title: '归档任务' }] });
+  await writeJson(join(app, 'task-session-old.json'), { path: join(sessionDir, 'a.jsonl') });
+  const titles = await taskSessionTitles(app);
+  assert.ok([...titles.values()].includes('归档任务'), 'archived tasks must still label their session');
+});
+
+test('re-running model setup keeps declared capacity and reasoning effort', async t => {
+  const { app } = await area(t);
+  const { Companion } = await import('../companion.mjs');
+  const store = new AppStore(app); await store.init();
+  await store.saveConfig({ provider: 'pupu-custom', model: 'custom-model', baseUrl: 'https://example.com/v1',
+    api: 'openai-completions', contextWindow: 200000, maxTokens: 8192, thinkingLevel: 'medium' });
+  const companion = new Companion(store, { modelNames: () => ['custom-model'] });
+  assert.match((await companion.send('设置模型')).text, /哪家服务/);
+  assert.match((await companion.send('DeepSeek')).text, /模型名称/);
+  await store.saveConfig(companion.pending);
+  const saved = JSON.parse(await readFile(join(app, 'model.json'), 'utf8'));
+  assert.equal(saved.provider, 'deepseek');
+  assert.equal(saved.baseUrl, undefined, 'a named provider must not keep the old custom endpoint');
+  assert.equal(saved.contextWindow, 200000);
+  assert.equal(saved.thinkingLevel, 'medium');
+});

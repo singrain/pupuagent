@@ -239,3 +239,11 @@ Third round in the same worktree (third commit: clock reminders, compressed page
 - Reasoning effort: off / low / medium / high may be stored in the connection config (default off); an unsupported value is dropped rather than written.
 
 Backend suite after this round: 43 tests, 42 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. The hardening file itself is 13/13. Limitations unchanged.
+
+Fourth round in the same worktree (fourth commit: command-cache exclusion, archived session titles, tuning preserved across model setup):
+
+- The command cache directory `.pupu-runtime/` is now excluded by .gitignore. It previously held only empty directories, which git does not report, so the gap stayed invisible until a cache file landed there; the documentation already required that it never be committed.
+- `taskSessionTitles()` merges tasks.json with tasks-archive.json, so a finished task that has been archived still labels its read-only session instead of falling back to the first message. This closes review point 2 from the first hand-off.
+- Re-running the model wizard now carries declared capacity (contextWindow / maxTokens / modelMaxOutput) and thinkingLevel forward. Choosing a named provider still clears the old custom endpoint so the two cannot mix.
+
+Backend suite after this round: 46 tests, 45 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. The hardening file itself is 16/16. Limitations unchanged; no build was produced.
