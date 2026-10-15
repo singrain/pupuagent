@@ -183,3 +183,47 @@ test('history keeps working when app files and a session file are damaged', asyn
   const list = await history.list();
   assert.ok(Array.isArray(list.items), 'a damaged file must not take the whole history down');
 });
+
+test('clock-style reminders resolve to local time and reach the scheduler', async t => {
+  const { app } = await area(t);
+  const { resolveReminderTime, Companion } = await import('../companion.mjs');
+  const now = new Date('2026-10-15T12:00:00+08:00');
+  assert.equal(resolveReminderTime('下午三点半', now).label, '15:30');
+  assert.equal(resolveReminderTime('晚上8点', now).label, '20:00');
+  assert.equal(resolveReminderTime('明天早上七点', now).label, '明天 07:00');
+  assert.equal(resolveReminderTime('早上9点', now).label, '明天 09:00', 'a time already past today moves to tomorrow');
+  assert.equal(resolveReminderTime('明天开会', now), null);
+  assert.equal(resolveReminderTime('随便写点东西', now), null);
+  const scheduler = new Scheduler(app); await scheduler.init();
+  const companion = new Companion({ config: null }, { scheduler });
+  const reply = await companion.send('明天早上8点提醒我吃药');
+  assert.match(reply.text, /安排好/);
+  const due = new Date(scheduler.tasks.at(-1).dueAt);
+  assert.equal(due.getHours(), 8);
+  assert.equal(due.getMinutes(), 0);
+});
+
+test('a compressed page is decompressed before charset decoding', async () => {
+  const { decodeWebBody, decodeWebText } = await import('../network.mjs');
+  const { gzipSync, deflateSync, brotliCompressSync } = await import('node:zlib');
+  const original = Buffer.from('<p>压缩后的正文</p>', 'utf8');
+  assert.equal(decodeWebText(decodeWebBody(gzipSync(original), 'gzip'), 'text/html'), '<p>压缩后的正文</p>');
+  assert.equal(decodeWebBody(deflateSync(original), 'deflate').toString('utf8'), '<p>压缩后的正文</p>');
+  assert.equal(decodeWebBody(brotliCompressSync(original), 'br').toString('utf8'), '<p>压缩后的正文</p>');
+  assert.equal(decodeWebBody(original, 'identity').toString('utf8'), '<p>压缩后的正文</p>');
+  assert.equal(decodeWebBody(original, '').toString('utf8'), '<p>压缩后的正文</p>');
+  assert.throws(() => decodeWebBody(original, 'zstd'), /暂不支持/);
+  assert.throws(() => decodeWebBody(Buffer.from('not really gzip'), 'gzip'), /解不开/);
+});
+
+test('reasoning effort is persisted only when it is a supported value', async t => {
+  const { app } = await area(t);
+  const { THINKING_LEVELS } = await import('../store.mjs');
+  assert.deepEqual(THINKING_LEVELS, ['off', 'low', 'medium', 'high']);
+  const store = new AppStore(app); await store.init();
+  const base = { provider: 'pupu-custom', model: 'x', baseUrl: 'https://example.com/v1', api: 'openai-completions' };
+  await store.saveConfig({ ...base, thinkingLevel: 'medium' });
+  assert.equal(JSON.parse(await readFile(join(app, 'model.json'), 'utf8')).thinkingLevel, 'medium');
+  await store.saveConfig({ ...base, thinkingLevel: 'unlimited' });
+  assert.equal(JSON.parse(await readFile(join(app, 'model.json'), 'utf8')).thinkingLevel, undefined);
+});

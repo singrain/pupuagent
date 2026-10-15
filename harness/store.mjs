@@ -45,6 +45,8 @@ export async function writeJson(path, value) {
   finally { if (writes.get(path) === current) writes.delete(path); }
 }
 const memoryId = () => `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+// Reasoning effort is a supported setting, but only these values are accepted.
+export const THINKING_LEVELS = ['off', 'low', 'medium', 'high'];
 // Only obvious credential shapes are refused. A preference that merely mentions
 // words like "token" is still a preference and must stay storable.
 const secretShapes = [
@@ -84,11 +86,13 @@ export class AppStore {
   async saveConfig(config) {
     // Only non-secret connection metadata is stored here.
     const declared = declaredModelLimits(config);
+    const thinkingLevel = THINKING_LEVELS.includes(config.thinkingLevel) ? config.thinkingLevel : null;
     this.config = { provider: config.provider, model: config.model,
       ...(config.baseUrl ? { baseUrl: config.baseUrl, api: config.api } : {}),
       ...(declared.contextWindow ? { contextWindow: declared.contextWindow } : {}),
       ...(declared.maxTokens ? { maxTokens: declared.maxTokens } : {}),
-      ...(declared.modelMaxOutput ? { modelMaxOutput: declared.modelMaxOutput } : {}) };
+      ...(declared.modelMaxOutput ? { modelMaxOutput: declared.modelMaxOutput } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}) };
     await writeJson(join(this.root, 'model.json'), this.config);
   }
   checkMemoryText(text) {
