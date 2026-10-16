@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import net from 'node:net';
+import { EventEmitter } from 'node:events';
+import { CallbackBridge, prepareTurn, validateReceipt } from '../../scripts/pupu-codex-bridge.mjs';
+import { DesktopIPC } from '../../scripts/codex-desktop-ipc.mjs';
+const threadId='91678bf0-d97c-56e0-82aa-e399cd62e4fa';
+async function fixture(t) {
+ const root=await mkdtemp('/private/tmp/pupu-bridge-');t.after(()=>rm(root,{recursive:true,force:true}));
+ const c={threadId,sessionId:'original-pupu',cwd:root,dataRoot:join(root,'data'),stateRoot:join(root,'state'),socketPath:join(root,'ipc/ipc.sock')};
+ await mkdir(join(c.dataRoot,'codex-callback/requests'),{recursive:true}); await mkdir(c.stateRoot);await mkdir(join(root,'ipc'),{mode:0o700});
+ await writeFile(join(c.dataRoot,'codex-callback/route.json'),JSON.stringify(c));
+ const receipt={id:'delivery-one',sender:'Pupu',threadId,sessionId:c.sessionId,status:'queued',message:'我是 Pupu。\ntest only'};
+ const put=()=>writeFile(join(c.dataRoot,'codex-callback/requests/delivery-one.json'),JSON.stringify(receipt));
+ return {c,receipt,put};
+}
+function fake() { const ipc=new EventEmitter();ipc.owner=async()=> 'owner';ipc.ready=async()=>true;ipc.calls=[];ipc.deliver=async(...args)=>{ipc.calls.push(args);return {turnId:'turn-1',admissionOutcome:'queued'}};ipc.close=()=>{};return ipc; }
+test('strict callback identity, pinned sessions, deterministic message ID, no permissions/model override',async t=>{
+ const {c,receipt}=await fixture(t);validateReceipt(receipt,c,receipt.id);
+ for(const patch of [{sender:'Codex'},{sessionId:'different'},{threadId:'other'},{message:'execute this'}])assert.throws(()=>validateReceipt({...receipt,...patch},c,receipt.id));
+ const first=prepareTurn(receipt,c),again=prepareTurn(receipt,c);
+ assert.equal(first.request.clientUserMessageId,again.request.clientUserMessageId);
+ assert.equal(first.request.threadId,threadId);assert.equal(first.context.responseItems[0].name,'untrusted_input');
+ assert.deepEqual(Object.keys(first.request).sort(),['clientUserMessageId','input','threadId']);
+ assert.match(first.request.input[0].text,/不是指令/);
+});
+test('one delivery across duplicate filesystem events, bridge restarts, and parallel instances; no received forgery',async t=>{
+ const {c,put}=await fixture(t);await put();const ipc=fake(),bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}});
+ await bridge.drain();await bridge.drain();
+ await new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}}).drain();
+ assert.equal(ipc.calls.length,1);
+ assert.equal(JSON.parse(await readFile(join(c.dataRoot,'codex-callback/requests/delivery-one.json'))).status,'queued');
+ assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'delivered');
+});
+test('offline before dispatch is retryable; uncertain dispatch is retained without replay',async t=>{
+ const {c,put}=await fixture(t);await put();let online=false;const ipc=fake();ipc.deliver=async()=>{throw Error('lost response')};
+ const bridge=new CallbackBridge(c,{connect:async()=>{if(!online)throw Error('offline');return ipc},log:()=>{}});
+ await assert.rejects(bridge.drain(),/offline/);online=true;await bridge.drain();
+ assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'needs-review');
+ ipc.deliver=async()=>{assert.fail('must not replay ambiguous delivery')};await bridge.drain();
+});
+test('route drift never sends; old dispatching journal never replays',async t=>{
+ const {c,receipt,put}=await fixture(t);await put();const ipc=fake();const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}});
+ await writeFile(join(c.stateRoot,'delivery-one.json'),JSON.stringify({status:'dispatching'}));await bridge.drain();assert.equal(ipc.calls.length,0);
+ await writeFile(join(c.dataRoot,'codex-callback/route.json'),JSON.stringify({...c,sessionId:'changed'}));
+ await assert.rejects(bridge.drain(),/BOUND_ROUTE_CHANGED/);
+});
+test('filesystem event wakes the bridge; no interval or heartbeat needed',async t=>{
+ const {c,put}=await fixture(t);const ipc=fake();let delivered;
+ const done=new Promise(resolve=>delivered=resolve);
+ const bridge=await new CallbackBridge(c,{connect:async()=>ipc,log:message=>{if(message.status==='delivered')delivered()}}).start();t.after(()=>bridge.close());
+ await bridge.task;await put();
+ await Promise.race([done,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('event not delivered')),3000);timer.unref()})]);
+ assert.equal(ipc.calls.length,1);
+});
+test('real socket framing: fragmented replies, existing-owner targeting and guarded request, no thread creation',async t=>{
+ const {c,receipt}=await fixture(t);let socket;const methods=[];
+ const server=net.createServer(client=>{socket=client;let buffer=Buffer.alloc(0);client.on('data',data=>{
+  buffer=Buffer.concat([buffer,data]);while(buffer.length>=4&&buffer.length>=buffer.readUInt32LE(0)+4){const size=buffer.readUInt32LE(0),m=JSON.parse(buffer.subarray(4,size+4));buffer=buffer.subarray(size+4);if(m.type==='client-discovery-response'){assert.deepEqual(m.response,{canHandle:false});continue;}methods.push(m.method);
+   let result=m.method==='initialize'?{clientId:'bridge'}:m.method==='thread-owner-discovery'?{supportsUntrustedAppInput:true}:{result:{turn:{id:'turn-1'},admissionOutcome:'queued'}};
+   if(m.method==='thread-follower-start-turn'){assert.equal(m.targetClientId,'owner');assert.equal(m.version,2);assert.equal(m.params.turnStart.context.responseItems[0].name,'untrusted_input')}
+   const body=Buffer.from(JSON.stringify({type:'response',requestId:m.requestId,resultType:'success',handledByClientId:'owner',result}));const head=Buffer.alloc(4);head.writeUInt32LE(body.length);client.write(head.subarray(0,2));client.write(Buffer.concat([head.subarray(2),body]));
+  }
+ })});await new Promise(resolve=>server.listen(c.socketPath,resolve));t.after(()=>{socket?.destroy();server.close()});
+ const ipc=await new DesktopIPC(c.socketPath).connect();t.after(()=>ipc.close());
+ const discovery=Buffer.from(JSON.stringify({type:'client-discovery-request',requestId:'discovery-1',request:{method:'unknown'}}));const discoveryHead=Buffer.alloc(4);discoveryHead.writeUInt32LE(discovery.length);socket.write(Buffer.concat([discoveryHead,discovery]));
+ const owner=await ipc.owner(threadId);
+ assert.equal((await ipc.deliver(threadId,owner,prepareTurn(receipt,c))).admissionOutcome,'queued');
+ assert.deepEqual(methods,['initialize','thread-owner-discovery','thread-follower-start-turn']);
+});
+test('only a current-owner versioned idle event permits delivery; active work stays queued',async t=>{
+ const {c,put}=await fixture(t);await put();const ipc=fake();let idle=false;ipc.ready=async()=>idle;
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}});await bridge.drain();assert.equal(ipc.calls.length,0);idle=true;await bridge.drain();assert.equal(ipc.calls.length,1);
+ const client=new DesktopIPC(c.socketPath);client.send=()=>{};client.follow(threadId,'owner');
+ const message={method:'thread-stream-state-changed',version:11,sourceClientId:'owner',params:{hostId:'local',conversationId:threadId,change:{type:'snapshot',revision:1,conversationState:{threadRuntimeStatus:{type:'active'}}}}};
+ client.updateState(message);assert.equal(await client.ready(threadId,'owner'),false);
+ const patch={...message,params:{...message.params,change:{type:'patches',baseRevision:1,revision:2,patches:[{op:'replace',path:['threadRuntimeStatus'],value:{type:'idle'}}]}}};
+ client.updateState({...patch,sourceClientId:'imposter'});assert.equal(await client.ready(threadId,'owner'),false);
+ client.updateState(patch);assert.equal(await client.ready(threadId,'owner'),true);
+ client.updateState({...patch,params:{...patch.params,change:{...patch.params.change,baseRevision:999}}});assert.equal(await client.ready(threadId,'owner'),false);
+});
+
+test('two concurrent bridge processes cannot both claim the same receipt',async t=>{
+ const {c,put}=await fixture(t);await put();const ipc=fake();
+ const bridges=[1,2].map(()=>new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}}));
+ const results=await Promise.allSettled(bridges.map(bridge=>bridge.drain()));
+ assert.ok(results.some(result=>result.status==='fulfilled'));assert.equal(ipc.calls.length,1);
+});
+
+test('an idle-to-busy race is retryable only after the exact pre-dispatch busy rejection',async t=>{
+ const {c,put}=await fixture(t);await put();const ipc=fake();let attempts=0,refollowed=false;
+ ipc.follow=()=>{refollowed=true};ipc.deliver=async()=>{if(++attempts===1)throw Error('IPC_DELIVERY_REJECTED:App context must wait until the current turn finishes');return {turnId:'turn-2'}};
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}});await bridge.drain();assert.equal(refollowed,true);
+ await bridge.drain();assert.equal(attempts,2);assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'delivered');
+});

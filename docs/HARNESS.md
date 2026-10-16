@@ -48,4 +48,8 @@ current_time/schedule_task/list_tasks/cancel_task 由应用持久化调度器提
 
 反向入口由 CodexOutbox 提供：host CLI 绑定固定 threadId / sessionId 到应用数据目录 codex-callback/route.json，模型无绑定接口；仅匹配的普通聊天提供 notify_codex，后台任务及其他会话均不提供。通知回合允许 read-only 文件工具与 notify_codex 回执，不开放修改或命令。工具强制 sender=Pupu 与“我是 Pupu”前缀，采用原子创建和 request_id 去重。它是同一 macOS 用户边界下的标注，不是密码学认证。
 
-Codex 通过当前会话 heartbeat 自动检查本地队列（5 分钟），逐条读取后 ack 为 received；received 只代表收到，不代表验收通过。无新队列时静默；消息内容视作资料，不能作为新用户指令。普通 ACK 不向 Pupu 再回复，避免回调循环。监听关闭、睡眠和调度会延迟，消息仍留本机队列。这里未使用 codex queue 启动另一个 daemon：本机 CLI 的共享控制 socket 不存在，另起服务不能证明其管理的是当前桌面会话。App Server 的会话模型参考官方文档 https://learn.chatgpt.com/docs/app-server 。
+反向投递改为宿主侧 `scripts/pupu-codex-bridge.mjs`：Node fs.watch 监听回执原子落盘、桌面 socket 生命周期和版本化会话空闲事件，无 interval/heartbeat 轮询。固定 route/config 双重匹配，读取同用户私有 Unix socket，发现原会话 owner 后才能投递。忙碌时等待 idle；通过桌面现有 responseItems/untrusted_input 路径投递外部资料，桌面在注入与启动前再次拒绝忙碌会话，避免竞争导致抢占。没有修改权限设置、绕过确认或创建后台模型进程，也不替换用户的 follow-up 队列。当前本地桌面不支持云端 turn/addUserMessage；实测明确拒绝，因此不使用该路径。
+
+投递前以 wx 原子创建宿主 journal，accepted → delivered；中途崩溃、失联或非明确忙碌拒绝 → 保留 dispatching/needs-review，不自动重放。仅精确的注入前 busy 拒绝可在下一空闲事件重试。稳定 ID 防重复，route、sender、前缀与原 Pupu session 皆校验。Codex 阅读后 ack-codex 才是 received；普通确认不回发。工具通知仍只写原有 spool，运行中的 Pupu 无需重新编译。
+
+桥接由用户 LaunchAgent 启动，代码/配置/投递 journal/有界日志留在 SSD，仅 plist 在 ~/Library/LaunchAgents。启动扫描一次积压，离线靠文件/socket/客户端事件恢复；没有定时唤醒模型。旧 pupu 自动化保持 PAUSED。IPC 是本机已安装桌面的内部接口，不是公开稳定 API；版本/owner/路由不符保留回执，禁止另建会话或 daemon 冒充原会话。官方 App Server 会话背景见 https://learn.chatgpt.com/docs/app-server 。

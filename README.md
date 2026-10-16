@@ -111,6 +111,10 @@ Flutter 工具链已从本机复制到 `.dev/flutter`，版本 3.47.5。依赖�
 长任务：界面不再用100秒总时限丢弃任务结果，后台5秒心跳、界面45秒静默后主动探测并给10秒恢复时间；模型按90秒无进度保护，命令审批和执行有独立预算。中间 assistant 文本随 message_end 立即显示，历史列表和只读会话查询不排在模型任务后。后台断开时不自动重放任务，下次请求尝试重连。
 
 
-反向协作：宿主用 `scripts/pupu bind-codex --thread CODEX_UUID --session PUPU_ID` 绑定两个已有会话；只有该 Pupu 会话获得 `notify_codex` 工具，发送者和“我是 Pupu”前缀由宿主固定。工具只写本机回执，模型不能更换 Codex 目标。Codex 当前会话的自动检查每 5 分钟读取 `scripts/pupu codex-inbox --thread CODEX_UUID`，收到后用 `ack-codex --thread CODEX_UUID --request-id ID` 标记 received。queued 不是已读；回执 ID 相同且内容相同不会重复入队，不同内容会拒绝。
+反向协作：宿主用 `scripts/pupu bind-codex --thread CODEX_UUID --session PUPU_ID` 绑定两个已有会话；只有该 Pupu 会话获得 `notify_codex`，工具固定发送者及“我是 Pupu”前缀，模型不能更换目标。
 
-这是当前会话自动检查支持的反向通知，存在检查间隔；Codex 关闭或设备睡眠时不保证准时，恢复后再接收。没有新建 Codex/Pupu 会话，也没有监听端口或第三方回调服务。普通确认不自动回发，避免两边互相回复形成循环。协作消息不扩大修改、push 或部署权限。
+在绑定的 Codex 会话中运行 `.dev/node-runtime/node scripts/install-codex-bridge.mjs` 安装本机事件桥接。它监听回执文件和桌面会话的空闲事件，Pupu 做完后主动投递到原 Codex 会话；没有五分钟轮询，也不创建会话、操作界面或接第三方。旧 heartbeat `pupu` 保持暂停。正在工作的会话等当前轮次结束再投递；应用退出或设备睡眠时保留回执，恢复后继续。
+
+queued 是 Pupu 已入队；桥接日志中的 delivered 是桌面已接受；Codex 实际阅读后执行 `scripts/pupu ack-codex --thread CODEX_UUID --request-id ID` 才是 received。相同 ID 不重复投递；崩溃或回复丢失导致结果不确定时保留记录待人工核查，不自动重放。普通 ACK 不回发，通知内容按外部资料处理，不扩大修改、push 或部署权限。
+
+桥接依赖当前桌面的内部版本化 IPC，升级不兼容时保留队列，不切换到新会话或另起模型进程。程序、配置、最多约 1MB 日志及投递记录在 SSD 的 `.dev/codex-bridge/`；本机仅有一份用户 LaunchAgent 启动配置。移除桥接：先 `launchctl bootout gui/$(id -u)/com.personalagent.pupu.codex-bridge`，再移除 `~/Library/LaunchAgents/com.personalagent.pupu.codex-bridge.plist`；保留回执数据以供核对。
