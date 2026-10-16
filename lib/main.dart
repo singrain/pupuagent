@@ -100,6 +100,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // a foreign turn out of this thread.
   String? _collaborationId;
   String? _activeSessionId;
+  // Collaboration events arrive faster than a catalog answer returns, and separate
+  // queries may answer out of order. One shared in-flight query plus a serial chain
+  // keeps start/delta/done in arrival order and never drops the terminal one.
+  Future<void> _collaborationChain = Future<void>.value();
+  Future<void>? _identityQuery;
+  int _sessionRevision = 0;
   List<String> _commandTrustedFolders = [];
   double _press = 0;
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
@@ -157,10 +163,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     };
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
-    _harness.onCollaboration = (event) => unawaited(_onCollaboration(event));
+    _harness.onCollaboration = _queueCollaboration;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
-    unawaited(_syncActiveSession());
+    unawaited(_ensureActiveSession());
     _harness.onNotice = (notice) {
       if (!mounted || _notices.any((item) => item.id == notice.id)) return;
       setState(() => _notices.add(notice));
@@ -827,12 +833,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (mounted) setState(() {});
   }
 
+  /// One shared query: concurrent events must not race their own catalog lookups, or
+  /// an answer arriving late would rewind the identity another one already resolved.
+  Future<void> _ensureActiveSession() =>
+      _identityQuery ??= _syncActiveSession().whenComplete(() {
+        _identityQuery = null;
+      });
+
+  /// Handles collaboration events strictly in arrival order, so a `done` cannot be
+  /// applied before the `start` that gives it a turn to belong to.
+  void _queueCollaboration(CompanionCollaboration event) {
+    _collaborationChain = _collaborationChain
+        .then((_) => _onCollaboration(event))
+        .catchError((Object _) {});
+  }
+
   /// Resolves which chat this card is showing. The compact card may never open the
   /// expanded window, so this cannot wait for `_loadHistory` to run.
   Future<void> _syncActiveSession() async {
+    final revision = _sessionRevision;
     try {
       final catalog = await _harness.listSessions();
-      if (!mounted) return;
+      // A session switch while this was in flight wins: the old answer is stale.
+      if (!mounted || revision != _sessionRevision) return;
       setState(() => _activeSessionId = catalog.activeId);
     } catch (_) {
       // Stay unknown: a collaboration turn for an unknown session is not rendered, and
@@ -848,7 +871,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A collaboration message can target a chat this card is not showing, and it never
     // activates it, so a foreign turn must not write into the visible thread. The
     // identity is asked for when it is still unknown — never inferred from the event.
-    if (_activeSessionId == null) await _syncActiveSession();
+    if (_activeSessionId == null) await _ensureActiveSession();
     if (!mounted || _viewingTask) return;
     if (_activeSessionId == null || event.sessionId != _activeSessionId) return;
     if (event.phase == 'start') {
@@ -1173,6 +1196,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _loadHistory({bool loadMessages = true}) async {
+    // A newer load wins over any identity query that is still in flight.
+    ++_sessionRevision;
     final revision = ++_historyRevision;
     try {
       final catalog = await _harness.listSessions();
@@ -1204,6 +1229,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_cancelVoice());
     if (_busy || _historyLoading || _harness.backgroundBusy) return;
     ++_historyRevision;
+    // A session switch also invalidates any identity query still in flight.
+    ++_sessionRevision;
     // Queued messages belong to the conversation they were typed in.
     _queued.clear();
     setState(() => _historyLoading = true);

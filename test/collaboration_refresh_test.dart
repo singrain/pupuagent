@@ -32,6 +32,19 @@ class _SlowIdentityHarness extends _IdleHarness {
   Future<CompanionHistory> listSessions() => identity.future;
 }
 
+/// Every query gets its own deferred answer, and the test can answer them in any order —
+/// which is what concurrent callers would see if the app issued one query per event.
+class _RacingIdentityHarness extends _IdleHarness {
+  final queries = <Completer<CompanionHistory>>[];
+
+  @override
+  Future<CompanionHistory> listSessions() {
+    final completer = Completer<CompanionHistory>();
+    queries.add(completer);
+    return completer.future;
+  }
+}
+
 void main() {
   const desktop = MethodChannel('pupu/desktop');
 
@@ -259,6 +272,69 @@ void main() {
       find.textContaining('正在处理 Codex 的协作消息'),
       findsNothing,
       reason: 'a failed delivery must stop the waiting state',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a burst of events shares one identity query and keeps the result', (
+    tester,
+  ) async {
+    final harness = _RacingIdentityHarness();
+    await pumpApp(tester, harness);
+
+    // start, delta and done arrive while the identity is still unknown. If each event
+    // issued its own query, the answers could return in any order and a late `done`
+    // would be dropped with the card left waiting forever.
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'race-1',
+        sessionId: 'live',
+        phase: 'start',
+        text: '[本机协作通知｜发送者：Codex｜回执 race-1]',
+      ),
+    );
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'race-1',
+        sessionId: 'live',
+        phase: 'delta',
+        text: '正在核对',
+      ),
+    );
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'race-1',
+        sessionId: 'live',
+        phase: 'done',
+        text: '核对完成',
+      ),
+    );
+    await tester.pump();
+    expect(
+      harness.queries.length,
+      1,
+      reason: 'concurrent events must share a single identity query',
+    );
+
+    // Answer it late: the burst is still applied in arrival order.
+    harness.queries.single.complete(liveCatalog());
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.textContaining('核对完成', findRichText: true),
+      findsOneWidget,
+      reason: 'the terminal event must not be lost',
+    );
+    expect(
+      find.textContaining('正在核对', findRichText: true),
+      findsNothing,
+      reason: 'the final reply replaces the streamed partial',
+    );
+    expect(
+      find.textContaining('正在处理 Codex 的协作消息'),
+      findsNothing,
+      reason: 'the card must not be left waiting after a done',
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
