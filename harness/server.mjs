@@ -129,10 +129,19 @@ input.on('line', line => {
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'new_session') result = await history.create();
       else {
-        // A foreground user turn: the only run type that guidance may target.
-        const sessionId = await history.inventory().then(entry => entry.activeId).catch(() => null);
-        activeRun = { requestId: String(request.id), sessionId, epoch: ++runEpoch, queued: [], guidance: new Map() };
-        output({ run: { requestId: activeRun.requestId, sessionId, epoch: activeRun.epoch } });
+        // Only a real foreground user turn may be steered. Setup and probe turns go
+        // through companion.send as well, so they are excluded by the pending-setup
+        // state instead of by any label the caller supplies.
+        const steerable = !companion.pending;
+        const sessionId = steerable
+          ? await history.inventory().then(entry => entry.activeId).catch(() => null)
+          : null;
+        activeRun = steerable
+          ? { requestId: String(request.id), sessionId, epoch: ++runEpoch, queued: [], guidance: new Map() }
+          : null;
+        if (activeRun) {
+          output({ run: { requestId: activeRun.requestId, sessionId, epoch: activeRun.epoch, phase: 'start' } });
+        }
         try {
           result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),
@@ -151,6 +160,11 @@ input.on('line', line => {
           // the text so the UI can hand it back instead of silently dropping it.
           for (const leftover of activeRun?.queued ?? []) {
             output({ guidance: { phase: 'interrupted', guidanceId: leftover.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text: leftover.text } });
+          }
+          // Clearing the run server-side and telling the client are separate steps: the
+          // client needs to drop its binding too, or a stale one would linger.
+          if (activeRun) {
+            output({ run: { requestId: activeRun.requestId, sessionId: activeRun.sessionId, epoch: activeRun.epoch, phase: 'ended' } });
           }
           activeRun = null;
         }
