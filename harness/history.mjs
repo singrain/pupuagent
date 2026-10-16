@@ -45,6 +45,12 @@ export class SessionHistory {
     const result = await this.inventory();
     return { ...result, items: result.items.map(({ path, ...item }) => item) };
   }
+  async target(id) {
+    const { items } = await this.inventory();
+    const item = items.find(item => item.id === id && item.kind === 'chat');
+    if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    return { id: item.id, path: item.path };
+  }
   async open(id, activate = false) {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === id);

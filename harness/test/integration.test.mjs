@@ -364,3 +364,36 @@ test('assistant intermediate messages stream before the multi-step turn finishes
   assert.equal(await engine.run({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-secret', 'start test', () => {}, false, { onMessage: text => completed.push(text) }), 'All finished.');
   assert.deepEqual(completed, ['Step one is starting.', 'All finished.']);
 });
+
+test('targeted notification resumes its exact session with read-only tools and preserves active chat', async t => {
+  const { SessionHistory } = await import('../history.mjs');
+  const { FileAccess } = await import('../files.mjs');
+  const { root, store, engine } = await fixture(t);
+  const history = new SessionHistory(root);
+  const one = await history.create(), target = await history.target(one.id);
+  const two = await history.create();
+  const pointer = await readFile(join(root, 'active-session.json'), 'utf8');
+  await (await import('node:fs/promises')).mkdir(`${root}/allowed`);
+  engine.files = new FileAccess(root); await engine.files.setRoots([`${root}/allowed`]);
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    requests.push(JSON.parse(raw)); stream(res, { role: 'assistant', content: 'Codex notification received' });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  await store.saveConfig(config);
+  await engine.run(config, 'test-key', 'Codex: review result', () => {}, false, { existingSession: target, notification: true });
+  assert.equal(await readFile(join(root, 'active-session.json'), 'utf8'), pointer);
+  assert.equal((await history.list()).activeId, two.id);
+  assert.equal((await history.list()).items.length, 2);
+  assert.ok((await history.open(one.id)).messages.some(m => m.text === 'Codex notification received'));
+  assert.equal((await history.open(two.id)).messages.length, 0);
+  assert.ok(requests[0].tools.length > 0);
+  assert.ok(requests[0].tools.every(t => ['file_read','file_ls','file_search'].includes(t.function.name)));
+  assert.ok(requests[0].messages[0].content.includes('本机协作通知'));
+  await assert.rejects(engine.run(config, 'test-key', 'no fallback', () => {}, false,
+    { existingSession: { ...target, id: 'wrong' }, notification: true }), /SESSION_NOT_FOUND/);
+  assert.equal(requests.length, 1);
+});

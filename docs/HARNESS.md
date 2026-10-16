@@ -37,3 +37,10 @@ current_time/schedule_task/list_tasks/cancel_task 由应用持久化调度器提
 模拟服务测试不代表真实模型质量；实际桌面验收另见 VERIFICATION.md。
 
 2026-10-15 transport update: stdout supports heartbeat, delta and assistantMessage events in addition to responses/host requests. Heartbeat/ping and read-only history bypass the mutation queue. UI send completion has no total wall-clock limit: model/tool inactivity and transport loss are separate. Native command trust lives only in UserDefaults and user-facing host controls, never in a model-callable grant tool. Removing a folder clears its command trust; settings revocation keeps file authorization. System permissions and Keychain remain managed by macOS.
+
+
+## 原会话协作通知（2026-10-16）
+
+`scripts/pupu sessions` 查询现有会话；`scripts/pupu notify --session ID --message-file PATH --request-id ID` 将 Codex 通知原子排队到应用数据目录 callbacks/，`scripts/pupu status ID` 查询回执和完成回复。目标必须是现有、未删除的普通聊天；不存在或任务会话直接拒绝，不新建会话、不切换 active-session。发送者标记为 Codex，属于同一 macOS 用户下的本机协作标记，不是密码学身份认证。没有新增监听端口或第三方服务；通知会发送给当前配置的模型。
+
+消费与前台对话、调度共享串行队列，忙时等待。通知回合只开放 file_read/file_ls/file_search，不能执行命令、修改代码、记忆或任务。固定请求 ID 去重；同 ID 不同内容报冲突。queued 只代表入队，completed 才代表原会话已产生回复。执行中崩溃记 interrupted，不自动重发，避免重复回合；失败应先核对原会话。回执保留在应用数据目录。

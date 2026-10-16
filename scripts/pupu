@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+PUPU_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+exec "$PUPU_ROOT/.dev/node-runtime/node" "$PUPU_ROOT/scripts/pupu-cli.mjs" "$@"

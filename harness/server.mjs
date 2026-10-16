@@ -6,12 +6,25 @@ import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { SessionHistory } from './history.mjs';
+import { CallbackInbox } from './callbacks.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
 const engine = new PiEngine(store); await engine.init();
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
+const callbacks = new CallbackInbox(root, {
+  resolveSession: id => history.target(id),
+  deliver: async (request, session) => {
+    if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
+    output({ activity: true });
+    try {
+      return await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`, () => {}, false,
+        { existingSession: session, notification: true });
+    } finally { output({ activity: false }); }
+  },
+});
+await callbacks.recover();
 const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const hosts = new Map(); let hostSequence = 0;
 function requestHost(method, args) {
@@ -77,6 +90,6 @@ input.on('line', line => {
 const timer = setInterval(() => {
   if (!ready || tickQueued) return;
   tickQueued = true;
-  queue = queue.then(() => scheduler.runDue()).catch(() => {}).finally(() => { tickQueued = false; });
+  queue = queue.then(async () => { await scheduler.runDue(); await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
 }, 1000);
 input.on('close', async () => { clearInterval(timer); clearInterval(heartbeat); await engine.abort(); process.exit(0); });
