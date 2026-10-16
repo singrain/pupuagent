@@ -9,47 +9,9 @@ const setupCommand = /^(?:我想|我要|帮我)?(?:设置|配置|更换|切换|�
 // Only standalone identity questions are shortcuts. Mentions inside a task,
 // quotation or follow-up must reach the model with their full context.
 const capabilityQuestion = /^(?:我的能力|你的能力|你能做什么|你有什么能力|当前模型|当前配置|(?:你|你现在|你目前|你当前)?(?:用的|使用的|用|使用|是)?(?:什么|哪个|哪种)(?:模型|框架|harness)|(?:你|你现在|你目前|你当前)(?:的)?(?:模型|框架|harness)(?:是|用的|使用的)?(?:什么|哪个|哪种)|what harness and model do you use)[？?！!。\s]*$/i;
-const DAY_OFFSETS = { 今天: 0, 明天: 1, 后天: 2 };
-const PERIOD_KINDS = { 凌晨: 'am', 早上: 'am', 早晨: 'am', 上午: 'am', 中午: 'noon', 下午: 'pm', 傍晚: 'pm', 晚上: 'pm', 夜里: 'pm' };
-const CN_DIGITS = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-function parseHourNumber(value) {
-  if (/^\d{1,2}$/.test(value)) return Number(value);
-  if (value === '十') return 10;
-  if (value.length === 1) return CN_DIGITS[value] ?? null;
-  const ten = value.indexOf('十');
-  if (ten < 0) return null;
-  const tens = ten === 0 ? 1 : CN_DIGITS[value.slice(0, ten)];
-  const ones = value.slice(ten + 1) ? CN_DIGITS[value.slice(ten + 1)] : 0;
-  return tens == null || ones == null ? null : tens * 10 + ones;
-}
-const CLOCK_PATTERN = /^(?:(今天|明天|后天)\s*)?(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(\d{1,2}|[零一二两三四五六七八九十]{1,3})\s*(?:[点時时:：]\s*(?:(\d{1,2}|[零一二两三四五六七八九十]{1,3})\s*分?|(半))?)?$/;
-// "下午三点半" and "晚上8点" describe a wall-clock time, not a duration. A time
-// that has already passed today is pushed to tomorrow and the reply says so.
-export function resolveReminderTime(text, now = new Date()) {
-  const match = CLOCK_PATTERN.exec(String(text || '').trim());
-  if (!match) return null;
-  const [, dayWord, period, hourText, minuteText, half] = match;
-  const rawHour = parseHourNumber(hourText);
-  if (rawHour == null) return null;
-  const kind = period ? PERIOD_KINDS[period] : null;
-  let hour = rawHour;
-  if (kind === 'pm') hour = rawHour === 12 ? 0 : rawHour < 12 ? rawHour + 12 : rawHour;
-  else if (kind === 'noon') hour = rawHour === 12 ? 12 : rawHour < 12 ? rawHour + 12 : rawHour;
-  else if (kind === 'am') hour = rawHour === 12 ? 0 : rawHour;
-  if (hour < 0 || hour > 23) return null;
-  const minutes = half ? 30 : minuteText ? parseHourNumber(minuteText) : 0;
-  if (minutes == null || minutes > 59) return null;
-  const due = new Date(now.getTime());
-  if (dayWord) due.setDate(due.getDate() + DAY_OFFSETS[dayWord]);
-  due.setHours(hour, minutes, 0, 0);
-  const clock = `${String(hour).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-  if (dayWord) return { due, label: `${dayWord} ${clock}` };
-  if (due.getTime() <= now.getTime()) { due.setDate(due.getDate() + 1); return { due, label: `明天 ${clock}` }; }
-  return { due, label: clock };
-}
-const TUNING_KEYS = ['contextWindow', 'maxTokens', 'modelMaxOutput', 'thinkingLevel'];
-// Declared capacity and reasoning effort belong to the setup, not to one key entry:
-// re-running the model wizard must not silently drop them.
+const TUNING_KEYS = ['contextWindow', 'maxTokens', 'modelMaxOutput'];
+// Declared capacity belongs to the setup, not to one key entry: re-running the
+// model wizard must not silently drop it.
 const tuningOf = config => Object.fromEntries(TUNING_KEYS.filter(key => config?.[key] != null).map(key => [key, config[key]]));
 
 export function friendlyError(error) {
@@ -106,15 +68,6 @@ export class Companion {
         const dueAt = new Date(Date.now() + Number(match[1]) * multiplier).toISOString();
         const task = await this.engine.scheduler.create({ kind: 'reminder', title: match[3].slice(0, 100), text: match[3], dueAt });
         return this.view(`安排好啦，${match[1]}${match[2]}后提醒你：${task.text}。到点我会在桌面弹出对话。`, { mood: 'happy' });
-      }
-      if (!match && this.engine.scheduler) {
-        const clock = /^(?:请|麻烦|帮我)?\s*(.{2,24}?)\s*(?:提醒我|叫我|跟我|给我)\s*[：:,，]?\s*(.+)$/.exec(text);
-        const when = clock ? resolveReminderTime(clock[1]) : null;
-        if (when) {
-          const title = clock[2].trim().slice(0, 100);
-          const task = await this.engine.scheduler.create({ kind: 'reminder', title, text: title, dueAt: when.due.toISOString() });
-          return this.view(`安排好啦，${when.label}提醒你：${task.text}。到点我会在桌面弹出对话。`, { mood: 'happy' });
-        }
       }
     }
     if (setupCommand.test(text)) return this.startSetup();

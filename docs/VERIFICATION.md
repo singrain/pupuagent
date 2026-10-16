@@ -231,20 +231,11 @@ Second round in the same worktree (second commit: page extraction, search caps, 
 - History tolerates damaged data: a broken tasks.json, active pointer or task-session pointer is treated as absent, a single unparseable session file no longer takes the whole list down (the result carries `degraded`), and opening an unreadable session raises SESSION_UNREADABLE without touching the original file.
 
 Backend suite after this round: 40 tests, 39 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure described above. The hardening file itself is 10/10. Limitations unchanged: Flutter tests and `flutter analyze` were not run in this worktree, and no build was produced.
-
-Third round in the same worktree (third commit: clock reminders, compressed pages, reasoning effort):
-
-- Clock-style reminders: "下午三点半", "晚上8点" and "明天早上七点" (including Chinese numerals) now schedule locally without asking the model, alongside the existing duration form. A stated time that has already passed today is pushed to tomorrow and the reply says so; text that is not a clock time falls through to the model untouched.
-- Compressed pages: the reader advertises gzip/deflate and decompresses gzip/deflate/br before charset decoding, refusing payloads that expand past 4MB or use an unknown encoding instead of returning mojibake.
-- Reasoning effort: off / low / medium / high may be stored in the connection config (default off); an unsupported value is dropped rather than written.
-
-Backend suite after this round: 43 tests, 42 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. The hardening file itself is 13/13. Limitations unchanged.
-
-Fourth round in the same worktree (fourth commit: command-cache exclusion, archived session titles, tuning preserved across model setup):
+Fourth round in the same worktree (fourth commit: command-cache exclusion, archived session titles, declared capacity preserved across model setup):
 
 - The command cache directory `.pupu-runtime/` is now excluded by .gitignore. It previously held only empty directories, which git does not report, so the gap stayed invisible until a cache file landed there; the documentation already required that it never be committed.
 - `taskSessionTitles()` merges tasks.json with tasks-archive.json, so a finished task that has been archived still labels its read-only session instead of falling back to the first message. This closes review point 2 from the first hand-off.
-- Re-running the model wizard now carries declared capacity (contextWindow / maxTokens / modelMaxOutput) and thinkingLevel forward. Choosing a named provider still clears the old custom endpoint so the two cannot mix.
+- Re-running the model wizard now carries declared capacity (contextWindow / maxTokens / modelMaxOutput) forward. Choosing a named provider still clears the old custom endpoint so the two cannot mix.
 
 Backend suite after this round: 46 tests, 45 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure. The hardening file itself is 16/16. Limitations unchanged; no build was produced.
 

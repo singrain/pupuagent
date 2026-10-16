@@ -1,6 +1,5 @@
 import { request } from 'node:https';
 import { lookup } from 'node:dns/promises';
-import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import { Type } from '@earendil-works/pi-ai';
 
 export function publicIPv4(address) {
@@ -20,23 +19,6 @@ export function decodeWebText(bytes, type = '') {
   try { return new TextDecoder(charset).decode(bytes); }
   catch { throw new Error(`网页使用了暂不支持的编码：${charset}`); }
 }
-// A server may compress the body even when identity is requested, so decompress
-// before charset work and refuse anything that expands past a sane limit.
-export function decodeWebBody(bytes, encoding = '') {
-  const name = String(encoding).toLowerCase().trim();
-  if (!name || name === 'identity') return bytes;
-  let decoded;
-  try {
-    if (name.includes('gzip')) decoded = gunzipSync(bytes, { maxOutputLength: 4 * 1024 * 1024 });
-    else if (name.includes('deflate')) decoded = inflateSync(bytes, { maxOutputLength: 4 * 1024 * 1024 });
-    else if (name.includes('br')) decoded = brotliDecompressSync(bytes, { maxOutputLength: 4 * 1024 * 1024 });
-    else throw new Error(`网页使用了暂不支持的压缩：${name}`);
-  } catch (error) {
-    if (/暂不支持/.test(error.message)) throw error;
-    throw new Error('网页声明的压缩格式解不开，或解压后过大，本次没有可用正文。');
-  }
-  return decoded;
-}
 export async function readPublicUrl(value, redirects = 0) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.port && url.port !== '443') throw new Error('仅支持公开 HTTPS 网页');
@@ -52,7 +34,7 @@ export async function readPublicUrl(value, redirects = 0) {
   if (!records.length || records.some(r => !publicIPv4(r.address) && !(trustedService && fakeIP(r.address)))) throw new Error('不能访问本机或内网地址');
   // Pin the checked address for this connection, including each redirect.
   const response = await new Promise((resolve,reject) => {
-    const req = request(url, { headers: { 'User-Agent': 'Pupu/0.1', 'Accept-Encoding': 'gzip, deflate', Accept: url.hostname === 'cloudflare-dns.com' ? 'application/dns-json' : 'application/json,text/html,text/plain' },
+    const req = request(url, { headers: { 'User-Agent': 'Pupu/0.1', Accept: url.hostname === 'cloudflare-dns.com' ? 'application/dns-json' : 'application/json,text/html,text/plain' },
       lookup: (_host,options,callback) => callback(null, options?.all ? [records[0]] : records[0].address, 4) }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume(); resolve({ redirect: new URL(res.headers.location,url).href }); return;
@@ -60,12 +42,11 @@ export async function readPublicUrl(value, redirects = 0) {
       if (res.statusCode !== 200) { res.resume(); reject(new Error(`网页返回 HTTP ${res.statusCode}`)); return; }
       const type = String(res.headers['content-type'] || '');
       if (!/text\/|application\/(?:json|dns-json|[^;]+\+json)/i.test(type)) { res.resume(); reject(new Error('这个链接不是文本网页')); return; }
-      const encoding = String(res.headers['content-encoding'] || '');
       const chunks = []; let size = 0;
       res.on('data', chunk => { size += chunk.length; if (size > 1048576) req.destroy(new Error('网页超过读取上限')); else chunks.push(chunk); });
       res.on('error',reject);
       res.on('end', () => {
-        try { resolve({ url: url.href, type, body: decodeWebText(decodeWebBody(Buffer.concat(chunks), encoding), type), fetchedAt: new Date().toISOString() }); }
+        try { resolve({ url: url.href, type, body: decodeWebText(Buffer.concat(chunks), type), fetchedAt: new Date().toISOString() }); }
         catch (error) { reject(error); }
       });
     });

@@ -112,7 +112,7 @@ export class PiEngine {
     const customTools = probe ? [] : [memoryTool, memoryEditTool, ...this.network.tools(), ...this.search.tools(config, key), ...(this.files?.tools() || []), ...commandTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
     const { session } = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
       model, modelRuntime: this.runtime, resourceLoader: loader,
-      thinkingLevel: this.store.config?.thinkingLevel || 'off', tools: customTools.map(t => t.name), customTools,
+      thinkingLevel: 'off', tools: customTools.map(t => t.name), customTools,
       sessionManager: manager,
       settingsManager: SettingsManager.inMemory({ compaction: compactionBudget(model), retry: { enabled: !probe, maxRetries: 2, baseDelayMs: 1000, maxAgentDelayMs: 4000, provider: { maxRetries: 0 } } }),
     });
