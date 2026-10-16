@@ -2127,9 +2127,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             ? '正在听…松开或点麦克风结束'
                             : _busy || _harness.backgroundBusy
                             ? (_steerRefusal != null
-                                  ? '引导被拒绝（${
-                                        _steerRefusal
-                                      }）：文字保留在输入框'
+                                  ? '引导被拒绝（$_steerRefusal）：文字保留在输入框'
                                   : _canSteer
                                   ? (_queued.isEmpty
                                         ? '我还在忙：回车排队，⌘回车当场引导'
