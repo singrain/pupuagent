@@ -373,7 +373,7 @@ class MainFlutterWindow: NSWindow {
               process.executableURL = resources.appendingPathComponent("pupu-runtime/node")
               process.arguments = ["--no-warnings", resources.appendingPathComponent("pupu-harness/command-worker.mjs").path, "--host-worker"]
               process.currentDirectoryURL = directory
-              process.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
+              process.environment = ["PATH": resources.appendingPathComponent("pupu-dart/bin").path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "DART_SDK": resources.appendingPathComponent("pupu-dart").path, "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
               process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
               let payload = try JSONSerialization.data(withJSONObject: args)
               self.commandProcesses[id] = process
@@ -410,7 +410,7 @@ class MainFlutterWindow: NSWindow {
           } catch {
             let error = error as NSError
             let code = error.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(error.code) ? "ENOENT" : "file"
-            DispatchQueue.main.async { result(FlutterError(code: code, message: "文件操作失败：请检查文件夹授权、路径和文件状态。", details: nil)) }
+            DispatchQueue.main.async { result(FlutterError(code: code, message: "文件操作失败（\(error.domain):\(error.code)）：请检查文件夹授权、路径和文件状态。", details: nil)) }
           }
         }
       case "getKey":

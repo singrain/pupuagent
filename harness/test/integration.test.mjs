@@ -424,3 +424,32 @@ test('a bound original session can reply to Codex through the real PI tool path'
   assert.equal(receipt.sessionId, one.id); assert.equal(receipt.threadId, thread);
   assert.equal((await history.list()).activeId, two.id); assert.equal((await history.list()).items.length, 2);
 });
+
+test('resumed notification is read-only but next user turn restores relative write tools', async t => {
+  const { mkdir } = await import('node:fs/promises');
+  const { FileAccess } = await import('../files.mjs');
+  const { SessionHistory } = await import('../history.mjs');
+  const { root, store, engine, companion } = await fixture(t);
+  const workspace = join(root, 'authorized'); await mkdir(workspace);
+  engine.files = new FileAccess(join(root, 'private')); await engine.files.setRoots([workspace]);
+  const requests = [];
+  const server = createServer(async(req,res) => {
+    let raw=''; for await(const part of req) raw+=part;
+    const body=JSON.parse(raw); requests.push(body);
+    if (body.messages.at(-1).role === 'user' && JSON.stringify(body.messages.at(-1).content).includes('write relative')) {
+      stream(res,{role:'assistant',tool_calls:[{index:0,id:'relative-write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:'sample.dart',content:'void main() {}'})}}]},'tool_calls');
+    } else stream(res,{role:'assistant',content:'OK'});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const config={provider:'pupu-custom',model:'pupu-test',baseUrl:`http://127.0.0.1:${server.address().port}/v1`};
+  await store.saveConfig(config); await companion.init('test-secret');
+  await companion.send('initial');
+  const history = new SessionHistory(root), catalog = await history.list();
+  await engine.run(config,'test-secret','notification',()=>{},false,{notification:true,existingSession:await history.target(catalog.activeId)});
+  assert.ok(!requests.at(-1).tools.some(t=>t.function.name==='file_write'));
+  assert.ok(requests.at(-1).messages[0].content.includes('协作通知（只读）'));
+  await companion.send('write relative');
+  assert.ok(requests.at(-1).tools.some(t=>t.function.name==='file_write'));
+  assert.equal(await readFile(join(workspace,'sample.dart'),'utf8'),'void main() {}');
+});

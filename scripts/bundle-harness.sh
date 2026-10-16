@@ -21,5 +21,14 @@ cat > "$PUPU_ROOT/.dev/node-runtime/inherit.entitlements" <<'PLIST'
 <plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.inherit</key><true/></dict></plist>
 PLIST
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/.dev/node-runtime/inherit.entitlements" "$PUPU_RESOURCES/pupu-runtime/node"
+# Embed the existing Dart SDK with sandbox-inheriting executables. Do not re-sign
+# the development SDK: that would break Flutter tools run outside the app.
+PUPU_DART="$PUPU_RESOURCES/pupu-dart"
+rm -rf "$PUPU_DART"
+/bin/cp -cR "$PUPU_ROOT/.dev/flutter/bin/cache/dart-sdk" "$PUPU_DART"
+# Only this generated bundle is touched; never remove quarantine from user SDKs.
+for binary in dart dartvm dartaotruntime utils/gen_snapshot utils/wasm-opt; do
+  /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/.dev/node-runtime/inherit.entitlements" "$PUPU_DART/bin/$binary"
+done
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/macos/Runner/Release.entitlements" "$PUPU_APP"
 /usr/bin/codesign --verify "$PUPU_APP"

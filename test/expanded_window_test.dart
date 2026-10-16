@@ -87,6 +87,67 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'busy turn permits history browsing without activation or streamed text leaks',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 524);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const desktop = MethodChannel('pupu/desktop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, (call) async {
+            if (call.method == 'setExpanded') {
+              tester.view.physicalSize = const Size(1000, 720);
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktop, null),
+      );
+      final harness = _StreamingHarness()..active = 'one';
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      await tester.tap(find.byTooltip('展开窗口'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '长任务');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '原会话草稿');
+      await tester.tap(find.text('当前会话'));
+      await tester.pump();
+      expect(harness.active, 'one');
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+      harness.onPartial?.call('原会话的实时内容');
+      await tester.pump();
+      expect(find.text('原会话的实时内容', findRichText: true), findsNothing);
+      await tester.tap(find.text('旧会话'));
+      await tester.pump();
+      expect(find.text('原会话的实时内容', findRichText: true), findsOneWidget);
+      await tester.tap(find.text('当前会话'));
+      await tester.pump();
+      harness.pending.complete(const CompanionReply('任务完成', PupuMood.happy));
+      await tester.pump();
+      await tester.pump();
+      expect(harness.active, 'two');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, true);
+      expect(find.text('任务完成', findRichText: true), findsNothing);
+      await tester.tap(find.text('旧会话'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '原会话草稿',
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('completed assistant steps remain visible during a long task', (
     tester,
   ) async {

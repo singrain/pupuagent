@@ -371,3 +371,13 @@ Final backend regression: 82/82 passed with TMPDIR on SSD. Nine new tests cover 
 Live diagnostics discovered local desktop turn/addUserMessage is unsupported (explicit cloud-host-only rejection), so that attempted test was not delivered and its failure journal is preserved. Pupu actually called notify_codex in its original chat for test v1 and v2. v1 was manually inspected/acknowledged, not counted as active delivery. The final bridge is running and v2 is observed waiting-current-turn; actual idle-triggered delivery and received ack require this Codex turn to end and have NOT yet been claimed as passed. External callback payload travels as untrusted_input responseItems; the desktop checks idle again before injecting and starting a turn. Internal IPC is version-sensitive and fails closed on incompatibility. Unknown delivery outcomes are never automatically replayed.
 
 Live acceptance completed: `pupu-event-bridge-20261016-v2` was automatically injected as untrusted_input into the bound existing Codex thread, with desktop journal delivered and turn `3b5aa486-dd8a-565d-b60f-9b32f674b98d` (dispatch began 2026-10-16T07:00:03.679Z). Codex actually read the event-delivered receipt and acknowledged received at 2026-10-16T07:00:47.288Z. No UI operation, new thread, polling wakeup or manual forward was used for v2. Requirement callback log, current status and acceptance report updated atomically. Test ACK was not sent back to Pupu. This proves one live event-triggered producer-to-original-thread-to-received round trip; broader offline/upgrade/crash paths remain fixture-tested.
+
+## 2026-10-16 Codex：Dart、文件工具、忙碌会话浏览
+
+- 用户授权合入 Pupu 已验收的 f9204e9。
+- 文件工具显式固定 PI execute context 的 cwd 为授权目录，防止私有会话 cwd 覆盖；完整路径仍通过权限检查。新增相对路径写/改/读/列举及越权拒绝回归。
+- 只读协作通知的运行信息明确当前模式；真实 PI 集成验证同会话下一轮用户请求重新获得 file_write，写入隔离 Dart 文件。
+- 忙碌时可浏览其他已有会话（不 activate），任务流和排队消息留在原会话；最后一轮结束后激活浏览的会话。保持单任务串行执行。草稿按会话保留，预览不显示原会话草稿。
+- 打包已有 Dart SDK 独立副本，仅签名生成包内的 Dart 子程序为 sandbox+inherit；开发 SDK 不修改。命令 PATH/DART_SDK 指向内置 SDK，HOME、缓存、临时文件在项目 .pupu-runtime。Flutter/Xcode 构建仍受宿主沙箱约束。
+- 独立签名沙箱测试壳只授权 QA 目录与应用资源：Dart 3.13.4 查询、analyze、运行断言、compile kernel 全部成功，exitCode=0。仅使用自建 sample.dart，测试壳不属于产品。
+- Flutter 42/42、后端 94/94、analyze 无问题；原生文件边界测试通过。记录在 .dev/qa/current-fixes/。

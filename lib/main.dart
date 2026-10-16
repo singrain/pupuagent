@@ -51,6 +51,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   static const _petHeight = 180 * _petScale;
   late final CompanionHarness _harness;
   final _input = TextEditingController();
+  final _previewInput = TextEditingController();
   late final _inputFocus = FocusNode(onKeyEvent: _handleInputKey);
   late final AnimationController _clock;
   PupuMood _mood = PupuMood.idle;
@@ -81,6 +82,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _historyError;
   String? _selectedSession;
   bool _viewingTask = false;
+  // Read-only browsing never activates another PI session during an active turn.
+  CompanionSession? _previewSession;
+  List<CompanionMessage> _previewMessages = [];
+  final _sessionDrafts = <String, String>{};
   List<CompanionSession> _sessions = [];
   List<CompanionMessage> _thread = [];
   final _threadScroll = ScrollController();
@@ -126,7 +131,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (mounted && _busy) {
         // Decide whether to follow *before* the new text grows the extent,
         // otherwise a reader who scrolled up looks like they are at the bottom.
-        final followThread = _threadScroll.hasClients && _threadScroll.offset < 80;
+        final followThread =
+            _threadScroll.hasClients && _threadScroll.offset < 80;
         final followCompact = _nearCompactBottom();
         setState(() => _partial += delta);
         if (_expanded) {
@@ -143,7 +149,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // A completed segment has to respect the same follow state as the deltas:
       // real PI emits message_end for every assistant segment, so jumping here
       // would yank a reader who scrolled up while the reply was still arriving.
-      final followThread = _threadScroll.hasClients && _threadScroll.offset < 80;
+      final followThread =
+          _threadScroll.hasClients && _threadScroll.offset < 80;
       final followCompact = _nearCompactBottom();
       setState(() {
         _turnMessages.add(text);
@@ -159,7 +166,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
     };
     _harness.onActivity = () {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+        if (!_busy &&
+            !_harness.backgroundBusy &&
+            _previewSession != null &&
+            !_historyLoading) {
+          unawaited(_selectSession(_previewSession));
+        }
+      }
     };
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
@@ -575,7 +590,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _focusInput() async {
-    if (!_chat || _settings || _viewingTask || _historyLoading) return;
+    if (!_chat ||
+        _settings ||
+        _viewingTask ||
+        _historyLoading ||
+        _previewSession != null) {
+      return;
+    }
     await _native('focusChat');
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_chat || _settings || _viewingTask || _historyLoading) {
@@ -685,7 +706,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _send([String? preset, bool fromQueue = false]) async {
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
-    if (text.isEmpty || _historyLoading || _viewingTask) {
+    if (text.isEmpty ||
+        _historyLoading ||
+        _viewingTask ||
+        (_previewSession != null && !fromQueue)) {
       return;
     }
     if (_busy) {
@@ -804,14 +828,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_queued.isNotEmpty && !_historyLoading && !_viewingTask) {
       // Hand the next queued message over without waiting for another user action.
       unawaited(_send(_queued.removeAt(0), true));
+    } else if (_previewSession != null && !_harness.backgroundBusy) {
+      await _selectSession(_previewSession);
     }
   }
 
   /// What the thread may show for a sent message. Key-shaped text is replaced so a
   /// pasted credential never becomes visible history, whichever path sent it.
   String _displayText(String text) =>
-      (_harness.sensitiveInput &&
-              !['取消设置', '设置模型', '更换模型'].contains(text)) ||
+      (_harness.sensitiveInput && !['取消设置', '设置模型', '更换模型'].contains(text)) ||
           RegExp(r'^sk-[\w-]{10,}').hasMatch(text)
       ? '密钥已安全提交'
       : text;
@@ -921,6 +946,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _threadScroll.dispose();
     _compactScroll.dispose();
     _input.dispose();
+    _previewInput.dispose();
     _inputFocus.dispose();
     _harness.dispose();
     super.dispose();
@@ -1227,7 +1253,41 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _selectSession(CompanionSession? session) async {
     unawaited(_cancelVoice());
-    if (_busy || _historyLoading || _harness.backgroundBusy) return;
+    if (_historyLoading) return;
+    if (_busy || _harness.backgroundBusy) {
+      if (session == null) return;
+      if (session.id == _selectedSession) {
+        setState(() {
+          _previewSession = null;
+          _previewMessages = [];
+        });
+        return;
+      }
+      setState(() => _historyLoading = true);
+      try {
+        final messages = await _harness.openSession(session.id);
+        if (mounted) {
+          setState(() {
+            _previewSession = session;
+            _previewMessages = messages;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _historyError = '这段会话暂时没打开，请重试。');
+      } finally {
+        if (mounted) {
+          setState(() => _historyLoading = false);
+          if (!_busy && !_harness.backgroundBusy) {
+            if (_queued.isNotEmpty) {
+              unawaited(_send(_queued.removeAt(0), true));
+            } else if (_previewSession != null) {
+              unawaited(_selectSession(_previewSession));
+            }
+          }
+        }
+      }
+      return;
+    }
     ++_historyRevision;
     // A session switch also invalidates any identity query still in flight.
     ++_sessionRevision;
@@ -1236,6 +1296,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() => _historyLoading = true);
     try {
       await _harness.leaveDetail();
+      if (_selectedSession != null) {
+        _sessionDrafts[_selectedSession!] = _input.text;
+      }
       final selected = session ?? await _harness.newSession();
       if (selected == null) return;
       final messages = await _harness.openSession(
@@ -1246,6 +1309,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _settings = false;
         _detailFromSettings = false;
+        _previewSession = null;
+        _previewMessages = [];
         _selectedSession = selected.id;
         _viewingTask = selected.kind == 'task';
         _thread = messages;
@@ -1255,7 +1320,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
             '新对话开始啦，想聊什么？';
-        _input.clear();
+        _input.text = _sessionDrafts[selected.id] ?? '';
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
@@ -1443,11 +1508,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(7),
                           ),
-                          selected: session.id == _selectedSession,
-                          enabled:
-                              !_busy &&
-                              !_historyLoading &&
-                              !_harness.backgroundBusy,
+                          selected:
+                              session.id ==
+                              (_previewSession?.id ?? _selectedSession),
+                          enabled: !_historyLoading,
                           selectedTileColor: const Color(0xFFE9E9E9),
                           textColor: const Color(0xFF505050),
                           selectedColor: const Color(0xFF202020),
@@ -1640,7 +1704,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     // A collaboration turn is live even though this app never sent a request for it,
     // so "live" covers both states; otherwise the card keeps showing the old reply.
-    final live = _busy || _collaborationBusy;
+    final live = _previewSession == null && (_busy || _collaborationBusy);
+    final visibleThread = _previewSession == null ? _thread : _previewMessages;
     final liveText = _expanded
         ? _partial
         : [..._turnMessages, if (_partial.isNotEmpty) _partial].join('\n\n');
@@ -1659,9 +1724,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_expanded &&
         _conversation == null &&
         _notice == null &&
-        _thread.isNotEmpty) {
+        (_previewSession != null || _thread.isNotEmpty)) {
       final messages = [
-        ..._thread,
+        ...visibleThread,
         if (live) CompanionMessage('assistant', current),
       ];
       return ListView.builder(
@@ -1817,7 +1882,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 Text(
                   _notice == null
                       ? (_detailTitle ??
-                            (_viewingTask ? '任务记录' : _harness.label))
+                            (_previewSession != null
+                                ? '浏览中 · 任务继续运行'
+                                : _viewingTask
+                                ? '任务记录'
+                                : _harness.label))
                       : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
                   style: const TextStyle(
                     fontSize: 11,
@@ -1938,8 +2007,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 children: [
                   Expanded(
                     child: TextField(
-                      enabled: !_viewingTask && !_historyLoading,
-                      controller: _input,
+                      enabled:
+                          !_viewingTask &&
+                          !_historyLoading &&
+                          _previewSession == null,
+                      controller: _previewSession == null
+                          ? _input
+                          : _previewInput,
                       focusNode: _inputFocus,
                       onTap: _focusInput,
                       autofocus: false,
@@ -1959,7 +2033,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         color: Color(0xFF333333),
                       ),
                       decoration: InputDecoration(
-                        hintText: _viewingTask
+                        hintText: _previewSession != null
+                            ? '正在浏览；任务完成后可在此继续对话'
+                            : _viewingTask
                             ? '这是任务记录，请从左侧选择对话'
                             : _harness.sensitiveInput
                             ? '在这里安全粘贴密钥…'

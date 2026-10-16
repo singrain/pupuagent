@@ -98,3 +98,16 @@ test('multiple roots allow cross-folder work while rejecting unauthorized siblin
   await access.setRoots([files]);
   await assert.rejects(access.guard(join(second, 'second.txt')));
 });
+
+test('PI context private cwd cannot redirect authorized relative file operations', async t => {
+  const { app, files } = await area(t);
+  const access = new FileAccess(app); await access.setRoots([files]);
+  const tools = Object.fromEntries(access.tools().map(tool => [tool.name, tool]));
+  const run = (name, args) => tools[name].execute('ctx', args, undefined, undefined, { cwd: app });
+  await run('file_write', {path:'nested/example.dart',content:'void main() { print("before"); }'});
+  await run('file_edit', {path:'nested/example.dart',edits:[{oldText:'before',newText:'after'}]});
+  assert.match((await run('file_read', {path:'nested/example.dart'})).content[0].text, /after/);
+  assert.match((await run('file_ls', {path:'nested'})).content[0].text, /example.dart/);
+  assert.match(await readFile(join(files,'nested/example.dart'),'utf8'), /after/);
+  await assert.rejects(run('file_write', {path:join(app,'denied.dart'),content:'denied'}));
+});

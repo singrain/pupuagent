@@ -65,7 +65,11 @@ export class FileAccess {
         exists: async path => { try { await this.stats(await this.guard(path)); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } },
         stat: async path => this.stats(await this.guard(path)), readdir: async path => (await this.entries(await this.guard(path))).map(item => item.name),
       } }),
-    ].map(tool => ({ ...tool, name: `file_${tool.name}` }));
+    ].map(tool => ({ ...tool, name: `file_${tool.name}`,
+      // PI's session cwd is private app storage, not the user's granted workspace.
+      // Never let its context silently override the file definitions' cwd.
+      execute: (id, args, signal, update, ctx) => tool.execute(id, args, signal, update, { ...ctx, cwd }),
+    }));
     definitions.push({ name: 'file_move', label: '移动文件', description: '在已授权文件夹内移动或重命名文件。不覆盖已有目标。',
       parameters: Type.Object({ from: Type.String(), to: Type.String() }),
       execute: async (_id, args) => {
