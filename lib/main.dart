@@ -157,7 +157,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     };
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
-    _harness.onCollaboration = _onCollaboration;
+    _harness.onCollaboration = (event) => unawaited(_onCollaboration(event));
+    // The compact card can run for hours without ever opening the expanded window, so
+    // the session identity is resolved at startup rather than on expand.
+    unawaited(_syncActiveSession());
     _harness.onNotice = (notice) {
       if (!mounted || _notices.any((item) => item.id == notice.id)) return;
       setState(() => _notices.add(notice));
@@ -824,14 +827,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (mounted) setState(() {});
   }
 
+  /// Resolves which chat this card is showing. The compact card may never open the
+  /// expanded window, so this cannot wait for `_loadHistory` to run.
+  Future<void> _syncActiveSession() async {
+    try {
+      final catalog = await _harness.listSessions();
+      if (!mounted) return;
+      setState(() => _activeSessionId = catalog.activeId);
+    } catch (_) {
+      // Stay unknown: a collaboration turn for an unknown session is not rendered, and
+      // the next event tries again rather than the app guessing.
+    }
+  }
+
   /// Follows a collaboration turn that an external process started inside this
   /// session. Without this the card would keep showing the last reply the user saw
   /// and the exchange with Codex would never appear in compact mode.
-  void _onCollaboration(CompanionCollaboration event) {
+  Future<void> _onCollaboration(CompanionCollaboration event) async {
     if (!mounted || _viewingTask) return;
     // A collaboration message can target a chat this card is not showing, and it never
-    // activates it. A foreign turn must not write into the visible thread.
-    if (_activeSessionId != null && event.sessionId != _activeSessionId) return;
+    // activates it, so a foreign turn must not write into the visible thread. The
+    // identity is asked for when it is still unknown — never inferred from the event.
+    if (_activeSessionId == null) await _syncActiveSession();
+    if (!mounted || _viewingTask) return;
+    if (_activeSessionId == null || event.sessionId != _activeSessionId) return;
     if (event.phase == 'start') {
       // A user turn owns the card while it runs; a new collaboration turn waits it out.
       if (_busy) return;

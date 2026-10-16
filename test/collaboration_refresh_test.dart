@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,10 +23,19 @@ class _IdleHarness extends CompanionHarness {
   }) async => const [];
 }
 
+/// The session identity is not available until the test releases it, which is what a
+/// cold compact start looks like before the first catalog answer arrives.
+class _SlowIdentityHarness extends _IdleHarness {
+  final identity = Completer<CompanionHistory>();
+
+  @override
+  Future<CompanionHistory> listSessions() => identity.future;
+}
+
 void main() {
   const desktop = MethodChannel('pupu/desktop');
 
-  Future<_IdleHarness> openChat(WidgetTester tester) async {
+  Future<void> pumpApp(WidgetTester tester, CompanionHarness harness) async {
     tester.view.physicalSize = const Size(380, 524);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -35,21 +46,23 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(desktop, null);
     });
-    final harness = _IdleHarness();
     await tester.pumpWidget(PupuApp(harness: harness));
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
-    return harness;
   }
+
+  CompanionHistory liveCatalog() => CompanionHistory(const [
+    CompanionSession(id: 'live', title: '当前会话', isDefault: true),
+  ], 'live');
 
   testWidgets('a collaboration turn started outside the app refreshes the card', (
     tester,
   ) async {
-    final harness = await openChat(tester);
+    final harness = _IdleHarness();
+    await pumpApp(tester, harness);
 
-    // Only the Codex bridge can start this; the app never sent a request for it, so
-    // the card has to follow the collaboration events on its own.
+    // The compact card never opens the expanded window here, which is the normal path.
     harness.onCollaboration!(
       const CompanionCollaboration(
         id: 'review-1',
@@ -100,41 +113,11 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a failed collaboration turn stops waiting without showing text', (
-    tester,
-  ) async {
-    final harness = await openChat(tester);
-
-    harness.onCollaboration!(
-      const CompanionCollaboration(
-        id: 'review-2',
-        sessionId: 'live',
-        phase: 'start',
-        text: '[本机协作通知｜发送者：Codex｜回执 review-2]',
-      ),
-    );
-    await tester.pump();
-    harness.onCollaboration!(
-      const CompanionCollaboration(
-        id: 'review-2',
-        sessionId: 'live',
-        phase: 'failed',
-      ),
-    );
-    await tester.pump();
-    expect(
-      find.textContaining('正在处理 Codex 的协作消息'),
-      findsNothing,
-      reason: 'a failed delivery must stop the waiting state',
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-  });
-
   testWidgets('a collaboration turn for another chat never touches this thread', (
     tester,
   ) async {
-    final harness = await openChat(tester);
+    final harness = _IdleHarness();
+    await pumpApp(tester, harness);
 
     // The CLI can hand a collaboration message to a chat that is not on screen, and it
     // never activates it, so nothing from that turn may appear on this card.
@@ -169,10 +152,46 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('an unresolved identity waits instead of guessing, then renders', (
+    tester,
+  ) async {
+    final harness = _SlowIdentityHarness();
+    await pumpApp(tester, harness);
+
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'review-3',
+        sessionId: 'live',
+        phase: 'start',
+        text: '[本机协作通知｜发送者：Codex｜回执 review-3]',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('本机协作通知', findRichText: true),
+      findsNothing,
+      reason: 'nothing may be rendered before the identity is known',
+    );
+
+    // The catalog answers late: this card belongs to `live`, so the turn becomes visible
+    // without the user ever opening the expanded window.
+    harness.identity.complete(liveCatalog());
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.textContaining('本机协作通知', findRichText: true),
+      findsOneWidget,
+      reason: 'the real session must still refresh once the identity resolves',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a stale delta from an earlier turn cannot overwrite the card', (
     tester,
   ) async {
-    final harness = await openChat(tester);
+    final harness = _IdleHarness();
+    await pumpApp(tester, harness);
 
     harness.onCollaboration!(
       const CompanionCollaboration(
@@ -209,6 +228,38 @@ void main() {
       reason: 'an unknown turn id must be ignored',
     );
     expect(find.textContaining('第一轮结果', findRichText: true), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed collaboration turn stops waiting without showing text', (
+    tester,
+  ) async {
+    final harness = _IdleHarness();
+    await pumpApp(tester, harness);
+
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'review-2',
+        sessionId: 'live',
+        phase: 'start',
+        text: '[本机协作通知｜发送者：Codex｜回执 review-2]',
+      ),
+    );
+    await tester.pump();
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'review-2',
+        sessionId: 'live',
+        phase: 'failed',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('正在处理 Codex 的协作消息'),
+      findsNothing,
+      reason: 'a failed delivery must stop the waiting state',
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
