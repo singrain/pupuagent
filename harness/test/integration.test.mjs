@@ -397,3 +397,30 @@ test('targeted notification resumes its exact session with read-only tools and p
     { existingSession: { ...target, id: 'wrong' }, notification: true }), /SESSION_NOT_FOUND/);
   assert.equal(requests.length, 1);
 });
+
+test('a bound original session can reply to Codex through the real PI tool path', async t => {
+  const { SessionHistory } = await import('../history.mjs');
+  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { root, engine } = await fixture(t);
+  const history = new SessionHistory(root), one = await history.create(), target = await history.target(one.id);
+  const two = await history.create();
+  const outbox = new CodexOutbox(root), thread = '91678bf0-d97c-56e0-82aa-e399cd62e4fa';
+  await outbox.bind(thread, one.id);
+  let calls = 0;
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); calls++;
+    assert.ok(body.tools.some(t => t.function.name === 'notify_codex'));
+    assert.ok(body.tools.every(t => ['file_read','file_ls','file_search','notify_codex'].includes(t.function.name)));
+    if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'callback', type: 'function', function: { name: 'notify_codex', arguments: JSON.stringify({ request_id: 'test-reverse', message: 'Review read; waiting for user.' }) } }] }, 'tool_calls');
+    else stream(res, { role: 'assistant', content: 'Pupu: callback queued' });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  await engine.run(config, 'test-key', 'Codex: read-only acknowledgement requested', () => {}, false, { existingSession: target, notification: true });
+  const receipt = (await outbox.pending(thread))[0];
+  assert.equal(receipt.sender, 'Pupu'); assert.ok(receipt.message.startsWith('我是 Pupu。'));
+  assert.equal(receipt.sessionId, one.id); assert.equal(receipt.threadId, thread);
+  assert.equal((await history.list()).activeId, two.id); assert.equal((await history.list()).items.length, 2);
+});

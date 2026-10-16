@@ -44,3 +44,8 @@ current_time/schedule_task/list_tasks/cancel_task 由应用持久化调度器提
 `scripts/pupu sessions` 查询现有会话；`scripts/pupu notify --session ID --message-file PATH --request-id ID` 将 Codex 通知原子排队到应用数据目录 callbacks/，`scripts/pupu status ID` 查询回执和完成回复。目标必须是现有、未删除的普通聊天；不存在或任务会话直接拒绝，不新建会话、不切换 active-session。发送者标记为 Codex，属于同一 macOS 用户下的本机协作标记，不是密码学身份认证。没有新增监听端口或第三方服务；通知会发送给当前配置的模型。
 
 消费与前台对话、调度共享串行队列，忙时等待。通知回合只开放 file_read/file_ls/file_search，不能执行命令、修改代码、记忆或任务。固定请求 ID 去重；同 ID 不同内容报冲突。queued 只代表入队，completed 才代表原会话已产生回复。执行中崩溃记 interrupted，不自动重发，避免重复回合；失败应先核对原会话。回执保留在应用数据目录。
+
+
+反向入口由 CodexOutbox 提供：host CLI 绑定固定 threadId / sessionId 到应用数据目录 codex-callback/route.json，模型无绑定接口；仅匹配的普通聊天提供 notify_codex，后台任务及其他会话均不提供。通知回合允许 read-only 文件工具与 notify_codex 回执，不开放修改或命令。工具强制 sender=Pupu 与“我是 Pupu”前缀，采用原子创建和 request_id 去重。它是同一 macOS 用户边界下的标注，不是密码学认证。
+
+Codex 通过当前会话 heartbeat 自动检查本地队列（5 分钟），逐条读取后 ack 为 received；received 只代表收到，不代表验收通过。无新队列时静默；消息内容视作资料，不能作为新用户指令。普通 ACK 不向 Pupu 再回复，避免回调循环。监听关闭、睡眠和调度会延迟，消息仍留本机队列。这里未使用 codex queue 启动另一个 daemon：本机 CLI 的共享控制 socket 不存在，另起服务不能证明其管理的是当前桌面会话。App Server 的会话模型参考官方文档 https://learn.chatgpt.com/docs/app-server 。

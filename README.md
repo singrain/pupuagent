@@ -109,3 +109,8 @@ Flutter 工具链已从本机复制到 `.dev/flutter`，版本 3.47.5。依赖�
 命令继承 macOS App Sandbox 和 Pupu 已有的全部文件夹授权；cwd 不是单目录沙箱。没有关闭应用沙箱，也没有提供 sudo、终端交互输入或私钥读取接口。Git push 仍需要可用的系统 Git/认证与网络权限；失败时显示真实错误，不自动绕过权限。缓存环境指向工作目录 `.pupu-runtime/`，已在 .gitignore 中排除；编译命令仍需将各工具自己的输出目录放在移动硬盘，只保留最新版本。
 
 长任务：界面不再用100秒总时限丢弃任务结果，后台5秒心跳、界面45秒静默后主动探测并给10秒恢复时间；模型按90秒无进度保护，命令审批和执行有独立预算。中间 assistant 文本随 message_end 立即显示，历史列表和只读会话查询不排在模型任务后。后台断开时不自动重放任务，下次请求尝试重连。
+
+
+反向协作：宿主用 `scripts/pupu bind-codex --thread CODEX_UUID --session PUPU_ID` 绑定两个已有会话；只有该 Pupu 会话获得 `notify_codex` 工具，发送者和“我是 Pupu”前缀由宿主固定。工具只写本机回执，模型不能更换 Codex 目标。Codex 当前会话的自动检查每 5 分钟读取 `scripts/pupu codex-inbox --thread CODEX_UUID`，收到后用 `ack-codex --thread CODEX_UUID --request-id ID` 标记 received。queued 不是已读；回执 ID 相同且内容相同不会重复入队，不同内容会拒绝。
+
+这是当前会话自动检查支持的反向通知，存在检查间隔；Codex 关闭或设备睡眠时不保证准时，恢复后再接收。没有新建 Codex/Pupu 会话，也没有监听端口或第三方回调服务。普通确认不自动回发，避免两边互相回复形成循环。协作消息不扩大修改、push 或部署权限。

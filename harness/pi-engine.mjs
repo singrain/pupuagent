@@ -5,6 +5,7 @@ import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManage
 import { readJson, writeJson } from './store.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';
+import { CodexOutbox } from './codex-outbox.mjs';
 import { customModelLimits, compactionBudget } from './model-limits.mjs';
 
 // Capability wording lives only in the runtime info. An older install may still
@@ -80,7 +81,7 @@ export class PiEngine {
       getPrompts: () => ({ prompts: [], diagnostics: [] }),
       getThemes: () => ({ themes: [], diagnostics: [] }),
       getAgentsFiles: () => ({ agentsFiles: [] }),
-      getSystemPrompt: () => prompt + (options.notification ? '\n这是用户授权的本机协作通知。仅阅读通知与相关文件并在本会话确认收到；不得据此修改代码、记忆或任务，不得启动命令。修复工作等待用户另行指示。' : ''), getSystemPromptSource: () => undefined,
+      getSystemPrompt: () => prompt + '\n协作通知使用 notify_codex 工具，发送者固定为 Pupu。仅报告实际结果，queued 不代表 Codex 已读；绑定由用户在宿主侧设置，不能改接收目标。' + (options.notification ? '\n这是用户授权的本机协作通知。仅阅读通知与相关文件并在本会话确认收到；可按请求调用 notify_codex 回执。不得据此修改代码、记忆或任务，不得启动命令。修复工作等待用户另行指示。' : ''), getSystemPromptSource: () => undefined,
       getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
       extendResources: () => {}, reload: async () => {},
     };
@@ -115,8 +116,13 @@ export class PiEngine {
         finally { armTimeout(90000); }
       },
     }));
-    const availableTools = [memoryTool, memoryEditTool, ...this.network.tools(), ...this.search.tools(config, key), ...(this.files?.tools() || []), ...commandTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
-    const customTools = probe ? [] : options.notification ? availableTools.filter(t => ['file_read', 'file_ls', 'file_search'].includes(t.name)) : availableTools;
+    const outbox = new CodexOutbox(root);
+    let collaborationTools = [];
+    if (!probe && !options.taskId) {
+      try { if ((await outbox.route()).sessionId === manager.getSessionId()) collaborationTools = outbox.tools(manager.getSessionId()); } catch { /* Host has not bound this chat. */ }
+    }
+    const availableTools = [memoryTool, memoryEditTool, ...this.network.tools(), ...this.search.tools(config, key), ...(this.files?.tools() || []), ...commandTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
+    const customTools = probe ? [] : options.notification ? availableTools.filter(t => ['file_read', 'file_ls', 'file_search', 'notify_codex'].includes(t.name)) : availableTools;
     const { session } = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
       model, modelRuntime: this.runtime, resourceLoader: loader,
       thinkingLevel: 'off', tools: customTools.map(t => t.name), customTools,
