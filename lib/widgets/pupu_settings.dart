@@ -19,7 +19,11 @@ class PupuSettings extends StatelessWidget {
     required this.onReloadFolders,
     required this.onAddFolders,
     required this.onRemoveFolder,
+    this.trustedCommandFolders = const [],
+    this.onRevokeCommandTrust,
   });
+  final List<String> trustedCommandFolders;
+  final ValueChanged<String>? onRevokeCommandTrust;
   final List<String> folders;
   final bool foldersBusy;
   final String? foldersError;
@@ -126,6 +130,44 @@ class PupuSettings extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right, size: 16),
             onTap: () => onAction('设置模型'),
           ),
+          const Divider(height: 28),
+          const Text(
+            '命令执行',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '运行命令时可选择「始终允许此文件夹」。仅对已授权目录生效，随时可在这里恢复逐次确认；系统权限仍由 macOS 管理。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.6,
+              color: Color(0xFF888888),
+            ),
+          ),
+          if (trustedCommandFolders.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text(
+                '所有命令均需确认',
+                style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
+              ),
+            ),
+          for (final path in trustedCommandFolders)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                path.split('/').last,
+                style: const TextStyle(fontSize: 12),
+              ),
+              subtitle: Text(path, style: const TextStyle(fontSize: 10)),
+              trailing: TextButton(
+                onPressed: onRevokeCommandTrust == null
+                    ? null
+                    : () => onRevokeCommandTrust!(path),
+                child: const Text('撤销', style: TextStyle(fontSize: 12)),
+              ),
+            ),
           const Divider(height: 28),
           Row(
             children: [

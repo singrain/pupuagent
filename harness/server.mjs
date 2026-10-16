@@ -17,7 +17,7 @@ const hosts = new Map(); let hostSequence = 0;
 function requestHost(method, args) {
   const hostId = ++hostSequence;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { hosts.delete(hostId); reject(new Error('文件操作响应超时。')); }, method === 'runCommand' ? 300000 : 30000);
+    const timer = setTimeout(() => { hosts.delete(hostId); reject(new Error('文件操作响应超时。')); }, method === 'runCommand' ? 905000 : 30000);
     hosts.set(hostId, { resolve, reject, timer }); output({ hostId, method, args });
   });
 }
@@ -32,6 +32,7 @@ const scheduler = new Scheduler(root, {
 await scheduler.init(); engine.scheduler = scheduler;
 let queue = Promise.resolve(), ready = false, tickQueued = false;
 const cancelled = new Set();
+const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 input.on('line', line => {
   let request; try { request = JSON.parse(line); } catch { return; }
@@ -42,7 +43,15 @@ input.on('line', line => {
     else host.resolve(request.value);
     return;
   }
+  if (request.method === 'ping') { output({ heartbeat: true }); return; }
   if (request.method === 'abort') { if (request.requestId) cancelled.add(request.requestId); void engine.abort(); return; }
+  // History browsing must not wait behind a model turn or command approval.
+  if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
+    Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
+      .then(result => output({ id: request.id, result }))
+      .catch(() => output({ id: request.id, error: '会话记录暂时无法读取，请重试。' }));
+    return;
+  }
   queue = queue.then(async () => {
     try {
       if (cancelled.delete(request.id)) { output({ id: request.id, result: companion.view('好，先停在这里。') }); return; }
@@ -58,7 +67,7 @@ input.on('line', line => {
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'new_session') result = await history.create();
-      else result = await companion.send(request.message, delta => output({ id: request.id, delta }));
+      else result = await companion.send(request.message, delta => output({ id: request.id, delta }), { onMessage: text => output({ id: request.id, assistantMessage: text }) });
       cancelled.delete(request.id);
       output({ id: request.id, result });
       if (request.method === 'init') for (const notice of scheduler.events) output({ notice });
@@ -70,4 +79,4 @@ const timer = setInterval(() => {
   tickQueued = true;
   queue = queue.then(() => scheduler.runDue()).catch(() => {}).finally(() => { tickQueued = false; });
 }, 1000);
-input.on('close', async () => { clearInterval(timer); await engine.abort(); process.exit(0); });
+input.on('close', async () => { clearInterval(timer); clearInterval(heartbeat); await engine.abort(); process.exit(0); });

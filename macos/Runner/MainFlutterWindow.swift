@@ -183,6 +183,10 @@ class MainFlutterWindow: NSWindow {
   private var channel: FlutterMethodChannel?
   private var dataChannel: FlutterMethodChannel?
   private let fileAccess = PupuFileAccess()
+  private func pruneCommandTrust() {
+    let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
+    UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
+  }
   private var commandProcesses: [String: Process] = [:]
   private var commandAlerts: [String: NSAlert] = [:]
   private let fileQueue = DispatchQueue(label: "pupu.files")
@@ -290,9 +294,18 @@ class MainFlutterWindow: NSWindow {
         guard let path = call.arguments as? String else {
           result(FlutterError(code: "folder", message: "请选择要移除的授权文件夹。", details: nil)); return
         }
-        self.fileAccess.remove(path); result(self.fileAccess.paths)
+        self.fileAccess.remove(path); self.pruneCommandTrust(); result(self.fileAccess.paths)
       case "clearFolders":
-        self.fileAccess.clear(); result([])
+        self.fileAccess.clear(); self.pruneCommandTrust(); result([])
+      case "getCommandTrustedFolders":
+        self.pruneCommandTrust()
+        result(UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? [])
+      case "revokeCommandTrust":
+        if let path = call.arguments as? String {
+          let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
+          UserDefaults.standard.set(folders.filter { $0 != path }, forKey: "pupu.commandTrustedFolders")
+        }
+        result(nil)
       case "cancelCommand":
         if let args = call.arguments as? [String: Any], let id = args["commandId"] as? String {
           if let alert = self.commandAlerts[id] { self.endSheet(alert.window, returnCode: .cancel) }
@@ -320,14 +333,22 @@ class MainFlutterWindow: NSWindow {
           scroll.hasVerticalScroller = true; scroll.documentView = commandView
           alert.accessoryView = scroll
           alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "运行")
+          alert.addButton(withTitle: "始终允许此文件夹")
+          let trustRoot = self.fileAccess.paths.filter { directory.path == $0 || directory.path.hasPrefix($0 + "/") }.max(by: { $0.count < $1.count })
+          self.pruneCommandTrust()
           self.commandAlerts[id] = alert
-          self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true)
-          alert.beginSheetModal(for: self) { response in
+          if let root = trustRoot { alert.informativeText += "\n始终允许范围：\(root)" }
+          let perform: (NSApplication.ModalResponse) -> Void = { response in
             self.commandAlerts.removeValue(forKey: id)
-            guard response == .alertSecondButtonReturn else { result(["cancelled": true, "output": "用户取消了命令，未执行。"]); return }
+            guard response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { result(["cancelled": true, "output": "用户取消了命令，未执行。"]); return }
             // Revalidate current grants after approval, not only before the prompt.
             do {
               _ = try PupuFileAccess.check(directory.path, roots: self.fileAccess.paths, protected: support, writing: true)
+              if response == .alertThirdButtonReturn, let root = trustRoot, self.fileAccess.paths.contains(root) {
+                var folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
+                if !folders.contains(root) { folders.append(root) }
+                UserDefaults.standard.set(folders, forKey: "pupu.commandTrustedFolders")
+              }
               guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
               let process = Process(), output = Pipe(), input = Pipe()
               process.executableURL = resources.appendingPathComponent("pupu-runtime/node")
@@ -355,6 +376,9 @@ class MainFlutterWindow: NSWindow {
               result(FlutterError(code: "command", message: "命令启动失败，请检查工作目录授权与系统权限。", details: nil))
             }
           }
+          let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
+          if let root = trustRoot, trusted.contains(root) { perform(.alertSecondButtonReturn) }
+          else { self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true); alert.beginSheetModal(for: self, completionHandler: perform) }
         } catch { result(FlutterError(code: "command", message: "命令工作目录未授权或不可用。", details: nil)) }
       case "fileOp":
         guard let args = call.arguments as? [String: Any] else { result(FlutterError(code: "file", message: "文件请求不正确。", details: nil)); return }

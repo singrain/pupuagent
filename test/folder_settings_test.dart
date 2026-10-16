@@ -115,4 +115,35 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('revoking always-allow commands keeps the folder grant', (
+    tester,
+  ) async {
+    const data = MethodChannel('pupu/data');
+    var trusted = <String>['/qa/one'];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(data, (call) async {
+          if (call.method == 'getCommandTrustedFolders') {
+            return List.of(trusted);
+          }
+          if (call.method == 'revokeCommandTrust') {
+            trusted.remove(call.arguments);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(data, null),
+    );
+    final harness = FolderHarness();
+    await open(tester, harness);
+    await tester.pump();
+    await tester.ensureVisible(find.text('撤销'));
+    await tester.tap(find.text('撤销'));
+    await tester.pump();
+    await tester.pump();
+    expect(trusted, isEmpty);
+    expect(harness.roots, ['/qa/one', '/qa/two']);
+    expect(find.text('所有命令均需确认'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

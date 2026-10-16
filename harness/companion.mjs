@@ -38,7 +38,7 @@ export class Companion {
     if (this.store.config) { this.pending = { ...this.store.config }; this.stage = 'key'; return this.view('我还记得你选的模型。把它的 API 密钥交给我，就可以继续啦。密钥会安全保存，不会留在聊天记录里。'); }
     return this.view('嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。', { stage: 'provider' });
   }
-  async send(message, onDelta = () => {}) {
+  async send(message, onDelta = () => {}, options = {}) {
     const trimmed = message.trim();
     // Chinese input methods may produce full-width punctuation in URLs.
     const text = /^https?[：:]/i.test(trimmed) ? trimmed.replaceAll('：', ':').replaceAll('。', '.') : trimmed;
@@ -49,7 +49,7 @@ export class Companion {
       if (!this.stage && text === '休息一下') return this.view('好，我眯一会儿。需要我时点点我就好。', { mood: 'sleep' });
       if (!this.stage && capabilityQuestion.test(text)) {
         const info = this.engine.runtimeInfo(this.store.config);
-        return this.view(`我是 Pupu，使用 ${info.harness} ${info.version}。\n当前配置模型：${info.model || '还未设置'}${info.provider ? `（${info.provider}）` : ''}。这是服务配置标识。\n我可以聊天、保存记忆${info.scheduler ? '、安排提醒和定时执行任务' : ''}，也能联网查天气、搜索新闻和读取公开网页。\n${info.authorizedFolders.length ? `文件访问范围：${info.authorizedFolders.join('、')}；支持读取、搜索、创建、修改和移动文件；也能在你逐次确认后运行项目命令、测试和 Git 操作（包括你要求的 push）。` : '还没授权文件夹，点击「授权文件夹」后我才能操作里面的文件。'}\n定时任务需要 Pupu 保持运行；重启或唤醒后检查过期任务。`);
+        return this.view(`我是 Pupu，使用 ${info.harness} ${info.version}。\n当前配置模型：${info.model || '还未设置'}${info.provider ? `（${info.provider}）` : ''}。这是服务配置标识。\n我可以聊天、保存记忆${info.scheduler ? '、安排提醒和定时执行任务' : ''}，也能联网查天气、搜索新闻和读取公开网页。\n${info.authorizedFolders.length ? `文件访问范围：${info.authorizedFolders.join('、')}；支持读取、搜索、创建、修改和移动文件；也能按你的授权设置运行项目命令、测试和 Git 操作（包括你要求的 push）。` : '还没授权文件夹，点击「授权文件夹」后我才能操作里面的文件。'}\n定时任务需要 Pupu 保持运行；重启或唤醒后检查过期任务。`);
       }
       if (/^(?:查看任务|我的任务|有哪些定时任务)[？?。]*$/.test(text) && this.engine.scheduler) {
         const tasks = this.engine.scheduler.list();
@@ -118,7 +118,7 @@ export class Companion {
     // Never store an accidentally pasted key, even outside setup.
     if (/^(?:sk-[\w-]{10,}|Bearer\s+\S+)$/.test(text)) return this.view('这看起来是密钥。请先说「设置模型」，我会用安全输入接收它。', { hideMessage: true });
     try {
-      const reply = await this.engine.run(this.store.config, this.key, text, onDelta);
+      const reply = await this.engine.run(this.store.config, this.key, text, onDelta, false, options);
       return this.view(reply, { mood: /休息|睡/.test(text) ? 'sleep' : 'idle' });
     } catch (error) { return this.view(friendlyError(error)); }
   }

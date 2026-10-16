@@ -87,6 +87,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _openingChat = false;
   bool _busy = false;
   String _partial = '';
+  final _turnMessages = <String>[];
+  List<String> _commandTrustedFolders = [];
   double _press = 0;
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
   String? _lastMessage;
@@ -108,6 +110,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         setState(() => _partial += delta);
         if (_expanded && follow) _scrollToLatest();
       }
+    };
+    _harness.onAssistantMessage = (text) {
+      if (!mounted || !_busy) return;
+      setState(() {
+        _turnMessages.add(text);
+        _partial = '';
+        if (_conversation == null && !_harness.sensitiveInput) {
+          _thread = [..._thread, CompanionMessage('assistant', text)];
+        }
+      });
+      if (_expanded) _scrollToLatest();
     };
     _harness.onActivity = () {
       if (mounted) setState(() {});
@@ -368,7 +381,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!mounted) return;
     setState(() => _settings = true);
     unawaited(_loadFolders());
+    unawaited(_loadCommandTrust());
     _inputFocus.unfocus();
+  }
+
+  Future<void> _loadCommandTrust() async {
+    try {
+      final value = await const MethodChannel('pupu/data')
+          .invokeListMethod<String>('getCommandTrustedFolders');
+      if (mounted) setState(() => _commandTrustedFolders = value ?? []);
+    } on MissingPluginException {
+      /* Preview has no native permissions. */
+    } on PlatformException {
+      if (mounted) _toast('暂时无法读取命令授权。');
+    }
+  }
+
+  Future<void> _revokeCommandTrust(String path) async {
+    try {
+      await const MethodChannel('pupu/data')
+          .invokeMethod<void>('revokeCommandTrust', path);
+      unawaited(_loadCommandTrust());
+    } on PlatformException {
+      if (mounted) _toast('命令授权更新失败，请重试。');
+    }
   }
 
   Future<void> _loadFolders() async {
@@ -401,6 +437,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ? await _harness.addFolders()
           : await _harness.removeFolder(remove);
       if (mounted && roots != null) setState(() => _folders = roots);
+      unawaited(_loadCommandTrust());
     } catch (_) {
       // Native authorization may already have changed before the harness failed.
       // Always refresh from macOS instead of displaying a stale permission list.
@@ -626,6 +663,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() {
       _busy = true;
       _partial = '';
+      _turnMessages.clear();
       _lastMessage =
           (_harness.sensitiveInput &&
                   !['取消设置', '设置模型', '更换模型'].contains(text)) ||
@@ -633,7 +671,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ? '密钥已安全提交'
           : text;
       _mood = PupuMood.think;
-      if (_expanded && title == null && !_harness.sensitiveInput) {
+      if (title == null && !_harness.sensitiveInput) {
         _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
       }
     });
@@ -645,7 +683,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _busy = false;
       _reply = response.text;
       _mood = response.mood;
-      if (_expanded && _conversation == null && !_harness.sensitiveInput) {
+      if (_conversation == null &&
+          !_harness.sensitiveInput &&
+          (_turnMessages.isEmpty || _turnMessages.last != response.text)) {
         _thread = [..._thread, CompanionMessage('assistant', response.text)];
       }
     });
@@ -958,7 +998,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (messages != null) _scrollToLatest();
     } catch (_) {
       if (mounted && revision == _historyRevision) {
-        setState(() => _historyError = '历史暂时没加载成功，点一下重试。');
+        setState(
+          () => _historyError = _sessions.isEmpty ? '暂时无法读取会话' : '会话列表更新失败',
+        );
       }
     }
   }
@@ -1123,9 +1165,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
               if (_historyError != null)
-                TextButton(
-                  onPressed: _loadHistory,
-                  child: Text(_historyError!),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 14, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _historyError!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF888888),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '重试加载会话',
+                        onPressed: _loadHistory,
+                        icon: const Icon(Icons.refresh, size: 15),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
                 ),
               Expanded(
                 child: ListView(
@@ -1249,7 +1309,40 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       Expanded(
         child: Column(
           children: [
-            Expanded(child: _chatCard()),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 32),
+                      child: _chatCard(),
+                    ),
+                  ),
+                  Positioned(
+                    top: 2,
+                    right: 16,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_settings ||
+                            _notice != null ||
+                            _conversation != null)
+                          IconButton(
+                            tooltip: '返回聊天',
+                            onPressed: _closeOrReturn,
+                            icon: const PupuIcon(PupuSymbol.close, size: 16),
+                          ),
+                        IconButton(
+                          tooltip: '回到桌面',
+                          onPressed: () => _setExpanded(false),
+                          icon: const PupuIcon(PupuSymbol.collapse, size: 16),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
             SizedBox(
               height: 64,
               child: Padding(
@@ -1257,18 +1350,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (_settings || _notice != null || _conversation != null)
-                      IconButton(
-                        tooltip: '返回聊天',
-                        onPressed: _closeOrReturn,
-                        icon: const PupuIcon(PupuSymbol.close, size: 16),
-                      ),
-                    IconButton(
-                      tooltip: '回到桌面',
-                      onPressed: () => _setExpanded(false),
-                      icon: const PupuIcon(PupuSymbol.collapse, size: 16),
-                    ),
-                    const SizedBox(width: 8),
                     const Text(
                       '我在这里，慢慢来。',
                       style: TextStyle(color: Color(0xFF999999), fontSize: 11),
@@ -1326,16 +1407,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onAddFolders: () => _changeFolders(),
         onRemoveFolder: (path) => _changeFolders(remove: path),
         onKeyboardSettings: () => _native('openSpeechSettings'),
+        trustedCommandFolders: _commandTrustedFolders,
+        onRevokeCommandTrust: _revokeCommandTrust,
       );
     }
+    final liveText = _expanded
+        ? _partial
+        : [..._turnMessages, if (_partial.isNotEmpty) _partial].join('\n\n');
     final current =
         _notice?.text ??
         (_busy
-            ? (_partial.isEmpty
+            ? (liveText.isEmpty
                   ? (_harness.sensitiveInput ? '我正在验证连接…' : '唔，让我想一下…')
-                  : _partial)
+                  : liveText)
             : _reply);
-    final thinking = _busy && _partial.isEmpty && _notice == null;
+    final thinking =
+        _busy &&
+        _partial.isEmpty &&
+        _notice == null &&
+        (_expanded || _turnMessages.isEmpty);
     if (_expanded &&
         _conversation == null &&
         _notice == null &&

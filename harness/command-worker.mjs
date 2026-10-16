@@ -4,7 +4,7 @@ import { access, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export async function executeCommand({ command, cwd, timeoutSeconds = 45 }, signal) {
-  if (typeof command !== 'string' || !command.trim() || command.length > 8000 || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 60) throw new Error('命令参数不正确。');
+  if (typeof command !== 'string' || !command.trim() || command.length > 8000 || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) throw new Error('命令参数不正确。');
   cwd = await realpath(cwd);
   const local = join(cwd, '.pupu-runtime');
   for (const dir of ['tmp', 'cache', 'pub-cache', 'npm-cache', 'home-config']) await mkdir(join(local, dir), { recursive: true });

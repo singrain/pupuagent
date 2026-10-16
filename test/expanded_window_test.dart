@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -85,6 +87,62 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('completed assistant steps remain visible during a long task', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(380, 524);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const desktop = MethodChannel('pupu/desktop');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, (call) async {
+          if (call.method == 'setExpanded') {
+            tester.view.physicalSize = call.arguments == true
+                ? const Size(1000, 720)
+                : const Size(380, 524);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, null),
+    );
+    final harness = _StreamingHarness();
+    await tester.pumpWidget(PupuApp(harness: harness));
+    await tester.tapAt(const Offset(190, 464));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.tap(find.byTooltip('展开窗口'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '长任务');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    harness.onPartial?.call('正在检查');
+    await tester.pump();
+    expect(find.text('正在检查', findRichText: true), findsOneWidget);
+    harness.onAssistantMessage?.call('第一步完成');
+    await tester.pump();
+    expect(find.text('第一步完成', findRichText: true), findsOneWidget);
+    harness.onPartial?.call('第二步执行中');
+    await tester.pump();
+    expect(find.text('第二步执行中', findRichText: true), findsOneWidget);
+    expect(find.text('第一步完成', findRichText: true), findsOneWidget);
+    await tester.pump(const Duration(seconds: 120));
+    expect(find.text('第一步完成', findRichText: true), findsOneWidget);
+    harness.messages['two']!.addAll([
+      const CompanionMessage('user', '长任务'),
+      const CompanionMessage('assistant', '第一步完成'),
+      const CompanionMessage('assistant', '全部完成'),
+    ]);
+    harness.onAssistantMessage?.call('全部完成');
+    harness.pending.complete(const CompanionReply('全部完成', PupuMood.idle));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('全部完成', findRichText: true), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
 
 class _HistoryHarness extends CompanionHarness {
@@ -157,4 +215,10 @@ class _HistoryHarness extends CompanionHarness {
     ]);
     return const CompanionReply('新的回复', PupuMood.happy);
   }
+}
+
+class _StreamingHarness extends _HistoryHarness {
+  final pending = Completer<CompanionReply>();
+  @override
+  Future<CompanionReply> respond(String message) => pending.future;
 }

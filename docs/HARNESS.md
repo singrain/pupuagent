@@ -31,3 +31,5 @@ schedule_task/list_tasks/cancel_task 由应用持久化调度器提供，无第�
 集成测试使用真正的 PI SDK 和本机模拟 OpenAI SSE 服务，验证连接、逐字回复、记忆工具、持久会话、重启、密钥不落盘与失败配置保护。Flutter 测试覆盖弹出过渡、输入、密钥隐藏、流式展示与停止。
 
 模拟服务测试不代表真实模型质量；实际桌面验收另见 VERIFICATION.md。
+
+2026-10-15 transport update: stdout supports heartbeat, delta and assistantMessage events in addition to responses/host requests. Heartbeat/ping and read-only history bypass the mutation queue. UI send completion has no total wall-clock limit: model/tool inactivity and transport loss are separate. Native command trust lives only in UserDefaults and user-facing host controls, never in a model-callable grant tool. Removing a folder clears its command trust; settings revocation keeps file authorization. System permissions and Keychain remain managed by macOS.

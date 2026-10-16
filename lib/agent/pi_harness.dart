@@ -5,12 +5,34 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'companion_harness.dart';
+import 'connection_watchdog.dart';
 
 /// PI runs behind a line-based host boundary; app-owned data and Keychain stay
 /// separate from the model provider and from PI's global configuration.
 class PiHarness extends CompanionHarness {
   static const _data = MethodChannel('pupu/data');
   Process? _process;
+  ConnectionWatchdog? _watchdog;
+  Timer? _healthProbe;
+  final _commandIds = <String>{};
+  void _connectionLost(Process running) {
+    if (!identical(_process, running)) return;
+    _watchdog?.dispose();
+    _healthProbe?.cancel();
+    for (final id in _commandIds.toList()) {
+      unawaited(
+        _data
+            .invokeMethod<void>('cancelCommand', {'commandId': id})
+            .catchError((_) {}),
+      );
+    }
+    running.kill();
+    _process = null;
+    _initializing = null;
+    _backgroundBusy = false;
+    _failRequests();
+  }
+
   final _pending = <int, Completer<Map<String, dynamic>>>{};
   int _sequence = 0;
   int? _activeSend;
@@ -59,13 +81,31 @@ class PiHarness extends CompanionHarness {
         _process!.kill();
         return;
       }
-      _process!.stdout
+      final running = _process!;
+      _watchdog = ConnectionWatchdog(() {
+        // After wake both processes may resume their timers in a different order.
+        // Probe first rather than treating the sleep interval as a dead process.
+        try {
+          running.stdin.writeln(jsonEncode({'method': 'ping'}));
+          _healthProbe = Timer(
+            const Duration(seconds: 10),
+            () => _connectionLost(running),
+          );
+        } catch (_) {
+          _connectionLost(running);
+        }
+      })..touch();
+      running.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .listen(
             (line) {
               try {
                 final event = jsonDecode(line) as Map<String, dynamic>;
+                if (!identical(_process, running)) return;
+                _healthProbe?.cancel();
+                _watchdog?.touch();
+                if (event['heartbeat'] == true) return;
                 if (event.containsKey('activity')) {
                   _backgroundBusy = event['activity'] == true;
                   onActivity?.call();
@@ -83,6 +123,12 @@ class PiHarness extends CompanionHarness {
                       kind: notice['kind'] as String,
                     ),
                   );
+                } else if (event['assistantMessage'] is String) {
+                  if (_pending.containsKey(event['id'])) {
+                    onAssistantMessage?.call(
+                      event['assistantMessage'] as String,
+                    );
+                  }
                 } else if (event['delta'] is String) {
                   if (_pending.containsKey(event['id'])) {
                     onPartial?.call(event['delta'] as String);
@@ -102,12 +148,12 @@ class PiHarness extends CompanionHarness {
                 // Non-protocol diagnostics must never appear in the conversation.
               }
             },
-            onError: (_) => _failRequests(),
-            onDone: _failRequests,
+            onError: (_) => _connectionLost(running),
+            onDone: () => _connectionLost(running),
           );
       // Drain diagnostics without persisting request contents or credentials.
       _process!.stderr.listen((_) {});
-      unawaited(_process!.exitCode.then((_) => _failRequests()));
+      unawaited(running.exitCode.then((_) => _connectionLost(running)));
       final result = await _request('init', {
         'apiKey': key,
         'roots': paths['roots'],
@@ -124,6 +170,12 @@ class PiHarness extends CompanionHarness {
   }
 
   Future<void> _handleHost(Map<String, dynamic> event) async {
+    final running = _process;
+    final args = event['args'] as Map?;
+    final commandId = event['method'] == 'runCommand'
+        ? (args?['commandId'] as String?)
+        : null;
+    if (commandId != null) _commandIds.add(commandId);
     final response = <String, dynamic>{'hostId': event['hostId']};
     try {
       if (![
@@ -143,9 +195,10 @@ class PiHarness extends CompanionHarness {
     } catch (_) {
       response['error'] = '文件操作失败。';
     }
-    if (!_disposed) {
+    if (commandId != null) _commandIds.remove(commandId);
+    if (!_disposed && identical(running, _process)) {
       try {
-        _process?.stdin.writeln(jsonEncode(response));
+        running?.stdin.writeln(jsonEncode(response));
       } catch (_) {
         /* Process exited. */
       }
@@ -180,7 +233,11 @@ class PiHarness extends CompanionHarness {
     _pending[id] = result;
     _process!.stdin.writeln(jsonEncode({'id': id, 'method': method, ...args}));
     try {
-      return await result.future.timeout(const Duration(seconds: 100));
+      // A live agent may legitimately take many minutes; heartbeat and process
+      // exit detect transport loss while the engine owns model/tool deadlines.
+      return await (method == 'send'
+          ? result.future
+          : result.future.timeout(const Duration(seconds: 100)));
     } finally {
       _pending.remove(id);
       if (_activeSend == id) _activeSend = null;
@@ -265,7 +322,12 @@ class PiHarness extends CompanionHarness {
         PupuMood.values.byName(result['mood'] as String? ?? 'idle'),
       );
     } catch (_) {
-      return const CompanionReply('连接暂时中断了，请重新打开 Pupu 后再试。', PupuMood.listen);
+      return CompanionReply(
+        _process == null
+            ? '执行连接已断开，已完成的操作不会回滚。请先核对任务进度，再继续；下次发送时我会重新连接。'
+            : '这次请求未完成，请先核对已执行的步骤，避免重复操作。',
+        PupuMood.listen,
+      );
     }
   }
 
@@ -339,6 +401,9 @@ class PiHarness extends CompanionHarness {
   @override
   void dispose() {
     _disposed = true;
+    _watchdog?.dispose();
+    _healthProbe?.cancel();
+    onAssistantMessage = null;
     onPartial = null;
     onNotice = null;
     onActivity = null;

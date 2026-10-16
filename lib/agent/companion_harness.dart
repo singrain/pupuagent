@@ -56,6 +56,7 @@ abstract class CompanionHarness {
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];
   void Function(String)? onPartial;
+  void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
   Future<void> acknowledgeNotice(String id) async {}
   Future<void> initialize() async {}

@@ -350,3 +350,17 @@ test('completed command result survives a failed model follow-up without rerunni
   assert.equal(commands, 1); assert.equal(calls, 2);
   assert.ok(JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8')).path);
 });
+
+test('assistant intermediate messages stream before the multi-step turn finishes', async t => {
+  const { engine } = await fixture(t);
+  const completed = []; let calls = 0;
+  const server = createServer(async (req, res) => {
+    for await (const _part of req) {} calls++;
+    if (calls === 1) stream(res, { role: 'assistant', content: 'Step one is starting.', tool_calls: [{ index: 0, id: 'memory-step', type: 'function', function: { name: 'remember_fact', arguments: '{"fact":"test only"}' } }] }, 'tool_calls');
+    else { assert.deepEqual(completed, ['Step one is starting.']); stream(res, { role: 'assistant', content: 'All finished.' }); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  assert.equal(await engine.run({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-secret', 'start test', () => {}, false, { onMessage: text => completed.push(text) }), 'All finished.');
+  assert.deepEqual(completed, ['Step one is starting.', 'All finished.']);
+});
