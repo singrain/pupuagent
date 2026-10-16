@@ -112,8 +112,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final followThread = _threadScroll.hasClients && _threadScroll.offset < 80;
         final followCompact = _nearCompactBottom();
         setState(() => _partial += delta);
-        if (_expanded) { if (followThread) _scrollToLatest(); }
-        else if (followCompact) _jumpCompactToEnd();
+        if (_expanded) {
+          if (followThread) {
+            _scrollToLatest();
+          }
+        } else if (followCompact) {
+          _jumpCompactToEnd();
+        }
       }
     };
     _harness.onAssistantMessage = (text) {

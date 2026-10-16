@@ -88,8 +88,9 @@ export class Companion {
         const problems = [];
         if (accepted.contextWindow !== requestedWindow) problems.push(`上下文 ${requestedWindow} 不合理`);
         if (requestedOutput && accepted.maxTokens !== requestedOutput) problems.push(`每轮输出 ${requestedOutput} 不合理`);
-        // A smaller context must not silently shrink an existing output budget.
-        if (!problems.length && current.maxTokens && accepted.maxTokens !== current.maxTokens) {
+        // Only an *implicit* change is refused: when the user names the output budget,
+        // a valid explicit value is their decision and has to be saved as asked.
+        if (!problems.length && !requestedOutput && current.maxTokens && accepted.maxTokens !== current.maxTokens) {
           problems.push(`新上下文会把每轮输出从 ${current.maxTokens} 变成 ${accepted.maxTokens ?? '未声明'}`);
         }
         if (problems.length) {

@@ -54,6 +54,26 @@ test('capacity can be viewed, declared and cleared from chat', async t => {
   assert.equal(after.provider, 'pupu-custom', 'clearing capacity must not disturb the connection settings');
 });
 
+test('an explicitly requested output budget is saved rather than treated as an implicit shrink', async t => {
+  const { companion, root } = await companionWith(base, t);
+  await companion.send('设置容量 200000 8192');
+
+  const raised = await companion.send('设置容量 200000 16384');
+  assert.match(raised.text, /每轮输出上限 16384/);
+  assert.equal(JSON.parse(await readFile(join(root, 'model.json'), 'utf8')).maxTokens, 16384);
+
+  // Lowering it explicitly is the user's call too.
+  await companion.send('设置容量 200000 4096');
+  assert.equal(JSON.parse(await readFile(join(root, 'model.json'), 'utf8')).maxTokens, 4096);
+
+  // Changing both at once is fine as long as both values are valid.
+  const both = await companion.send('设置容量 400000 20000');
+  assert.match(both.text, /上下文 400000/);
+  const saved = JSON.parse(await readFile(join(root, 'model.json'), 'utf8'));
+  assert.equal(saved.contextWindow, 400000);
+  assert.equal(saved.maxTokens, 20000);
+});
+
 test('an unreasonable capacity is refused atomically and can never delete a working declaration', async t => {
   const { companion, root } = await companionWith(base, t);
   await companion.send('设置容量 200000 8192');

@@ -15,19 +15,15 @@ export const ARCHIVE_EVENT_LIMIT = 2000;
 // launch, so a long absence cannot produce a wall of stale notifications.
 export const NOTICE_MAX_AGE_DAYS = 30;
 
-const ARCHIVE_SCHEMA_VERSION = 2;
-// IDs retired by the cap are remembered for a while: a retry after a crash can
-// present an already-evicted record again, and it has to stay retired instead of
-// coming back as if it were the newest entry.
-const RETIRED_MEMORY = 1000;
+const ARCHIVE_SCHEMA_VERSION = 3;
 
 function emptyArchive() {
   return { schemaVersion: ARCHIVE_SCHEMA_VERSION, tasks: [], events: [],
     pruned: { tasks: 0, events: 0, tasksAt: null, eventsAt: null },
-    cursor: 0, retired: { tasks: [], events: [] } };
+    cursor: 0, pending: { tasks: [], events: [] } };
 }
 
-// Older archives carry no ordinals and no retired memory; give every stored item a
+// Older archives carry no ordinals and no migration memory. Give every stored item a
 // stable ordinal in its existing order, which is oldest first.
 function normalizeArchive(saved) {
   const archive = emptyArchive();
@@ -35,7 +31,9 @@ function normalizeArchive(saved) {
   archive.tasks = Array.isArray(saved.tasks) ? saved.tasks : [];
   archive.events = Array.isArray(saved.events) ? saved.events : [];
   archive.pruned = { ...archive.pruned, ...(saved.pruned || {}) };
-  archive.retired = { tasks: saved.retired?.tasks || [], events: saved.retired?.events || [] };
+  // schema 2 kept a capped id list here; it cannot be translated into ordinals, so it
+  // is dropped. A crash-retry across that one migration may re-offer those ids once.
+  archive.pending = { tasks: saved.pending?.tasks || [], events: saved.pending?.events || [] };
   archive.cursor = Number.isInteger(saved.cursor) ? saved.cursor : 0;
   for (const key of ['tasks', 'events']) {
     for (const item of archive[key]) {
@@ -46,30 +44,33 @@ function normalizeArchive(saved) {
   return archive;
 }
 
-// "Newest" is a property of the record, not of when a retry happened to merge it:
-// items receive a monotonic ordinal on first archival, and ids that are already
-// stored or already retired are never added again.
+// "Newest" is a property of the record, not of when a retry happened to merge it.
+// Ids retired by a migration that has not yet been committed to the live file are
+// remembered in full, so re-offering the same batch cannot re-add or re-count them.
 function mergeArchive(archive, key, incoming) {
   const known = new Set(archive[key].map(item => item.id));
-  const retired = new Set(archive.retired[key]);
+  const pending = new Set(archive.pending[key]);
   for (const item of incoming) {
-    if (known.has(item.id) || retired.has(item.id)) continue;
-    archive[key].push({ ...item, archivedOrder: ++archive.cursor });
+    if (known.has(item.id) || pending.has(item.id)) continue;
+    archive[key].push(item);
     known.add(item.id);
   }
 }
 
-// Keep the newest entries up to each limit; record what was retired and when,
-// without discarding the timestamps of earlier retirements.
+// Keep the newest entries up to each limit, record what was retired and when, and
+// remember the retired ids until the live file confirms the migration committed.
 function enforceArchiveLimits(archive, limits = { tasks: ARCHIVE_TASK_LIMIT, events: ARCHIVE_EVENT_LIMIT }) {
   for (const [key, limit] of [['tasks', limits.tasks], ['events', limits.events]]) {
-    const list = archive[key];
-    if (list.length <= limit) continue;
+    const list = archive[key].slice().sort((a, b) => (a.archivedOrder || 0) - (b.archivedOrder || 0));
+    if (list.length <= limit) {
+      archive[key] = list;
+      continue;
+    }
     const drop = list.slice(0, list.length - limit);
     archive[key] = list.slice(list.length - limit);
     archive.pruned[key] = (archive.pruned[key] || 0) + drop.length;
     archive.pruned[`${key}At`] = new Date().toISOString();
-    archive.retired[key] = [...archive.retired[key], ...drop.map(item => item.id)].slice(-RETIRED_MEMORY);
+    archive.pending[key] = [...archive.pending[key], ...drop.map(item => item.id)];
   }
   return archive;
 }
@@ -93,6 +94,17 @@ export class Scheduler {
     await this.save();
   }
   async prune() {
+    const path = join(this.root, 'tasks-archive.json');
+    const archive = normalizeArchive(await readJson(path, null));
+    // Pending ids only exist to make an interrupted migration recognisable. Once the
+    // live file no longer holds them, that migration committed and they can be dropped.
+    const liveIds = new Set([...this.tasks.map(task => task.id), ...this.events.map(event => event.id)]);
+    const keepPending = ids => (ids || []).filter(id => liveIds.has(id));
+    const pending = { tasks: keepPending(archive.pending.tasks), events: keepPending(archive.pending.events) };
+    const pendingShrank = pending.tasks.length !== archive.pending.tasks.length
+      || pending.events.length !== archive.pending.events.length;
+    archive.pending = pending;
+
     const cutoff = this.now() - NOTICE_MAX_AGE_DAYS * 86400000;
     // Notices past their age limit are archived rather than replayed at launch.
     // An entry with no usable timestamp is kept rather than treated as ancient:
@@ -105,18 +117,26 @@ export class Scheduler {
     const finished = this.tasks.filter(task => !['pending', 'running'].includes(task.status));
     const obsoleteTasks = finished.length > TASK_HISTORY_LIMIT ? finished.slice(0, finished.length - TASK_HISTORY_LIMIT) : [];
     const obsoleteEvents = [...expired, ...(fresh.length > EVENT_HISTORY_LIMIT ? fresh.slice(0, fresh.length - EVENT_HISTORY_LIMIT) : [])];
-    if (!obsoleteTasks.length && !obsoleteEvents.length) return false;
-    const taskIds = new Set(obsoleteTasks.map(task => task.id));
-    const eventIds = new Set(obsoleteEvents.map(event => event.id));
-    const path = join(this.root, 'tasks-archive.json');
-    const archive = normalizeArchive(await readJson(path, null));
+    if (!obsoleteTasks.length && !obsoleteEvents.length) {
+      // A committed migration leaves stale ids behind; persist the shrink so the
+      // memory cannot outlive the migration it belongs to.
+      if (pendingShrank) await writeJson(path, archive);
+      return false;
+    }
+    // The ordinal is the record's stable position: assigned once, kept across retries.
+    // Arrival order must never decide what counts as newest.
+    for (const item of [...obsoleteTasks, ...obsoleteEvents]) {
+      if (!Number.isInteger(item.archivedOrder)) item.archivedOrder = ++archive.cursor;
+    }
     // A crash between the archive and live writes presents the same records again
     // on the next run; mergeArchive keeps that retry idempotent.
     mergeArchive(archive, 'tasks', obsoleteTasks);
     mergeArchive(archive, 'events', obsoleteEvents);
-    // The archive is bounded; what it retires is counted and timestamped.
+    // The archive is bounded; what it retires is counted, timestamped and remembered.
     enforceArchiveLimits(archive, this.archiveLimits);
     await writeJson(path, archive);
+    const taskIds = new Set(obsoleteTasks.map(task => task.id));
+    const eventIds = new Set(obsoleteEvents.map(event => event.id));
     this.tasks = this.tasks.filter(task => !taskIds.has(task.id));
     this.events = this.events.filter(event => !eventIds.has(event.id));
     return true;

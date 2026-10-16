@@ -107,6 +107,32 @@ test('a crash between the archive and live writes cannot resurrect retired recor
   assert.equal(after.pruned.tasksAt, before.pruned.tasksAt, 'earlier retirement timestamps survive');
 });
 
+test('a retired batch larger than any fixed memory stays idempotent on retry', async t => {
+  const root = await area(t);
+  const now = Date.parse('2026-10-16T04:00:00Z');
+  // 1500 retirements in one pass — far beyond the previous fixed memory of 1000 ids,
+  // which is exactly the case that used to let the oldest record come back.
+  const tasks = Array.from({ length: TASK_HISTORY_LIMIT + 1500 }, (_, index) => finishedTask(`t${index}`, now - 90000 + index));
+  await writeJson(join(root, 'tasks.json'), { schemaVersion: 1, tasks, events: [] });
+  const limits = { tasks: 5, events: 5 };
+  const first = new Scheduler(root, { now: () => now, archiveLimits: limits });
+  await first.init();
+  const before = await readJson(join(root, 'tasks-archive.json'), null);
+  assert.equal(before.tasks.length, 5);
+  assert.equal(before.pruned.tasks, 1495, 'the whole batch is counted once');
+  assert.deepEqual(before.tasks.map(task => task.id), ['t1495', 't1496', 't1497', 't1498', 't1499']);
+
+  // Archive written, live not: the same oversized batch is offered again.
+  await writeJson(join(root, 'tasks.json'), { schemaVersion: 1, tasks, events: [] });
+  const second = new Scheduler(root, { now: () => now, archiveLimits: limits });
+  await second.init();
+  const after = await readJson(join(root, 'tasks-archive.json'), null);
+  assert.deepEqual(after.tasks.map(task => task.id), before.tasks.map(task => task.id),
+    'retired records stay retired even when the batch exceeds any fixed memory');
+  assert.equal(after.pruned.tasks, before.pruned.tasks, 'the retry does not re-count retirements');
+  assert.equal(after.pruned.tasksAt, before.pruned.tasksAt);
+});
+
 test('retiring one kind of record keeps the other kind of retirement timestamp', async t => {
   const root = await area(t);
   const now = Date.parse('2026-10-16T04:00:00Z');
