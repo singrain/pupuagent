@@ -89,6 +89,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _busy = false;
   String _partial = '';
   final _turnMessages = <String>[];
+  // Messages typed while a turn is running. They are sent in order once the current
+  // turn finishes instead of being dropped on the floor.
+  final _queued = <String>[];
   List<String> _commandTrustedFolders = [];
   double _press = 0;
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
@@ -627,7 +630,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final saved = _conversation!;
     ++_viewRevision;
-    if (_busy) await _harness.cancel();
+    if (_busy) {
+      _returnQueueToInput();
+      await _harness.cancel();
+    }
     await _harness.leaveDetail();
     if (!mounted) return;
     setState(() {
@@ -645,10 +651,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!_settings) unawaited(_focusInput());
   }
 
-  Future<void> _send([String? preset]) async {
+  Future<void> _send([String? preset, bool fromQueue = false]) async {
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
-    if (_busy || _historyLoading || _viewingTask || text.isEmpty) {
+    if (text.isEmpty || _historyLoading || _viewingTask) {
+      return;
+    }
+    if (_busy) {
+      // A message that arrives mid-turn is queued, not dropped: the user can keep
+      // typing, and the queue is sent in order when this turn ends.
+      if (preset == null) _input.clear();
+      setState(() {
+        _queued.add(text);
+        if (!_harness.sensitiveInput) {
+          _thread = [..._thread, CompanionMessage('user', text)];
+        }
+      });
       return;
     }
     final revision = ++_viewRevision;
@@ -697,7 +715,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ? '密钥已安全提交'
           : text;
       _mood = PupuMood.think;
-      if (title == null && !_harness.sensitiveInput) {
+      if (title == null && !_harness.sensitiveInput && !fromQueue) {
         _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
       }
     });
@@ -753,6 +771,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       });
     }
+    if (_queued.isNotEmpty && !_historyLoading && !_viewingTask) {
+      // Hand the next queued message over without waiting for another user action.
+      unawaited(_send(_queued.removeAt(0), true));
+    }
+  }
+
+  /// Stopping a turn also cancels whatever was queued behind it, but the text goes
+  /// back to the input box so nothing the user typed is silently lost.
+  void _stopTurn() {
+    _returnQueueToInput();
+    unawaited(_harness.cancel());
+  }
+
+  void _returnQueueToInput() {
+    if (_queued.isEmpty) return;
+    final pending = [..._queued];
+    _queued.clear();
+    final existing = _input.text.trim();
+    _input.text = [if (existing.isNotEmpty) existing, ...pending].join('\n');
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -1068,6 +1107,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_cancelVoice());
     if (_busy || _historyLoading || _harness.backgroundBusy) return;
     ++_historyRevision;
+    // Queued messages belong to the conversation they were typed in.
+    _queued.clear();
     setState(() => _historyLoading = true);
     try {
       await _harness.leaveDetail();
@@ -1797,6 +1838,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             ? '在这里安全粘贴密钥…'
                             : _voiceListening
                             ? '正在听…松开或点麦克风结束'
+                            : _busy || _harness.backgroundBusy
+                            ? (_queued.isEmpty
+                                  ? '我还在忙，回车可以把消息排队'
+                                  : '已排队 ${_queued.length} 条，回车继续排')
                             : '跟 pupu 说句话…',
                         hintStyle: const TextStyle(
                           fontSize: 13,
@@ -1827,7 +1872,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   IconButton(
                     tooltip: _busy || _harness.backgroundBusy ? '停止' : '发送',
                     onPressed: _busy || _harness.backgroundBusy
-                        ? _harness.cancel
+                        ? _stopTurn
                         : () => _send(),
                     icon: PupuIcon(
                       _busy || _harness.backgroundBusy

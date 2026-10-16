@@ -8,6 +8,10 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_markdown_plus: ^1.0.12
+  # Imported directly by the code-block copy button builder. Already resolved
+  # transitively through flutter_markdown_plus; listed here so the direct import
+  # does not trip depend_on_referenced_packages.
+  markdown: ^7.3.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
