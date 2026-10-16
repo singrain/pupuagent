@@ -56,6 +56,11 @@ const scheduler = new Scheduler(root, {
 });
 await scheduler.init(); engine.scheduler = scheduler;
 let queue = Promise.resolve(), ready = false, tickQueued = false;
+// Steering: the foreground user run that guidance may target, cleared in finally so a
+// steer arriving after the run ends is rejected instead of leaking into the next one.
+const GUIDANCE_PENDING_LIMIT = 3;
+const validGuidanceId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -77,6 +82,33 @@ input.on('line', line => {
       .catch(() => output({ id: request.id, error: '会话记录暂时无法读取，请重试。' }));
     return;
   }
+  // Steering is the one control path that must not join the mutation queue: a queued
+  // request would land after the very turn it is meant to guide. It stays narrow —
+  // local UI pipe only, only a live foreground user run, and it can never start a run,
+  // change permissions or tools, or reach the model any other way.
+  if (request.method === 'steer') {
+    const reply = result => output({ id: request.id, result });
+    const reject = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });
+    if (!activeRun) { reject('NOT_ACTIVE'); return; }
+    if (request.targetRunId !== activeRun.requestId || request.runEpoch !== activeRun.epoch
+      || request.sessionId !== activeRun.sessionId) { reject('RUN_ENDED'); return; }
+    if (!validGuidanceId(request.guidanceId)) { reject('INVALID_ID'); return; }
+    const text = typeof request.text === 'string' ? request.text : '';
+    const known = activeRun.guidance.get(request.guidanceId);
+    if (known !== undefined) {
+      if (known !== text) { reject('GUIDANCE_ID_CONFLICT'); return; }
+      reply({ accepted: true, duplicate: true, phase: 'queued', pending: activeRun.queued.length, targetRunId: activeRun.requestId });
+      return;
+    }
+    if (activeRun.queued.length >= GUIDANCE_PENDING_LIMIT) { reject('QUEUE_FULL'); return; }
+    const outcome = engine.steer(text);
+    if (!outcome.accepted) { reject(outcome.reason); return; }
+    activeRun.guidance.set(request.guidanceId, text);
+    activeRun.queued.push({ guidanceId: request.guidanceId, text });
+    reply({ accepted: true, phase: 'queued', pending: activeRun.queued.length, targetRunId: activeRun.requestId });
+    output({ guidance: { phase: 'queued', guidanceId: request.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
+    return;
+  }
   queue = queue.then(async () => {
     try {
       if (cancelled.delete(request.id)) { output({ id: request.id, result: companion.view('好，先停在这里。') }); return; }
@@ -92,7 +124,33 @@ input.on('line', line => {
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'new_session') result = await history.create();
-      else result = await companion.send(request.message, delta => output({ id: request.id, delta }), { onMessage: text => output({ id: request.id, assistantMessage: text }) });
+      else {
+        // A foreground user turn: the only run type that guidance may target.
+        const sessionId = await history.inventory().then(entry => entry.activeId).catch(() => null);
+        activeRun = { requestId: request.id, sessionId, epoch: ++runEpoch, queued: [], guidance: new Map() };
+        output({ run: { requestId: request.id, sessionId, epoch: activeRun.epoch } });
+        try {
+          result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
+            onMessage: text => output({ id: request.id, assistantMessage: text }),
+            onGuidance: text => {
+              // Adoption proof: only the SDK's own user message event comes through here,
+              // so "queued" becomes "adopted" only once it truly entered the context.
+              if (!activeRun) return;
+              const index = activeRun.queued.findIndex(item => item.text === text);
+              if (index < 0) return;                 // the original prompt, not guidance
+              const [adopted] = activeRun.queued.splice(index, 1);
+              output({ guidance: { phase: 'adopted', guidanceId: adopted.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
+            },
+          });
+        } finally {
+          // Anything still queued when the run ends was never adopted: say so, and keep
+          // the text so the UI can hand it back instead of silently dropping it.
+          for (const leftover of activeRun?.queued ?? []) {
+            output({ guidance: { phase: 'interrupted', guidanceId: leftover.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text: leftover.text } });
+          }
+          activeRun = null;
+        }
+      }
       cancelled.delete(request.id);
       output({ id: request.id, result });
       if (request.method === 'init') for (const notice of scheduler.events) output({ notice });
