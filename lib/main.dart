@@ -909,6 +909,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// is handed back into the box so nothing the user typed disappears.
   void _onGuidance(CompanionGuidance event) {
     if (!mounted) return;
+    // Guidance belongs to one session and one run: an event from another chat or from an
+    // older run must never touch what this card is showing.
+    final run = _run;
+    if (event.sessionId != null &&
+        _activeSessionId != null &&
+        event.sessionId != _activeSessionId) {
+      return;
+    }
+    if (run != null &&
+        event.targetRunId != null &&
+        event.targetRunId != run.requestId) {
+      return;
+    }
+    // With no run on screen only an interrupted delivery still means something: it is
+    // the tail of a run that just ended.
+    if (run == null && event.phase != 'interrupted') return;
     if (event.phase == 'queued') {
       setState(() => _guidance[event.guidanceId] = event.text);
       return;
@@ -946,7 +962,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _steerRefusal = result.reason);
       return;
     }
-    _input.clear();
+    // Only consume the box if it still holds exactly what was steered: a draft typed
+    // while the ACK was in flight must survive.
+    if (_input.text.trim() == text) _input.clear();
     setState(() => _steerRefusal = null);
   }
 

@@ -90,7 +90,9 @@ input.on('line', line => {
     const reply = result => output({ id: request.id, result });
     const reject = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });
     if (!activeRun) { reject('NOT_ACTIVE'); return; }
-    if (request.targetRunId !== activeRun.requestId || request.runEpoch !== activeRun.epoch
+    // Ids cross the pipe as numbers on one side and strings on the other, so compare
+    // normalised: otherwise every steer would be refused as stale.
+    if (String(request.targetRunId) !== String(activeRun.requestId) || request.runEpoch !== activeRun.epoch
       || request.sessionId !== activeRun.sessionId) { reject('RUN_ENDED'); return; }
     if (!validGuidanceId(request.guidanceId)) { reject('INVALID_ID'); return; }
     const text = typeof request.text === 'string' ? request.text : '';
@@ -104,7 +106,9 @@ input.on('line', line => {
     const outcome = engine.steer(text);
     if (!outcome.accepted) { reject(outcome.reason); return; }
     activeRun.guidance.set(request.guidanceId, text);
-    activeRun.queued.push({ guidanceId: request.guidanceId, text });
+    // The engine trims before queueing, so remember the trimmed text: adoption matching
+    // later compares it against the SDK's own user message.
+    activeRun.queued.push({ guidanceId: request.guidanceId, text: text.trim() });
     reply({ accepted: true, phase: 'queued', pending: activeRun.queued.length, targetRunId: activeRun.requestId });
     output({ guidance: { phase: 'queued', guidanceId: request.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
     return;
@@ -127,8 +131,8 @@ input.on('line', line => {
       else {
         // A foreground user turn: the only run type that guidance may target.
         const sessionId = await history.inventory().then(entry => entry.activeId).catch(() => null);
-        activeRun = { requestId: request.id, sessionId, epoch: ++runEpoch, queued: [], guidance: new Map() };
-        output({ run: { requestId: request.id, sessionId, epoch: activeRun.epoch } });
+        activeRun = { requestId: String(request.id), sessionId, epoch: ++runEpoch, queued: [], guidance: new Map() };
+        output({ run: { requestId: activeRun.requestId, sessionId, epoch: activeRun.epoch } });
         try {
           result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),

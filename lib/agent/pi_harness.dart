@@ -117,7 +117,9 @@ class PiHarness extends CompanionHarness {
                   final run = Map<String, dynamic>.from(event['run'] as Map);
                   onRun?.call(
                     CompanionRun(
-                      requestId: run['requestId'] as String,
+                      // The backend may send this as a number or a string; the binding
+                      // must not depend on which.
+                      requestId: run['requestId'].toString(),
                       sessionId: run['sessionId'] as String?,
                       epoch: (run['epoch'] as num?)?.toInt() ?? 0,
                     ),
