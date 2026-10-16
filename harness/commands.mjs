@@ -6,7 +6,7 @@ export class CommandAccess {
   tools() {
     if (!this.files.roots.length) return [];
     return [{ name: 'run_command', label: '运行项目命令',
-      description: '在授权项目目录运行 shell 命令，按用户设置逐次确认，或对用户已选择始终允许的文件夹直接执行。应用不内置 Dart SDK。优先使用项目 .dev/flutter/bin、.fvm/flutter_sdk/bin 或系统 PATH 已安装且获授权的工具链；不可用时报告缺少工具或系统拒绝，不自动下载或重签名。编辑 Dart 文本不需要 SDK；命令缓存留在项目 .pupu-runtime。Flutter 的 Xcode 打包可能受系统沙箱限制，必须如实报告。可运行测试、编译、git status/diff/add/commit/push；push 必须是用户明确要求的目标，不可擅自强推。cwd 不是隔离边界，命令继承 macOS 应用沙箱和全部已授权目录。不得尝试提权或绕过权限。不要在命令中放入密钥。输出上限64KB，最长10分钟，可停止。',
+      description: '在授权项目目录运行 shell 命令，按用户设置逐次确认，或对用户已选择始终允许的文件夹直接执行。应用不内置 Dart SDK。优先使用项目 .dev/flutter/bin、.fvm/flutter_sdk/bin 或系统 PATH 已安装且获授权的工具链；不可用时报告缺少工具或系统拒绝，不自动下载或重签名。编辑 Dart 文本不需要 SDK；命令缓存留在项目 .pupu-runtime。命令由独立 Seatbelt 执行沙箱限制；失败时必须如实报告，不会自动无沙箱重试。可运行测试、编译、git status/diff/add/commit/push；push 必须是用户明确要求的目标，不可擅自强推。命令可读取普通文件及联网，只能写入已授权目录；凭据目录和 Pupu 数据禁止读取。cwd 不是唯一授权范围，所有当前授权目录均可写。不得尝试提权或绕过权限。不要在命令中放入密钥。输出上限64KB，最长10分钟，可停止。',
       parameters: Type.Object({ command: Type.String({ minLength: 1, maxLength: 8000 }), cwd: Type.String(), reason: Type.String({ minLength: 1, maxLength: 300 }), timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 600 })) }),
       execute: async (_id, args, signal) => {
         if (signal?.aborted) throw new Error('命令已取消。');

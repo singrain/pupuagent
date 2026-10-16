@@ -80,7 +80,7 @@ export class PiEngine {
       modelIdentity: '这里是服务配置的模型标识，服务后台的实际映射无法独立确认',
       authorizedFolders: files?.roots || [], files: files?.roots.length ? (readOnly ? ['读取','列出','搜索'] : ['读取','列出','搜索','创建','修改','移动']) : [],
       mode: options.repairWorkspace ? 'Codex 协作修复（用户已授权，限定工作目录）' : readOnly ? '协作通知（只读）；用户下一轮请求恢复正常工具' : options.taskId ? '定时任务' : '用户对话',
-      commands: !readOnly && !options.taskId && commands?.tools().length ? '按用户设置逐次确认或文件夹始终允许；macOS 沙箱权限继承，工作目录不是隔离边界' : false, scheduler: !options.notification && !!this.scheduler, execution: 'app 运行时到点执行；退出或睡眠期间不保证准时，重启/唤醒后检查过期任务',
+      commands: !readOnly && !options.taskId && commands?.tools().length ? '按用户设置逐次确认或文件夹始终允许；独立 Seatbelt 执行限制，只允许写入当前授权目录，受保护凭据和 Pupu 数据不可读，不会无限制重试' : false, scheduler: !options.notification && !!this.scheduler, execution: 'app 运行时到点执行；退出或睡眠期间不保证准时，重启/唤醒后检查过期任务',
       network: '天气、网页读取和互联网搜索；DeepSeek/Anthropic 官方服务原生搜索优先，否则使用用户已确认的 Exa',
       search: { native: nativeSearchProvider(config)?.name || null, fallback: 'Exa' },
       tools: (options.repairWorkspace ? [...(files?.tools().map(t => t.name) || []), ...(commands?.tools().map(t => t.name) || []), 'notify_codex'] : readOnly ? ['file_read', 'file_ls', 'file_search', 'notify_codex'] : ['remember_fact', 'edit_memory', 'web_search', ...this.network.tools().map(t => t.name), ...(files?.tools().map(t => t.name) || []), ...(commands?.tools().map(t => t.name) || []), ...(this.scheduler?.tools().map(t => t.name) || [])]) };

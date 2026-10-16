@@ -1,7 +1,8 @@
 // Launched by the native host only after its command confirmation. No provider key.
 import { spawn } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, isAbsolute } from 'node:path';
+import { userInfo } from 'node:os';
 
 const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|SECRET_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
 // Credentials must never reach a user-approved command. Names are filtered by shape
@@ -13,13 +14,48 @@ export function scrubbedEnvironment(source) {
   return env;
 }
 
-export async function executeCommand({ command, cwd, timeoutSeconds = 45 }, signal) {
+// The host supplies current grants after approval. Never accept roots from the model.
+// Keep command execution independent of App Sandbox, with no unsandboxed fallback.
+export function commandProfile(roots, protectedPaths) {
+  const quote = value => JSON.stringify(value);
+  const paths = values => values.map(value => `(subpath ${quote(value)})`).join(' ');
+  return `(version 1)
+(deny default)
+(allow process-exec process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow file-read* sysctl-read)
+(allow file-write* ${paths(roots)})
+(allow file-write-data (literal "/dev/null"))
+(allow network*)
+(allow mach-lookup
+ (global-name "com.apple.system.opendirectoryd.libinfo")
+ (global-name "com.apple.system.configd")
+ (global-name "com.apple.PowerManagement.control"))
+(allow ipc-posix-sem)
+(deny file-read* file-write* ${paths(protectedPaths)})`;
+}
+
+export async function executeCommand({ command, cwd, timeoutSeconds = 45, writableRoots = [cwd], protectedPaths = [] }, signal) {
   if (typeof command !== 'string' || !command.trim() || command.length > 8000 || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) throw new Error('命令参数不正确。');
   cwd = await realpath(cwd);
+  if (process.platform !== 'darwin') throw new Error('命令执行目前只支持 macOS Seatbelt；未启动无限制命令。');
+  if (!Array.isArray(writableRoots) || !writableRoots.length || !Array.isArray(protectedPaths) ||
+      [...writableRoots, ...protectedPaths].some(path => typeof path !== 'string' || !isAbsolute(path) || /[\x00-\x1f]/.test(path))) throw new Error('命令授权目录不正确。');
+  const roots = await Promise.all(writableRoots.map(path => realpath(path)));
+  if (!roots.some(root => cwd === root || cwd.startsWith(root + '/'))) throw new Error('命令工作目录不在当前授权内。');
+  const home = userInfo().homedir;
+  const privatePaths = ['.ssh', '.aws', '.azure', '.config/gcloud', '.codex', '.git-credentials', '.netrc',
+    'Library/Keychains', 'Library/Containers/com.personalagent.pupu/Data/Library/Application Support/Pupu',
+    'Library/Application Support/Pupu'].map(path => join(home, path));
+  const protectedCanonical = await Promise.all([...privatePaths, ...protectedPaths].map(async path => {
+    try { return await realpath(path); } catch { return path; }
+  }));
+  if (protectedCanonical.some(path => cwd === path || cwd.startsWith(path + '/'))) throw new Error('不能在受保护目录执行命令。');
+  const profile = commandProfile(roots, protectedCanonical);
   const local = join(cwd, '.pupu-runtime');
   for (const dir of ['tmp', 'cache', 'pub-cache', 'npm-cache', 'home-config', 'home']) await mkdir(join(local, dir), { recursive: true });
-  // /usr/bin/git is an xcrun shim, and xcrun refuses App Sandbox.
-  // Use installed developer binaries directly, retaining the inherited sandbox.
+  // Prefer installed developer tools; every descendant retains the command policy.
   const developerBins = [];
   for (const path of ['/Library/Developer/CommandLineTools/usr/bin', '/Applications/Xcode.app/Contents/Developer/usr/bin']) {
     try { await access(join(path, 'git')); developerBins.push(path); } catch {}
@@ -30,7 +66,7 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45 }, sign
   }
   const env = scrubbedEnvironment({ ...process.env, HOME: join(local, 'home'), CFFIXED_USER_HOME: join(local, 'home'), DART_SUPPRESS_ANALYTICS: 'true', FLUTTER_SUPPRESS_ANALYTICS: 'true', PATH: [...projectBins, ...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' });
   return new Promise((resolve, reject) => {
-    const child = spawn('/bin/zsh', ['-f', '-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/zsh', '-f', '-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = Buffer.alloc(0), truncated = false, timedOut = false, cancelled = false;
     const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} };
     const abort = () => { cancelled = true; stop(); };

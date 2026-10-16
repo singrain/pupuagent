@@ -32,15 +32,35 @@ enum PupuDesktopGeometry {
   }
 }
 
+// Retain the existing data location and import preferences once when leaving App Sandbox.
+// No conversation, memory, keychain item, or authorized folder is relocated.
+enum PupuStorage {
+  static var container: URL {
+    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers/com.personalagent.pupu/Data")
+  }
+  static var support: URL { container.appendingPathComponent("Library/Application Support/Pupu") }
+  static func importPreferences() {
+    let defaults = UserDefaults.standard
+    guard !defaults.bool(forKey: "pupu.hostExecutionPreferencesImported") else { return }
+    let path = container.appendingPathComponent("Library/Preferences/com.personalagent.pupu.plist").path
+    if let saved = NSDictionary(contentsOfFile: path) as? [String: Any] {
+      for (key, value) in saved where defaults.object(forKey: key) == nil { defaults.set(value, forKey: key) }
+    }
+    defaults.set(true, forKey: "pupu.hostExecutionPreferencesImported")
+  }
+}
+
 final class PupuFileAccess {
   private var urls: [URL] = []
   private var unavailableBookmarks: [Data] = []
   private let bookmarkKey = "pupu.authorizedFolders"
   init() {
+    PupuStorage.importPreferences()
     for data in UserDefaults.standard.array(forKey: bookmarkKey) as? [Data] ?? [] {
       var stale = false
-      if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
-                            relativeTo: nil, bookmarkDataIsStale: &stale), url.startAccessingSecurityScopedResource() {
+      if let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI],
+                            relativeTo: nil, bookmarkDataIsStale: &stale) {
+        _ = url.startAccessingSecurityScopedResource()
         urls.append(url)
       } else {
         unavailableBookmarks.append(data)
@@ -63,7 +83,7 @@ final class PupuFileAccess {
     urls.removeAll(); unavailableBookmarks.removeAll(); persist()
   }
   private func persist() {
-    let bookmarks = urls.compactMap { try? $0.bookmarkData(options: .withSecurityScope,
+    let bookmarks = urls.compactMap { try? $0.bookmarkData(options: [],
                                       includingResourceValuesForKeys: nil, relativeTo: nil) }
     UserDefaults.standard.set(bookmarks + unavailableBookmarks, forKey: bookmarkKey)
   }
@@ -74,9 +94,9 @@ final class PupuFileAccess {
       for url in selected {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         guard known.insert(path).inserted else { continue }
-        guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
+        _ = url.startAccessingSecurityScopedResource()
         added.append(url)
-        _ = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        _ = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
       }
     } catch {
       for url in added { url.stopAccessingSecurityScopedResource() }
@@ -276,8 +296,7 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "paths":
         do {
-          let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                    appropriateFor: nil, create: true).appendingPathComponent("Pupu", isDirectory: true)
+          let support = PupuStorage.support
           try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
           guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
           result(["data": support.path, "harness": resources.appendingPathComponent("pupu-harness/server.mjs").path,
@@ -338,13 +357,13 @@ class MainFlutterWindow: NSWindow {
            !((rawTimeout as? Int).map { (1...600).contains($0) } ?? false) {
           result(FlutterError(code: "command", message: "命令超时必须是 1 到 600 之间的整数秒。", details: nil)); return
         }
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pupu").path
+        let support = PupuStorage.support.path
         do {
           let directory = try PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: support, writing: true)
           guard (try directory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw CocoaError(.fileReadInvalidFileName) }
           let alert = NSAlert()
           alert.messageText = "允许 Pupu 运行这条命令？"
-          alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n命令可能修改文件或联网，包括推送代码。它继承 Pupu 的系统权限和全部文件夹授权；工作目录不是隔离边界。"
+          alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n命令可读取普通文件、访问网络，包括推送代码；只允许写入当前已授权文件夹。隐私凭据和 Pupu 数据受保护。子进程同样受限，不会自动以无限制方式重试。"
           let commandView = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 130))
           commandView.string = command; commandView.isEditable = false
           commandView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -375,7 +394,10 @@ class MainFlutterWindow: NSWindow {
               process.currentDirectoryURL = directory
               process.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
               process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
-              let payload = try JSONSerialization.data(withJSONObject: args)
+              var payloadArgs = args
+              payloadArgs["writableRoots"] = self.fileAccess.paths
+              payloadArgs["protectedPaths"] = [support]
+              let payload = try JSONSerialization.data(withJSONObject: payloadArgs)
               self.commandProcesses[id] = process
               try process.run()
               input.fileHandleForWriting.write(payload + Data([10]))
@@ -387,7 +409,7 @@ class MainFlutterWindow: NSWindow {
                 DispatchQueue.main.async {
                   self.commandProcesses.removeValue(forKey: id)
                   if let value = value { result(value) }
-                  else { result(FlutterError(code: "command", message: "命令未能启动或被系统权限阻止；未绕过 macOS 沙箱。", details: nil)) }
+                  else { result(FlutterError(code: "command", message: "命令未能启动或被执行权限限制阻止；未放宽权限重试。", details: nil)) }
                 }
               }
             } catch {
@@ -402,7 +424,7 @@ class MainFlutterWindow: NSWindow {
       case "fileOp":
         guard let args = call.arguments as? [String: Any] else { result(FlutterError(code: "file", message: "文件请求不正确。", details: nil)); return }
         let roots = self.fileAccess.paths
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pupu").resolvingSymlinksInPath().path
+        let support = PupuStorage.support.resolvingSymlinksInPath().path
         self.fileQueue.async {
           do {
             let value = try PupuFileAccess.operation(args, roots: roots, protected: support)

@@ -5,7 +5,7 @@ cd "$PUPU_ROOT"
 python3 - <<'PY'
 from pathlib import Path
 source = Path('macos/Runner/MainFlutterWindow.swift').read_text()
-access = source[source.index('final class PupuFileAccess {'):source.index('enum PupuIslandGeometry {')]
+access = source[source.index('enum PupuStorage {'):source.index('enum PupuIslandGeometry {')]
 checks = r'''
 let fm = FileManager.default
 let base = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(".dev/tmp/pupu-files-" + UUID().uuidString)

@@ -38,7 +38,7 @@ test('command tool validates current grants, then delegates approval; cancellati
 test('isolated code edit, test, commit and push to self-created local bare remote', async t => {
   const { cwd, base } = await area(t);
   const remote = join(base, 'remote.git');
-  const run = command => executeCommand({ cwd, command, timeoutSeconds: 10 });
+  const run = command => executeCommand({ cwd, command, writableRoots: [base], timeoutSeconds: 10 });
   let result = await run(`git init -q -b main && git init -q --bare '${remote}' && git config user.name 'Pupu Test' && git config user.email 'test@example.invalid' && git remote add origin '${remote}'`);
   assert.equal(result.exitCode, 0, result.output);
   result = await run("printf 'export const answer = 42;\\n' > answer.mjs && test -s answer.mjs && git add answer.mjs && git commit -qm 'test only' && git push -q -u origin main && git status --porcelain");
@@ -87,4 +87,22 @@ test('external project Dart toolchain is discovered without bundling a runtime',
   await writeFile(join(bin,'dart'),'#!/bin/sh\nprintf "EXTERNAL_DART_FIXTURE\\n"\n'); await chmod(join(bin,'dart'),0o755);
   const result=await executeCommand({cwd,command:'command -v dart && dart --version'});
   assert.equal(result.exitCode,0,result.output); assert.ok(result.output.includes(bin)); assert.ok(result.output.includes('EXTERNAL_DART_FIXTURE'));
+});
+
+
+test('Seatbelt permits external tools and granted writes but denies sibling writes, symlink escapes and protected reads', async t => {
+  const { cwd, app, base } = await area(t);
+  const privateFile = join(app, 'private-fixture.txt');
+  await writeFile(privateFile, 'PRIVATE_FIXTURE');
+  await symlink(app, join(cwd, 'escape'));
+  const run = command => executeCommand({ cwd, command, protectedPaths: [app] });
+  assert.equal((await run('printf ok > allowed.txt')).exitCode, 0);
+  const denied = await run(`printf bad > '${join(base, 'outside.txt')}'`);
+  assert.notEqual(denied.exitCode, 0, denied.output);
+  await assert.rejects(access(join(base, 'outside.txt')));
+  assert.notEqual((await run('printf bad > escape/escaped.txt')).exitCode, 0);
+  await assert.rejects(access(join(app, 'escaped.txt')));
+  const read = await run(`cat '${privateFile}'`);
+  assert.notEqual(read.exitCode, 0); assert.ok(!read.output.includes('PRIVATE_FIXTURE'));
+  await assert.rejects(executeCommand({ cwd, command: 'true', writableRoots: [app] }), /授权/);
 });
