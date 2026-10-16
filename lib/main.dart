@@ -92,6 +92,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
   final _queued = <String>[];
+  // True while a collaboration turn started outside the app is running, so the card
+  // can show progress even though the app never sent a request for it.
+  bool _collaborationBusy = false;
   List<String> _commandTrustedFolders = [];
   double _press = 0;
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
@@ -147,6 +150,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.onActivity = () {
       if (mounted) setState(() {});
     };
+    // A collaboration turn (Codex bridge) starts outside the app, so the card follows
+    // its events instead of a send.
+    _harness.onCollaboration = _onCollaboration;
     _harness.onNotice = (notice) {
       if (!mounted || _notices.any((item) => item.id == notice.id)) return;
       setState(() => _notices.add(notice));
@@ -803,6 +809,40 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _input.text = [if (existing.isNotEmpty) existing, ...pending].join('\n');
     _input.selection = TextSelection.collapsed(offset: _input.text.length);
     if (mounted) setState(() {});
+  }
+
+  /// Follows a collaboration turn that an external process started inside this
+  /// session. Without this the card would keep showing the last reply the user saw
+  /// and the exchange with Codex would never appear in compact mode.
+  void _onCollaboration(CompanionCollaboration event) {
+    if (!mounted) return;
+    if (event.phase == 'delta') {
+      setState(() => _partial += event.text ?? '');
+      return;
+    }
+    if (event.phase == 'start') {
+      final heading = (event.text ?? '').split('\n').first.trim();
+      setState(() {
+        _collaborationBusy = true;
+        _partial = '';
+        _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
+        _mood = PupuMood.think;
+      });
+      return;
+    }
+    // `done` or `failed`. A reply only comes with `done`; `failed` just stops waiting.
+    final reply = event.text?.trim();
+    setState(() {
+      _collaborationBusy = false;
+      _partial = '';
+      _mood = PupuMood.idle;
+      if (reply == null || reply.isEmpty) return;
+      _reply = reply;
+      _turnMessages
+        ..clear()
+        ..add(reply);
+      _thread = [..._thread, CompanionMessage('assistant', reply)];
+    });
   }
 
   @override
@@ -1536,7 +1576,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   : liveText)
             : _reply);
     final thinking =
-        _busy &&
+        (_busy || _collaborationBusy) &&
         _partial.isEmpty &&
         _notice == null &&
         (_expanded || _turnMessages.isEmpty);
@@ -1853,6 +1893,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             ? (_queued.isEmpty
                                   ? '我还在忙，回车可以把消息排队'
                                   : '已排队 ${_queued.length} 条，回车继续排')
+                            : _collaborationBusy
+                            ? '正在处理 Codex 的协作消息…'
                             : '跟 pupu 说句话…',
                         hintStyle: const TextStyle(
                           fontSize: 13,

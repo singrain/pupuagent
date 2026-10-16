@@ -111,6 +111,20 @@ class PiHarness extends CompanionHarness {
                   onActivity?.call();
                 } else if (event['hostId'] != null) {
                   unawaited(_handleHost(event));
+                } else if (event['collaboration'] is Map) {
+                  // A collaboration turn is started outside the app, so it has its own
+                  // event type instead of a request the app is waiting on.
+                  final collaboration = Map<String, dynamic>.from(
+                    event['collaboration'] as Map,
+                  );
+                  onCollaboration?.call(
+                    CompanionCollaboration(
+                      id: collaboration['id'] as String,
+                      sessionId: collaboration['sessionId'] as String,
+                      phase: collaboration['phase'] as String,
+                      text: collaboration['text'] as String?,
+                    ),
+                  );
                 } else if (event['notice'] is Map) {
                   final notice = Map<String, dynamic>.from(
                     event['notice'] as Map,

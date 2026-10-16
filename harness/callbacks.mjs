@@ -4,6 +4,17 @@ import { randomUUID } from 'node:crypto';
 import { writeJson } from './store.mjs';
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+
+// A collaboration turn is started by an external process, not by a request from the
+// app, so the client has to be told about it explicitly. Without these events the
+// whole exchange stays invisible and the compact card keeps showing the last reply
+// the user actually saw.
+export function collaborationEvent(request, phase, text) {
+  if (!['start', 'delta', 'done', 'failed'].includes(phase)) throw new Error('INVALID_COLLABORATION_PHASE');
+  if (phase === 'start' && typeof text === 'string' && text.length > 8000) throw new Error('CALLBACK_TOO_LARGE');
+  return { collaboration: { id: request.id, sessionId: request.sessionId, phase,
+    ...(typeof text === 'string' ? { text } : {}) } };
+}
 export class CallbackInbox {
   constructor(root, { resolveSession, deliver } = {}) {
     this.directory = join(root, 'callbacks'); this.resolveSession = resolveSession; this.deliver = deliver;

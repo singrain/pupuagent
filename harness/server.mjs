@@ -6,7 +6,7 @@ import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { SessionHistory } from './history.mjs';
-import { CallbackInbox } from './callbacks.mjs';
+import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
@@ -18,9 +18,19 @@ const callbacks = new CallbackInbox(root, {
   deliver: async (request, session) => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
     output({ activity: true });
+    // A collaboration turn is started by an external process rather than by a request
+    // from the app, so its phases are announced explicitly. Without these events the
+    // exchange is invisible and the card keeps showing the last user-facing reply.
+    output(collaborationEvent(request, 'start', request.message));
     try {
-      return await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`, () => {}, false,
+      const reply = await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`,
+        delta => output(collaborationEvent(request, 'delta', delta)), false,
         { existingSession: session, notification: true });
+      output(collaborationEvent(request, 'done', typeof reply === 'string' ? reply : undefined));
+      return reply;
+    } catch (error) {
+      output(collaborationEvent(request, 'failed'));
+      throw error;
     } finally { output({ activity: false }); }
   },
 });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { CallbackInbox } from '../callbacks.mjs';
+import { CallbackInbox, collaborationEvent } from '../callbacks.mjs';
 import { SessionHistory } from '../history.mjs';
 import { writeJson } from '../store.mjs';
 
@@ -49,4 +49,24 @@ test('deleted queued targets fail; claimed callbacks recover as interrupted with
   await inbox.recover(); await inbox.runNext();
   assert.equal((await inbox.status('interrupted')).status, 'interrupted');
   assert.equal(calls(), 0);
+});
+
+test('a delivery announces its phases so the UI can show the exchange', async t => {
+  const request = { id: 'review-1', sessionId: 'chat-1' };
+  const incoming = '[本机协作通知｜发送者：Codex｜回执 review-1]\n正文';
+  assert.deepEqual(collaborationEvent(request, 'start', incoming), {
+    collaboration: { id: 'review-1', sessionId: 'chat-1', phase: 'start', text: incoming },
+  });
+  assert.deepEqual(collaborationEvent(request, 'delta', '正在处理'), {
+    collaboration: { id: 'review-1', sessionId: 'chat-1', phase: 'delta', text: '正在处理' },
+  });
+  // A terminal phase carries text only when there is a reply to show.
+  assert.deepEqual(collaborationEvent(request, 'done'), {
+    collaboration: { id: 'review-1', sessionId: 'chat-1', phase: 'done' },
+  });
+  assert.deepEqual(collaborationEvent(request, 'done', '做完了').collaboration.text, '做完了');
+  assert.equal(collaborationEvent(request, 'failed').collaboration.phase, 'failed');
+  assert.throws(() => collaborationEvent(request, 'later'), /INVALID_COLLABORATION_PHASE/);
+  assert.throws(() => collaborationEvent(request, 'start', 'x'.repeat(8001)), /CALLBACK_TOO_LARGE/);
+  t.diagnostic('Shape only: harness/server.mjs is what emits these during delivery, and its wiring is covered by the integration run.');
 });

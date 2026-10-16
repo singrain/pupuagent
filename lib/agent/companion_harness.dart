@@ -16,6 +16,23 @@ class CompanionNotice {
   final String id, title, text, kind;
 }
 
+/// A collaboration turn runs inside one of this app's sessions but is started by an
+/// external process (the Codex bridge) instead of a request from this app, so its
+/// progress has to arrive as its own event.
+class CompanionCollaboration {
+  const CompanionCollaboration({
+    required this.id,
+    required this.sessionId,
+    required this.phase,
+    this.text,
+  });
+  final String id, sessionId;
+
+  /// `start`, `delta`, `done` or `failed`.
+  final String phase;
+  final String? text;
+}
+
 class CompanionSession {
   const CompanionSession({
     required this.id,
@@ -58,6 +75,7 @@ abstract class CompanionHarness {
   void Function(String)? onPartial;
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
+  void Function(CompanionCollaboration)? onCollaboration;
   Future<void> acknowledgeNotice(String id) async {}
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
