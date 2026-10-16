@@ -5,21 +5,27 @@ import { readJson, writeJson } from './store.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
+// Finished tasks move to tasks-archive.json, but their sessions still need a name;
+// live tasks win when an id appears in both files.
+export async function taskSessionTitles(root) {
+  const live = (await readJson(join(root, 'tasks.json'), { tasks: [] }))?.tasks || [];
+  const archived = (await readJson(join(root, 'tasks-archive.json'), { tasks: [] }))?.tasks || [];
+  const titles = new Map();
+  for (const file of await readdir(root)) {
+    if (!/^task-session-[\w-]+\.json$/.test(file)) continue;
+    const pointer = await readJson(join(root, file), null);
+    if (!pointer?.path) continue;
+    const task = [...live, ...archived].find(item => `task-session-${item.id}.json` === file);
+    titles.set(resolve(pointer.path), task?.title || '定时任务');
+  }
+  return titles;
+}
 
 export class SessionHistory {
   constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); }
   async inventory() {
     await mkdir(this.directory, { recursive: true });
-    const taskPaths = new Map();
-    const tasks = (await readJson(join(this.root, 'tasks.json'), { tasks: [] })).tasks;
-    for (const file of await readdir(this.root)) {
-      if (!/^task-session-[\w-]+\.json$/.test(file)) continue;
-      const pointer = await readJson(join(this.root, file), null);
-      if (pointer?.path) {
-        const task = tasks.find(t => `task-session-${t.id}.json` === file);
-        taskPaths.set(resolve(pointer.path), task?.title || '定时任务');
-      }
-    }
+    const taskPaths = await taskSessionTitles(this.root);
     const active = await readJson(this.activePath, null);
     const items = await SessionManager.list(this.root, this.directory);
     const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });

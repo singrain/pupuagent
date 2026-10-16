@@ -21,3 +21,30 @@
 对话选择：Markdown 原来逐块使用独立 SelectableText，现统一 SelectionArea，让标题、段落、列表共享选区；鼠标跨块拖选及 Command+C 自动验证通过。每条回复独立选区，未实现跨不同消息同时选择。
 
 后续命令能力：原来仅注册 PI 文件工具，未注册 bash/命令，故不能运行测试和 Git。新增 run_command → Flutter host → 原生逐条确认 → 继承 App Sandbox 的命令工作进程；不接第三方插件、不取消系统沙箱。工作目录必须在当前授权目录内，审批后再次验证；命令本身继承全部已有权限，不能声称 cwd 是完整隔离边界。测试仅使用自建目录和本地 bare remote，未向用户真实远端 push。后台任务没有 run_command。
+
+## 后续：pupu/fixes 分支的高优先级加固（同日）
+
+以下几项在本次核查中列为「后续补」，现已在 `Personal Agent-pupu` 工作树的 `pupu/fixes` 分支实现：
+
+- **记忆单条原子编辑**：条目带稳定 id（旧的无 id 记录在载入时补齐），支持就地修改；「忘记」只删命中那一条，命中多条时列出候选而不是一次删掉多条。聊天新增「改记忆 旧说法 → 新说法」，模型侧新增 `edit_memory` 工具。
+- **敏感内容正则过宽**：收窄到真实密钥/密码形态；此前仅因出现「token」等词就被拒绝的正常偏好现在可以保存。
+- **自定义容量**：可在配置中显式声明 contextWindow / maxTokens / modelMaxOutput，经校验后优先于保守回退，输出上限始终钳制在上下文窗口内。
+- **逐小时天气**：weather_query 默认返回自当前时刻起约 48 小时的逐小时降水、降水概率与天气码。
+- **任务归档**：tasks.json 只保留最新 200 条已结束任务与 50 条未读通知，更早的转入 tasks-archive.json，不直接丢弃。
+- **图片与二进制**：file_read 不再把原始字节交给只读文本的模型，改为返回一句说明。
+- **人格能力句**：改为按形态剥离旧句，不再依赖精确字符串匹配。
+
+第四轮（同日，单独提交）：
+
+- **命令缓存可被提交**：`.pupu-runtime/` 加入 `.gitignore`。此前它里面只有空目录，git 不报未跟踪空目录，问题一直被掩盖。
+- **归档任务没有会话标题**：`taskSessionTitles()` 同时读 tasks.json 与 tasks-archive.json，归档任务的只读会话仍显示原任务名。
+- **重设模型丢配置**：重新设置相同服务、地址及模型时保留容量；更换其中任一项时清除声明。选择命名服务时清掉旧自定义端点。
+
+第五轮（同日，单独提交，以审计为主）：
+
+- **凭证环境变量清洗漏网（纵深防御，已更正定性）**：harness 层清洗正则锚定名称结尾，worker 若以继承环境启动就不会剔除 `AWS_SECRET_ACCESS_KEY` / `AWS_ACCESS_KEY_ID` / `GOOGLE_APPLICATION_CREDENTIALS`。现已扩到 API_?KEY / ACCESS_KEY / KEY_ID / SECRET_KEY / PRIVATE_KEY / PASSWD / CREDENTIALS，抽出 `scrubbedEnvironment()` 并加单测与端到端验证（普通变量如 PATH、HOME、npm_config_cache 保留）。原实现这一块没有测试覆盖。
+  **更正**：原先写作「会原样传给用户确认过的命令」，不准确。原生宿主用 `process.environment = [PATH, HOME, LANG]` 重建环境，真实路径下 worker 看不到这些变量；本处是纵深防御缺口，不是活着的泄露通道。本文档命令能力那一轮已写明 host 不传凭证，审计时没有先把这条读实。
+- **已提交文件审计**：90 个文件，无凭证形态文件名，最大条目 1.3MB，未发现不该入库的内容。
+- **补记（第六次提交）**：第五轮扩过的清洗规则仍漏 `SECRET_KEY` / `PRIVATE_KEY` 形态（`DJANGO_SECRET_KEY`、`SSL_PRIVATE_KEY` 会原样透传）。已补入规则并扩展测试。教训：按形态清洗容易只想到自己熟悉的那几种命名。
+
+测试结果与未覆盖范围见 VERIFICATION.md 同日记录；本表其余结论未变。

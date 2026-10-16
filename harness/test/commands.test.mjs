@@ -48,6 +48,26 @@ test('isolated code edit, test, commit and push to self-created local bare remot
   result = await run(`git --git-dir='${remote}' show main:answer.mjs`);
   assert.equal(result.exitCode, 0); assert.ok(result.output.includes('42'));
 });
+test('credential-looking environment variables never reach a command', async t => {
+  const { cwd } = await area(t);
+  const { scrubbedEnvironment } = await import('../command-worker.mjs');
+  const secretNames = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY_ID',
+    'GITHUB_TOKEN', 'DB_PASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS', 'DJANGO_SECRET_KEY', 'SSL_PRIVATE_KEY'];
+  const source = { PATH: '/usr/bin', HOME: '/Users/example', npm_config_cache: '/tmp/c' };
+  for (const name of secretNames) source[name] = 'placeholder';
+  const env = scrubbedEnvironment(source);
+  for (const name of secretNames) assert.equal(env[name], undefined, `${name} must not be passed through`);
+  assert.equal(env.PATH, '/usr/bin');
+  assert.equal(env.HOME, '/Users/example');
+  assert.equal(env.npm_config_cache, '/tmp/c');
+  // End to end: a real command must not see them either.
+  process.env.PUPU_TEST_AWS_SECRET_ACCESS_KEY = 'placeholder';
+  try {
+    const result = await executeCommand({ cwd, command: 'env | grep -c PUPU_TEST_AWS_SECRET_ACCESS_KEY || true', timeoutSeconds: 10 });
+    assert.equal(result.output.trim(), '0');
+  } finally { delete process.env.PUPU_TEST_AWS_SECRET_ACCESS_KEY; }
+});
+
 test('command output bounded, nonzero exits retained, timeout and abort stop descendants', async t => {
   const { cwd } = await area(t);
   let result = await executeCommand({ cwd, command: 'yes x | head -c 100000; exit 7' });

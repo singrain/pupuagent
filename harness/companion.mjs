@@ -9,6 +9,10 @@ const setupCommand = /^(?:我想|我要|帮我)?(?:设置|配置|更换|切换|�
 // Only standalone identity questions are shortcuts. Mentions inside a task,
 // quotation or follow-up must reach the model with their full context.
 const capabilityQuestion = /^(?:我的能力|你的能力|你能做什么|你有什么能力|当前模型|当前配置|(?:你|你现在|你目前|你当前)?(?:用的|使用的|用|使用|是)?(?:什么|哪个|哪种)(?:模型|框架|harness)|(?:你|你现在|你目前|你当前)(?:的)?(?:模型|框架|harness)(?:是|用的|使用的)?(?:什么|哪个|哪种)|what harness and model do you use)[？?！!。\s]*$/i;
+const TUNING_KEYS = ['contextWindow', 'maxTokens', 'modelMaxOutput'];
+// Capacity is scoped to one provider, endpoint and model; never carry it to another service.
+const tuningOf = config => Object.fromEntries(TUNING_KEYS.filter(key => config?.[key] != null).map(key => [key, config[key]]));
+
 export function friendlyError(error) {
   const message = String(error?.message || '');
   if (/RESPONSE_TRUNCATED|CONTEXT_RECOVERY_FAILED/.test(message)) return '这次对话太长，模型没能完整回答。请重试；也可以新建对话，长期记忆仍会保留。';
@@ -78,14 +82,14 @@ export class Companion {
     if (!this.stage && (!this.store.config || !this.key)) { this.stage = 'provider'; this.pending = {}; }
     if (this.stage === 'provider') {
       if (/自定义|兼容|第三方/i.test(text) || /^https?:\/\//i.test(text)) {
-        this.pending = { provider: 'pupu-custom', api: 'openai-completions' };
+        this.pending = { ...this.pending, provider: 'pupu-custom', api: 'openai-completions' };
         this.stage = 'url';
         if (/^https?:\/\//i.test(text)) return this.send(text);
         return this.view('把服务的 API 地址发给我，例如 https://你的服务/v1。默认按 OpenAI 兼容方式连接。');
       }
       const provider = providers.find(p => p.names.test(text));
       if (!provider) return this.view('告诉我服务的名字就好，比如 DeepSeek、OpenAI；第三方地址可以选「自定义服务」。');
-      this.pending = { provider: provider.id }; this.stage = 'model';
+      this.pending = { ...this.pending, provider: provider.id }; this.stage = 'model';
       const models = this.engine.modelNames(provider.id);
       return this.view(`想用哪个模型？请发它的模型名称。${models.length ? `例如：${models.slice(0, 3).join('、')}。` : ''}也可以说「有哪些模型」。`);
     }
@@ -105,15 +109,31 @@ export class Companion {
       const model = text.replace(/^(?:用|使用|模型是|模型叫|模型[:：])\s*/, '').trim();
       if (!model || /\s/.test(model) || model.length > 200) return this.view('请发模型的准确名称，不需要添加其他文字。');
       if (!this.pending.baseUrl && !models.includes(model)) return this.view('这个名称不在该服务的模型列表中。说「有哪些模型」我帮你列出来；第三方模型可以选「自定义服务」。');
-      this.pending.model = model; this.stage = 'key';
+      this.pending.model = model;
+      const previous = this.store.config;
+      if (previous?.provider === this.pending.provider && previous?.model === model &&
+          (previous?.baseUrl || '').replace(/\/$/, '') === (this.pending.baseUrl || '').replace(/\/$/, '')) {
+        Object.assign(this.pending, tuningOf(previous));
+      }
+      this.stage = 'key';
       return this.view('最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。');
     }
     if (/^(?:查看记忆|你记住了什么|我的记忆)[？?。]*$/.test(text)) {
-      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• ${m.text}`).join('\n')}` : '还没有保存长期记忆。你可以跟我说「记住……」。');
+      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• ${m.text}`).join('\n')}\n\n要改就说「改记忆 旧内容 → 新内容」；要删就说「忘记 关键词」。` : '还没有保存长期记忆。你可以跟我说「记住……」。');
     }
     if (/^忘记\s*.+/.test(text)) {
-      const fact = text.replace(/^忘记\s*/, ''); await this.store.forget(fact);
-      return this.view('好，相关的长期记忆已移除。之前的聊天记录仍保留。');
+      const fact = text.replace(/^忘记\s*/, '').trim();
+      try {
+        const removed = await this.store.forget(fact);
+        return this.view(`好，只移除了这一条（之前的聊天记录仍保留）：\n• ${removed.text}`);
+      } catch (error) { return this.view(String(error?.message || error)); }
+    }
+    const memoryEdit = /^(?:改记忆|修改记忆)\s*[:：]?\s*(.+?)\s*(?:→|->|=>|改成|改为)\s*(.+)$/.exec(text);
+    if (memoryEdit) {
+      try {
+        const { entry, before } = await this.store.updateMemory(memoryEdit[1].trim(), memoryEdit[2].trim());
+        return this.view(`改好了：\n• 原来：${before}\n• 现在：${entry.text}`, { mood: 'happy' });
+      } catch (error) { return this.view(String(error?.message || error)); }
     }
     // Never store an accidentally pasted key, even outside setup.
     if (/^(?:sk-[\w-]{10,}|Bearer\s+\S+)$/.test(text)) return this.view('这看起来是密钥。请先说「设置模型」，我会用安全输入接收它。', { hideMessage: true });
