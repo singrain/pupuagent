@@ -159,6 +159,17 @@ enum PupuIslandGeometry {
   }
 }
 
+enum PupuExpandedGeometry {
+  // Top strip of the sidebar, to the right of the title: the drag handle for the
+  // large window. Mirrors the sidebar layout in lib/main.dart (title padding
+  // 20/42/16/18, 17pt label, sidebar 192 or 232 wide). A layout change in the UI
+  // moves this strip silently; the durable fix would be to let the UI report the
+  // rect through setRegions the way it already reports petBounds.
+  static let dragHandleX: CGFloat = 85
+  static let dragHandleWidth: CGFloat = 105
+  static let dragHandleHeight: CGFloat = 85
+}
+
 // Only observe aggregate modifier state and key-down counts, never typed text.
 struct PupuHoldShortcut {
   var began: TimeInterval?
@@ -313,11 +324,19 @@ class MainFlutterWindow: NSWindow {
         }
         result(true)
       case "runCommand":
+        // These bounds must match the harness tool schema and the command worker:
+        // approving a request that the worker would then reject wastes the click.
+        // UTF-8 bytes are never fewer than the other layers' counts, so this bound
+        // stays the strictest one and can only reject before the sheet is shown.
         guard let args = call.arguments as? [String: Any], let id = args["commandId"] as? String,
               let command = args["command"] as? String, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              command.utf8.count <= 32000, let cwd = args["cwd"] as? String,
+              command.utf8.count <= 8000, let cwd = args["cwd"] as? String,
               let reason = args["reason"] as? String, reason.count <= 300 else {
           result(FlutterError(code: "command", message: "命令请求不正确。", details: nil)); return
+        }
+        if let rawTimeout = args["timeoutSeconds"], !(rawTimeout is NSNull),
+           !((rawTimeout as? Int).map { (1...600).contains($0) } ?? false) {
+          result(FlutterError(code: "command", message: "命令超时必须是 1 到 600 之间的整数秒。", details: nil)); return
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pupu").path
         do {
@@ -581,9 +600,16 @@ class MainFlutterWindow: NSWindow {
     orderFrontRegardless()
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
       guard let self = self else { return }
-      print("[pupu] visible=\(self.isVisible) panel=\(self.frame.size) content=\(self.contentView?.frame.size ?? .zero) hitRegions=\(self.regions.count)")
-      fflush(stdout)
+      diagnostic("visible=\(isVisible) panel=\(frame.size) content=\(contentView?.frame.size ?? .zero) hitRegions=\(regions.count)")
     }
+  }
+
+  // Release builds stay silent by default. Set the Pupu diagnostic default when
+  // dragging or geometry has to be inspected on a real desktop.
+  private func diagnostic(_ message: @autoclosure () -> String) {
+    guard UserDefaults.standard.bool(forKey: "pupu.diagnosticLogging") else { return }
+    print("[pupu] \(message())")
+    fflush(stdout)
   }
 
   private func islandScreen() -> NSScreen? {
@@ -701,9 +727,11 @@ class MainFlutterWindow: NSWindow {
     }
     guard !openingChat else { return }
     if expandedMode {
-      // The sidebar's quiet logo area replaces the removed title bar as a drag handle.
       let point = NSPoint(x: event.locationInWindow.x, y: frame.height - event.locationInWindow.y)
-      if event.type == .leftMouseDown && point.x > 85 && point.x < 190 && point.y < 85 {
+      let dragHandle = NSRect(x: PupuExpandedGeometry.dragHandleX, y: 0,
+                              width: PupuExpandedGeometry.dragHandleWidth,
+                              height: PupuExpandedGeometry.dragHandleHeight)
+      if event.type == .leftMouseDown && dragHandle.contains(point) {
         performDrag(with: event)
       }
       return
@@ -753,8 +781,7 @@ class MainFlutterWindow: NSWindow {
     guard dragMoved else { return }
     dragMoved = false
     if displayMode == "island" { return }
-    print("[pupu] drag ended at \(frame.origin)")
-    fflush(stdout)
+    diagnostic("drag ended at \(frame.origin)")
     guard !chatOpen else { bringChatOnscreen(); return }
     let body = PupuDesktopGeometry.bodyRect(origin: frame.origin, windowHeight: frame.height, pet: petBounds)
     let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: body.midX, y: body.midY)) }) ?? screen
@@ -762,14 +789,12 @@ class MainFlutterWindow: NSWindow {
           let target = PupuDesktopGeometry.snapOrigin(frame.origin, windowHeight: frame.height, pet: petBounds, screen: bounds) else { return }
     dockedOrigin = target
     dockScreen = targetScreen
-    print("[pupu] dock target \(target)")
-    fflush(stdout)
+    diagnostic("dock target \(target)")
     // AppKit's implicit origin animation can leave a borderless offscreen window at its old origin.
     // Commit placement first, then switch to the dedicated peek pose at that exact boundary.
     setFrameOrigin(target)
     applyDockClip()
-    print("[pupu] dock placed \(frame.origin)")
-    fflush(stdout)
+    diagnostic("dock placed \(frame.origin)")
   }
 
   private func clearDockClip() {

@@ -84,6 +84,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   List<CompanionSession> _sessions = [];
   List<CompanionMessage> _thread = [];
   final _threadScroll = ScrollController();
+  final _compactScroll = ScrollController();
   bool _openingChat = false;
   bool _busy = false;
   String _partial = '';
@@ -106,9 +107,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _reply = _harness.initialReply;
     _harness.onPartial = (delta) {
       if (mounted && _busy) {
-        final follow = _threadScroll.hasClients && _threadScroll.offset < 80;
+        // Decide whether to follow *before* the new text grows the extent,
+        // otherwise a reader who scrolled up looks like they are at the bottom.
+        final followThread = _threadScroll.hasClients && _threadScroll.offset < 80;
+        final followCompact = _nearCompactBottom();
         setState(() => _partial += delta);
-        if (_expanded && follow) _scrollToLatest();
+        if (_expanded) { if (followThread) _scrollToLatest(); }
+        else if (followCompact) _jumpCompactToEnd();
       }
     };
     _harness.onAssistantMessage = (text) {
@@ -120,7 +125,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _thread = [..._thread, CompanionMessage('assistant', text)];
         }
       });
-      if (_expanded) _scrollToLatest();
+      if (_expanded) { _scrollToLatest(); } else { _jumpCompactToEnd(); }
     };
     _harness.onActivity = () {
       if (mounted) setState(() {});
@@ -542,7 +547,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _inputFocus.requestFocus();
     await WidgetsBinding.instance.endOfFrame;
     if (mounted && _chat && _inputFocus.hasFocus) {
-      await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      // TextInput.show is a framework-internal message. It is sent deliberately
+      // after native activation so the field gets a client, but a Flutter change
+      // must not be able to throw into the focus path.
+      try {
+        await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      } catch (_) {
+        /* Focus is already granted; the platform attaches its own client. */
+      }
     }
   }
 
@@ -698,6 +710,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
       );
       _scrollToLatest();
+    } else {
+      _jumpCompactToEnd();
     }
     if (_chat) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -722,6 +736,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _desktop.setMethodCallHandler(null);
     _clock.dispose();
     _threadScroll.dispose();
+    _compactScroll.dispose();
     _input.dispose();
     _inputFocus.dispose();
     _harness.dispose();
@@ -830,6 +845,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           ),
   );
+
+  // The compact card grows downwards, so following means jumping to the end.
+  // This reports whether the view is close enough to be worth following.
+  bool _nearCompactBottom() {
+    if (!_compactScroll.hasClients) return true;
+    final position = _compactScroll.position;
+    return position.pixels >= position.maxScrollExtent - 48;
+  }
+
+  void _jumpCompactToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_compactScroll.hasClients) return;
+      final position = _compactScroll.position;
+      if (position.pixels < position.maxScrollExtent) {
+        position.jumpTo(position.maxScrollExtent);
+      }
+    });
+  }
 
   void _scrollToLatest() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1097,6 +1130,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _restoreSession(String id) async {
     if (_busy || _historyLoading || _harness.backgroundBusy) return;
+    // Same guard as _selectSession/_deleteSession: an in-flight history load must
+    // not be allowed to overwrite the list that is about to be restored.
+    ++_historyRevision;
     setState(() => _historyLoading = true);
     try {
       await _harness.restoreSession(id);
@@ -1493,6 +1529,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       );
     }
     return SingleChildScrollView(
+      key: const ValueKey('compact-body'),
+      controller: _compactScroll,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

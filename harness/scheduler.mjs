@@ -7,10 +7,36 @@ import { readJson, writeJson } from './store.mjs';
 // limits; anything older moves to tasks-archive.json instead of being dropped.
 export const TASK_HISTORY_LIMIT = 200;
 export const EVENT_HISTORY_LIMIT = 50;
+// The archive is the terminal store, but it must not grow without bound either.
+// What it drops is counted inside the archive itself so the loss is never silent.
+export const ARCHIVE_TASK_LIMIT = 5000;
+export const ARCHIVE_EVENT_LIMIT = 2000;
+// Unread notices older than this are archived instead of being replayed at every
+// launch, so a long absence cannot produce a wall of stale notifications.
+export const NOTICE_MAX_AGE_DAYS = 30;
+
+const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
+
+// Keep the newest entries up to each limit and record how many were dropped.
+function enforceArchiveLimits(archive, limits = { tasks: ARCHIVE_TASK_LIMIT, events: ARCHIVE_EVENT_LIMIT }) {
+  archive.pruned = { tasks: archive.pruned?.tasks || 0, events: archive.pruned?.events || 0 };
+  for (const [key, limit] of [['tasks', limits.tasks], ['events', limits.events]]) {
+    const list = Array.isArray(archive[key]) ? archive[key] : [];
+    if (list.length > limit) {
+      archive.pruned[key] += list.length - limit;
+      archive.pruned[`${key}At`] = new Date().toISOString();
+      archive[key] = list.slice(list.length - limit);
+    } else archive[key] = list;
+  }
+  return archive;
+}
 
 export class Scheduler {
-  constructor(root, { now = () => Date.now(), execute, notify, onActivity } = {}) {
-    this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.tasks = []; this.events = []; this.running = false;
+  constructor(root, { now = () => Date.now(), execute, notify, onActivity, archiveLimits } = {}) {
+    this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity;
+    // Caps are injectable so tests — and a future setting — can use small numbers.
+    this.archiveLimits = { tasks: archiveLimits?.tasks ?? ARCHIVE_TASK_LIMIT, events: archiveLimits?.events ?? ARCHIVE_EVENT_LIMIT };
+    this.tasks = []; this.events = []; this.running = false;
   }
   async init() {
     const saved = await readJson(this.path, { tasks: [], events: [] });
@@ -24,17 +50,28 @@ export class Scheduler {
     await this.save();
   }
   async prune() {
+    const cutoff = this.now() - NOTICE_MAX_AGE_DAYS * 86400000;
+    // Notices past their age limit are archived rather than replayed at launch.
+    // An entry with no usable timestamp is kept rather than treated as ancient:
+    // synthetic or legacy records must not be mass-expired by a missing field.
+    const expired = this.events.filter(event => {
+      const created = Date.parse(event.createdAt || '');
+      return Number.isFinite(created) && created < cutoff;
+    });
+    const fresh = this.events.filter(event => !expired.includes(event));
     const finished = this.tasks.filter(task => !['pending', 'running'].includes(task.status));
     const obsoleteTasks = finished.length > TASK_HISTORY_LIMIT ? finished.slice(0, finished.length - TASK_HISTORY_LIMIT) : [];
-    const obsoleteEvents = this.events.length > EVENT_HISTORY_LIMIT ? this.events.slice(0, this.events.length - EVENT_HISTORY_LIMIT) : [];
+    const obsoleteEvents = [...expired, ...(fresh.length > EVENT_HISTORY_LIMIT ? fresh.slice(0, fresh.length - EVENT_HISTORY_LIMIT) : [])];
     if (!obsoleteTasks.length && !obsoleteEvents.length) return false;
     const taskIds = new Set(obsoleteTasks.map(task => task.id));
     const eventIds = new Set(obsoleteEvents.map(event => event.id));
     const path = join(this.root, 'tasks-archive.json');
-    const archive = await readJson(path, { tasks: [], events: [] });
+    const archive = await readJson(path, { tasks: [], events: [], pruned: { tasks: 0, events: 0 } });
     // A crash between archive and live-file writes can leave the same IDs in both.
-    archive.tasks = [...new Map([...archive.tasks, ...obsoleteTasks].map(task => [task.id, task])).values()];
-    archive.events = [...new Map([...archive.events, ...obsoleteEvents].map(event => [event.id, event])).values()];
+    archive.tasks = mergeById(archive.tasks || [], obsoleteTasks);
+    archive.events = mergeById(archive.events || [], obsoleteEvents);
+    // The archive itself is bounded; evictions are counted, never silent.
+    enforceArchiveLimits(archive, this.archiveLimits);
     await writeJson(path, archive);
     this.tasks = this.tasks.filter(task => !taskIds.has(task.id));
     this.events = this.events.filter(event => !eventIds.has(event.id));
@@ -71,6 +108,22 @@ export class Scheduler {
     task.status = 'cancelled'; await this.save(); return task;
   }
   list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result })); }
+  // Browsing the archive: counts first, then the most recently archived tasks.
+  // Dropped-because-of-the-limit numbers travel with the archive, so a bounded
+  // archive can still tell the user that something was retired.
+  async listForAgent({ includeArchived = false, limit = 50 } = {}) {
+    const active = this.list();
+    if (!includeArchived) return active;
+    const archive = await readJson(join(this.root, 'tasks-archive.json'), null);
+    if (!archive) return { active, archived: { tasks: 0, events: 0, pruned: { tasks: 0, events: 0 }, recent: [] } };
+    const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    return { active,
+      archived: { tasks: (archive.tasks || []).length, events: (archive.events || []).length,
+        pruned: { tasks: archive.pruned?.tasks || 0, events: archive.pruned?.events || 0,
+          tasksAt: archive.pruned?.tasksAt || null, eventsAt: archive.pruned?.eventsAt || null },
+        recent: (archive.tasks || []).slice(-size).reverse()
+          .map(({ id, kind, title, dueAt, status, result }) => ({ id, kind, title, dueAt, status, result })) } };
+  }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
   async runDue() {
     if (this.running) return;
@@ -103,7 +156,7 @@ export class Scheduler {
       { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；action 到点调用 PI 执行，完成或失败弹结果。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
         parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()) }),
         execute: async (_id, args) => content(await this.create(args)) },
-      { name: 'list_tasks', label: '查看任务', description: '查看应用内保存的定时任务和状态。', parameters: Type.Object({}), execute: async () => content(this.list()) },
+      { name: 'list_tasks', label: '查看任务', description: '查看应用内保存的定时任务和状态。includeArchived 为 true 时额外返回归档摘要（归档总数、因上限淘汰数、淘汰时间）与最近的归档任务。', parameters: Type.Object({ includeArchived: Type.Optional(Type.Boolean()), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }), execute: async (_id, args) => content(await this.listForAgent(args)) },
       { name: 'cancel_task', label: '取消任务', description: '取消用户指定的待执行任务。先查询真实任务 ID，不要猜测。', parameters: Type.Object({ id: Type.String() }), execute: async (_id, { id }) => content(await this.cancel(id)) },
     ];
   }
