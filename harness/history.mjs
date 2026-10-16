@@ -5,18 +5,15 @@ import { readJson, writeJson } from './store.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
-// History must not fail as a whole because one app file is damaged; a damaged
-// file simply contributes nothing and the caller is told the result is partial.
-const safeReadJson = async (path, fallback) => { try { return await readJson(path, fallback); } catch { return fallback; } };
 // Finished tasks move to tasks-archive.json, but their sessions still need a name;
 // live tasks win when an id appears in both files.
 export async function taskSessionTitles(root) {
-  const live = (await safeReadJson(join(root, 'tasks.json'), { tasks: [] }))?.tasks || [];
-  const archived = (await safeReadJson(join(root, 'tasks-archive.json'), { tasks: [] }))?.tasks || [];
+  const live = (await readJson(join(root, 'tasks.json'), { tasks: [] }))?.tasks || [];
+  const archived = (await readJson(join(root, 'tasks-archive.json'), { tasks: [] }))?.tasks || [];
   const titles = new Map();
   for (const file of await readdir(root)) {
     if (!/^task-session-[\w-]+\.json$/.test(file)) continue;
-    const pointer = await safeReadJson(join(root, file), null);
+    const pointer = await readJson(join(root, file), null);
     if (!pointer?.path) continue;
     const task = [...live, ...archived].find(item => `task-session-${item.id}.json` === file);
     titles.set(resolve(pointer.path), task?.title || '定时任务');
@@ -29,18 +26,16 @@ export class SessionHistory {
   async inventory() {
     await mkdir(this.directory, { recursive: true });
     const taskPaths = await taskSessionTitles(this.root);
-    const active = await safeReadJson(this.activePath, null);
-    let items = [], degraded = false;
-    try { items = await SessionManager.list(this.root, this.directory); }
-    catch { degraded = true; }
-    const index = await safeReadJson(this.indexPath, { defaultId: null, deleted: [] });
+    const active = await readJson(this.activePath, null);
+    const items = await SessionManager.list(this.root, this.directory);
+    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
     if (!index.defaultId) {
       const first = items.filter(s => !taskPaths.has(resolve(s.path))).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0];
       if (first) { index.defaultId = first.id; await writeJson(this.indexPath, index); }
     }
     const visible = items.filter(s => !index.deleted.includes(s.id) || s.id === index.defaultId);
     visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
-    return { defaultId: index.defaultId, degraded, activeId: visible.find(s => s.path === active?.path)?.id || null,
+    return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
         title: taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || '新对话',
         kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
@@ -54,17 +49,12 @@ export class SessionHistory {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    let manager;
-    try { manager = SessionManager.open(item.path, this.directory, this.root); }
-    catch { throw new Error('SESSION_UNREADABLE: 这个会话文件无法解析，读不出来；原始文件没有被改动。'); }
+    const manager = SessionManager.open(item.path, this.directory, this.root);
     if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
     // Read the full selected branch, not the compacted model context. Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
-    let branch;
-    try { branch = manager.getBranch(); }
-    catch { throw new Error('SESSION_UNREADABLE: 这个会话里有无法解析的内容，读不出来；原始文件没有被改动。'); }
-    const messages = branch.filter(e => e.type === 'message' && ['user', 'assistant'].includes(e.message.role))
+    const messages = manager.getBranch().filter(e => e.type === 'message' && ['user', 'assistant'].includes(e.message.role))
       .map(e => ({ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }))
       .filter(m => m.text.trim());
     return { id: item.id, title: item.title, kind: item.kind, messages };

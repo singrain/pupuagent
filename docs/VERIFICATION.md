@@ -224,13 +224,6 @@ Backend suite in this worktree: 37 tests, 36 passed, 1 failed. The failure is in
 
 Not run in this worktree: Flutter tests and `flutter analyze` — there is no .dev/ Flutter SDK here and the system toolchain sits outside the sandbox. Tests ran with the app-bundled Node 24.14.0 and a copy of node_modules taken from the main worktree (both gitignored). No build was produced, the running app was neither rebuilt nor replaced, and nothing was pushed.
 
-Second round in the same worktree (second commit: page extraction, search caps, history resilience):
-
-- `web_read` drops script/style/nav/header/footer boilerplate, keeps paragraph breaks instead of collapsing the page into one line, and returns `title` / `publishedAt` / `description` when the page declares them.
-- `file_search` accepts `maxResults` (default 100, ceiling 500) and reports `stoppedBecause` (match-limit or scan-limit), so a truncated result is never presented as a complete one.
-- History tolerates damaged data: a broken tasks.json, active pointer or task-session pointer is treated as absent, a single unparseable session file no longer takes the whole list down (the result carries `degraded`), and opening an unreadable session raises SESSION_UNREADABLE without touching the original file.
-
-Backend suite after this round: 40 tests, 39 passed, 1 failed — the same integration.test.mjs sandbox `listen` failure described above. The hardening file itself is 10/10. Limitations unchanged: Flutter tests and `flutter analyze` were not run in this worktree, and no build was produced.
 Fourth round in the same worktree (fourth commit: command-cache exclusion, archived session titles, declared capacity preserved across model setup):
 
 - The command cache directory `.pupu-runtime/` is now excluded by .gitignore. It previously held only empty directories, which git does not report, so the gap stayed invisible until a cache file landed there; the documentation already required that it never be committed.

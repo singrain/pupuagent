@@ -4,9 +4,6 @@ import { Type } from '@earendil-works/pi-ai';
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition } from '@earendil-works/pi-coding-agent';
 const inside = (path, root) => path === root || path.startsWith(`${root}${sep}`);
 const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif|ico)$/i;
-const MAX_MATCHES = 100;
-const MAX_RESULTS_CEILING = 500;
-const MAX_SCAN = 1000;
 
 export class FileAccess {
   constructor(protectedRoot, host) { this.protectedRoot = resolve(protectedRoot); this.roots = []; this.host = host; }
@@ -71,19 +68,18 @@ export class FileAccess {
         if (this.host) await this.host('fileOp', { op: 'move', path: from, to }); else await rename(from, to);
         return { content: [{ type: 'text', text: `已移动到 ${to}` }], details: {} };
       } });
-    definitions.push({ name: 'file_search', label: '搜索文件', description: '在已授权目录里按文件名或文字内容搜索，未指定 path 时搜索所有授权目录，最多检查 1000 个条目，跳过符号链接和 node_modules、.git。默认最多返回 100 条命中，可用 maxResults 调整（上限 500）；结果里的 stoppedBecause 说明是否搜完。',
-      parameters: Type.Object({ path: Type.Optional(Type.String()), query: Type.String({ minLength: 1 }), content: Type.Optional(Type.Boolean()), maxResults: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_RESULTS_CEILING })) }),
+    definitions.push({ name: 'file_search', label: '搜索文件', description: '在已授权目录里按文件名或文字内容搜索，未指定 path 时搜索所有授权目录，最多检查 1000 个条目，跳过符号链接和 node_modules、.git。',
+      parameters: Type.Object({ path: Type.Optional(Type.String()), query: Type.String({ minLength: 1 }), content: Type.Optional(Type.Boolean()) }),
       execute: async (_id, args, signal) => {
-        const limit = Math.min(Math.max(Number(args.maxResults) || MAX_MATCHES, 1), MAX_RESULTS_CEILING);
         const starts = await Promise.all((args.path ? [args.path] : this.roots).map(path => this.guard(path)));
-        const queue = [...new Set(starts)], matches = new Set(), visited = new Set(); let checked = 0; let reason = null;
-        while (queue.length && checked < MAX_SCAN && matches.size < limit) {
+        const queue = [...new Set(starts)], matches = new Set(), visited = new Set(); let checked = 0;
+        while (queue.length && checked < 1000 && matches.size < 100) {
           if (signal?.aborted) throw new Error('已停止搜索。');
           const dir = queue.shift();
           if (visited.has(dir)) continue;
           visited.add(dir);
           for (const entry of await this.entries(dir)) {
-            if (++checked > MAX_SCAN || matches.size >= limit) { reason = matches.size >= limit ? 'match-limit' : 'scan-limit'; break; }
+            if (++checked > 1000 || matches.size >= 100) break;
             if (entry.isSymbolicLink() || ['.git', 'node_modules'].includes(entry.name)) continue;
             const path = await this.guard(join(dir, entry.name));
             if (entry.isDirectory()) queue.push(path);
@@ -97,10 +93,7 @@ export class FileAccess {
             }
           }
         }
-        if (!reason && (queue.length || checked >= MAX_SCAN)) reason = 'scan-limit';
-        if (!reason && matches.size >= limit) reason = 'match-limit';
-        return { content: [{ type: 'text', text: JSON.stringify({ matches: [...matches], checked, limited: reason !== null,
-          ...(reason ? { stoppedBecause: reason === 'match-limit' ? `已达到本次命中上限 ${limit}，结果可能不完整` : `已扫描 ${checked} 个条目达到上限，结果可能不完整` } : {}) }) }], details: {} };
+        return { content: [{ type: 'text', text: JSON.stringify({ matches: [...matches], checked, limited: queue.length > 0 || checked >= 1000 || matches.size >= 100 }) }], details: {} };
       } });
     return definitions;
   }
