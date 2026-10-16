@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pupu/agent/companion_harness.dart';
+import 'package:pupu/main.dart';
+
+/// Drives the guidance events by hand: the backend is the only source of truth for
+/// queued/adopted/interrupted, so the UI is tested against exactly those events.
+class _SteeringHarness extends CompanionHarness {
+  CompanionSteerResult steerResult = const CompanionSteerResult(
+    accepted: true,
+    reason: null,
+    duplicate: false,
+  );
+  int steerCalls = 0;
+
+  @override
+  Future<CompanionReply> respond(String message) async =>
+      const CompanionReply('好呀', PupuMood.idle);
+
+  @override
+  Future<CompanionHistory> listSessions() async => CompanionHistory(const [
+    CompanionSession(id: 'live', title: '当前会话', isDefault: true),
+  ], 'live');
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async => const [];
+
+  @override
+  Future<CompanionSteerResult> steer({
+    required String guidanceId,
+    required String text,
+    required String sessionId,
+    required String targetRunId,
+    required int runEpoch,
+  }) async {
+    steerCalls++;
+    return steerResult;
+  }
+}
+
+void main() {
+  const desktop = MethodChannel('pupu/desktop');
+
+  Future<_SteeringHarness> pumpChat(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(380, 524);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, (_) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, null);
+    });
+    final harness = _SteeringHarness();
+    await tester.pumpWidget(PupuApp(harness: harness));
+    await tester.tapAt(const Offset(190, 464));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    harness.onRun!(
+      const CompanionRun(requestId: 'r1', sessionId: 'live', epoch: 1),
+    );
+    await tester.pump();
+    return harness;
+  }
+
+  String inputText(WidgetTester tester) =>
+      tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+  testWidgets('queued guidance is visible and adopted clears the pending state', (
+    tester,
+  ) async {
+    final harness = await pumpChat(tester);
+
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'queued',
+        guidanceId: 'g1',
+        text: '引导一',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('已引导 1 条'),
+      findsOneWidget,
+      reason: 'queued is not adoption, so it must be visible as pending',
+    );
+
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'adopted',
+        guidanceId: 'g1',
+        text: '引导一',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('已引导'),
+      findsNothing,
+      reason: 'once adopted it is no longer pending',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('interrupted guidance hands its text back to the input box', (
+    tester,
+  ) async {
+    final harness = await pumpChat(tester);
+
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'queued',
+        guidanceId: 'g2',
+        text: '会被中断',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('已引导 1 条'), findsOneWidget);
+
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'interrupted',
+        guidanceId: 'g2',
+        text: '会被中断',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(
+      inputText(tester),
+      '会被中断',
+      reason: 'unconsumed guidance must never vanish',
+    );
+    expect(find.textContaining('已引导'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('multi-line guidance survives as text, not as a second message', (
+    tester,
+  ) async {
+    final harness = await pumpChat(tester);
+
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'interrupted',
+        guidanceId: 'g3',
+        text: '第一行\n第二行',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(inputText(tester), '第一行\n第二行');
+    expect(harness.steerCalls, 0, reason: 'no steering request was made here');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

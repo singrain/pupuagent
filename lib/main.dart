@@ -920,8 +920,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
       return;
     }
-    if (_guidance.remove(event.guidanceId) == null) return;
+    // `interrupted`: unconsumed guidance is handed back. The backend sends each one
+    // once, but an untracked delivery must still not be dropped on the floor.
+    _guidance.remove(event.guidanceId);
     setState(() {});
+    if (event.text.isEmpty || _input.text.contains(event.text)) return;
     _appendToInput(event.text);
   }
 
@@ -2137,6 +2140,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                         : '已排队 ${_queued.length} 条，回车继续排'))
                             : _collaborationBusy
                             ? '正在处理 Codex 的协作消息…'
+                            : _guidance.isNotEmpty
+                            ? '已引导 ${_guidance.length} 条，等待采纳'
                             : '跟 pupu 说句话…',
                         hintStyle: const TextStyle(
                           fontSize: 13,
