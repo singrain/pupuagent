@@ -1,3 +1,5 @@
+import { declaredModelLimits } from './model-limits.mjs';
+
 const providers = [
   { id: 'deepseek', names: /deepseek|深度求索/i },
   { id: 'openai', names: /openai|chatgpt/i },
@@ -6,6 +8,11 @@ const providers = [
   { id: 'openrouter', names: /openrouter/i },
 ];
 const setupCommand = /^(?:我想|我要|帮我)?(?:设置|配置|更换|切换|连接)(?:一下)?(?:大模型|模型|服务)[！!。\s]*$/;
+// Declared capacity is a power-user entry, so it stays a chat command instead of
+// taking a slot in the fixed quick-action row.
+const CAPACITY_VIEW = /^(?:查看容量|我的容量|容量)[？?。]*$/;
+const CAPACITY_SET = /^设置容量\s*[:：]?\s*(\d{4,})\s*(?:[,，\s]+\s*(\d{2,6}))?[？?。]*$/;
+const CAPACITY_CLEAR = /^(?:清除容量|删除容量|取消容量)[？?。]*$/;
 // Only standalone identity questions are shortcuts. Mentions inside a task,
 // quotation or follow-up must reach the model with their full context.
 const capabilityQuestion = /^(?:我的能力|你的能力|你能做什么|你有什么能力|当前模型|当前配置|(?:你|你现在|你目前|你当前)?(?:用的|使用的|用|使用|是)?(?:什么|哪个|哪种)(?:模型|框架|harness)|(?:你|你现在|你目前|你当前)(?:的)?(?:模型|框架|harness)(?:是|用的|使用的)?(?:什么|哪个|哪种)|what harness and model do you use)[？?！!。\s]*$/i;
@@ -67,6 +74,43 @@ export class Companion {
         const dueAt = new Date(Date.now() + Number(match[1]) * multiplier).toISOString();
         const task = await this.engine.scheduler.create({ kind: 'reminder', title: match[3].slice(0, 100), text: match[3], dueAt });
         return this.view(`安排好啦，${match[1]}${match[2]}后提醒你：${task.text}。到点我会在桌面弹出对话。`, { mood: 'happy' });
+      }
+      if (this.store.config && CAPACITY_SET.test(text)) {
+        const [, window, output] = CAPACITY_SET.exec(text);
+        const requestedWindow = Number(window);
+        const requestedOutput = output ? Number(output) : null;
+        const current = declaredModelLimits(this.store.config);
+        // Validate against the current configuration *before* writing anything: an
+        // invalid entry must never be able to delete a declaration that works.
+        const candidate = { ...this.store.config, contextWindow: requestedWindow,
+          ...(requestedOutput ? { maxTokens: requestedOutput } : {}) };
+        const accepted = declaredModelLimits(candidate);
+        const problems = [];
+        if (accepted.contextWindow !== requestedWindow) problems.push(`上下文 ${requestedWindow} 不合理`);
+        if (requestedOutput && accepted.maxTokens !== requestedOutput) problems.push(`每轮输出 ${requestedOutput} 不合理`);
+        // Only an *implicit* change is refused: when the user names the output budget,
+        // a valid explicit value is their decision and has to be saved as asked.
+        if (!problems.length && !requestedOutput && current.maxTokens && accepted.maxTokens !== current.maxTokens) {
+          problems.push(`新上下文会把每轮输出从 ${current.maxTokens} 变成 ${accepted.maxTokens ?? '未声明'}`);
+        }
+        if (problems.length) {
+          return this.view(`这次没有改动，因为：${problems.join('；')}。\n（上下文至少 1024；每轮输出至少 256 且不超过上下文。）\n当前仍是：上下文 ${current.contextWindow ?? '未声明'}、每轮输出上限 ${current.maxTokens ?? '未声明'}。`);
+        }
+        await this.store.saveConfig(candidate);
+        return this.view(`现在声明为：上下文 ${accepted.contextWindow}、每轮输出上限 ${accepted.maxTokens ?? '未声明'}。`);
+      }
+      if (this.store.config && CAPACITY_CLEAR.test(text)) {
+        const cleared = { ...this.store.config };
+        delete cleared.contextWindow; delete cleared.maxTokens; delete cleared.modelMaxOutput;
+        await this.store.saveConfig(cleared);
+        return this.view('已清除声明的容量，之后按服务商规格或保守回退处理。');
+      }
+      if (CAPACITY_VIEW.test(text)) {
+        const info = this.engine.runtimeInfo?.(this.store.config) || {};
+        const declared = ['contextWindow', 'maxTokens', 'modelMaxOutput']
+          .filter(key => this.store.config?.[key] != null)
+          .map(key => `${key}=${this.store.config[key]}`).join('、');
+        return this.view(`当前生效：上下文 ${info.contextWindow ?? '未知'} token（来源：${info.contextSource ?? '未知'}）。\n${declared ? `你声明过：${declared}。` : '你还没声明过容量，现在用的是服务商规格或保守回退。'}\n可以说「设置容量 200000」或「设置容量 200000 8192」；说「清除容量」恢复默认。`);
       }
     }
     if (setupCommand.test(text)) return this.startSetup();

@@ -6,7 +6,7 @@ import { readJson, writeJson } from './store.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
-import { customModelLimits, compactionBudget } from './model-limits.mjs';
+import { compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
 
 // Capability wording lives only in the runtime info. An older install may still
 // carry a stale capability sentence inside its saved persona, so drop it by shape
@@ -41,11 +41,34 @@ export class PiEngine {
     await this.runtime.setRuntimeApiKey(provider, key);
     const model = this.runtime.getModel(provider, config.model);
     if (!model) throw new Error('MODEL_NOT_FOUND');
-    return model;
+    // The declaration has to reach the object the session runs with, otherwise the
+    // prompt would promise a larger window while the session still compacts at the
+    // catalog size. A copy is returned so no catalog entry is mutated in place.
+    const limits = this.limitsFor(config);
+    if (!limits) return model;
+    return { ...model, contextWindow: limits.contextWindow, maxTokens: limits.maxTokens };
+  }
+  // Single source of truth for effective capacity: the runtime prompt and the
+  // session the model actually runs in must never disagree. Declared capacity
+  // applies to named services too, not only to custom endpoints.
+  limitsFor(config) {
+    if (!config) return null;
+    if (config.baseUrl) return customModelLimits(config);
+    const base = this.runtime.getModel(config.provider, config.model);
+    if (!base) return null;
+    const catalog = { contextWindow: base.contextWindow, maxTokens: base.maxTokens,
+      modelMaxOutput: base.modelMaxOutput, source: 'PI model catalog' };
+    const declared = declaredModelLimits(config);
+    if (!declared.contextWindow && !declared.maxTokens && !declared.modelMaxOutput) return catalog;
+    const contextWindow = declared.contextWindow || catalog.contextWindow;
+    const modelMaxOutput = declared.modelMaxOutput || catalog.modelMaxOutput;
+    return { contextWindow,
+      maxTokens: Math.min(declared.maxTokens || catalog.maxTokens || contextWindow, contextWindow),
+      ...(modelMaxOutput ? { modelMaxOutput } : {}),
+      source: `${catalog.source}+user-declared` };
   }
   runtimeInfo(config) {
-    const limits = config?.baseUrl ? customModelLimits(config) :
-      config ? this.runtime.getModel(config.provider, config.model) : null;
+    const limits = this.limitsFor(config);
     return { harness: 'PI SDK', version: '1.2.0', model: config?.model || null, provider: config?.provider || null,
       contextWindow: limits?.contextWindow || null,
       contextSource: limits?.source || 'PI model catalog',
