@@ -118,6 +118,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     };
     _harness.onAssistantMessage = (text) {
       if (!mounted || !_busy) return;
+      // A completed segment has to respect the same follow state as the deltas:
+      // real PI emits message_end for every assistant segment, so jumping here
+      // would yank a reader who scrolled up while the reply was still arriving.
+      final followThread = _threadScroll.hasClients && _threadScroll.offset < 80;
+      final followCompact = _nearCompactBottom();
       setState(() {
         _turnMessages.add(text);
         _partial = '';
@@ -125,7 +130,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _thread = [..._thread, CompanionMessage('assistant', text)];
         }
       });
-      if (_expanded) { _scrollToLatest(); } else { _jumpCompactToEnd(); }
+      if (_expanded && followThread) {
+        _scrollToLatest();
+      } else if (!_expanded && followCompact) {
+        _jumpCompactToEnd();
+      }
     };
     _harness.onActivity = () {
       if (mounted) setState(() {});
@@ -687,10 +696,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
       }
     });
+    if (!_expanded) {
+      // A fresh send positions the compact card at its own new content. This is
+      // the deliberate case, unlike a streamed segment that arrives while the
+      // reader is looking further up.
+      _jumpCompactToEnd();
+    }
     final response = await _harness.respond(text);
     if (!mounted || revision != _viewRevision) {
       return;
     }
+    // Captured before the reply replaces the visible text, so a completed reply
+    // respects the same follow state the deltas did.
+    final followThread = _threadScroll.hasClients && _threadScroll.offset < 80;
+    final followCompact = _nearCompactBottom();
     setState(() {
       _busy = false;
       _reply = response.text;
@@ -709,8 +728,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               !['跳一下', '休息一下', '授权文件夹', '取消文件授权'].contains(text),
         ),
       );
-      _scrollToLatest();
-    } else {
+      if (followThread) {
+        _scrollToLatest();
+      }
+    } else if (followCompact) {
       _jumpCompactToEnd();
     }
     if (_chat) {

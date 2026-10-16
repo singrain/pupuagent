@@ -77,16 +77,26 @@ export class Companion {
       }
       if (this.store.config && CAPACITY_SET.test(text)) {
         const [, window, output] = CAPACITY_SET.exec(text);
-        const requested = { contextWindow: Number(window), ...(output ? { maxTokens: Number(output) } : {}) };
-        await this.store.saveConfig({ ...this.store.config, ...requested });
-        const accepted = declaredModelLimits(this.store.config);
-        const rejected = [];
-        if (accepted.contextWindow !== requested.contextWindow) rejected.push(`上下文 ${requested.contextWindow}`);
-        if (requested.maxTokens && accepted.maxTokens !== requested.maxTokens) rejected.push(`每轮输出 ${requested.maxTokens}`);
-        const summary = `现在声明为：上下文 ${accepted.contextWindow ?? '未声明'}、每轮输出上限 ${accepted.maxTokens ?? '未声明'}。`;
-        return this.view(rejected.length
-          ? `已保存，但忽略了不合理的值：${rejected.join('、')}（上下文至少 1024；每轮输出至少 256 且不超过上下文）。\n${summary}`
-          : summary);
+        const requestedWindow = Number(window);
+        const requestedOutput = output ? Number(output) : null;
+        const current = declaredModelLimits(this.store.config);
+        // Validate against the current configuration *before* writing anything: an
+        // invalid entry must never be able to delete a declaration that works.
+        const candidate = { ...this.store.config, contextWindow: requestedWindow,
+          ...(requestedOutput ? { maxTokens: requestedOutput } : {}) };
+        const accepted = declaredModelLimits(candidate);
+        const problems = [];
+        if (accepted.contextWindow !== requestedWindow) problems.push(`上下文 ${requestedWindow} 不合理`);
+        if (requestedOutput && accepted.maxTokens !== requestedOutput) problems.push(`每轮输出 ${requestedOutput} 不合理`);
+        // A smaller context must not silently shrink an existing output budget.
+        if (!problems.length && current.maxTokens && accepted.maxTokens !== current.maxTokens) {
+          problems.push(`新上下文会把每轮输出从 ${current.maxTokens} 变成 ${accepted.maxTokens ?? '未声明'}`);
+        }
+        if (problems.length) {
+          return this.view(`这次没有改动，因为：${problems.join('；')}。\n（上下文至少 1024；每轮输出至少 256 且不超过上下文。）\n当前仍是：上下文 ${current.contextWindow ?? '未声明'}、每轮输出上限 ${current.maxTokens ?? '未声明'}。`);
+        }
+        await this.store.saveConfig(candidate);
+        return this.view(`现在声明为：上下文 ${accepted.contextWindow}、每轮输出上限 ${accepted.maxTokens ?? '未声明'}。`);
       }
       if (this.store.config && CAPACITY_CLEAR.test(text)) {
         const cleared = { ...this.store.config };

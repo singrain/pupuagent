@@ -68,6 +68,25 @@ void main() {
       await tester.pump();
       expect(position.pixels, 0);
 
+      // Real PI ends every assistant segment with message_end; that must respect
+      // the same follow state, otherwise the reader is yanked back mid-reply.
+      harness.onAssistantMessage?.call('这一段结束。');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        position.pixels,
+        0,
+        reason: 'message_end must not force the compact card to the bottom',
+      );
+
+      // While still following, a completed segment keeps following.
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      harness.onAssistantMessage?.call('又一段结束。');
+      await tester.pump();
+      await tester.pump();
+      expect(position.pixels, position.maxScrollExtent);
+
       harness.response.complete(const CompanionReply('结束啦', PupuMood.idle));
       await tester.pump();
       await tester.pump();

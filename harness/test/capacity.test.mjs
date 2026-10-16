@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from '../store.mjs';
 import { Companion } from '../companion.mjs';
+import { PiEngine } from '../pi-engine.mjs';
 import { customModelLimits } from '../model-limits.mjs';
 
 const base = { provider: 'pupu-custom', model: 'custom-model', baseUrl: 'https://example.com/v1', api: 'openai-completions' };
@@ -53,21 +54,51 @@ test('capacity can be viewed, declared and cleared from chat', async t => {
   assert.equal(after.provider, 'pupu-custom', 'clearing capacity must not disturb the connection settings');
 });
 
-test('an unreasonable capacity is refused with the reason instead of silently accepted', async t => {
+test('an unreasonable capacity is refused atomically and can never delete a working declaration', async t => {
   const { companion, root } = await companionWith(base, t);
+  await companion.send('设置容量 200000 8192');
 
   const tooSmall = await companion.send('设置容量 1000');
-  assert.match(tooSmall.text, /忽略了不合理的值/);
+  assert.match(tooSmall.text, /这次没有改动/);
   assert.match(tooSmall.text, /上下文 1000/);
-  assert.match(tooSmall.text, /未声明/, 'the refused value is not reported as in effect');
-  const saved = JSON.parse(await readFile(join(root, 'model.json'), 'utf8'));
-  assert.equal(saved.contextWindow, undefined);
+  assert.match(tooSmall.text, /当前仍是：上下文 200000/);
+  const kept = JSON.parse(await readFile(join(root, 'model.json'), 'utf8'));
+  assert.equal(kept.contextWindow, 200000, 'a working declaration survives an invalid entry');
+  assert.equal(kept.maxTokens, 8192);
 
-  // Output larger than the context window is dropped, while the context sticks.
   const mismatched = await companion.send('设置容量 2000 99999');
   assert.match(mismatched.text, /每轮输出 99999/);
-  assert.match(mismatched.text, /上下文 2000/);
-  const kept = JSON.parse(await readFile(join(root, 'model.json'), 'utf8'));
-  assert.equal(kept.contextWindow, 2000);
-  assert.equal(kept.maxTokens, undefined);
+  const stillKept = JSON.parse(await readFile(join(root, 'model.json'), 'utf8'));
+  assert.equal(stillKept.contextWindow, 200000);
+  assert.equal(stillKept.maxTokens, 8192);
+
+  // Shrinking the context must not silently reduce the existing output budget.
+  const shrinking = await companion.send('设置容量 2000');
+  assert.match(shrinking.text, /这次没有改动/);
+  assert.match(shrinking.text, /每轮输出/);
+  assert.equal(JSON.parse(await readFile(join(root, 'model.json'), 'utf8')).contextWindow, 200000);
+});
+
+test('declared capacity reaches the model the engine runs, not just the prompt', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-capacity-engine-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // The real engine, not a stub: the previous round's stub always answered with
+  // customModelLimits and so never exercised the named-provider path.
+  const store = new AppStore(join(root, 'app')); await store.init();
+  const engine = new PiEngine(store); await engine.init();
+  const model = engine.modelNames('openai')[0];
+  await store.saveConfig({ provider: 'openai', model });
+  const catalog = await engine.model(store.config, 'fake-key');
+  assert.equal(engine.runtimeInfo(store.config).contextSource, 'PI model catalog');
+
+  await store.saveConfig({ provider: 'openai', model, contextWindow: 200000, maxTokens: 8192 });
+  const effective = await engine.model(store.config, 'fake-key');
+  assert.equal(effective.contextWindow, 200000, 'the declaration has to reach the running model');
+  assert.equal(effective.maxTokens, 8192);
+  assert.equal(engine.runtimeInfo(store.config).contextWindow, 200000, 'the prompt must agree with the session');
+  assert.match(engine.runtimeInfo(store.config).contextSource, /user-declared/);
+
+  // Clearing the declaration returns to the catalog value instead of sticking.
+  await store.saveConfig({ provider: 'openai', model });
+  assert.equal((await engine.model(store.config, 'fake-key')).contextWindow, catalog.contextWindow);
 });

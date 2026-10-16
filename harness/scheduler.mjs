@@ -15,18 +15,61 @@ export const ARCHIVE_EVENT_LIMIT = 2000;
 // launch, so a long absence cannot produce a wall of stale notifications.
 export const NOTICE_MAX_AGE_DAYS = 30;
 
-const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
+const ARCHIVE_SCHEMA_VERSION = 2;
+// IDs retired by the cap are remembered for a while: a retry after a crash can
+// present an already-evicted record again, and it has to stay retired instead of
+// coming back as if it were the newest entry.
+const RETIRED_MEMORY = 1000;
 
-// Keep the newest entries up to each limit and record how many were dropped.
+function emptyArchive() {
+  return { schemaVersion: ARCHIVE_SCHEMA_VERSION, tasks: [], events: [],
+    pruned: { tasks: 0, events: 0, tasksAt: null, eventsAt: null },
+    cursor: 0, retired: { tasks: [], events: [] } };
+}
+
+// Older archives carry no ordinals and no retired memory; give every stored item a
+// stable ordinal in its existing order, which is oldest first.
+function normalizeArchive(saved) {
+  const archive = emptyArchive();
+  if (!saved) return archive;
+  archive.tasks = Array.isArray(saved.tasks) ? saved.tasks : [];
+  archive.events = Array.isArray(saved.events) ? saved.events : [];
+  archive.pruned = { ...archive.pruned, ...(saved.pruned || {}) };
+  archive.retired = { tasks: saved.retired?.tasks || [], events: saved.retired?.events || [] };
+  archive.cursor = Number.isInteger(saved.cursor) ? saved.cursor : 0;
+  for (const key of ['tasks', 'events']) {
+    for (const item of archive[key]) {
+      if (Number.isInteger(item.archivedOrder)) archive.cursor = Math.max(archive.cursor, item.archivedOrder);
+      else item.archivedOrder = ++archive.cursor;
+    }
+  }
+  return archive;
+}
+
+// "Newest" is a property of the record, not of when a retry happened to merge it:
+// items receive a monotonic ordinal on first archival, and ids that are already
+// stored or already retired are never added again.
+function mergeArchive(archive, key, incoming) {
+  const known = new Set(archive[key].map(item => item.id));
+  const retired = new Set(archive.retired[key]);
+  for (const item of incoming) {
+    if (known.has(item.id) || retired.has(item.id)) continue;
+    archive[key].push({ ...item, archivedOrder: ++archive.cursor });
+    known.add(item.id);
+  }
+}
+
+// Keep the newest entries up to each limit; record what was retired and when,
+// without discarding the timestamps of earlier retirements.
 function enforceArchiveLimits(archive, limits = { tasks: ARCHIVE_TASK_LIMIT, events: ARCHIVE_EVENT_LIMIT }) {
-  archive.pruned = { tasks: archive.pruned?.tasks || 0, events: archive.pruned?.events || 0 };
   for (const [key, limit] of [['tasks', limits.tasks], ['events', limits.events]]) {
-    const list = Array.isArray(archive[key]) ? archive[key] : [];
-    if (list.length > limit) {
-      archive.pruned[key] += list.length - limit;
-      archive.pruned[`${key}At`] = new Date().toISOString();
-      archive[key] = list.slice(list.length - limit);
-    } else archive[key] = list;
+    const list = archive[key];
+    if (list.length <= limit) continue;
+    const drop = list.slice(0, list.length - limit);
+    archive[key] = list.slice(list.length - limit);
+    archive.pruned[key] = (archive.pruned[key] || 0) + drop.length;
+    archive.pruned[`${key}At`] = new Date().toISOString();
+    archive.retired[key] = [...archive.retired[key], ...drop.map(item => item.id)].slice(-RETIRED_MEMORY);
   }
   return archive;
 }
@@ -66,11 +109,12 @@ export class Scheduler {
     const taskIds = new Set(obsoleteTasks.map(task => task.id));
     const eventIds = new Set(obsoleteEvents.map(event => event.id));
     const path = join(this.root, 'tasks-archive.json');
-    const archive = await readJson(path, { tasks: [], events: [], pruned: { tasks: 0, events: 0 } });
-    // A crash between archive and live-file writes can leave the same IDs in both.
-    archive.tasks = mergeById(archive.tasks || [], obsoleteTasks);
-    archive.events = mergeById(archive.events || [], obsoleteEvents);
-    // The archive itself is bounded; evictions are counted, never silent.
+    const archive = normalizeArchive(await readJson(path, null));
+    // A crash between the archive and live writes presents the same records again
+    // on the next run; mergeArchive keeps that retry idempotent.
+    mergeArchive(archive, 'tasks', obsoleteTasks);
+    mergeArchive(archive, 'events', obsoleteEvents);
+    // The archive is bounded; what it retires is counted and timestamped.
     enforceArchiveLimits(archive, this.archiveLimits);
     await writeJson(path, archive);
     this.tasks = this.tasks.filter(task => !taskIds.has(task.id));
@@ -114,14 +158,15 @@ export class Scheduler {
   async listForAgent({ includeArchived = false, limit = 50 } = {}) {
     const active = this.list();
     if (!includeArchived) return active;
-    const archive = await readJson(join(this.root, 'tasks-archive.json'), null);
-    if (!archive) return { active, archived: { tasks: 0, events: 0, pruned: { tasks: 0, events: 0 }, recent: [] } };
+    const saved = await readJson(join(this.root, 'tasks-archive.json'), null);
+    if (!saved) return { active, archived: { tasks: 0, events: 0, pruned: { tasks: 0, events: 0 }, recent: [] } };
+    const archive = normalizeArchive(saved);
     const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
     return { active,
-      archived: { tasks: (archive.tasks || []).length, events: (archive.events || []).length,
-        pruned: { tasks: archive.pruned?.tasks || 0, events: archive.pruned?.events || 0,
-          tasksAt: archive.pruned?.tasksAt || null, eventsAt: archive.pruned?.eventsAt || null },
-        recent: (archive.tasks || []).slice(-size).reverse()
+      archived: { tasks: archive.tasks.length, events: archive.events.length,
+        pruned: { tasks: archive.pruned.tasks || 0, events: archive.pruned.events || 0,
+          tasksAt: archive.pruned.tasksAt || null, eventsAt: archive.pruned.eventsAt || null },
+        recent: archive.tasks.slice(-size).reverse()
           .map(({ id, kind, title, dueAt, status, result }) => ({ id, kind, title, dueAt, status, result })) } };
   }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }

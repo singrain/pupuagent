@@ -83,3 +83,47 @@ test('archived tasks can be browsed with counts, and the default listing is unch
   const clamped = await scheduler.listForAgent({ includeArchived: true, limit: 999 });
   assert.equal(clamped.archived.recent.length, 6, 'an over-large limit is clamped, not rejected');
 });
+
+test('a crash between the archive and live writes cannot resurrect retired records', async t => {
+  const root = await area(t);
+  const now = Date.parse('2026-10-16T04:00:00Z');
+  const limits = { tasks: 3, events: 3 };
+  const tasks = Array.from({ length: TASK_HISTORY_LIMIT + 5 }, (_, index) => finishedTask(`t${index}`, now - 90000 + index));
+  await writeJson(join(root, 'tasks.json'), { schemaVersion: 1, tasks, events: [] });
+
+  const first = new Scheduler(root, { now: () => now, archiveLimits: limits });
+  await first.init();
+  const before = await readJson(join(root, 'tasks-archive.json'), null);
+  assert.deepEqual(before.tasks.map(task => task.id), ['t2', 't3', 't4']);
+
+  // Restart as if the archive write landed but the live write did not: the same
+  // obsolete batch appears again, and it is larger than the archive cap.
+  await writeJson(join(root, 'tasks.json'), { schemaVersion: 1, tasks, events: [] });
+  const second = new Scheduler(root, { now: () => now, archiveLimits: limits });
+  await second.init();
+  const after = await readJson(join(root, 'tasks-archive.json'), null);
+  assert.deepEqual(after.tasks.map(task => task.id), ['t2', 't3', 't4'], 'retired records stay retired');
+  assert.equal(after.pruned.tasks, before.pruned.tasks, 'a retry must not double-count retirements');
+  assert.equal(after.pruned.tasksAt, before.pruned.tasksAt, 'earlier retirement timestamps survive');
+});
+
+test('retiring one kind of record keeps the other kind of retirement timestamp', async t => {
+  const root = await area(t);
+  const now = Date.parse('2026-10-16T04:00:00Z');
+  const tasks = Array.from({ length: TASK_HISTORY_LIMIT + 2 }, (_, index) => finishedTask(`t${index}`, now - 90000 + index));
+  await writeJson(join(root, 'tasks.json'), { schemaVersion: 1, tasks, events: [] });
+  const scheduler = new Scheduler(root, { now: () => now, archiveLimits: { tasks: 1, events: 1 } });
+  await scheduler.init();
+  const first = (await readJson(join(root, 'tasks-archive.json'), null)).pruned;
+  assert.ok(first.tasksAt, 'task retirement is timestamped');
+
+  const day = 86400000;
+  const notice = id => ({ id, taskId: 't', kind: 'reminder', title: 't', text: 'n', createdAt: new Date(now - 400 * day).toISOString() });
+  scheduler.events.push(notice('old-a'), notice('old-b'));
+  await scheduler.save();
+  const after = (await readJson(join(root, 'tasks-archive.json'), null)).pruned;
+  assert.equal(after.tasks, first.tasks);
+  assert.equal(after.tasksAt, first.tasksAt, 'an earlier task retirement timestamp is not erased');
+  assert.ok(after.eventsAt, 'the notice retirement is timestamped too');
+  assert.equal(after.events, 1);
+});
