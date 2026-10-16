@@ -39,10 +39,14 @@ class CompanionRun {
     required this.requestId,
     required this.sessionId,
     required this.epoch,
+    this.phase = 'start',
   });
   final String requestId;
   final String? sessionId;
   final int epoch;
+
+  /// `start` while the run is live, `ended` once the backend has released it.
+  final String phase;
 }
 
 /// Lifecycle of one piece of guidance. `queued` is not `adopted`: only the SDK's own

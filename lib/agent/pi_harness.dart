@@ -122,6 +122,7 @@ class PiHarness extends CompanionHarness {
                       requestId: run['requestId'].toString(),
                       sessionId: run['sessionId'] as String?,
                       epoch: (run['epoch'] as num?)?.toInt() ?? 0,
+                      phase: (run['phase'] as String?) ?? 'start',
                     ),
                   );
                 } else if (event['guidance'] is Map) {

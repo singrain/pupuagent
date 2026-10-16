@@ -148,6 +148,74 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('guidance from another session or an older run is ignored', (
+    tester,
+  ) async {
+    final harness = await pumpChat(tester);
+
+    // Another chat's interrupted delivery must not land in this box.
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'interrupted',
+        guidanceId: 'foreign',
+        text: '别的会话的文字',
+        sessionId: 'another-chat',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(inputText(tester), '', reason: 'foreign session text is not ours');
+
+    // An older run of this session must not either.
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'interrupted',
+        guidanceId: 'stale',
+        text: '旧回合的文字',
+        sessionId: 'live',
+        targetRunId: 'r0-old',
+      ),
+    );
+    await tester.pump();
+    expect(inputText(tester), '', reason: 'a stale run id is not the current run');
+
+    // The current run's own delivery still works.
+    harness.onGuidance!(
+      const CompanionGuidance(
+        phase: 'interrupted',
+        guidanceId: 'mine',
+        text: '本回合的文字',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    expect(inputText(tester), '本回合的文字');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a draft typed while the steer ACK is in flight survives', (
+    tester,
+  ) async {
+    final harness = await pumpChat(tester);
+
+    await tester.enterText(find.byType(TextField), '先写一句');
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
+    await tester.pump();
+    expect(harness.steerCalls, 1, reason: '⌘+Enter steers the running turn');
+
+    // While the ACK was pending the user kept typing; nothing may eat that draft.
+    await tester.enterText(find.byType(TextField), '先写一句再加两句');
+    await tester.pump();
+    expect(inputText(tester), '先写一句再加两句');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('multi-line guidance survives as text, not as a second message', (
     tester,
   ) async {

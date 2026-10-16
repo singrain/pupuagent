@@ -186,7 +186,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
     _harness.onCollaboration = _queueCollaboration;
-    _harness.onRun = (run) => setState(() => _run = run);
+    _harness.onRun = (run) {
+      // `ended` releases the binding: after that, guidance for this run is stale and a
+      // late queued event must not resurrect the state.
+      setState(() => _run = run.phase == 'ended' ? null : run);
+    };
     _harness.onGuidance = _onGuidance;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
@@ -2149,6 +2153,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             : _busy || _harness.backgroundBusy
                             ? (_steerRefusal != null
                                   ? '引导被拒绝（$_steerRefusal）：文字保留在输入框'
+                                  : _guidance.isNotEmpty
+                                  ? '已引导 ${_guidance.length} 条，等待采纳'
                                   : _canSteer
                                   ? (_queued.isEmpty
                                         ? '我还在忙：回车排队，⌘回车当场引导'
