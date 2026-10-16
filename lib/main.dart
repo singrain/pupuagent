@@ -105,6 +105,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // a foreign turn out of this thread.
   String? _collaborationId;
   String? _activeSessionId;
+  // Steering state: the run guidance may target, and what we asked it to queue. Only
+  // the backend's "adopted" phase means it truly entered the turn.
+  CompanionRun? _run;
+  final _guidance = <String, String>{};
+  // Why the last steering attempt was refused; shown verbatim instead of silently
+  // sending the text as an ordinary message.
+  String? _steerRefusal;
   // Collaboration events arrive faster than a catalog answer returns, and separate
   // queries may answer out of order. One shared in-flight query plus a serial chain
   // keeps start/delta/done in arrival order and never drops the terminal one.
@@ -179,6 +186,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
     _harness.onCollaboration = _queueCollaboration;
+    _harness.onRun = (run) => setState(() => _run = run);
+    _harness.onGuidance = _onGuidance;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
@@ -622,6 +631,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
+    // ⌘+Enter steers the running turn instead of queueing behind it — offered only
+    // where steering can actually work.
+    if (keyboard.isMetaPressed &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        event is KeyDownEvent &&
+        _input.value.composing.isCollapsed &&
+        _canSteer) {
+      unawaited(_steerFromInput());
+      return KeyEventResult.handled;
+    }
     if (!keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
         keyboard.isAltPressed ||
@@ -871,6 +892,69 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _collaborationChain = _collaborationChain
         .then((_) => _onCollaboration(event))
         .catchError((Object _) {});
+  }
+
+  /// Guidance is offered only when this card is showing the run that guidance may
+  /// target: a live foreground user turn in this very session. Never for a task record,
+  /// a background task or a collaboration turn.
+  bool get _canSteer =>
+      _run != null &&
+      !_viewingTask &&
+      !_historyLoading &&
+      _run!.sessionId != null &&
+      _run!.sessionId == _activeSessionId;
+
+  /// Queued is not adopted. Only the SDK's own user message event turns guidance into
+  /// `adopted`; anything left when the run ends arrives as `interrupted`, and its text
+  /// is handed back into the box so nothing the user typed disappears.
+  void _onGuidance(CompanionGuidance event) {
+    if (!mounted) return;
+    if (event.phase == 'queued') {
+      setState(() => _guidance[event.guidanceId] = event.text);
+      return;
+    }
+    if (event.phase == 'adopted') {
+      setState(() {
+        _guidance.remove(event.guidanceId);
+        _thread = [..._thread, CompanionMessage('user', event.text)];
+      });
+      return;
+    }
+    if (_guidance.remove(event.guidanceId) == null) return;
+    setState(() {});
+    _appendToInput(event.text);
+  }
+
+  /// Sends what is in the box as guidance to the running turn. A refusal is surfaced
+  /// verbatim: guidance is never silently downgraded into an ordinary send.
+  Future<void> _steerFromInput() async {
+    final run = _run;
+    final text = _input.text.trim();
+    if (text.isEmpty || run == null || run.sessionId == null || !_canSteer) return;
+    final result = await _harness.steer(
+      guidanceId: 'g${DateTime.now().microsecondsSinceEpoch}',
+      text: text,
+      sessionId: run.sessionId!,
+      targetRunId: run.requestId,
+      runEpoch: run.epoch,
+    );
+    if (!mounted) return;
+    if (!result.accepted) {
+      setState(() => _steerRefusal = result.reason);
+      return;
+    }
+    _input.clear();
+    setState(() => _steerRefusal = null);
+  }
+
+  /// Appends text to whatever is in the box, keeping the caret at the end.
+  void _appendToInput(String text) {
+    final existing = _input.text.trim();
+    _input.text = [
+      if (existing.isNotEmpty) existing,
+      text,
+    ].join('\n');
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
   }
 
   /// Resolves which chat this card is showing. The compact card may never open the
@@ -2042,9 +2126,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             : _voiceListening
                             ? '正在听…松开或点麦克风结束'
                             : _busy || _harness.backgroundBusy
-                            ? (_queued.isEmpty
-                                  ? '我还在忙，回车可以把消息排队'
-                                  : '已排队 ${_queued.length} 条，回车继续排')
+                            ? (_steerRefusal != null
+                                  ? '引导被拒绝（${
+                                        _steerRefusal
+                                      }）：文字保留在输入框'
+                                  : _canSteer
+                                  ? (_queued.isEmpty
+                                        ? '我还在忙：回车排队，⌘回车当场引导'
+                                        : '已排队 ${_queued.length} 条，⌘回车可当场引导')
+                                  : (_queued.isEmpty
+                                        ? '我还在忙，回车可以把消息排队'
+                                        : '已排队 ${_queued.length} 条，回车继续排'))
                             : _collaborationBusy
                             ? '正在处理 Codex 的协作消息…'
                             : '跟 pupu 说句话…',

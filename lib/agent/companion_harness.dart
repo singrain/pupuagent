@@ -33,6 +33,49 @@ class CompanionCollaboration {
   final String? text;
 }
 
+/// The foreground user run that guidance may target, as announced by the backend.
+class CompanionRun {
+  const CompanionRun({
+    required this.requestId,
+    required this.sessionId,
+    required this.epoch,
+  });
+  final String requestId;
+  final String? sessionId;
+  final int epoch;
+}
+
+/// Lifecycle of one piece of guidance. `queued` is not `adopted`: only the SDK's own
+/// user message event turns it into `adopted`, and anything left over when the run ends
+/// arrives as `interrupted` so the text can be handed back instead of vanishing.
+class CompanionGuidance {
+  const CompanionGuidance({
+    required this.phase,
+    required this.guidanceId,
+    required this.text,
+    this.sessionId,
+    this.targetRunId,
+  });
+  final String phase;
+  final String guidanceId;
+  final String text;
+  final String? sessionId;
+  final String? targetRunId;
+}
+
+/// The backend's answer to a steering request. `reason` is explicit on refusal so the
+/// UI never silently downgrades guidance into an ordinary send.
+class CompanionSteerResult {
+  const CompanionSteerResult({
+    required this.accepted,
+    required this.reason,
+    required this.duplicate,
+  });
+  final bool accepted;
+  final String? reason;
+  final bool duplicate;
+}
+
 class CompanionSession {
   const CompanionSession({
     required this.id,
@@ -76,6 +119,21 @@ abstract class CompanionHarness {
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
   void Function(CompanionCollaboration)? onCollaboration;
+  void Function(CompanionRun)? onRun;
+  void Function(CompanionGuidance)? onGuidance;
+  /// Queues literal guidance into the announced foreground run. Backends that cannot
+  /// steer answer with an explicit refusal rather than sending anything.
+  Future<CompanionSteerResult> steer({
+    required String guidanceId,
+    required String text,
+    required String sessionId,
+    required String targetRunId,
+    required int runEpoch,
+  }) async => const CompanionSteerResult(
+    accepted: false,
+    reason: 'NOT_SUPPORTED',
+    duplicate: false,
+  );
   Future<void> acknowledgeNotice(String id) async {}
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];

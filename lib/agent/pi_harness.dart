@@ -111,6 +111,30 @@ class PiHarness extends CompanionHarness {
                   onActivity?.call();
                 } else if (event['hostId'] != null) {
                   unawaited(_handleHost(event));
+                } else if (event['run'] is Map) {
+                  // The backend announces the foreground user run so guidance binds to
+                  // exactly it: session id, request id and a fresh per-run epoch.
+                  final run = Map<String, dynamic>.from(event['run'] as Map);
+                  onRun?.call(
+                    CompanionRun(
+                      requestId: run['requestId'] as String,
+                      sessionId: run['sessionId'] as String?,
+                      epoch: (run['epoch'] as num?)?.toInt() ?? 0,
+                    ),
+                  );
+                } else if (event['guidance'] is Map) {
+                  final guidance = Map<String, dynamic>.from(
+                    event['guidance'] as Map,
+                  );
+                  onGuidance?.call(
+                    CompanionGuidance(
+                      phase: guidance['phase'] as String,
+                      guidanceId: guidance['guidanceId'] as String,
+                      text: (guidance['text'] as String?) ?? '',
+                      sessionId: guidance['sessionId'] as String?,
+                      targetRunId: guidance['targetRunId'] as String?,
+                    ),
+                  );
                 } else if (event['collaboration'] is Map) {
                   // A collaboration turn is started outside the app, so it has its own
                   // event type instead of a request the app is waiting on.
@@ -225,6 +249,38 @@ class PiHarness extends CompanionHarness {
       await _request('ack_notice', {'noticeId': id});
     } catch (_) {
       /* Replayed after restart. */
+    }
+  }
+
+  @override
+  Future<CompanionSteerResult> steer({
+    required String guidanceId,
+    required String text,
+    required String sessionId,
+    required String targetRunId,
+    required int runEpoch,
+  }) async {
+    // Its own request id and result: the running send keeps its own ACK untouched.
+    try {
+      final data = await _request('steer', {
+        'guidanceId': guidanceId,
+        'text': text,
+        'sessionId': sessionId,
+        'targetRunId': targetRunId,
+        'runEpoch': runEpoch,
+      });
+      return CompanionSteerResult(
+        accepted: data['accepted'] == true,
+        reason: data['reason'] as String?,
+        duplicate: data['duplicate'] == true,
+      );
+    } catch (_) {
+      // A refused or failed steer is reported, never silently turned into a send.
+      return const CompanionSteerResult(
+        accepted: false,
+        reason: 'REQUEST_FAILED',
+        duplicate: false,
+      );
     }
   }
 
