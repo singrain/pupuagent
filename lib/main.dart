@@ -630,10 +630,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final saved = _conversation!;
     ++_viewRevision;
-    if (_busy) {
-      _returnQueueToInput();
-      await _harness.cancel();
-    }
+    // Only a real cancel returns the queue: folding the card or switching window mode
+    // leaves the running turn (and its queued messages) alone.
+    final restoreQueue = _busy && _queued.isNotEmpty;
+    if (_busy) await _harness.cancel();
     await _harness.leaveDetail();
     if (!mounted) return;
     setState(() {
@@ -648,6 +648,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _mood = PupuMood.idle;
       _input.clear();
     });
+    // Restored after the snapshot clear above, otherwise the queued text would be
+    // wiped by the very state update that returns to the chat.
+    if (restoreQueue) _returnQueueToInput();
     if (!_settings) unawaited(_focusInput());
   }
 
@@ -664,7 +667,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _queued.add(text);
         if (!_harness.sensitiveInput) {
-          _thread = [..._thread, CompanionMessage('user', text)];
+          // Same masking as a normal send: a key-shaped message must never become
+          // visible history just because it arrived while a turn was running.
+          _thread = [..._thread, CompanionMessage('user', _displayText(text))];
         }
       });
       return;
@@ -703,17 +708,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     _moodTimer?.cancel();
     if (_notice != null) _dismissNotice();
-    _input.clear();
+    // A queued message was typed earlier, so clearing here would wipe a draft the
+    // user has already started for the message after it.
+    if (!fromQueue) _input.clear();
     setState(() {
       _busy = true;
       _partial = '';
       _turnMessages.clear();
-      _lastMessage =
-          (_harness.sensitiveInput &&
-                  !['取消设置', '设置模型', '更换模型'].contains(text)) ||
-              RegExp(r'^sk-[\w-]{10,}').hasMatch(text)
-          ? '密钥已安全提交'
-          : text;
+      _lastMessage = _displayText(text);
       _mood = PupuMood.think;
       if (title == null && !_harness.sensitiveInput && !fromQueue) {
         _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
@@ -776,6 +778,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       unawaited(_send(_queued.removeAt(0), true));
     }
   }
+
+  /// What the thread may show for a sent message. Key-shaped text is replaced so a
+  /// pasted credential never becomes visible history, whichever path sent it.
+  String _displayText(String text) =>
+      (_harness.sensitiveInput &&
+              !['取消设置', '设置模型', '更换模型'].contains(text)) ||
+          RegExp(r'^sk-[\w-]{10,}').hasMatch(text)
+      ? '密钥已安全提交'
+      : text;
 
   /// Stopping a turn also cancels whatever was queued behind it, but the text goes
   /// back to the input box so nothing the user typed is silently lost.

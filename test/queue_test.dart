@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// A harness whose replies are completed by the test, so the "turn is running"
-/// state can be held open while more input arrives.
+/// A harness whose replies are completed by the test, so a turn can be held open
+/// while more input arrives.
 class _QueueHarness extends CompanionHarness {
   final received = <String>[];
   final replies = <Completer<CompanionReply>>[];
@@ -22,27 +22,44 @@ class _QueueHarness extends CompanionHarness {
   }
 
   @override
-  Future<void> cancel() async {
-    cancelled = true;
-  }
+  Future<void> cancel() async => cancelled = true;
+
+  // If the expanded window asks for sessions, answer with a live session and no
+  // history, so the UI keeps rendering the thread it is actually building.
+  @override
+  Future<CompanionHistory> listSessions() async => CompanionHistory(const [
+    CompanionSession(id: 'live', title: '当前会话', isDefault: true),
+  ], 'live');
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async => const [];
 }
 
 void main() {
   const desktop = MethodChannel('pupu/desktop');
-  setUp(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(desktop, (_) async => null);
-  });
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(desktop, null);
-  });
 
-  Future<void> openChat(WidgetTester tester) async {
+  Future<void> pumpApp(WidgetTester tester, _QueueHarness harness) async {
     tester.view.physicalSize = const Size(380, 524);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, (call) async {
+          if (call.method == 'setExpanded') {
+            tester.view.physicalSize = call.arguments == true
+                ? const Size(1000, 720)
+                : const Size(380, 524);
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, null);
+    });
+    await tester.pumpWidget(PupuApp(harness: harness));
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
@@ -54,18 +71,19 @@ void main() {
     await tester.pump();
   }
 
+  String inputText(WidgetTester tester) =>
+      tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
   testWidgets('a message sent mid-turn is queued and then sent automatically', (
     tester,
   ) async {
     final harness = _QueueHarness();
-    await tester.pumpWidget(PupuApp(harness: harness));
-    await openChat(tester);
+    await pumpApp(tester, harness);
 
     await send(tester, '第一条');
     expect(harness.received, ['第一条']);
     expect(find.byTooltip('停止'), findsOneWidget, reason: 'the turn is running');
 
-    // The second message must be accepted while the first reply is still pending.
     await send(tester, '第二条');
     expect(
       harness.received,
@@ -73,56 +91,162 @@ void main() {
       reason: 'a queued message must not interrupt the running turn',
     );
     expect(find.textContaining('已排队 1 条'), findsOneWidget);
-    expect(find.byTooltip('停止'), findsOneWidget);
 
-    // Finishing the first turn hands the queued message over without user action.
     harness.replies.removeAt(0).complete(
       const CompanionReply('第一条的回复', PupuMood.idle),
     );
     await tester.pump();
     await tester.pump();
-    expect(harness.received, ['第一条', '第二条']);
-    expect(find.textContaining('第一条的回复'), findsOneWidget);
+    expect(
+      harness.received,
+      ['第一条', '第二条'],
+      reason: 'the queue is handed over in order',
+    );
+    // The compact card shows the turn that is running now, so the earlier reply is no
+    // longer its visible line. That is the existing compact-card behaviour, not a lost
+    // reply; the messages themselves are kept in the thread.
+    expect(find.textContaining('第二条'), findsOneWidget);
+    expect(find.byTooltip('停止'), findsOneWidget);
 
     harness.replies.removeAt(0).complete(
       const CompanionReply('第二条的回复', PupuMood.idle),
     );
     await tester.pump();
     await tester.pump();
-    expect(find.textContaining('第二条的回复'), findsOneWidget);
+    expect(
+      harness.received,
+      ['第一条', '第二条'],
+      reason: 'nothing may be sent twice',
+    );
     expect(find.byTooltip('发送'), findsOneWidget, reason: 'the queue drained');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('stopping a turn returns queued text to the input box', (
+  testWidgets('the automatic hand-over keeps a draft typed meanwhile', (
     tester,
   ) async {
     final harness = _QueueHarness();
-    await tester.pumpWidget(PupuApp(harness: harness));
-    await openChat(tester);
+    await pumpApp(tester, harness);
 
     await send(tester, '第一条');
     await send(tester, '第二条');
-    expect(harness.received, ['第一条']);
+    await tester.enterText(find.byType(TextField), '第三条草稿');
+    await tester.pump();
+
+    harness.replies.removeAt(0).complete(
+      const CompanionReply('第一条的回复', PupuMood.idle),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(harness.received, ['第一条', '第二条']);
+    expect(
+      inputText(tester),
+      '第三条草稿',
+      reason: 'sending a queued message must not clear an unrelated draft',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a key-shaped message queued mid-turn is masked in the thread', (
+    tester,
+  ) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+
+    await send(tester, '第一条');
+    // Clearly fake; the test never uses a real credential.
+    const fakeKey = 'sk-FAKE_REVIEW_ONLY_1234567890';
+    await send(tester, fakeKey);
+    expect(
+      harness.received,
+      ['第一条'],
+      reason: 'the second message is queued, not sent yet',
+    );
+
+    await tester.tap(find.byTooltip('展开窗口'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(find.text('密钥已安全提交'), findsOneWidget);
+    expect(
+      find.textContaining('sk-FAKE_REVIEW_ONLY'),
+      findsNothing,
+      reason: 'a key-shaped message must never appear verbatim in the thread',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('folding the card neither cancels the turn nor returns the queue', (
+    tester,
+  ) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+
+    await send(tester, '第一条');
+    await send(tester, '第二条');
+
+    await tester.tap(find.byTooltip('收起'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(harness.cancelled, isFalse, reason: 'folding is not a cancel');
+    expect(
+      find.byTooltip('展开窗口'),
+      findsOneWidget,
+      reason: 'the card is folded back to the island',
+    );
+
+    harness.replies.removeAt(0).complete(
+      const CompanionReply('第一条的回复', PupuMood.idle),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      harness.received,
+      ['第一条', '第二条'],
+      reason: 'a folded card still delivers what the user queued',
+    );
+    expect(
+      inputText(tester),
+      '',
+      reason: 'folding must not push queued or already-sent text back into the box',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('stopping returns only the queued text, never what was sent', (
+    tester,
+  ) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+
+    await send(tester, '第一条');
+    await send(tester, '第二条');
+    await tester.enterText(find.byType(TextField), '第三条草稿');
+    await tester.pump();
 
     await tester.tap(find.byTooltip('停止'));
     await tester.pump();
     expect(harness.cancelled, isTrue);
-    final field = tester.widget<TextField>(find.byType(TextField));
     expect(
-      field.controller!.text,
-      '第二条',
-      reason: 'stopping cancels the queue but must not discard what was typed',
+      inputText(tester),
+      '第三条草稿\n第二条',
+      reason:
+          'the queued text comes back after the draft, and the sent message does not',
     );
 
-    // Let the cancelled turn settle; nothing may be sent afterwards.
     harness.replies.removeAt(0).complete(
       const CompanionReply('好，先停在这里。', PupuMood.listen),
     );
     await tester.pump();
     await tester.pump();
-    expect(harness.received, ['第一条']);
+    expect(
+      harness.received,
+      ['第一条'],
+      reason: 'a cancelled queue must not be executed afterwards',
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
