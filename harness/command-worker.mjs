@@ -24,7 +24,11 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45 }, sign
   for (const path of ['/Library/Developer/CommandLineTools/usr/bin', '/Applications/Xcode.app/Contents/Developer/usr/bin']) {
     try { await access(join(path, 'git')); developerBins.push(path); } catch {}
   }
-  const env = scrubbedEnvironment({ ...process.env, HOME: join(local, 'home'), CFFIXED_USER_HOME: join(local, 'home'), DART_SUPPRESS_ANALYTICS: 'true', FLUTTER_SUPPRESS_ANALYTICS: 'true', PATH: [...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' });
+  const projectBins = [];
+  for (const path of [join(cwd, '.dev/flutter/bin'), join(cwd, '.fvm/flutter_sdk/bin')]) {
+    try { await access(join(path, 'dart')); projectBins.push(path); } catch {}
+  }
+  const env = scrubbedEnvironment({ ...process.env, HOME: join(local, 'home'), CFFIXED_USER_HOME: join(local, 'home'), DART_SUPPRESS_ANALYTICS: 'true', FLUTTER_SUPPRESS_ANALYTICS: 'true', PATH: [...projectBins, ...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' });
   return new Promise((resolve, reject) => {
     const child = spawn('/bin/zsh', ['-f', '-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = Buffer.alloc(0), truncated = false, timedOut = false, cancelled = false;

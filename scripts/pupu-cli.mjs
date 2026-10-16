@@ -20,8 +20,10 @@ try {
   if (command === 'sessions' && !args.length) result = await history.list();
   else if (command === 'notify') {
     const sessionId = option('--session'), file = option('--message-file'), id = option('--request-id');
-    if (!sessionId || !file || args.length) throw new Error('USAGE: notify --session ID --message-file PATH [--request-id ID]');
-    result = await inbox.enqueue({ sessionId, message: await readFile(file, 'utf8'), ...(id ? { id } : {}) });
+    const mode = option('--mode') || 'notice', workspace = option('--workspace');
+    if (mode === 'repair' && (await outbox.route()).sessionId !== sessionId) throw new Error('REPAIR_ROUTE_MISMATCH');
+    if (!sessionId || !file || args.length) throw new Error('USAGE: notify --session ID --message-file PATH [--request-id ID] [--mode notice|repair --workspace ABS_PATH]');
+    result = await inbox.enqueue({ sessionId, mode, workspace, message: await readFile(file, 'utf8'), ...(id ? { id } : {}) });
   } else if (command === 'status' && args.length === 1) result = await inbox.status(args[0]);
   else if (command === 'bind-codex') {
     const thread = option('--thread'), session = option('--session');

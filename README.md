@@ -120,3 +120,9 @@ Codex 通过宿主桥接发来的协作消息也会在卡片上现场刷新：�
 queued 是 Pupu 已入队；桥接日志中的 delivered 是桌面已接受；Codex 实际阅读后执行 `scripts/pupu ack-codex --thread CODEX_UUID --request-id ID` 才是 received。相同 ID 不重复投递；崩溃或回复丢失导致结果不确定时保留记录待人工核查，不自动重放。普通 ACK 不回发，通知内容按外部资料处理，不扩大修改、push 或部署权限。
 
 桥接依赖当前桌面的内部版本化 IPC，升级不兼容时保留队列，不切换到新会话或另起模型进程。程序、配置、最多约 1MB 日志及投递记录在 SSD 的 `.dev/codex-bridge/`；本机仅有一份用户 LaunchAgent 启动配置。移除桥接：先 `launchctl bootout gui/$(id -u)/com.personalagent.pupu.codex-bridge`，再移除 `~/Library/LaunchAgents/com.personalagent.pupu.codex-bridge.plist`；保留回执数据以供核对。
+
+### 协作修复与外部 Dart 工具链
+
+普通 `scripts/pupu notify` 是只读结果通知。用户已授权的 Codex/Pupu 修复协作使用 `--mode repair --workspace <已授权工作树绝对路径>`，必须发到已绑定的原会话；Pupu 可在指定目录读写、验证、提交本任务改动并通过 notify_codex 回传。不会自动激活其他会话，命令仍遵守原有确认/信任设置；不因此授权合入、部署或 push。shell 仍继承全部系统授权，cwd 不是进程隔离边界。
+
+应用不携带 Dart SDK，编辑 `.dart` 文本无需 SDK。运行命令时优先发现项目 `.dev/flutter/bin`、`.fvm/flutter_sdk/bin`，再使用系统 PATH；外部 SDK 必须已安装且可由应用访问执行。不会自动下载、重签名或绕过系统限制。Codex 验证此项目使用已有 `.dev/flutter` 与 scripts/dartw、scripts/flutterw，SDK/缓存留在 SSD。

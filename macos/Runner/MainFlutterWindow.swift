@@ -373,7 +373,7 @@ class MainFlutterWindow: NSWindow {
               process.executableURL = resources.appendingPathComponent("pupu-runtime/node")
               process.arguments = ["--no-warnings", resources.appendingPathComponent("pupu-harness/command-worker.mjs").path, "--host-worker"]
               process.currentDirectoryURL = directory
-              process.environment = ["PATH": resources.appendingPathComponent("pupu-dart/bin").path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "DART_SDK": resources.appendingPathComponent("pupu-dart").path, "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
+              process.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
               process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
               let payload = try JSONSerialization.data(withJSONObject: args)
               self.commandProcesses[id] = process

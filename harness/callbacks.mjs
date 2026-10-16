@@ -26,20 +26,21 @@ export class CallbackInbox {
     if ((await stat(path)).size > 128000) throw new Error('CALLBACK_TOO_LARGE');
     return JSON.parse(await readFile(path, 'utf8'));
   }
-  async enqueue({ id = randomUUID(), sessionId, message }) {
+  async enqueue({ id = randomUUID(), sessionId, message, mode = 'notice', workspace }) {
+    if (!['notice', 'repair'].includes(mode) || (mode === 'repair' && (typeof workspace !== 'string' || !workspace.startsWith('/') || workspace.length > 4000)) || (mode === 'notice' && workspace !== undefined)) throw new Error('INVALID_CALLBACK_MODE');
     if (!validId(sessionId) || typeof message !== 'string' || !message.trim() || message.length > 8000) throw new Error('INVALID_CALLBACK');
     this.path(id);
     // Fail closed: a callback cannot create, restore or activate a session.
     await this.resolveSession(sessionId);
     await this.init();
-    const request = { id, sessionId, sender: 'Codex', message: message.trim(), status: 'queued', createdAt: new Date().toISOString() };
+    const request = { id, sessionId, sender: 'Codex', mode, ...(mode === 'repair' ? { workspace } : {}), message: message.trim(), status: 'queued', createdAt: new Date().toISOString() };
     const temporary = join(this.directory, `.${randomUUID()}.tmp`);
     await writeFile(temporary, JSON.stringify(request), { mode: 0o600, flag: 'wx' });
     try { await link(temporary, this.path(id)); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const existing = await this.status(id);
-      if (existing.sessionId !== request.sessionId || existing.message !== request.message) throw new Error('REQUEST_ID_CONFLICT');
+      if (existing.sessionId !== request.sessionId || existing.message !== request.message || (existing.mode || 'notice') !== mode || existing.workspace !== request.workspace) throw new Error('REQUEST_ID_CONFLICT');
       return existing;
     } finally { await unlink(temporary); }
     return request;
@@ -67,7 +68,7 @@ export class CallbackInbox {
   async runNext() {
     const request = (await this.requests()).find(r => r.status === 'queued');
     if (!request) return;
-    if (!validId(request.sessionId) || typeof request.message !== 'string' || !request.message.trim() || request.message.length > 8000) {
+    if (!['notice', 'repair'].includes(request.mode || 'notice') || (request.mode === 'repair' && (typeof request.workspace !== 'string' || !request.workspace.startsWith('/'))) || request.sender !== 'Codex' || !validId(request.sessionId) || typeof request.message !== 'string' || !request.message.trim() || request.message.length > 8000) {
       await writeJson(this.path(request.id), { ...request, status: 'failed', error: 'INVALID_CALLBACK' }); return;
     }
     // Persist the claim before delivery. runNext shares the server's mutation queue.

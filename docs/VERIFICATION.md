@@ -381,3 +381,11 @@ Live acceptance completed: `pupu-event-bridge-20261016-v2` was automatically inj
 - 打包已有 Dart SDK 独立副本，仅签名生成包内的 Dart 子程序为 sandbox+inherit；开发 SDK 不修改。命令 PATH/DART_SDK 指向内置 SDK，HOME、缓存、临时文件在项目 .pupu-runtime。Flutter/Xcode 构建仍受宿主沙箱约束。
 - 独立签名沙箱测试壳只授权 QA 目录与应用资源：Dart 3.13.4 查询、analyze、运行断言、compile kernel 全部成功，exitCode=0。仅使用自建 sample.dart，测试壳不属于产品。
 - Flutter 42/42、后端 94/94、analyze 无问题；原生文件边界测试通过。记录在 .dev/qa/current-fixes/。
+
+## 2026-10-16 后续：移除内置 SDK，允许明确的协作修复
+
+用户纠正：普通回执与明确退回修复应区分，已授权任务可以多轮自主修改/验收，不需每轮人工转述。新增 callback mode=notice/repair，notice 默认兼容旧回执；repair 要求绝对工作目录、绑定原会话、实时检查已有文件授权。文件工具限定修复目录，不修改全局授权；命令可用但保留原有确认，cwd 不代表 shell 进程隔离。修复轮次不提供记忆或任务调度工具，保留 main/push/部署授权边界。
+
+移除 ce8e1b5 内置的 Dart SDK，仅删除生成 App 内 pupu-dart，不触及现有开发 SDK。命令使用授权的外部工具链，项目工具链优先于系统 PATH；Dart 文本编辑不依赖 SDK。前节 SDK 内置行为为历史。新增真实 PI 修复轮次、跨目录写入拒绝、绑定路由/撤销授权、CLI模式、外部工具链发现回归。
+
+本轮后端完整回归98/98通过，analyze无问题，外部SDK scripts/dartw --version验证通过；Flutter界面代码未改，沿用前轮42/42。

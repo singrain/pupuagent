@@ -453,3 +453,39 @@ test('resumed notification is read-only but next user turn restores relative wri
   assert.ok(requests.at(-1).tools.some(t=>t.function.name==='file_write'));
   assert.equal(await readFile(join(workspace,'sample.dart'),'utf8'),'void main() {}');
 });
+
+test('authorized repair resumes bound chat, writes only scoped workspace and leaves active chat untouched', async t => {
+  const { mkdir } = await import('node:fs/promises');
+  const { FileAccess } = await import('../files.mjs');
+  const { CommandAccess } = await import('../commands.mjs');
+  const { SessionHistory } = await import('../history.mjs');
+  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { root, engine } = await fixture(t);
+  const workspace=root+'-worktree', other=root+'-other'; await mkdir(workspace); await mkdir(other);
+  t.after(()=>Promise.all([workspace,other].map(p=>rm(p,{recursive:true,force:true}))));
+  engine.files=new FileAccess(root); await engine.files.setRoots([workspace,other]);
+  engine.commands=new CommandAccess(engine.files,async()=>({output:'test command',exitCode:0}));
+  const history=new SessionHistory(root); const one=await history.create(), target=await history.target(one.id); const two=await history.create();
+  await new CodexOutbox(root).bind('91678bf0-d97c-56e0-82aa-e399cd62e4fa',one.id);
+  const requests=[];
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const part of req)raw+=part;
+    const body=JSON.parse(raw);requests.push(body);
+    if(body.messages.at(-1).role==='user') stream(res,{role:'assistant',tool_calls:[{index:0,id:'repair-write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:'fix.dart',content:'void main() {}'})}},{index:1,id:'outside',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:join(other,'denied.dart'),content:'must not write'})}}]},'tool_calls');
+    else stream(res,{role:'assistant',content:'repair complete'});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const config={provider:'pupu-custom',model:'pupu-test',baseUrl:`http://127.0.0.1:${server.address().port}/v1`};
+  await engine.run(config,'test-secret','Codex: repair fixture',()=>{},false,{existingSession:target,notification:true,repairWorkspace:workspace});
+  assert.equal(await readFile(join(workspace,'fix.dart'),'utf8'),'void main() {}');
+  await assert.rejects(readFile(join(other,'denied.dart')), {code:'ENOENT'});
+  const names=requests[0].tools.map(t=>t.function.name);
+  assert.ok(names.includes('run_command'));assert.ok(names.includes('file_edit'));
+  assert.ok(!names.includes('remember_fact'));assert.ok(!names.includes('schedule_task'));
+  assert.ok(requests[0].messages[0].content.includes(workspace));
+  assert.equal((await history.list()).activeId,two.id);
+  assert.deepEqual(engine.files.roots,[workspace,other],'turn scope must not mutate global grants');
+  await assert.rejects(engine.run(config,'test-secret','wrong route',()=>{},false,{existingSession:await history.target(two.id),notification:true,repairWorkspace:workspace}),/REPAIR_ROUTE_MISMATCH/);
+  await engine.files.setRoots([other]);
+  await assert.rejects(engine.run(config,'test-secret','revoked',()=>{},false,{existingSession:target,notification:true,repairWorkspace:workspace}),/授权/);
+});

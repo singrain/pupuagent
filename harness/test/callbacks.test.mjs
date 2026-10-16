@@ -70,3 +70,30 @@ test('a delivery announces its phases so the UI can show the exchange', async t 
   assert.throws(() => collaborationEvent(request, 'start', 'x'.repeat(8001)), /CALLBACK_TOO_LARGE/);
   t.diagnostic('Shape only: harness/server.mjs is what emits these during delivery, and its wiring is covered by the integration run.');
 });
+
+test('repair mode is explicit, requires workspace and cannot reuse a notice receipt', async t => {
+  const { first, inbox } = await fixture(t);
+  const base = {id:'scope',sessionId:first.id,message:'Codex: fix the reviewed issue'};
+  await assert.rejects(inbox.enqueue({...base,mode:'repair'}),/INVALID_CALLBACK_MODE/);
+  await assert.rejects(inbox.enqueue({...base,mode:'repair',workspace:'relative'}),/INVALID_CALLBACK_MODE/);
+  await assert.rejects(inbox.enqueue({...base,mode:'unsafe'}),/INVALID_CALLBACK_MODE/);
+  await inbox.enqueue(base);
+  await assert.rejects(inbox.enqueue({...base,mode:'repair',workspace:'/test/worktree'}),/REQUEST_ID_CONFLICT/);
+  const repair = await inbox.enqueue({...base,id:'repair-scope',mode:'repair',workspace:'/test/worktree'});
+  assert.equal(repair.mode,'repair'); assert.equal(repair.workspace,'/test/worktree');
+});
+
+test('CLI repair requires bound existing session and retains explicit mode and workspace', async t => {
+  const { promisify } = await import('node:util');
+  const { execFile } = await import('node:child_process');
+  const { writeFile } = await import('node:fs/promises');
+  const { fileURLToPath } = await import('node:url');
+  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const {root,first,second,inbox}=await fixture(t);
+  await new CodexOutbox(root).bind('91678bf0-d97c-56e0-82aa-e399cd62e4fa',first.id);
+  const message=join(root,'message.txt');await writeFile(message,'我是 Codex。修复隔离测试。');
+  const run=(session)=>promisify(execFile)(process.execPath,[fileURLToPath(new URL('../../scripts/pupu-cli.mjs',import.meta.url)),'notify','--data-root',root,'--session',session,'--message-file',message,'--request-id','cli-repair','--mode','repair','--workspace','/test/worktree']);
+  await assert.rejects(run(second.id),/REPAIR_ROUTE_MISMATCH/);
+  await run(first.id); const request=await inbox.status('cli-repair');
+  assert.equal(request.mode,'repair');assert.equal(request.workspace,'/test/worktree');assert.equal(request.sender,'Codex');
+});

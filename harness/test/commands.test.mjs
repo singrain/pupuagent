@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, readFile, rm, access, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, access, symlink, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CommandAccess } from '../commands.mjs';
@@ -80,4 +80,11 @@ test('command output bounded, nonzero exits retained, timeout and abort stop des
   setTimeout(() => controller.abort(), 100);
   assert.equal((await pending).cancelled, true);
   await assert.rejects(access(join(cwd, 'also-not-exist')));
+});
+
+test('external project Dart toolchain is discovered without bundling a runtime', async t => {
+  const {cwd}=await area(t), bin=join(cwd,'.dev/flutter/bin'); await mkdir(bin,{recursive:true});
+  await writeFile(join(bin,'dart'),'#!/bin/sh\nprintf "EXTERNAL_DART_FIXTURE\\n"\n'); await chmod(join(bin,'dart'),0o755);
+  const result=await executeCommand({cwd,command:'command -v dart && dart --version'});
+  assert.equal(result.exitCode,0,result.output); assert.ok(result.output.includes(bin)); assert.ok(result.output.includes('EXTERNAL_DART_FIXTURE'));
 });

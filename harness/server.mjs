@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 import { AppStore } from './store.mjs';
 import { PiEngine } from './pi-engine.mjs';
 import { Companion } from './companion.mjs';
+import { CodexOutbox } from './codex-outbox.mjs';
 import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { Scheduler } from './scheduler.mjs';
@@ -17,6 +18,7 @@ const callbacks = new CallbackInbox(root, {
   resolveSession: id => history.target(id),
   deliver: async (request, session) => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
+    if (request.mode === 'repair' && (await new CodexOutbox(root).route()).sessionId !== request.sessionId) throw new Error('REPAIR_ROUTE_MISMATCH');
     output({ activity: true });
     // A collaboration turn is started by an external process rather than by a request
     // from the app, so its phases are announced explicitly. Without these events the
@@ -25,7 +27,7 @@ const callbacks = new CallbackInbox(root, {
     try {
       const reply = await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`,
         delta => output(collaborationEvent(request, 'delta', delta)), false,
-        { existingSession: session, notification: true });
+        { existingSession: session, notification: true, ...(request.mode === 'repair' ? { repairWorkspace: request.workspace } : {}) });
       output(collaborationEvent(request, 'done', typeof reply === 'string' ? reply : undefined));
       return reply;
     } catch (error) {
