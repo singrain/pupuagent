@@ -24,9 +24,7 @@ class _IdleHarness extends CompanionHarness {
 void main() {
   const desktop = MethodChannel('pupu/desktop');
 
-  testWidgets('a collaboration turn started outside the app refreshes the card', (
-    tester,
-  ) async {
+  Future<_IdleHarness> openChat(WidgetTester tester) async {
     tester.view.physicalSize = const Size(380, 524);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -42,6 +40,13 @@ void main() {
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
+    return harness;
+  }
+
+  testWidgets('a collaboration turn started outside the app refreshes the card', (
+    tester,
+  ) async {
+    final harness = await openChat(tester);
 
     // Only the Codex bridge can start this; the app never sent a request for it, so
     // the card has to follow the collaboration events on its own.
@@ -98,21 +103,7 @@ void main() {
   testWidgets('a failed collaboration turn stops waiting without showing text', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(380, 524);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(desktop, (_) async => null);
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(desktop, null);
-    });
-    final harness = _IdleHarness();
-    await tester.pumpWidget(PupuApp(harness: harness));
-    await tester.tapAt(const Offset(190, 464));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
+    final harness = await openChat(tester);
 
     harness.onCollaboration!(
       const CompanionCollaboration(
@@ -136,6 +127,88 @@ void main() {
       findsNothing,
       reason: 'a failed delivery must stop the waiting state',
     );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a collaboration turn for another chat never touches this thread', (
+    tester,
+  ) async {
+    final harness = await openChat(tester);
+
+    // The CLI can hand a collaboration message to a chat that is not on screen, and it
+    // never activates it, so nothing from that turn may appear on this card.
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'foreign-1',
+        sessionId: 'another-chat',
+        phase: 'start',
+        text: 'FOREIGN_SESSION_START',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('FOREIGN_SESSION_START', findRichText: true),
+      findsNothing,
+    );
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'foreign-1',
+        sessionId: 'another-chat',
+        phase: 'done',
+        text: 'FOREIGN_SESSION_RESULT',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('FOREIGN_SESSION_RESULT', findRichText: true),
+      findsNothing,
+      reason: 'another chat result must not land in the visible thread',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a stale delta from an earlier turn cannot overwrite the card', (
+    tester,
+  ) async {
+    final harness = await openChat(tester);
+
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'first',
+        sessionId: 'live',
+        phase: 'start',
+        text: '[本机协作通知｜发送者：Codex｜回执 first]',
+      ),
+    );
+    await tester.pump();
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'first',
+        sessionId: 'live',
+        phase: 'done',
+        text: '第一轮结果',
+      ),
+    );
+    await tester.pump();
+
+    // No turn is running now, so this belongs to nothing that is on screen.
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'stale',
+        sessionId: 'live',
+        phase: 'delta',
+        text: '过期串台文本',
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.textContaining('过期串台文本', findRichText: true),
+      findsNothing,
+      reason: 'an unknown turn id must be ignored',
+    );
+    expect(find.textContaining('第一轮结果', findRichText: true), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -95,6 +95,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // True while a collaboration turn started outside the app is running, so the card
   // can show progress even though the app never sent a request for it.
   bool _collaborationBusy = false;
+  // The collaboration turn currently on screen, and the session this card is showing.
+  // The CLI may target another chat without activating it, so both are needed to keep
+  // a foreign turn out of this thread.
+  String? _collaborationId;
+  String? _activeSessionId;
   List<String> _commandTrustedFolders = [];
   double _press = 0;
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
@@ -636,9 +641,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final saved = _conversation!;
     ++_viewRevision;
-    // Only a real cancel returns the queue: folding the card or switching window mode
-    // leaves the running turn (and its queued messages) alone.
-    final restoreQueue = _busy && _queued.isNotEmpty;
+    // Returning to the chat cancels a running turn, so its queued messages come back —
+    // together with the draft that was typed while waiting. Both are captured before
+    // the snapshot below clears the box, and a draft is kept even when nothing was
+    // queued. Folding the card or switching window mode never reaches this branch.
+    final draft = _input.text.trim();
+    final queued = _busy ? [..._queued] : <String>[];
+    if (_busy) _queued.clear();
+    final restoreText = [if (draft.isNotEmpty) draft, ...queued].join('\n');
     if (_busy) await _harness.cancel();
     await _harness.leaveDetail();
     if (!mounted) return;
@@ -654,9 +664,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _mood = PupuMood.idle;
       _input.clear();
     });
-    // Restored after the snapshot clear above, otherwise the queued text would be
-    // wiped by the very state update that returns to the chat.
-    if (restoreQueue) _returnQueueToInput();
+    // Restored after the snapshot clear above, otherwise the draft and the queued text
+    // would be wiped by the very state update that returns to the chat.
+    if (restoreText.isNotEmpty) {
+      _input.text = restoreText;
+      _input.selection = TextSelection.collapsed(offset: restoreText.length);
+    }
     if (!_settings) unawaited(_focusInput());
   }
 
@@ -815,24 +828,36 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// session. Without this the card would keep showing the last reply the user saw
   /// and the exchange with Codex would never appear in compact mode.
   void _onCollaboration(CompanionCollaboration event) {
-    if (!mounted) return;
-    if (event.phase == 'delta') {
-      setState(() => _partial += event.text ?? '');
-      return;
-    }
+    if (!mounted || _viewingTask) return;
+    // A collaboration message can target a chat this card is not showing, and it never
+    // activates it. A foreign turn must not write into the visible thread.
+    if (_activeSessionId != null && event.sessionId != _activeSessionId) return;
     if (event.phase == 'start') {
+      // A user turn owns the card while it runs; a new collaboration turn waits it out.
+      if (_busy) return;
       final heading = (event.text ?? '').split('\n').first.trim();
       setState(() {
+        _collaborationId = event.id;
         _collaborationBusy = true;
         _partial = '';
+        _turnMessages.clear();
         _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
         _mood = PupuMood.think;
       });
       return;
     }
+    // Only the turn that is already on screen may extend or finish it, so a stale delta
+    // or an older turn's result cannot overwrite what the user is reading.
+    if (_collaborationId != event.id) return;
+    if (event.phase == 'delta') {
+      if (_busy) return;
+      setState(() => _partial += event.text ?? '');
+      return;
+    }
     // `done` or `failed`. A reply only comes with `done`; `failed` just stops waiting.
     final reply = event.text?.trim();
     setState(() {
+      _collaborationId = null;
       _collaborationBusy = false;
       _partial = '';
       _mood = PupuMood.idle;
@@ -1141,6 +1166,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _sessions = catalog.sessions;
         _selectedSession = id;
+        // What this card is showing. A collaboration turn for any other chat is ignored.
+        _activeSessionId = id;
         if (messages != null) _thread = messages;
         _historyError = null;
       });
@@ -1565,18 +1592,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onRevokeCommandTrust: _revokeCommandTrust,
       );
     }
+    // A collaboration turn is live even though this app never sent a request for it,
+    // so "live" covers both states; otherwise the card keeps showing the old reply.
+    final live = _busy || _collaborationBusy;
     final liveText = _expanded
         ? _partial
         : [..._turnMessages, if (_partial.isNotEmpty) _partial].join('\n\n');
     final current =
         _notice?.text ??
-        (_busy
+        (live
             ? (liveText.isEmpty
                   ? (_harness.sensitiveInput ? '我正在验证连接…' : '唔，让我想一下…')
                   : liveText)
             : _reply);
     final thinking =
-        (_busy || _collaborationBusy) &&
+        live &&
         _partial.isEmpty &&
         _notice == null &&
         (_expanded || _turnMessages.isEmpty);
@@ -1586,7 +1616,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _thread.isNotEmpty) {
       final messages = [
         ..._thread,
-        if (_busy) CompanionMessage('assistant', current),
+        if (live) CompanionMessage('assistant', current),
       ];
       return ListView.builder(
         controller: _threadScroll,

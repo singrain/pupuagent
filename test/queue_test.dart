@@ -191,10 +191,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
     expect(harness.cancelled, isFalse, reason: 'folding is not a cancel');
+    // The default desktop pet is not the island, so an expanded-window button is not a
+    // valid marker here; the chat card and its input being gone is.
     expect(
-      find.byTooltip('展开窗口'),
-      findsOneWidget,
-      reason: 'the card is folded back to the island',
+      find.byType(TextField),
+      findsNothing,
+      reason: 'the chat card is folded away',
     );
 
     harness.replies.removeAt(0).complete(
@@ -207,6 +209,12 @@ void main() {
       ['第一条', '第二条'],
       reason: 'a folded card still delivers what the user queued',
     );
+    expect(harness.cancelled, isFalse);
+
+    // Re-opening the chat shows that nothing was pushed back into the box.
+    await tester.tapAt(const Offset(190, 464));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     expect(
       inputText(tester),
       '',
@@ -246,6 +254,68 @@ void main() {
       harness.received,
       ['第一条'],
       reason: 'a cancelled queue must not be executed afterwards',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('returning from a detail page keeps the draft and the queue', (
+    tester,
+  ) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+
+    await send(tester, '查看记忆');
+    expect(harness.received, ['查看记忆']);
+    await send(tester, 'queued question');
+    expect(
+      harness.received,
+      ['查看记忆'],
+      reason: 'the second message waits behind the running turn',
+    );
+    await tester.enterText(find.byType(TextField), 'unsent draft');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('返回聊天'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(harness.cancelled, isTrue);
+    expect(
+      inputText(tester),
+      'unsent draft\nqueued question',
+      reason: 'both the draft and the queued message survive, in that order',
+    );
+    expect(
+      harness.received,
+      ['查看记忆'],
+      reason: 'the cancelled queue is not re-sent on its own',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('returning from a detail page keeps a draft even with no queue', (
+    tester,
+  ) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+
+    await send(tester, '查看记忆');
+    await tester.enterText(find.byType(TextField), 'only a draft');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('返回聊天'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(
+      inputText(tester),
+      'only a draft',
+      reason: 'the snapshot clear must not wipe a draft when nothing was queued',
+    );
+    expect(
+      harness.received,
+      ['查看记忆'],
+      reason: 'nothing extra is sent just because the draft came back',
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
