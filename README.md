@@ -58,6 +58,8 @@ Flutter 工具链已从本机复制到 `.dev/flutter`，版本 3.47.5。依赖�
 
 ## 最新版本与清理
 
+一键编译、更新并重启：先等 Pupu 当前任务结束、保存未发送草稿，再运行 `bash "/path/to/pupu/scripts/update.sh"`。脚本先构建并验证签名，成功后只关闭当前项目的 Pupu，再启动最新版；编译失败不会主动退出旧进程，退出超时也不会强杀。
+
 日常使用 `./scripts/build.sh`：覆盖同一个 Release 应用包，编译成功后清理旧 Debug/Profile 产品、编译中间文件、日志和临时输出，只保留最新 `pupu.app`。失败时保留诊断以便修复。SDK 与实际使用的依赖缓存保留复用，不保存日期版应用、归档或重复安装包。必要时可单独运行 `python3 scripts/clean-build.py`。
 
 ## 对话内容与内页
