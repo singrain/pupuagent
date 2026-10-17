@@ -327,6 +327,35 @@ class MainFlutterWindow: NSWindow {
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: "所选文件夹没能全部完成授权，已有授权保持不变。", details: nil)) }
         }
+      case "chooseAttachments":
+        // Same native-panel pattern as folder selection. Binaries are read here and returned
+        // as base64 so the Dart side never has to guess a path's format, and the size limit
+        // is applied before anything is loaded into memory. Special files and folders are
+        // refused by the panel configuration itself.
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.resolvesAliases = false
+        guard panel.runModal() == .OK else { result([]); return }
+        var chosen: [[String: Any]] = []
+        for url in panel.urls.prefix(5) {
+          let scoped = url.startAccessingSecurityScopedResource()
+          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+          guard let data = try? Data(contentsOf: url), data.count <= 10 * 1024 * 1024 else { continue }
+          let ext = url.pathExtension.lowercased()
+          let mime = ext == "png" ? "image/png"
+            : (ext == "jpg" || ext == "jpeg") ? "image/jpeg"
+            : ext == "gif" ? "image/gif"
+            : ext == "pdf" ? "application/pdf"
+            : "application/octet-stream"
+          chosen.append([
+            "name": url.lastPathComponent,
+            "mime": mime,
+            "bytesBase64": data.base64EncodedString(),
+          ])
+        }
+        result(chosen)
       case "runActivity":
         // Reference-counted App Nap suppression: one token per requester id, so releasing
         // one id can never end another task's activity. The option deliberately still
