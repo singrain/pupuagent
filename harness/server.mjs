@@ -77,6 +77,22 @@ input.on('line', line => {
   }
   if (request.method === 'ping') { output({ heartbeat: true }); return; }
   if (request.method === 'abort') { if (request.requestId) cancelled.add(request.requestId); void engine.abort(); return; }
+  // Sleep lifecycle control. It sits with ping/abort instead of the serial queue, because
+  // it must not wait behind a model turn or a tool call. It only manages timers: it never
+  // starts a task, changes authorization or runs a command, and upstream errors or a real
+  // process exit still propagate on their own.
+  //
+  // NOT yet covered by this entry (tracked in Requirement/计时清单与睡眠暂停-20261017-pupu.md):
+  // requestHost waits, the command worker's execution timeout, the continuation budget and
+  // the 20s read-only audit AbortSignal. Pausing only this layer is not a fix.
+  if (request.method === 'lifecycle') {
+    const phase = request.phase;
+    if (phase !== 'sleep' && phase !== 'wake') { output({ id: request.id, error: 'INVALID_LIFECYCLE_PHASE' }); return; }
+    if (phase === 'sleep') engine.pauseTimers?.();
+    else engine.resumeTimers?.();
+    output({ id: request.id, result: { phase, engine: phase === 'sleep' ? 'paused' : 'resumed' } });
+    return;
+  }
   // History browsing must not wait behind a model turn or command approval.
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
     Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
