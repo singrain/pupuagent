@@ -2242,6 +2242,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               padding: const EdgeInsets.only(left: 12, right: 4),
               child: Row(
                 children: [
+                  // Attachment entry sits with the composer controls. Choosing happens through
+                  // the native panel, and whatever it returns becomes a visible chip at once,
+                  // so nothing is sent without the user seeing it first. Disabled while
+                  // browsing history or a task record, unlike the text field's own guard.
+                  IconButton(
+                    tooltip: '添加图片或文件',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.attach_file, size: 18),
+                    onPressed: _viewingTask || _previewSession != null || _settings
+                        ? null
+                        : () async {
+                            final picked = await _harness.chooseAttachments();
+                            if (!mounted || picked.isEmpty) return;
+                            setState(() => _pendingAttachments.addAll(picked));
+                          },
+                  ),
                   Expanded(
                     child: TextField(
                       enabled:
