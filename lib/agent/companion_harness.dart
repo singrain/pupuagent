@@ -157,6 +157,11 @@ abstract class CompanionHarness {
   /// that cannot pause answer with partial coverage instead of pretending the whole chain
   /// was suspended.
   Future<void> setLifecycle(String phase, {int? generation}) async {}
+
+  /// Reclaims the attachment bytes of one session. Deliberately separate from deleting a
+  /// session: deleting only hides it and keeps the transcript (and the images) for undo, so
+  /// only this actually removes the bytes. It never touches anything at the provider.
+  Future<void> clearAttachments(String sessionId) async {}
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
   Future<List<String>?> addFolders() async => null;

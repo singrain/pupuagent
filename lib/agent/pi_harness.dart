@@ -329,6 +329,14 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<void> clearAttachments(String sessionId) async {
+    // Errors surface unchanged so the caller can tell the three real cases apart:
+    // SESSION_BUSY (a turn is running), TASK_SESSION_READ_ONLY (a scheduled task's session)
+    // and SESSION_NOT_FOUND. The default session is clearable — only deleting it is refused.
+    await _request('clear_attachments', {'sessionId': sessionId});
+  }
+
+  @override
   Future<void> acknowledgeNotice(String id) async {
     try {
       await _request('ack_notice', {'noticeId': id});
