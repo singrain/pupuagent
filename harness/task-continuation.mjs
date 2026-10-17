@@ -160,6 +160,7 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
     },
     stop() { stopped = true; claim = null; pendingStep = null; },
     get wasStopped() { return stopped; },
+    get canMarkCompleted() { return !stopped && !haltReason && !['blocked', 'awaiting_user', 'continue'].includes(claim?.state); },
     get haltReason() { return haltReason; },
     get incompleteReply() {
       if (!haltReason) return null;

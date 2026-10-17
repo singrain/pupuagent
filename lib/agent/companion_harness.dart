@@ -1,9 +1,10 @@
 enum PupuMood { idle, listen, think, happy, sleep }
 
 class CompanionReply {
-  const CompanionReply(this.text, this.mood);
+  const CompanionReply(this.text, this.mood, {this.completed = true});
   final String text;
   final PupuMood mood;
+  final bool completed;
 }
 
 class CompanionNotice {
@@ -12,8 +13,10 @@ class CompanionNotice {
     required this.title,
     required this.text,
     required this.kind,
+    this.completed = false,
   });
   final String id, title, text, kind;
+  final bool completed;
 }
 
 /// A collaboration turn runs inside one of this app's sessions but is started by an
@@ -24,9 +27,11 @@ class CompanionCollaboration {
     required this.id,
     required this.sessionId,
     required this.phase,
+    this.completed = false,
     this.text,
   });
   final String id, sessionId;
+  final bool completed;
 
   /// `start`, `delta`, `done` or `failed`.
   final String phase;
@@ -125,10 +130,12 @@ abstract class CompanionHarness {
   void Function(CompanionCollaboration)? onCollaboration;
   void Function(CompanionRun)? onRun;
   void Function(CompanionGuidance)? onGuidance;
+
   /// The backend process went away (exit, stream end, watchdog or connection error).
   /// The UI returns un-adopted guidance exactly once and releases the binding; the
   /// harness never replays tasks or commands on its own.
   void Function()? onTransportLost;
+
   /// Queues literal guidance into the announced foreground run. Backends that cannot
   /// steer answer with an explicit refusal rather than sending anything.
   Future<CompanionSteerResult> steer({

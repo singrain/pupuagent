@@ -90,6 +90,7 @@ export class PiEngine {
       tools: (options.repairWorkspace ? [...(files?.tools().map(t => t.name) || []), ...(commands?.tools().map(t => t.name) || []), 'notify_codex'] : readOnly ? ['file_read', 'file_ls', 'file_search', 'notify_codex'] : ['remember_fact', 'edit_memory', 'web_search', ...this.network.tools().map(t => t.name), ...(files?.tools().map(t => t.name) || []), ...(commands?.tools().map(t => t.name) || []), ...(this.scheduler?.tools().map(t => t.name) || [])]) };
   }
   async run(config, key, message, onDelta = () => {}, probe = false, options = {}) {
+    this.lastRunCompleted = false;
     const model = await this.model(config, key);
     const root = this.store.root;
     let files = this.files, commands = this.commands;
@@ -246,6 +247,7 @@ export class PiEngine {
       if (options.taskId && session.messages.some(m => m.role === 'toolResult' && m.isError)) throw new Error('TASK_TOOL_FAILED');
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
+      this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
       return text;
     } catch (error) {
       if (continuation?.haltReason) {

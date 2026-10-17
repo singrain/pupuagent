@@ -194,6 +194,7 @@ class PiHarness extends CompanionHarness {
                       sessionId: collaboration['sessionId'] as String,
                       phase: collaboration['phase'] as String,
                       text: collaboration['text'] as String?,
+                      completed: collaboration['completed'] == true,
                     ),
                   );
                 } else if (event['notice'] is Map) {
@@ -206,6 +207,7 @@ class PiHarness extends CompanionHarness {
                       title: notice['title'] as String,
                       text: notice['text'] as String,
                       kind: notice['kind'] as String,
+                      completed: notice['completed'] == true,
                     ),
                   );
                 } else if (event['assistantMessage'] is String) {
@@ -450,6 +452,7 @@ class PiHarness extends CompanionHarness {
       return CompanionReply(
         _cancelled ? '好，先停在这里。' : result['text'] as String,
         PupuMood.values.byName(result['mood'] as String? ?? 'idle'),
+        completed: !_cancelled && result['taskCompleted'] == true,
       );
     } catch (_) {
       return CompanionReply(
@@ -457,6 +460,7 @@ class PiHarness extends CompanionHarness {
             ? '执行连接已断开，已完成的操作不会回滚。请先核对任务进度，再继续；下次发送时我会重新连接。'
             : '这次请求未完成，请先核对已执行的步骤，避免重复操作。',
         PupuMood.listen,
+        completed: false,
       );
     }
   }

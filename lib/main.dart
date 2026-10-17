@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'agent/companion_harness.dart';
 import 'agent/pi_harness.dart';
-import 'pupu/pupu_painter.dart';
+import 'pupu/pupu_character.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/pupu_icon.dart';
 import 'widgets/pupu_settings.dart';
@@ -92,6 +92,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _compactScroll = ScrollController();
   bool _openingChat = false;
   bool _busy = false;
+  bool get _working => _busy || _collaborationBusy || _harness.backgroundBusy;
+  bool _showCompleted = false;
+  Timer? _completionTimer;
+  void _completed() {
+    _completionTimer?.cancel();
+    setState(() => _showCompleted = true);
+    _completionTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _showCompleted = false);
+    });
+  }
+
   String _partial = '';
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
@@ -177,7 +188,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     };
     _harness.onActivity = () {
       if (mounted) {
-        setState(() {});
+        setState(() {
+          if (_working) _showCompleted = false;
+        });
         if (!_busy &&
             !_harness.backgroundBusy &&
             _previewSession != null &&
@@ -202,6 +215,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.onNotice = (notice) {
       if (!mounted || _notices.any((item) => item.id == notice.id)) return;
       setState(() => _notices.add(notice));
+      if (notice.completed) _completed();
       unawaited(_revealNotice());
     };
     unawaited(_initializeHarness());
@@ -794,6 +808,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!fromQueue) _input.clear();
     setState(() {
       _busy = true;
+      _showCompleted = false;
       _partial = '';
       _turnMessages.clear();
       _lastMessage = _displayText(text);
@@ -826,6 +841,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _thread = [..._thread, CompanionMessage('assistant', response.text)];
       }
     });
+    if (response.completed && _queued.isEmpty) _completed();
     if (_expanded) {
       unawaited(
         _loadHistory(
@@ -966,7 +982,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (event.phase == 'queued') {
       setState(() {
         _guidance[event.guidanceId] = event.text;
-        _guidanceSession[event.guidanceId] = event.sessionId ?? _activeSessionId;
+        _guidanceSession[event.guidanceId] =
+            event.sessionId ?? _activeSessionId;
       });
       return;
     }
@@ -983,7 +1000,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _guidance.remove(event.guidanceId);
     _guidanceSession.remove(event.guidanceId);
     setState(() {});
-    if (event.text.isEmpty || _input.text.contains(event.text)) return;
+    if (event.text.isEmpty || _input.text.contains(event.text)) {
+      return;
+    }
     _appendToInput(event.text);
   }
 
@@ -992,7 +1011,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _steerFromInput() async {
     final run = _run;
     final text = _input.text.trim();
-    if (text.isEmpty || run == null || run.sessionId == null || !_canSteer) return;
+    if (text.isEmpty || run == null || run.sessionId == null || !_canSteer) {
+      return;
+    }
     final result = await _harness.steer(
       guidanceId: 'g${DateTime.now().microsecondsSinceEpoch}',
       text: text,
@@ -1014,10 +1035,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Appends text to whatever is in the box, keeping the caret at the end.
   void _appendToInput(String text) {
     final existing = _input.text.trim();
-    _input.text = [
-      if (existing.isNotEmpty) existing,
-      text,
-    ].join('\n');
+    _input.text = [if (existing.isNotEmpty) existing, text].join('\n');
     _input.selection = TextSelection.collapsed(offset: _input.text.length);
   }
 
@@ -1054,6 +1072,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _collaborationId = event.id;
         _collaborationBusy = true;
+        _showCompleted = false;
         _partial = '';
         _turnMessages.clear();
         _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
@@ -1083,10 +1102,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ..add(reply);
       _thread = [..._thread, CompanionMessage('assistant', reply)];
     });
+    if (event.phase == 'done' && event.completed) _completed();
   }
 
   @override
   void dispose() {
+    _completionTimer?.cancel();
     _moodTimer?.cancel();
     unawaited(_native('cancelSpeechInput'));
     _desktop.setMethodCallHandler(null);
@@ -1180,16 +1201,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             animation: _clock,
                             builder: (_, _) => AnimatedSwitcher(
                               duration: const Duration(milliseconds: 160),
-                              child: CustomPaint(
+                              child: PupuCharacter(
+                                working: _working,
                                 key: ValueKey(_dockSide),
                                 size: const Size(_petWidth, _petHeight),
-                                painter: PupuPainter(
-                                  time: _clock.value * 86400,
-                                  mood: _mood,
-                                  gaze: _gaze,
-                                  press: _press,
-                                  dockSide: _dockSide,
-                                ),
+
+                                time: _clock.value * 86400,
+                                mood: _mood,
+                                gaze: _gaze,
+                                press: _press,
+                                dockSide: _dockSide,
                               ),
                             ),
                           ),
@@ -1257,18 +1278,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         child: Center(
                           child: AnimatedBuilder(
                             animation: _clock,
-                            builder: (_, _) => CustomPaint(
+                            builder: (_, _) => PupuCharacter(
+                              working: _working,
                               key: const ValueKey('island-face'),
                               size: Size(
                                 _islandBarHeight * .85,
                                 _islandBarHeight * .8,
                               ),
-                              painter: PupuPainter(
-                                time: _clock.value * 86400,
-                                mood: _mood,
-                                gaze: Offset.zero,
-                                press: _voiceListening ? .3 : 0,
-                              ),
+
+                              time: _clock.value * 86400,
+                              mood: _mood,
+                              gaze: Offset.zero,
+                              press: _voiceListening ? .3 : 0,
                             ),
                           ),
                         ),
@@ -1285,12 +1306,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 ? '正在听'
                                 : _notice != null
                                 ? '有新消息'
-                                : _busy || _harness.backgroundBusy
+                                : _working
                                 ? '正在忙'
+                                : _showCompleted
+                                ? '这轮已完成'
                                 : _chat
                                 ? '收起'
                                 : '点击聊天',
-                            child: _busy || _harness.backgroundBusy
+                            child: _working
                                 ? const SizedBox(
                                     width: 12,
                                     height: 12,
@@ -1298,6 +1321,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                       strokeWidth: 1.5,
                                       color: Color(0xFF77BFE8),
                                     ),
+                                  )
+                                : _showCompleted
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    key: ValueKey('island-completed'),
+                                    size: 16,
+                                    color: Color(0xFF8ADAB1),
                                   )
                                 : PupuIcon(
                                     _voiceListening
@@ -1809,14 +1839,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             : null,
                         child: AnimatedBuilder(
                           animation: _clock,
-                          builder: (_, _) => CustomPaint(
+                          builder: (_, _) => PupuCharacter(
+                            working: _working,
                             size: const Size(64, 58),
-                            painter: PupuPainter(
-                              time: _clock.value * 86400,
-                              mood: _mood,
-                              gaze: _gaze,
-                              press: 0,
-                            ),
+
+                            time: _clock.value * 86400,
+                            mood: _mood,
+                            gaze: _gaze,
+                            press: 0,
                           ),
                         ),
                       ),

@@ -44,6 +44,7 @@ test('missing, invalid, completed and blocking status never starts continuation'
   assert.equal(await s.agent.finishTurn(end()), undefined);
   for (const state of ['completed', 'awaiting_user', 'blocked']) {
     await report(c, state); assert.equal(await s.agent.finishTurn(end()), undefined);
+    assert.equal(c.canMarkCompleted, state === 'completed');
   }
   await report(c);
   const result = await c.tool.execute('invalid', { state: 'continue', reason: 'x', next_step: 'x', command: 'forbidden' });

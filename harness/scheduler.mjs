@@ -70,7 +70,7 @@ export class Scheduler {
     this.saving = saving;
     return saving;
   }
-  event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, title: task.title, text, createdAt: new Date(this.now()).toISOString() }; }
+  event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, completed: task.status === 'completed', title: task.title, text, createdAt: new Date(this.now()).toISOString() }; }
   async create({ kind, title, text, dueAt, repeatMinutes }) {
     if (!['reminder', 'action'].includes(kind)) throw new Error('任务类型必须是 reminder 或 action。');
     if (typeof title !== 'string' || !title.trim()) throw new Error('任务标题不能为空。');

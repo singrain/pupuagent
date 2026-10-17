@@ -28,7 +28,9 @@ const callbacks = new CallbackInbox(root, {
       const reply = await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`,
         delta => output(collaborationEvent(request, 'delta', delta)), false,
         { existingSession: session, notification: true, ...(request.mode === 'repair' ? { repairWorkspace: request.workspace } : {}) });
-      output(collaborationEvent(request, 'done', typeof reply === 'string' ? reply : undefined));
+      const done = collaborationEvent(request, 'done', typeof reply === 'string' ? reply : undefined);
+      done.collaboration.completed = engine.lastRunCompleted === true;
+      output(done);
       return reply;
     } catch (error) {
       output(collaborationEvent(request, 'failed'));

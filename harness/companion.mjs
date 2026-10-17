@@ -185,7 +185,7 @@ export class Companion {
     if (/^(?:sk-[\w-]{10,}|Bearer\s+\S+)$/.test(text)) return this.view('这看起来是密钥。请先说「设置模型」，我会用安全输入接收它。', { hideMessage: true });
     try {
       const reply = await this.engine.run(this.store.config, this.key, text, onDelta, false, options);
-      return this.view(reply, { mood: /休息|睡/.test(text) ? 'sleep' : 'idle' });
+      return this.view(reply, { mood: /休息|睡/.test(text) ? 'sleep' : 'idle', taskCompleted: this.engine.lastRunCompleted === true });
     } catch (error) { return this.view(friendlyError(error)); }
   }
 }
