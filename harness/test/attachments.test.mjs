@@ -10,6 +10,7 @@ import {
   sessionEntryToContextMessages,
 } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../history.mjs';
+import { clearAttachmentsInFile } from '../attachments-clear.mjs';
 
 // Retention facts for message attachments, proven at runtime against the installed SDK.
 // No model, no network, no product changes. An earlier hand-written probe guessed an API
@@ -127,9 +128,27 @@ test('the protected default session cannot be deleted, so it needs an equivalent
   );
 });
 
-test('explicit attachment clearing reclaims the bytes across the session', { todo: 'v1 explicit clear not implemented yet' }, async () => {
-  // Left as a visible todo rather than a loosened assertion: the product must gain an
-  // explicit clear path (all branches, private copies, hidden and default sessions) that
-  // removes attachment bodies while keeping the session usable.
-  assert.fail('explicit clear is not implemented');
+test('explicit attachment clearing reclaims the bytes and keeps the session usable', async t => {
+  const root = await area(t);
+  const manager = SessionManager.create(root, join(root, 'sessions'));
+  const file = manager.getSessionFile();
+  manager.appendMessage(withImage('看看这张'));
+  manager.appendMessage({ role: 'assistant', timestamp: Date.now(), content: '收到' });
+  assert.equal((await readFile(file, 'utf8')).includes(IMAGE), true,
+    'precondition: the bytes really are on disk before clearing');
+
+  const result = await clearAttachmentsInFile({ file });
+  assert.ok(result.cleared >= 1, 'the image block was replaced rather than left alone');
+  assert.ok(result.reclaimedBytes > 0, 'bytes are actually reclaimed, not just hidden');
+
+  const after = await readFile(file, 'utf8');
+  assert.equal(after.includes(IMAGE), false,
+    'the payload is gone from disk — this is what separates clearing from deleting a session');
+  assert.ok(after.includes('[已清除的附件'), 'a placeholder keeps the structure readable');
+
+  // The session must stay usable: reopening it (as the engine does every run) still works and
+  // still carries the text.
+  const reopened = SessionManager.open(file, join(root, 'sessions'), root);
+  const messages = reopened.getBranch().filter(entry => entry.type === 'message');
+  assert.ok(messages.length >= 2, 'the conversation is still there after clearing');
 });
