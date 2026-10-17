@@ -35,6 +35,18 @@ export class PiEngine {
     });
   }
   modelNames(provider) { return this.runtime.getModels(provider).map(m => m.id); }
+  /// Whether the configured model accepts images, read from the SDK's own model metadata:
+  /// `input` is an array of "text" | "image". Verified against the installed SDK rather than
+  /// remembered — the name I recalled first does not exist there. Anything missing, unclear
+  /// or throwing is reported as false, so the UI can never claim to have seen an image.
+  supportsImages(config) {
+    try {
+      const model = this.runtime.getModel(config.provider, config.model);
+      return Array.isArray(model?.input) && model.input.includes('image');
+    } catch {
+      return false;
+    }
+  }
   async model(config, key) {
     if (config.baseUrl) {
       this.runtime.registerProvider('pupu-custom', {
