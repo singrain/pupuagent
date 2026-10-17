@@ -108,6 +108,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
   final _queued = <String>[];
+
+  /// Attachments staged for the next message. Each entry carries its own status, so a
+  /// per-item failure is reported per item, and removing one only affects this local list
+  /// — never anything already written into the session.
+  final _pendingAttachments = <CompanionAttachmentDraft>[];
   // True while a collaboration turn started outside the app is running, so the card
   // can show progress even though the app never sent a request for it.
   bool _collaborationBusy = false;
@@ -2195,6 +2200,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (!_settings) const SizedBox(height: 10),
+          // Staged attachments sit just above the composer so they are visible while typing.
+          // Each chip shows its own real state and can be removed individually; a chip that is
+          // already being sent cannot be removed, and removal never touches the session.
+          if (!_settings && _pendingAttachments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final draft in _pendingAttachments)
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        draft.isFailed
+                            ? '${draft.name}：${draft.reason ?? '发送失败'}'
+                            : draft.status == 'sending'
+                            ? '${draft.name}（发送中）'
+                            : draft.name,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      onDeleted: draft.status == 'sending'
+                          ? null
+                          : () => setState(() => _pendingAttachments.remove(draft)),
+                    ),
+                ],
+              ),
+            ),
           if (!_settings)
             Container(
               decoration: BoxDecoration(
