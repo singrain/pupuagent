@@ -192,6 +192,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _run = run.phase == 'ended' ? null : run);
     };
     _harness.onGuidance = _onGuidance;
+    _harness.onTransportLost = _onTransportLost;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
@@ -911,6 +912,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Queued is not adopted. Only the SDK's own user message event turns guidance into
   /// `adopted`; anything left when the run ends arrives as `interrupted`, and its text
   /// is handed back into the box so nothing the user typed disappears.
+  /// The backend went away. Guidance that was queued but never adopted comes back into
+  /// the box exactly once, and the run binding is dropped so the card stops waiting for
+  /// an adoption that can no longer arrive. Nothing is replayed: tasks and commands stay
+  /// untouched, and a reconnect starts from a clean binding.
+  void _onTransportLost() {
+    if (!mounted) return;
+    final orphaned = _guidance.values.toList();
+    _guidance.clear();
+    _run = null;
+    for (final text in orphaned) {
+      if (text.isEmpty || _input.text.contains(text)) continue;
+      _appendToInput(text);
+    }
+    setState(() {});
+  }
+
   void _onGuidance(CompanionGuidance event) {
     if (!mounted) return;
     // Guidance belongs to one session and one run: an event from another chat or from an
@@ -1400,8 +1417,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ++_historyRevision;
     // A session switch also invalidates any identity query still in flight.
     ++_sessionRevision;
-    // Queued messages belong to the conversation they were typed in.
+    // Queued messages and pending guidance belong to the conversation they were typed in.
     _queued.clear();
+    _guidance.clear();
     setState(() => _historyLoading = true);
     try {
       await _harness.leaveDetail();

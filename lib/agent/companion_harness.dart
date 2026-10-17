@@ -125,6 +125,10 @@ abstract class CompanionHarness {
   void Function(CompanionCollaboration)? onCollaboration;
   void Function(CompanionRun)? onRun;
   void Function(CompanionGuidance)? onGuidance;
+  /// The backend process went away (exit, stream end, watchdog or connection error).
+  /// The UI returns un-adopted guidance exactly once and releases the binding; the
+  /// harness never replays tasks or commands on its own.
+  void Function()? onTransportLost;
   /// Queues literal guidance into the announced foreground run. Backends that cannot
   /// steer answer with an explicit refusal rather than sending anything.
   Future<CompanionSteerResult> steer({

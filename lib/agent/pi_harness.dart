@@ -31,12 +31,40 @@ class PiHarness extends CompanionHarness {
     _initializing = null;
     _backgroundBusy = false;
     _failRequests();
+    // Un-adopted guidance returns exactly once, then the binding is released. The UI
+    // never has to guess, and nothing is replayed on reconnect.
+    if (!_disposed) {
+      for (final orphan in _unadopted.values.toList()) {
+        onGuidance?.call(
+          CompanionGuidance(
+            phase: 'interrupted',
+            guidanceId: orphan.guidanceId,
+            text: orphan.text,
+            sessionId: orphan.sessionId,
+            targetRunId: orphan.targetRunId,
+          ),
+        );
+      }
+      _unadopted.clear();
+      onRun?.call(
+        const CompanionRun(
+          requestId: '',
+          sessionId: null,
+          epoch: 0,
+          phase: 'ended',
+        ),
+      );
+      onTransportLost?.call();
+    }
   }
 
   final _pending = <int, Completer<Map<String, dynamic>>>{};
   int _sequence = 0;
   int? _activeSend;
   bool _disposed = false;
+  // Guidance this client queued and has not seen adopted. It is the idempotency record:
+  // on transport loss each entry is emitted as `interrupted` exactly once, then dropped.
+  final _unadopted = <String, CompanionGuidance>{};
   bool _sensitive = false;
   String? _stage;
   bool _cancelled = false;
@@ -129,6 +157,9 @@ class PiHarness extends CompanionHarness {
                   final guidance = Map<String, dynamic>.from(
                     event['guidance'] as Map,
                   );
+                  if (guidance['phase'] == 'adopted') {
+                    _unadopted.remove(guidance['guidanceId']);
+                  }
                   onGuidance?.call(
                     CompanionGuidance(
                       phase: guidance['phase'] as String,
@@ -272,6 +303,16 @@ class PiHarness extends CompanionHarness {
         'targetRunId': targetRunId,
         'runEpoch': runEpoch,
       });
+      if (data['accepted'] == true) {
+        // Remember it until adoption is observed, so a transport loss can hand it back.
+        _unadopted[guidanceId] = CompanionGuidance(
+          phase: 'queued',
+          guidanceId: guidanceId,
+          text: text,
+          sessionId: sessionId,
+          targetRunId: targetRunId,
+        );
+      }
       return CompanionSteerResult(
         accepted: data['accepted'] == true,
         reason: data['reason'] as String?,
