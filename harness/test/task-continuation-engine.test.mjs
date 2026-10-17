@@ -82,8 +82,8 @@ test('status-only continuation is stopped as incomplete rather than spinning', a
 });
 test('real provider budget counts successor tool turns and preserves executed work', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 }), state('continue')], '接着做。',
-    [call('fixture_step', { step: 2 })], [call('fixture_step', { step: 3 })], [call('fixture_step', { step: 4 })]]);
-  assert.equal(r.requests.length, 5); assert.deepEqual(r.executed, [1, 2, 3, 4]);
+    ...Array.from({ length: 12 }, (_, i) => [call('fixture_step', { step: i + 2 })])]);
+  assert.equal(r.requests.length, 14); assert.deepEqual(r.executed, Array.from({ length: 13 }, (_, i) => i + 1));
   assert.match(r.reply, /还没完成.*上限/);
   assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
 });
@@ -149,4 +149,13 @@ test('review cannot restart repeated text-only no-progress answers', async t => 
   const r = await run(t, [[call('fixture_step', { step: 1 })], '接着做。', '还是接着做。'],
     { auditReplies: [[state('continue')]] });
   assert.equal(r.requests.length, 4); assert.deepEqual(r.executed, [1]); assert.match(r.reply, /实际工具进展/);
+});
+test('a model issuing one tool per request can finish five remaining steps after review', async t => {
+  const steps = n => call('fixture_step', { step: n });
+  const r = await run(t, [[steps(1), steps(2), steps(3)], '还有五步，接着做。',
+    ...Array.from({ length: 5 }, (_, i) => [steps(i + 4)]), '八步完成。'],
+    { auditReplies: [[state('continue')], [state('completed')]] });
+  assert.equal(r.reply, '八步完成。'); assert.deepEqual(r.executed, [1,2,3,4,5,6,7,8]);
+  assert.equal(r.requests.length, 10);
+  assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
 });

@@ -6,7 +6,7 @@ const end = (stopReason = 'stop', content = []) => ({ message: { stopReason, con
 function fixture(options = {}, previous) {
   let requests = 0, aborted = 0;
   const session = { agent: { streamFunction: () => ++requests, finishTurn: previous }, abort: async () => { aborted++; } };
-  const controller = createTaskContinuation(options); controller.attach(session);
+  const controller = createTaskContinuation({ maxRequests: 3, ...options }); controller.attach(session);
   return { controller, session, requests: () => requests, aborted: () => aborted };
 }
 const report = (c, state = 'continue') => c.tool.execute('state', { state, reason: 'fixture', ...(state === 'continue' ? { next_step: 'fixture remaining work' } : {}) });

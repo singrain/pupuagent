@@ -5,7 +5,7 @@ export const taskExecutionPrompt = `执行用户已授权的任务时，持续�
 
 // One controller per prompt. Claims are deliberately not persisted or taken from
 // transcript text: an old conversation cannot authorize a new continuation.
-export function createTaskContinuation({ maxRequests = 3, maxMs = 300000,
+export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
   now = () => performance.now(), originalIntent = null } = {}) {
   let session, agent, previousStream, previousFinish;
   let latestRequest;
