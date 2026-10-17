@@ -81,6 +81,28 @@ test('lines that are not JSON are left exactly as they are', async () => {
   assert.ok(after.includes('not json at all'), 'unknown lines are preserved verbatim');
 });
 
+test('no image block survives anywhere, which is what the next turn reads back', async () => {
+  const { file } = await fixture();
+  await clearAttachmentsInFile({ file });
+
+  // The engine opens the session from disk at the start of every run (pi-engine.mjs:112-113),
+  // so "the file no longer carries an image block" is the mechanism behind "the next turn
+  // will not send the cleared image again". Asserting on the parsed structure, not on a
+  // substring, keeps this honest.
+  const blocks = [];
+  const walk = value => {
+    if (Array.isArray(value)) return value.forEach(walk);
+    if (value && typeof value === 'object') {
+      if (value.type === 'image') blocks.push(value);
+      Object.values(value).forEach(walk);
+    }
+  };
+  for (const line of (await readFile(file, 'utf8')).split('\n')) {
+    if (line.trim()) walk(JSON.parse(line));
+  }
+  assert.deepEqual(blocks, [], 'no image block remains for the next turn to pick up');
+});
+
 test('a session without attachments reports no work and changes nothing', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'pupu-clear-'));
   const file = join(dir, 'plain.jsonl');
