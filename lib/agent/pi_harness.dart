@@ -80,6 +80,9 @@ class PiHarness extends CompanionHarness {
   // later disconnect must not return it a second time, and a late ACK must not re-record it.
   final _interrupted = <String>{};
   bool _sensitive = false;
+  /// Mirrors the backend's single capability computation. Starts false and only becomes true
+  /// when the backend says so, so an unknown model is treated as text-only rather than hopefully.
+  bool _imageInputSupported = false;
   String? _stage;
   bool _cancelled = false;
   bool _backgroundBusy = false;
@@ -96,6 +99,8 @@ class PiHarness extends CompanionHarness {
   bool get backgroundBusy => _backgroundBusy;
   @override
   bool get sensitiveInput => _sensitive;
+  @override
+  bool get imageInputSupported => _imageInputSupported;
   @override
   List<String> get suggestions => _suggestions;
 
@@ -247,6 +252,10 @@ class PiHarness extends CompanionHarness {
         'timeZone': paths['timeZone'],
       });
       _apply(result);
+      // The backend owns the capability computation, so it travels with the init reply. Absent
+      // or unclear means text-only: the UI must never claim to have seen an image it cannot
+      // actually parse.
+      _imageInputSupported = result['imageInputSupported'] == true;
       _greeting = result['text'] as String;
     } catch (_) {
       _process?.kill();
