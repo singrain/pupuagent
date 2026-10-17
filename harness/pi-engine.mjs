@@ -22,7 +22,10 @@ export function stripStaleCapabilityClaims(persona) {
 }
 
 export class PiEngine {
-  constructor(store) { this.store = store; this.timeZone = 'Asia/Shanghai'; this.network = new NetworkAccess(); this.search = new SearchAccess(); }
+  constructor(store, { responseTimeoutMs = 300000, streamTimeoutMs = 90000 } = {}) {
+    this.store = store; this.timeZone = 'Asia/Shanghai'; this.network = new NetworkAccess(); this.search = new SearchAccess();
+    this.responseTimeoutMs = responseTimeoutMs; this.streamTimeoutMs = streamTimeoutMs;
+  }
   async init() {
     this.runtime = await ModelRuntime.create({
       credentials: new InMemoryCredentialStore(), modelsPath: null,
@@ -146,14 +149,16 @@ export class PiEngine {
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, memory: result.entry.text }) }], details: {} };
       },
     };
-    let timeout;
-    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => { continuation?.stop(); void session.abort(); }, ms); };
+    let timeout, timedOut = false;
+    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => {
+      timedOut = true; continuation?.stop(); void session.abort();
+    }, ms); };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {
         armTimeout(305000 + (args[1]?.timeoutSeconds ?? 45) * 1000); // Approval and execution have separate budgets.
         try { const result = await tool.execute(...args); commandResults.push(result); return result; }
-        finally { armTimeout(90000); }
+        finally { armTimeout(this.responseTimeoutMs); }
       },
     }));
     const outbox = new CodexOutbox(root);
@@ -196,7 +201,11 @@ export class PiEngine {
         }
       }
       // Renew on actual progress; a long chain of healthy steps is not a timeout.
-      if (['message_update', 'message_end', 'tool_execution_end'].includes(event.type)) armTimeout(90000);
+      // Prompt prefill (especially long sessions with a cold provider cache) is
+      // different from a stalled stream. Give each successor request its full
+      // response allowance, then use the shorter gap once real output arrives.
+      if (event.type === 'message_update') armTimeout(this.streamTimeoutMs);
+      if (['message_end', 'tool_execution_end'].includes(event.type)) armTimeout(this.responseTimeoutMs);
       if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
       if (event.type === 'tool_execution_end') continuation?.recordTool(event);
       if (event.type === 'compaction_end' && event.errorMessage && !event.willRetry) recoveryFailed = true;
@@ -206,10 +215,11 @@ export class PiEngine {
         onDelta(event.assistantMessageEvent.delta);
       }
     });
-    armTimeout(probe ? 25000 : 90000);
+    armTimeout(probe ? 25000 : this.responseTimeoutMs);
     try {
       await session.prompt(message);
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
+      if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
         // A bounded continuation is incomplete, never silently label it success.
         // Keep actual successful commands in history; do not replay the prompt.

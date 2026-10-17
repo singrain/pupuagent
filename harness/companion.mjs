@@ -22,6 +22,8 @@ const tuningOf = config => Object.fromEntries(TUNING_KEYS.filter(key => config?.
 
 export function friendlyError(error) {
   const message = String(error?.message || '');
+  if (/MODEL_RESPONSE_TIMEOUT/.test(message)) return '等待模型响应超时了，这次请求已停止；这不代表网络断开。已完成的操作会保留，重试时请只继续剩余步骤。';
+  if (/REQUEST_ABORTED|Request aborted/i.test(message)) return '这次请求已停止。已完成的操作会保留。';
   if (/RESPONSE_TRUNCATED|CONTEXT_RECOVERY_FAILED/.test(message)) return '这次对话太长，模型没能完整回答。请重试；也可以新建对话，长期记忆仍会保留。';
   if (/EMPTY_RESPONSE/.test(message)) return '这次模型没有返回有效内容，请重试。';
   if (/401|403|api.?key|authentication|unauthorized/i.test(message)) return '密钥没有通过验证。可以再交给我一次，或说「取消设置」。';

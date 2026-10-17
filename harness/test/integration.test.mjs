@@ -8,13 +8,53 @@ import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 import { Companion } from '../companion.mjs';
 
-async function fixture(t) {
+async function fixture(t, engineOptions) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-pi-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new AppStore(root); await store.init();
-  const engine = new PiEngine(store); await engine.init();
+  const engine = new PiEngine(store, engineOptions); await engine.init();
   return { root, store, engine, companion: new Companion(store, engine) };
 }
+
+test('slow first response and successor prefill use response budget, not stream gap', async t => {
+  let requests = 0;
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* drain test-only request */ }
+    const index = ++requests;
+    await new Promise(resolve => setTimeout(resolve, 80));
+    stream(res, index === 1 ? { role: 'assistant', tool_calls: [{ index: 0, id: 'done-state', type: 'function',
+      function: { name: 'report_task_state', arguments: JSON.stringify({ state: 'completed', reason: 'fixture done' }) } }] }
+      : { role: 'assistant', content: 'slow but healthy' }, index === 1 ? 'tool_calls' : 'stop');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { engine } = await fixture(t, { responseTimeoutMs: 500, streamTimeoutMs: 30 });
+  const result = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', 'fixture');
+  assert.equal(result, 'slow but healthy'); assert.equal(requests, 2);
+});
+
+test('response watchdog reports a timeout separately from cancellation or network failure', async t => {
+  const server = createServer(async req => { for await (const _ of req) { /* never respond */ } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { engine } = await fixture(t, { responseTimeoutMs: 60, streamTimeoutMs: 30 });
+  await assert.rejects(engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', 'fixture'), /MODEL_RESPONSE_TIMEOUT/);
+});
+
+test('a stalled partial stream retains its shorter inactivity deadline', async t => {
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* drain */ }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ id: 'partial', object: 'chat.completion.chunk', created: 1, model: 'fixture',
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'partial' }, finish_reason: null }] })}\n\n`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { engine } = await fixture(t, { responseTimeoutMs: 500, streamTimeoutMs: 40 });
+  const started = performance.now();
+  await assert.rejects(engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', 'fixture'), /MODEL_RESPONSE_TIMEOUT/);
+  assert.ok(performance.now() - started < 400);
+});
 async function allText(root) {
   let text = '';
   for (const file of await readdir(root, { withFileTypes: true })) {

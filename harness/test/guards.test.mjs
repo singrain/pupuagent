@@ -43,6 +43,9 @@ test('file_move refuses to overwrite an existing target', async t => {
 });
 
 test('connection failures are translated into messages a user can act on', () => {
+  assert.match(friendlyError(new Error('MODEL_RESPONSE_TIMEOUT')), /模型响应超时/);
+  assert.doesNotMatch(friendlyError(new Error('MODEL_RESPONSE_TIMEOUT')), /可能是网络/);
+  assert.match(friendlyError(new Error('REQUEST_ABORTED')), /请求已停止/);
   assert.match(friendlyError(new Error('RESPONSE_TRUNCATED')), /对话太长/);
   assert.match(friendlyError(new Error('CONTEXT_RECOVERY_FAILED')), /对话太长/);
   assert.match(friendlyError(new Error('EMPTY_RESPONSE')), /没有返回有效内容/);
