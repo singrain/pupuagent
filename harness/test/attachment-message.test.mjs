@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildUserMessage } from '../pi-engine.mjs';
+import { buildUserMessage, undeliverableAttachments } from '../pi-engine.mjs';
 
 // The submit shape is the part most likely to be got wrong, so it is asserted directly rather
 // than inferred from "a request was sent". Offline: no model, no network, no SDK session.
@@ -43,4 +43,20 @@ test('malformed entries are ignored rather than guessed at', () => {
   assert.equal(buildUserMessage('x', null, true), 'x');
   assert.equal(buildUserMessage('x', undefined, true), 'x');
   assert.equal(buildUserMessage('x', ['nonsense'], true), 'x');
+});
+
+test('nothing is dropped in silence: every undeliverable file gets a reason', () => {
+  const rejected = undeliverableAttachments([PDF, PNG], true);
+  assert.deepEqual(rejected, [
+    { name: 'doc.pdf', reason: '暂不支持这种类型（application/pdf）' },
+  ], 'the pdf is named and explained, not quietly ignored');
+
+  const noVision = undeliverableAttachments([PNG], false);
+  assert.deepEqual(noVision, [{ name: 'photo.png', reason: '当前模型看不到图片' }]);
+
+  const empty = undeliverableAttachments([{ name: 'empty.png', mime: 'image/png', bytesBase64: '' }], true);
+  assert.deepEqual(empty, [{ name: 'empty.png', reason: '内容为空或读取失败' }]);
+
+  assert.deepEqual(undeliverableAttachments([PNG], true), [], 'a deliverable image is not reported');
+  assert.deepEqual(undeliverableAttachments(null, true), []);
 });

@@ -22,6 +22,22 @@ export function buildUserMessage(message, attachments, imagesSupported) {
     ],
   };
 }
+
+/// Classifies what cannot actually be delivered, so nothing is dropped in silence. Pure for
+/// the same reason as above: the honest-report rule is easier to keep than to remember.
+export function undeliverableAttachments(attachments, imagesSupported) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const rejected = [];
+  for (const item of items) {
+    const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+    const mime = item && typeof item.mime === 'string' ? item.mime : '';
+    const hasBytes = !!(item && typeof item.bytesBase64 === 'string' && item.bytesBase64.length);
+    if (!hasBytes) rejected.push({ name, reason: '内容为空或读取失败' });
+    else if (!mime.startsWith('image/')) rejected.push({ name, reason: `暂不支持这种类型（${mime || '未知类型'}）` });
+    else if (!imagesSupported) rejected.push({ name, reason: '当前模型看不到图片' });
+  }
+  return rejected;
+}
 import { readJson, writeJson } from './store.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
@@ -303,7 +319,14 @@ export class PiEngine {
       // model cannot take images the message goes through unchanged rather than being
       // silently wrapped: the UI has already told the user, and inventing a placeholder here
       // would be pretending on their behalf.
-      await session.prompt(buildUserMessage(message, options?.attachments, this.supportsImages(config)));
+      const imagesSupported = this.supportsImages(config);
+      // Nothing may vanish in silence: anything that cannot be delivered gets its own visible
+      // note first, so a reply never looks as if those files had been read. The user's own
+      // words are left untouched — the note is a separate line, not a rewritten message.
+      for (const item of undeliverableAttachments(options?.attachments, imagesSupported)) {
+        options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
+      }
+      await session.prompt(buildUserMessage(message, options?.attachments, imagesSupported));
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
