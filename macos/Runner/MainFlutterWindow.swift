@@ -219,6 +219,10 @@ class MainFlutterWindow: NSWindow {
     UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
   }
   private var commandProcesses: [String: Process] = [:]
+  // The writable end of each worker's standard input. Needed because standardInput IS a Pipe
+  // (not a FileHandle), so casting it produced nil and the sleep/wake frames were silently
+  // never written at all. Keyed by the same command id as the process.
+  private var commandPipes: [String: Pipe] = [:]
   private var commandAlerts: [String: NSAlert] = [:]
   private let fileQueue = DispatchQueue(label: "pupu.files")
   private let credentialQueue = DispatchQueue(label: "pupu.credentials")
@@ -454,6 +458,7 @@ class MainFlutterWindow: NSWindow {
               payloadArgs["protectedPaths"] = [support]
               let payload = try JSONSerialization.data(withJSONObject: payloadArgs)
               self.commandProcesses[id] = process
+              self.commandPipes[id] = input
               try process.run()
               input.fileHandleForWriting.write(payload + Data([10]))
               self.fileQueue.async {
@@ -463,6 +468,7 @@ class MainFlutterWindow: NSWindow {
                 let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 DispatchQueue.main.async {
                   self.commandProcesses.removeValue(forKey: id)
+                  self.commandPipes.removeValue(forKey: id)
                   if let value = value { result(value) }
                   else {
                     let reason = process.terminationReason == .uncaughtSignal ? "信号" : "退出码"
@@ -685,8 +691,8 @@ class MainFlutterWindow: NSWindow {
       // The command worker owns the timer that actually kills a command, so the sleep frame
       // has to reach it: one narrow line, timing only — no command, no permission change.
       // Skipped for workers that already exited, so nothing is written to a dead pipe.
-      for worker in self.commandProcesses.values where worker.isRunning {
-        (worker.standardInput as? FileHandle)?.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
+      for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
+        pipe.fileHandleForWriting.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
       }
       self.channel?.invokeMethod("sleepLifecycle", arguments: [
         "phase": "sleep",
@@ -700,8 +706,8 @@ class MainFlutterWindow: NSWindow {
       guard let self = self else { return }
       self.sleepGeneration += 1
       // Release the worker's budget exactly where it was frozen: same narrow frame.
-      for worker in self.commandProcesses.values where worker.isRunning {
-        (worker.standardInput as? FileHandle)?.write(Data("{\"lifecycle\":\"wake\"}\n".utf8))
+      for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
+        pipe.fileHandleForWriting.write(Data("{\"lifecycle\":\"wake\"}\n".utf8))
       }
       self.channel?.invokeMethod("sleepLifecycle", arguments: [
         "phase": "wake",
