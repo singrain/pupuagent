@@ -17,6 +17,10 @@ async function run(t, replies, options = {}) {
   const server = createServer(async (req, res) => {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     const request = JSON.parse(Buffer.concat(chunks)); requests.push(request);
+    if (options.reasoningReplay && request.messages.some(m => m.role === 'assistant' && m.reasoning_content === undefined)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'reasoning_content must be passed back', type: 'invalid_request_error' } })); return;
+    }
     const audit = request.tools?.length === 1 && (request.tools[0].function?.name || request.tools[0].name) === 'report_task_state';
     if (audit && options.cancelDuringAudit) { void engine.abort(); res.destroy(); return; }
     const reply = audit ? (options.auditReplies || [[state('completed')]])[auditIndex++] : replies[normalIndex++];
@@ -35,7 +39,7 @@ async function run(t, replies, options = {}) {
       emit('message_delta', { delta: { stop_reason: calls ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
       emit('message_stop', {}); res.end(); return;
     }
-    const delta = calls ? { role: 'assistant', tool_calls: reply.map(({ name, args }, index) => ({ index, id: `c-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } : { role: 'assistant', content: reply };
+    const delta = calls ? { role: 'assistant', ...(options.reasoningReplay && normalIndex === 1 ? { reasoning_content: 'fixture reasoning' } : {}), tool_calls: reply.map(({ name, args }, index) => ({ index, id: `c-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } : { role: 'assistant', content: reply };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const [d, finish] of [[delta, null], [{}, calls ? 'tool_calls' : 'stop']]) {
       res.write(`data: ${JSON.stringify({ id: `r${requests.length}`, object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`);
@@ -158,4 +162,12 @@ test('a model issuing one tool per request can finish five remaining steps after
   assert.equal(r.reply, '八步完成。'); assert.deepEqual(r.executed, [1,2,3,4,5,6,7,8]);
   assert.equal(r.requests.length, 10);
   assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
+});
+test('observed reasoning replay requirements survive a context-only continuation', async t => {
+  const r = await run(t, [[call('fixture_step', { step: 1 })], '还有第二步。',
+    [call('fixture_step', { step: 2 }), state('completed')], '完成。'],
+    { reasoningReplay: true, auditReplies: [[state('continue')]] });
+  assert.deepEqual(r.executed, [1,2]); assert.equal(r.reply, '完成。');
+  assert.ok(r.requests.some(q => q.messages.some(m => m.reasoning_content === 'fixture reasoning')));
+  assert.ok(r.requests.some(q => q.messages.some(m => m.role === 'assistant' && m.reasoning_content === '')));
 });

@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTaskContinuation } from '../task-continuation.mjs';
+import { createTaskContinuation, reasoningReplayOptions } from '../task-continuation.mjs';
+
+test('reasoning replay compatibility is observed, model-scoped and preserves payload hooks', async () => {
+  const model = { api: 'openai-completions', provider: 'fixture', id: 'model-a' };
+  const context = { messages: [{ role: 'assistant', provider: 'fixture', model: 'model-a',
+    content: [{ type: 'thinking', thinkingSignature: 'reasoning_content', thinking: 'real' }] }] };
+  const options = { onPayload: payload => ({ ...payload, marker: true }) };
+  assert.equal(reasoningReplayOptions(model, { messages: [] }, options), options);
+  assert.equal(reasoningReplayOptions({ ...model, api: 'anthropic-messages' }, context, options), options);
+  assert.equal(reasoningReplayOptions({ ...model, id: 'model-b' }, context, options), options);
+  const payload = { messages: [{ role: 'assistant', reasoning_content: 'real' },
+    { role: 'assistant', content: 'text' }, { role: 'user', content: 'hello' }] };
+  const result = await reasoningReplayOptions(model, context, options).onPayload(payload, model);
+  assert.equal(result.marker, true);
+  assert.equal(result.messages[0].reasoning_content, 'real');
+  assert.equal(result.messages[1].reasoning_content, '');
+  assert.equal(result.messages[2].reasoning_content, undefined);
+  assert.equal(payload.messages[1].reasoning_content, undefined);
+});
 
 const end = (stopReason = 'stop', content = []) => ({ message: { stopReason, content } });
 function fixture(options = {}, previous) {
