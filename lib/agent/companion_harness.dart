@@ -33,7 +33,7 @@ class CompanionCollaboration {
   final String id, sessionId;
   final bool completed;
 
-  /// `start`, `delta`, `done` or `failed`.
+  /// `start`, `delta`, `message`, `progress`, `done` or `failed`.
   final String phase;
   final String? text;
 }
@@ -126,6 +126,7 @@ abstract class CompanionHarness {
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];
   void Function(String)? onPartial;
   void Function(String)? onAssistantMessage;
+  void Function(String)? onProgress;
   void Function(CompanionNotice)? onNotice;
   void Function(CompanionCollaboration)? onCollaboration;
   void Function(CompanionRun)? onRun;

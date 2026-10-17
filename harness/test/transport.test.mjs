@@ -85,6 +85,8 @@ test('command-line notification is consumed by the running server in the specifi
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), root], { stdio: ['pipe', 'pipe', 'pipe'] });
   t.after(() => child.kill()); child.stderr.resume();
   const input = createInterface({ input: child.stdout });
+  const collaborationEvents = [];
+  input.on('line', line => { const event = JSON.parse(line); if (event.collaboration) collaborationEvents.push(event.collaboration); });
   const initialized = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('init timeout')), 10000);
     input.on('line', line => { const event = JSON.parse(line); if (event.id === 1) { clearTimeout(timeout); resolve(event); } });
@@ -106,6 +108,9 @@ test('command-line notification is consumed by the running server in the specifi
     await delay(50);
   }
   assert.equal(result.status, 'completed'); assert.equal(result.response, 'ACK Codex');
+  assert.ok(collaborationEvents.some(e => e.id === 'fixed-review' && e.phase === 'progress'));
+  assert.ok(collaborationEvents.some(e => e.id === 'fixed-review' && e.phase === 'message' && e.text === 'ACK Codex'));
+  assert.equal(collaborationEvents.at(-1).phase, 'done');
   assert.ok(JSON.stringify(bodies[0].messages).includes('发送者：Codex'));
   assert.equal(await readFile(join(root, 'active-session.json'), 'utf8'), before);
   assert.equal((await history.list()).activeId, two.id);

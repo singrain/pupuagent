@@ -126,6 +126,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'tool progress and intermediate replies stay visible before done',
+    (tester) async {
+      final harness = _IdleHarness();
+      await pumpApp(tester, harness);
+      void emit(String phase, String text) => harness.onCollaboration!(
+        CompanionCollaboration(
+          id: 'progress-1',
+          sessionId: 'live',
+          phase: phase,
+          text: text,
+        ),
+      );
+      emit('start', 'Codex');
+      emit('progress', '我在运行命令…');
+      await tester.pump();
+      expect(find.textContaining('我在运行命令', findRichText: true), findsOneWidget);
+      emit('delta', '第一步');
+      emit('message', '第一步完成');
+      emit('delta', '第二步');
+      await tester.pump();
+      expect(find.textContaining('第一步完成', findRichText: true), findsOneWidget);
+      expect(find.textContaining('第二步', findRichText: true), findsOneWidget);
+      emit('progress', '我在读取文件…');
+      await tester.pump();
+      expect(find.textContaining('第一步完成', findRichText: true), findsOneWidget);
+      emit('message', '第二步完成');
+      emit('done', '第二步完成');
+      await tester.pump();
+      expect(find.textContaining('第二步完成', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('a collaboration turn for another chat never touches this thread', (
     tester,
   ) async {

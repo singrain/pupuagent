@@ -210,6 +210,10 @@ class PiHarness extends CompanionHarness {
                       completed: notice['completed'] == true,
                     ),
                   );
+                } else if (event['progress'] is String) {
+                  if (_pending.containsKey(event['id'])) {
+                    onProgress?.call(event['progress'] as String);
+                  }
                 } else if (event['assistantMessage'] is String) {
                   if (_pending.containsKey(event['id'])) {
                     onAssistantMessage?.call(

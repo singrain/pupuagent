@@ -104,6 +104,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   String _partial = '';
+  String _workProgress = '唔，让我想一下…';
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
@@ -163,6 +164,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         } else if (followCompact) {
           _jumpCompactToEnd();
         }
+      }
+    };
+    _harness.onProgress = (text) {
+      if (mounted && _busy && _workProgress != text) {
+        setState(() => _workProgress = text);
       }
     };
     _harness.onAssistantMessage = (text) {
@@ -808,6 +814,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!fromQueue) _input.clear();
     setState(() {
       _busy = true;
+      _workProgress = '我在等模型回应…';
       _showCompleted = false;
       _partial = '';
       _turnMessages.clear();
@@ -1072,6 +1079,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _collaborationId = event.id;
         _collaborationBusy = true;
+        _workProgress = '我在等模型回应…';
         _showCompleted = false;
         _partial = '';
         _turnMessages.clear();
@@ -1083,6 +1091,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Only the turn that is already on screen may extend or finish it, so a stale delta
     // or an older turn's result cannot overwrite what the user is reading.
     if (_collaborationId != event.id) return;
+    if (event.phase == 'progress') {
+      if (!_busy) setState(() => _workProgress = event.text ?? _workProgress);
+      return;
+    }
+    if (event.phase == 'message') {
+      if (_busy) return;
+      final text = event.text?.trim();
+      if (text == null || text.isEmpty) return;
+      setState(() {
+        _turnMessages.add(text);
+        _partial = '';
+        _thread = [..._thread, CompanionMessage('assistant', text)];
+      });
+      return;
+    }
     if (event.phase == 'delta') {
       if (_busy) return;
       setState(() => _partial += event.text ?? '');
@@ -1100,7 +1123,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _turnMessages
         ..clear()
         ..add(reply);
-      _thread = [..._thread, CompanionMessage('assistant', reply)];
+      if (_thread.isEmpty ||
+          _thread.last.role != 'assistant' ||
+          _thread.last.text != reply) {
+        _thread = [..._thread, CompanionMessage('assistant', reply)];
+      }
     });
     if (event.phase == 'done' && event.completed) _completed();
   }
@@ -1893,7 +1920,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _notice?.text ??
         (live
             ? (liveText.isEmpty
-                  ? (_harness.sensitiveInput ? '我正在验证连接…' : '唔，让我想一下…')
+                  ? (_harness.sensitiveInput ? '我正在验证连接…' : _workProgress)
                   : liveText)
             : _reply);
     final thinking =
@@ -1955,7 +1982,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ),
                   )
                 else if (thinking && index == 0)
-                  ThinkingIndicator(verifying: _harness.sensitiveInput)
+                  ThinkingIndicator(
+                    verifying: _harness.sensitiveInput,
+                    label: _workProgress,
+                  )
                 else
                   MessageMarkdown(
                     data: message.text,
@@ -1993,7 +2023,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (thinking)
-            ThinkingIndicator(verifying: _harness.sensitiveInput)
+            ThinkingIndicator(
+              verifying: _harness.sensitiveInput,
+              label: _workProgress,
+            )
           else
             MessageMarkdown(
               data: current,
