@@ -842,7 +842,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       draft.reason = null;
     }
     _harness.stageAttachments(sending);
-    final response = await _harness.respond(text);
+    final CompanionReply response;
+    try {
+      response = await _harness.respond(text);
+    } catch (error) {
+      // Per-item, with the real reason. The staged bytes and the chips stay exactly as they
+      // were: a failure must not throw away what the user chose, and a retry stays a
+      // deliberate user action rather than something retried silently behind their back.
+      _harness.stageAttachments(const []);
+      if (mounted) {
+        setState(() {
+          for (final draft in _pendingAttachments) {
+            draft.status = 'failed';
+            draft.reason = '$error';
+          }
+        });
+      }
+      rethrow;
+    }
     // A completed turn clears the staged files and the chips together: what was sent is no
     // longer pending anything. Applied before the revision check so a view change cannot leave
     // sent items looking unsent.
