@@ -237,6 +237,9 @@ class MainFlutterWindow: NSWindow {
   private var sleepObserver: Any?
   private var wakeObserver: Any?
   private var sleepGeneration = 0
+  // Whether the machine is currently asleep, as last told by the native side. Needed so a worker
+  // created *during* a sleep inherits it instead of starting with a full budget.
+  private var isSleeping = false
   // While a task runs, hold one activity per requester so App Nap does not stall it.
   // Reference counted by id: one task finishing must not release another's activity.
   private var activityTokens: [String: NSObjectProtocol] = [:]
@@ -487,6 +490,12 @@ class MainFlutterWindow: NSWindow {
               let payload = try JSONSerialization.data(withJSONObject: payloadArgs)
               self.commandProcesses[id] = process
               self.commandPipes[id] = input
+              // Created while the machine is asleep: hand it the sleep frame right away, otherwise
+              // it would start counting down in the middle of a suspend. Keyed by this command's own
+              // id, so a frame can never reach a different worker's pipe.
+              if self.isSleeping {
+                input.fileHandleForWriting.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
+              }
               try process.run()
               input.fileHandleForWriting.write(payload + Data([10]))
               self.fileQueue.async {
@@ -717,9 +726,7 @@ class MainFlutterWindow: NSWindow {
     ) { [weak self] _ in
       guard let self = self else { return }
       self.sleepGeneration += 1
-      // The command worker owns the timer that actually kills a command, so the sleep frame
-      // has to reach it: one narrow line, timing only — no command, no permission change.
-      // Skipped for workers that already exited, so nothing is written to a dead pipe.
+      self.isSleeping = true
       for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
         pipe.fileHandleForWriting.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
       }
@@ -734,7 +741,7 @@ class MainFlutterWindow: NSWindow {
     ) { [weak self] _ in
       guard let self = self else { return }
       self.sleepGeneration += 1
-      // Release the worker's budget exactly where it was frozen: same narrow frame.
+      self.isSleeping = false
       for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
         pipe.fileHandleForWriting.write(Data("{\"lifecycle\":\"wake\"}\n".utf8))
       }
