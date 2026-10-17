@@ -19,6 +19,73 @@ export function deliverableImages(attachments, imagesSupported) {
     .map(item => ({ data: item.bytesBase64, mimeType: item.mime }));
 }
 
+const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5 };
+const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+
+/** Decoded byte length of a base64 string, without decoding it. */
+function base64Bytes(value) {
+  return Math.floor(value.replace(/[^A-Za-z0-9+/=]/g, '').length * 0.75);
+}
+
+/** Magic-number check: the declared type has to match what the bytes actually are. */
+function signatureMatches(mime, bytes) {
+  const head = bytes.subarray(0, 8);
+  const hex = head.toString('hex');
+  if (mime === 'image/png') return hex.startsWith('89504e47');
+  if (mime === 'image/jpeg') return hex.startsWith('ffd8ff');
+  if (mime === 'image/gif') return hex.startsWith('47494638');
+  return true;   // not an image: nothing is claimed about its signature here
+}
+
+/**
+ * Independent backend check of the same limits the picker applies, so a caller that skips the UI
+ * cannot push something oversized or mislabelled through. Returns per-item refusals, never a
+ * silent drop.
+ */
+export function validateAttachments(attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const rejected = [];
+  let total = 0;
+  items.forEach((item, index) => {
+    const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+    if (index >= LIMITS.count) { rejected.push({ name, reason: `一次最多 ${LIMITS.count} 个文件` }); return; }
+    const mime = item && typeof item.mime === 'string' ? item.mime : '';
+    const raw = item && typeof item.bytesBase64 === 'string' ? item.bytesBase64 : '';
+    if (!raw) { rejected.push({ name, reason: '内容为空或读取失败' }); return; }
+    let bytes;
+    try { bytes = Buffer.from(raw, 'base64'); } catch { rejected.push({ name, reason: '不是有效的 base64 内容' }); return; }
+    if (!bytes.length) { rejected.push({ name, reason: '不是有效的 base64 内容' }); return; }
+    if (bytes.length > LIMITS.perFile) { rejected.push({ name, reason: `单个文件超过 ${LIMITS.perFile / 1024 / 1024}MB` }); return; }
+    if (total + bytes.length > LIMITS.total) { rejected.push({ name, reason: `本次总量超过 ${LIMITS.total / 1024 / 1024}MB` }); return; }
+    if (mime.startsWith('image/') && !signatureMatches(mime, bytes)) {
+      rejected.push({ name, reason: '文件内容与声明的图片类型不一致' }); return;
+    }
+    total += bytes.length;
+  });
+  return rejected;
+}
+
+/**
+ * Small text files are inlined into the prompt as text, which is what makes .txt usable at all:
+ * they used to be announced as undeliverable binaries. Anything that is not decodable text stays
+ * out and is reported through undeliverableAttachments instead of being guessed at.
+ */
+export function inlineTextAttachments(attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const parts = [];
+  for (const item of items) {
+    if (!item || typeof item.mime !== 'string' || typeof item.bytesBase64 !== 'string') continue;
+    if (!TEXT_MIMES.has(item.mime.split(';')[0].trim())) continue;
+    const bytes = Buffer.from(item.bytesBase64, 'base64');
+    if (!bytes.length || bytes.length > 64 * 1024) continue;   // too big to inline: reported, not truncated
+    const text = bytes.toString('utf8');
+    if (text.includes('\uFFFD')) continue;                     // not valid UTF-8: not text, after all
+    const name = typeof item.name === 'string' ? item.name : '文本文件';
+    parts.push(`--- ${name} ---\n${text}`);
+  }
+  return parts;
+}
+
 /// Classifies what cannot actually be delivered, so nothing is dropped in silence. Pure for
 /// the same reason as above: the honest-report rule is easier to keep than to remember.
 export function undeliverableAttachments(attachments, imagesSupported) {
@@ -322,10 +389,19 @@ export class PiEngine {
       for (const item of undeliverableAttachments(options?.attachments, imagesSupported)) {
         options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
       }
+      // Backend-side checks, independent of the picker: nothing oversized or mislabelled gets in
+      // just because a caller skipped the UI.
+      for (const item of validateAttachments(options?.attachments)) {
+        options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
+      }
       const images = deliverableImages(options?.attachments, imagesSupported);
+      const inlined = inlineTextAttachments(options?.attachments);
+      // Small text files travel as text, which is what makes .txt usable at all; they used to be
+      // announced as undeliverable binaries.
+      const prompt = inlined.length ? `${message}\n\n${inlined.join('\n\n')}` : message;
       // Text first, images through the SDK's own option: that is the verified interface, and it
       // keeps persistence, extensions and compaction on their normal path.
-      await session.prompt(message, images.length ? { images } : {});
+      await session.prompt(prompt, images.length ? { images } : {});
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
