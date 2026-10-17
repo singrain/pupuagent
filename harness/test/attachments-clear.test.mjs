@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { clearAttachmentsInFile } from '../attachments-clear.mjs';
+
+// Explicit clearing must be provable offline: these fixtures use temporary directories and
+// fabricated sessions only — never a real transcript — and one of them injects a failure to
+// show the original file cannot be damaged.
+
+const IMAGE = {
+  type: 'image',
+  source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(400) },
+};
+const sessionText = () => [
+  JSON.stringify({ role: 'user', content: [{ type: 'text', text: '这是我拍的' }, IMAGE] }),
+  JSON.stringify({ role: 'assistant', content: [{ type: 'text', text: '收到' }] }),
+  '',
+].join('\n');
+
+async function fixture() {
+  const dir = await mkdtemp(join(tmpdir(), 'pupu-clear-'));
+  const file = join(dir, 'session.jsonl');
+  await writeFile(file, sessionText());
+  return { dir, file };
+}
+
+test('clearing replaces the image bytes but keeps the conversation structure', async () => {
+  const { file } = await fixture();
+  const before = await readFile(file, 'utf8');
+  const result = await clearAttachmentsInFile({ file });
+
+  assert.equal(result.cleared, 1, 'one image block was replaced');
+  assert.ok(result.reclaimedBytes > 300, `bytes actually reclaimed (${result.reclaimedBytes})`);
+
+  const after = await readFile(file, 'utf8');
+  assert.ok(!after.includes(IMAGE.source.data), 'the image bytes are gone');
+  assert.ok(after.includes('[已清除的附件'), 'a placeholder stands in their place');
+  assert.equal(
+    after.trim().split('\n').length,
+    before.trim().split('\n').length,
+    'the message count is unchanged',
+  );
+  assert.equal(JSON.parse(after.trim().split('\n')[1]).role, 'assistant', 'later messages survive');
+  assert.equal(JSON.parse(after.trim().split('\n')[0]).content[0].text, '这是我拍的', 'text is kept');
+});
+
+test('clearing twice is a no-op and leaves the file byte-identical', async () => {
+  const { file } = await fixture();
+  await clearAttachmentsInFile({ file });
+  const once = await readFile(file, 'utf8');
+
+  const second = await clearAttachmentsInFile({ file });
+  assert.equal(second.cleared, 0, 'nothing left to clear');
+  assert.equal(second.unchanged, true);
+  assert.equal(await readFile(file, 'utf8'), once, 'idempotent: the file is untouched');
+});
+
+test('a failure while replacing leaves the original file intact', async () => {
+  const { file } = await fixture();
+  const before = await readFile(file, 'utf8');
+
+  const failing = {
+    readFile,
+    writeFile,
+    unlink: async () => {},
+    rename: async () => { throw new Error('EIO: injected'); },
+  };
+  await assert.rejects(() => clearAttachmentsInFile({ file, fs: failing }), /injected/);
+  assert.equal(await readFile(file, 'utf8'), before, 'a half-rewritten transcript is never left');
+});
+
+test('lines that are not JSON are left exactly as they are', async () => {
+  const { file } = await fixture();
+  const withNoise = `${await readFile(file, 'utf8')}not json at all\n`;
+  await writeFile(file, withNoise);
+
+  await clearAttachmentsInFile({ file });
+  const after = await readFile(file, 'utf8');
+  assert.ok(after.includes('not json at all'), 'unknown lines are preserved verbatim');
+});
+
+test('a session without attachments reports no work and changes nothing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pupu-clear-'));
+  const file = join(dir, 'plain.jsonl');
+  const plain = `${JSON.stringify({ role: 'user', content: [{ type: 'text', text: '没有图片' }] })}\n`;
+  await writeFile(file, plain);
+
+  const result = await clearAttachmentsInFile({ file });
+  assert.deepEqual(result, { cleared: 0, reclaimedBytes: 0, unchanged: true });
+  assert.equal(await readFile(file, 'utf8'), plain);
+});

@@ -1,0 +1,78 @@
+// Explicit attachment clearing: reclaim the bytes of image blocks inside a stored session
+// file, keeping the conversation structure intact.
+//
+// Why a separate module: session files are owned by the SDK's SessionManager, so this is a
+// rewrite done outside it and the failure surface has to be provable offline — placeholder
+// instead of deletion, atomic replace with the original preserved on failure, idempotent,
+// and a clear report of what was actually reclaimed. The file system is injectable so the
+// regressions never touch real sessions.
+
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+
+const defaultFs = { readFile, writeFile, rename, unlink };
+
+/** A human-readable stand-in for a block whose bytes were removed. */
+export function placeholderFor(block) {
+  const mime = block?.source?.media_type || block?.mimeType || 'image';
+  const bytes = typeof block?.source?.data === 'string' ? block.source.data.length : 0;
+  const size = bytes > 0 ? `（约 ${Math.round(bytes * 0.75 / 1024)} KB）` : '';
+  return `[已清除的附件：${mime}${size}]`;
+}
+
+/** Replaces image blocks anywhere in a value, counting what was removed. */
+function scrub(value, state) {
+  if (Array.isArray(value)) return value.map(item => scrub(item, state));
+  if (value && typeof value === 'object') {
+    // An image block is identified by its declared type only; the surrounding envelope is
+    // left alone so message roles, ids and ordering survive untouched.
+    if (value.type === 'image') {
+      state.cleared += 1;
+      return { type: 'text', text: placeholderFor(value) };
+    }
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key] = scrub(item, state);
+    return out;
+  }
+  return value;
+}
+
+function scrubLine(line, state) {
+  const trimmed = line.trim();
+  if (!trimmed) return line;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return line;   // Not JSON: leave it exactly as it was rather than guessing.
+  }
+  return JSON.stringify(scrub(parsed, state));
+}
+
+/**
+ * Clears image bytes from one stored session file.
+ *
+ * Returns what actually happened: how many blocks were replaced, how many bytes the file
+ * shrank by, and whether it was a no-op (already clear, so the file is left byte-identical).
+ * On any failure the original file is untouched — the temp file is removed and the error is
+ * rethrown, because a half-rewritten transcript is worse than an uncleared one.
+ */
+export async function clearAttachmentsInFile({ file, fs = defaultFs }) {
+  const original = await fs.readFile(file, 'utf8');
+  const state = { cleared: 0 };
+  const rewritten = original.split('\n').map(line => scrubLine(line, state)).join('\n');
+
+  if (state.cleared === 0) {
+    return { cleared: 0, reclaimedBytes: 0, unchanged: true };   // idempotent no-op
+  }
+
+  const temp = `${file}.clear-${process.pid}-${Date.now()}`;
+  try {
+    await fs.writeFile(temp, rewritten, 'utf8');
+    await fs.rename(temp, file);            // atomic within the same directory
+  } catch (error) {
+    await fs.unlink(temp).catch(() => {});  // the original was never touched
+    throw error;
+  }
+  const reclaimedBytes = Buffer.byteLength(original, 'utf8') - Buffer.byteLength(rewritten, 'utf8');
+  return { cleared: state.cleared, reclaimedBytes, unchanged: false };
+}
