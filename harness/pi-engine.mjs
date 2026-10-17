@@ -168,6 +168,9 @@ export class PiEngine {
     const armTimeout = ms => {
       if (this._stopped) { deadline.cancel(); return; }   // terminal: never re-arm
       deadline.arm(ms);
+      // A run created during a sleep inherits it: arm, then freeze immediately, so the
+      // budget is not spent while the machine is suspended.
+      if (this._sleeping) deadline.pause();
     };
     /// Freeze the remaining budget (idempotent). A finished or cancelled run is inert.
     this.pauseTimers = () => {
@@ -311,6 +314,9 @@ export class PiEngine {
       this.pauseTimers = null; this.resumeTimers = null;
     }
   }
+  /// Process-level sleep state: set by the narrow lifecycle path so a run that starts
+  /// while the machine is already asleep inherits the pause instead of burning budget.
+  setSleeping(flag) { this._sleeping = !!flag; }
   async abort() {
     // Cancel marks the run terminal immediately, so a wake arriving before the finally
     // block cannot re-arm timers or probe a run the user already stopped.

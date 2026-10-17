@@ -109,6 +109,9 @@ input.on('line', line => {
     // stale events.
     sleeping = phase === 'sleep';
     lifecycleVersion += 1;
+    // The engine keeps its own persistent flag so a run started after an idle sleep still
+    // inherits the pause; the continuation and audit follow the engine's own pause call.
+    engine.setSleeping?.(sleeping);
     // Report what actually happened rather than implying a full pause. With no run in
     // flight there is nothing to pause; and only the engine layer is wired so far, so the
     // coverage is explicitly partial and never presented as complete.
