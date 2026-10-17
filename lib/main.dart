@@ -109,6 +109,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // the backend's "adopted" phase means it truly entered the turn.
   CompanionRun? _run;
   final _guidance = <String, String>{};
+  // Which run/session each pending guidance belongs to, and where text returns when its
+  // own session is not the one on screen. Both are cleared together with _guidance.
+  final _guidanceSession = <String, String?>{};
+  final _draftBySession = <String, String>{};
   // Why the last steering attempt was refused; shown verbatim instead of silently
   // sending the text as an ordinary message.
   String? _steerRefusal;
@@ -918,13 +922,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// untouched, and a reconnect starts from a clean binding.
   void _onTransportLost() {
     if (!mounted) return;
-    final orphaned = _guidance.values.toList();
+    final orphaned = _guidance.entries.toList();
     _guidance.clear();
     _run = null;
-    for (final text in orphaned) {
-      if (text.isEmpty || _input.text.contains(text)) continue;
-      _appendToInput(text);
+    for (final entry in orphaned) {
+      final session = _guidanceSession.remove(entry.key);
+      final text = entry.value;
+      if (text.isEmpty) continue;
+      // Back to its own session's draft — never into a chat the user is looking at now.
+      if (session == null || session == _activeSessionId) {
+        if (!_input.text.contains(text)) _appendToInput(text);
+      } else {
+        final existing = _draftBySession[session];
+        _draftBySession[session] = [
+          if (existing != null && existing.isNotEmpty) existing,
+          text,
+        ].join('\n');
+      }
     }
+    _guidanceSession.clear();
     setState(() {});
   }
 
@@ -947,12 +963,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // the tail of a run that just ended.
     if (run == null && event.phase != 'interrupted') return;
     if (event.phase == 'queued') {
-      setState(() => _guidance[event.guidanceId] = event.text);
+      setState(() {
+        _guidance[event.guidanceId] = event.text;
+        _guidanceSession[event.guidanceId] = event.sessionId ?? _activeSessionId;
+      });
       return;
     }
     if (event.phase == 'adopted') {
       setState(() {
         _guidance.remove(event.guidanceId);
+        _guidanceSession.remove(event.guidanceId);
         _thread = [..._thread, CompanionMessage('user', event.text)];
       });
       return;
@@ -1417,9 +1437,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ++_historyRevision;
     // A session switch also invalidates any identity query still in flight.
     ++_sessionRevision;
-    // Queued messages and pending guidance belong to the conversation they were typed in.
+    // Queued messages belong to the conversation they were typed in. Pending guidance
+    // stays tracked: it is returned to the draft of the session it belongs to, so
+    // switching chats never dumps another chat's text into this box.
     _queued.clear();
-    _guidance.clear();
     setState(() => _historyLoading = true);
     try {
       await _harness.leaveDetail();
