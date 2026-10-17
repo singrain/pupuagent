@@ -192,19 +192,10 @@ export class PiEngine {
     session.agent.streamFunction = observeModelStream(session.agent.streamFunction,
       data => manager.appendCustomEntry('pupu-model-stream', data));
     continuation?.attach(session);
-    const progress = text => { if (!probe) options.onProgress?.(text); };
-    progress('我在等模型回应…');
     let lastAttempt = null;
     let lastSettledText = null;
     let recoveryFailed = false;
     const unsubscribe = session.subscribe(event => {
-      if (event.type === 'tool_execution_start') {
-        const labels = { run_command: '我在运行命令…', file_edit: '我在修改文件…', file_write: '我在保存文件…', file_read: '我在读取文件…', file_search: '我在查找文件…', report_task_state: '我在核对进度…' };
-        progress(labels[event.toolName] || '我在使用工具处理任务…');
-      }
-      if (event.type === 'tool_execution_end') progress('这一步处理好了，我在等模型继续…');
-      if (event.type === 'compaction_start') progress('我在整理这段对话的上下文…');
-      if (event.type === 'compaction_end' && !event.errorMessage && !event.aborted) progress('上下文整理好了，我在继续…');
       if (event.type === 'message_end' && event.message.role === 'assistant') {
         lastAttempt = event.message;
         if (!probe && !['error', 'aborted', 'length'].includes(event.message.stopReason)) {

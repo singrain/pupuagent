@@ -192,14 +192,12 @@ test('observed reasoning replay requirements survive a context-only continuation
   assert.ok(r.requests.some(q => q.messages.some(m => m.role === 'assistant' && m.reasoning_content === '')));
 });
 
- test('tool-only work reports progress without adding fake assistant messages', async t => {
-  const progress = [], messages = [];
+ test('tool-only work does not add fake assistant messages', async t => {
+  const messages = [];
   const r = await run(t, [[call('fixture_step', { step: 1 }), state('completed')], '真正的答复'], {
-    onProgress: text => progress.push(text), onMessage: text => messages.push(text),
+    onMessage: text => messages.push(text),
   });
   assert.deepEqual(r.executed, [1]);
-  assert.ok(progress.includes('我在使用工具处理任务…'));
-  assert.ok(progress.includes('这一步处理好了，我在等模型继续…'));
   assert.deepEqual(messages, ['真正的答复']);
   assert.equal(r.entries.filter(e => e.message?.role === 'assistant').length, 2);
  });

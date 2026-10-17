@@ -108,7 +108,6 @@ test('command-line notification is consumed by the running server in the specifi
     await delay(50);
   }
   assert.equal(result.status, 'completed'); assert.equal(result.response, 'ACK Codex');
-  assert.ok(collaborationEvents.some(e => e.id === 'fixed-review' && e.phase === 'progress'));
   assert.ok(collaborationEvents.some(e => e.id === 'fixed-review' && e.phase === 'message' && e.text === 'ACK Codex'));
   assert.equal(collaborationEvents.at(-1).phase, 'done');
   assert.ok(JSON.stringify(bodies[0].messages).includes('发送者：Codex'));

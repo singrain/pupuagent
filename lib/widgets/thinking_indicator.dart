@@ -3,9 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 class ThinkingIndicator extends StatefulWidget {
-  const ThinkingIndicator({super.key, this.verifying = false, this.label});
+  const ThinkingIndicator({super.key, this.verifying = false});
   final bool verifying;
-  final String? label;
 
   @override
   State<ThinkingIndicator> createState() => _ThinkingIndicatorState();
@@ -38,8 +37,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
   Widget build(BuildContext context) {
     final label = widget.verifying
         ? '\u6211\u6b63\u5728\u9a8c\u8bc1\u8fde\u63a5'
-        : widget.label?.replaceFirst(RegExp(r'…+$'), '') ??
-              '\u5514\uff0c\u8ba9\u6211\u60f3\u4e00\u4e0b';
+        : '\u5514\uff0c\u8ba9\u6211\u60f3\u4e00\u4e0b';
     return Semantics(
       label: '$label\u2026',
       excludeSemantics: true,

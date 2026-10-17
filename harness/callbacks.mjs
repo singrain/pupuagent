@@ -10,7 +10,7 @@ const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.t
 // whole exchange stays invisible and the compact card keeps showing the last reply
 // the user actually saw.
 export function collaborationEvent(request, phase, text) {
-  if (!['start', 'delta', 'message', 'progress', 'done', 'failed'].includes(phase)) throw new Error('INVALID_COLLABORATION_PHASE');
+  if (!['start', 'delta', 'message', 'done', 'failed'].includes(phase)) throw new Error('INVALID_COLLABORATION_PHASE');
   if (phase === 'start' && typeof text === 'string' && text.length > 8000) throw new Error('CALLBACK_TOO_LARGE');
   return { collaboration: { id: request.id, sessionId: request.sessionId, phase,
     ...(typeof text === 'string' ? { text } : {}) } };

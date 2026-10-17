@@ -28,7 +28,6 @@ const callbacks = new CallbackInbox(root, {
       const reply = await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`,
         delta => output(collaborationEvent(request, 'delta', delta)), false,
         { onMessage: text => output(collaborationEvent(request, 'message', text)),
-          onProgress: text => output(collaborationEvent(request, 'progress', text)),
           existingSession: session, notification: true, ...(request.mode === 'repair' ? { repairWorkspace: request.workspace } : {}) });
       const done = collaborationEvent(request, 'done', typeof reply === 'string' ? reply : undefined);
       done.collaboration.completed = engine.lastRunCompleted === true;
@@ -149,7 +148,6 @@ input.on('line', line => {
         try {
           result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),
-            onProgress: text => output({ id: request.id, progress: text }),
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.

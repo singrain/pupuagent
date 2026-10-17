@@ -127,7 +127,7 @@ void main() {
   });
 
   testWidgets(
-    'tool progress and intermediate replies stay visible before done',
+    'intermediate replies stay visible before done',
     (tester) async {
       final harness = _IdleHarness();
       await pumpApp(tester, harness);
@@ -140,16 +140,13 @@ void main() {
         ),
       );
       emit('start', 'Codex');
-      emit('progress', '我在运行命令…');
       await tester.pump();
-      expect(find.textContaining('我在运行命令', findRichText: true), findsOneWidget);
       emit('delta', '第一步');
       emit('message', '第一步完成');
       emit('delta', '第二步');
       await tester.pump();
       expect(find.textContaining('第一步完成', findRichText: true), findsOneWidget);
       expect(find.textContaining('第二步', findRichText: true), findsOneWidget);
-      emit('progress', '我在读取文件…');
       await tester.pump();
       expect(find.textContaining('第一步完成', findRichText: true), findsOneWidget);
       emit('message', '第二步完成');
