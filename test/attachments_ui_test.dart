@@ -133,4 +133,48 @@ void main() {
         reason: 'the real reason is shown, not a vague failure');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('an unsupported image asks first instead of silently degrading', (tester) async {
+    final harness = _AttachHarness(images: false);
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(find.byType(TextField).first, '看看这张');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Asked, not assumed: the choice is the user's, and nothing has been sent yet.
+    // The inline notice and the dialog title both say this, so more than one match is correct.
+    expect(find.textContaining('当前模型看不到图片'), findsWidgets);
+    expect(harness.sent, isEmpty, reason: 'nothing goes out before the user chooses');
+
+    await tester.tap(find.text('只发文字'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(harness.sent, ['看看这张'], reason: 'the text goes out under the user choice');
+    // The picture was never dispatched, so it must still be sitting there rather than vanishing.
+    expect(find.textContaining('photo.png'), findsOneWidget,
+        reason: 'a text-only send must not carry the image away');
+  });
+
+  testWidgets('attachments alone can be sent without any text', (tester) async {
+    final harness = _AttachHarness(images: true);
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(harness.sent.length, 1, reason: 'an attachment-only turn is a real send, not a dead button');
+    expect(harness.staged.expand((drafts) => drafts).map((d) => d.name), contains('photo.png'));
+  });
 }
