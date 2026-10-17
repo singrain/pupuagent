@@ -979,7 +979,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (generation <= _sleepGeneration) return;
       _sleepGeneration = generation;
     }
-    await _harness.setLifecycle(phase as String);
+    await _harness.setLifecycle(
+      phase as String,
+      generation: generation is int ? generation : null,
+    );
   }
 
   void _onGuidance(CompanionGuidance event) {

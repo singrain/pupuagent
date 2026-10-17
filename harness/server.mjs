@@ -107,8 +107,16 @@ input.on('line', line => {
     // Record the state even with nothing running: an idle sleep must survive until the
     // wake so anything created in between inherits it. The version orders repeated or
     // stale events.
+    // A stale or repeated event is refused here too, not only in the UI: the native side
+    // numbers its events and the backend keeps its own counter, so ordering does not
+    // depend on the UI delivering them in order.
+    const generation = Number.isInteger(request.generation) ? request.generation : null;
+    if (generation !== null && generation <= lifecycleVersion) {
+      output({ id: request.id, result: { phase, skipped: 'stale-generation', generation, version: lifecycleVersion } });
+      return;
+    }
     sleeping = phase === 'sleep';
-    lifecycleVersion += 1;
+    lifecycleVersion = generation !== null ? generation : lifecycleVersion + 1;
     // The engine keeps its own persistent flag so a run started after an idle sleep still
     // inherits the pause; the continuation and audit follow the engine's own pause call.
     engine.setSleeping?.(sleeping);

@@ -330,7 +330,7 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
-  Future<void> setLifecycle(String phase) async {
+  Future<void> setLifecycle(String phase, {int? generation}) async {
     // Only the two phases the native side may send; anything else is ignored rather than
     // guessed at. Lock screen is not sleep and never reaches here.
     if (phase != 'sleep' && phase != 'wake') return;
@@ -348,7 +348,12 @@ class PiHarness extends CompanionHarness {
       if (running != null) _probeForLife(running);
     }
     try {
-      await _request('lifecycle', {'phase': phase});
+      await _request('lifecycle', {
+        'phase': phase,
+        // Forwarded so the backend can drop a stale or repeated event on its own side too,
+        // rather than trusting the UI's ordering.
+        'generation': ?generation,
+      });
     } catch (_) {
       // A failed control call must not take the live turn down, and it never replays
       // anything. The backend reports partial coverage on its own.
