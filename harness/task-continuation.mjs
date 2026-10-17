@@ -28,18 +28,27 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
   let latestRequest;
   let pendingStep = null;
   let claim = null, progress = 0, previousProgress = null;
-  let started = null, extraRequests = 0, stopped = false, timer = null;
+  let started = null, extraRequests = 0, stopped = false;
   let pausedAt = null;
+  let disposed = false;
+  // The extra stage gets its own pausable deadline, sharing the same terminal and version
+  // guards as the engine's: a late wake after dispose must not revive a timer, and a wake
+  // after stop must not abort a finished run.
+  const budgetDeadline = createPausableDeadline({
+    onFire: () => {
+      if (disposed || stopped) return;
+      halt('budget'); stopped = true; void session.abort();
+    },
+    now,
+  });
   // The read-only audit's own guard must be pausable too: AbortSignal.timeout keeps
   // running while the machine sleeps, so a 20s budget could expire mid-sleep.
   let activeAudit = null;
   let haltReason = null;
   const halt = reason => { haltReason ??= reason; claim = null; };
   const armBudget = () => {
-    clearTimeout(timer);
-    const remaining = Math.max(0, maxMs - (now() - started));
-    timer = setTimeout(() => { halt('budget'); stopped = true; void session.abort(); }, remaining);
-    timer.unref?.();
+    if (disposed || stopped) return;
+    budgetDeadline.arm(Math.max(0, maxMs - (now() - started)));
   };
   const beginExtraStage = () => {
     if (started !== null) return;
@@ -48,21 +57,23 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
   };
   /// Freeze the extra-stage budget while the machine sleeps (idempotent).
   const pauseTimers = () => {
+    if (disposed) return;
     if (pausedAt !== null) return;
     pausedAt = now();
-    clearTimeout(timer); timer = null;
+    budgetDeadline.pause();
     activeAudit?.pause();
   };
   /// Resume with exactly the remainder: the frozen stretch is excluded by shifting the
   /// origin, so this works whether or not the clock advances during sleep. A budget that
   /// was already spent terminates once instead of being revived.
   const resumeTimers = () => {
+    if (disposed) return;
     if (pausedAt === null) return;
     started = started === null ? null : started + (now() - pausedAt);
     pausedAt = null;
-    if (started === null) return;
+    if (started === null) { budgetDeadline.resume(); activeAudit?.resume(); return; }
     if (now() - started >= maxMs) { halt('budget'); stopped = true; void session.abort(); return; }
-    armBudget();
+    budgetDeadline.resume();
     activeAudit?.resume();
   };
   const spendRequest = () => {
@@ -189,6 +200,6 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
     get wasStopped() { return stopped; },
     get canMarkCompleted() { return !stopped && !haltReason && !['blocked', 'awaiting_user', 'continue'].includes(claim?.state); },
     get haltReason() { return haltReason; },
-    dispose() { clearTimeout(timer); claim = null; if (agent) { agent.finishTurn = previousFinish; agent.streamFunction = previousStream; } },
+    dispose() { disposed = true; pausedAt = null; budgetDeadline.cancel(); claim = null; if (agent) { agent.finishTurn = previousFinish; agent.streamFunction = previousStream; } },
   };
 }
