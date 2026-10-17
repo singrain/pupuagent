@@ -3,24 +3,20 @@ import { mkdir } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 
-/// Builds the user message the engine submits, including image blocks when the model can
-/// actually see them. Deliberately pure: the shape rules below are the part most likely to be
-/// got wrong, so they are covered by a directed offline test instead of only by a real model
-/// run. The block shape ({type:'image', data, mimeType}) and the object message form are the
-/// ones the session layer already stores and replays.
-export function buildUserMessage(message, attachments, imagesSupported) {
+/// Picks the attachments the model can actually receive, in the shape the SDK's prompt option
+/// expects. Pure on purpose so it is covered by a directed offline test.
+///
+/// The prompt call is `prompt(text, options)` and its images entries are shaped
+/// `{ data, mimeType }` — both read out of the installed package. An earlier version passed a
+/// whole message object to prompt(), which threw `text.startsWith is not a function`: no
+/// request ever reached the model, so this must stay a string plus an option.
+export function deliverableImages(attachments, imagesSupported) {
+  if (!imagesSupported) return [];
   const items = Array.isArray(attachments) ? attachments : [];
-  const images = items.filter(item => item && typeof item.bytesBase64 === 'string'
-    && typeof item.mime === 'string' && item.mime.startsWith('image/'));
-  if (!images.length || !imagesSupported) return message;
-  return {
-    role: 'user',
-    timestamp: Date.now(),
-    content: [
-      { type: 'text', text: message },
-      ...images.map(item => ({ type: 'image', data: item.bytesBase64, mimeType: item.mime })),
-    ],
-  };
+  return items
+    .filter(item => item && typeof item.bytesBase64 === 'string' && item.bytesBase64.length
+      && typeof item.mime === 'string' && item.mime.startsWith('image/'))
+    .map(item => ({ data: item.bytesBase64, mimeType: item.mime }));
 }
 
 /// Classifies what cannot actually be delivered, so nothing is dropped in silence. Pure for
@@ -326,7 +322,10 @@ export class PiEngine {
       for (const item of undeliverableAttachments(options?.attachments, imagesSupported)) {
         options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
       }
-      await session.prompt(buildUserMessage(message, options?.attachments, imagesSupported));
+      const images = deliverableImages(options?.attachments, imagesSupported);
+      // Text first, images through the SDK's own option: that is the verified interface, and it
+      // keeps persistence, extensions and compaction on their normal path.
+      await session.prompt(message, images.length ? { images } : {});
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
