@@ -31,12 +31,48 @@ class PiHarness extends CompanionHarness {
     _initializing = null;
     _backgroundBusy = false;
     _failRequests();
+    // Un-adopted guidance returns exactly once, then the binding is released. The UI
+    // never has to guess, and nothing is replayed on reconnect.
+    if (!_disposed) {
+      for (final orphan in _unadopted.values.toList()) {
+        onGuidance?.call(
+          CompanionGuidance(
+            phase: 'interrupted',
+            guidanceId: orphan.guidanceId,
+            text: orphan.text,
+            sessionId: orphan.sessionId,
+            targetRunId: orphan.targetRunId,
+          ),
+        );
+      }
+      _unadopted.clear();
+      _adopted.clear();
+      _interrupted.clear();
+      onRun?.call(
+        const CompanionRun(
+          requestId: '',
+          sessionId: null,
+          epoch: 0,
+          phase: 'ended',
+        ),
+      );
+      onTransportLost?.call();
+    }
   }
 
   final _pending = <int, Completer<Map<String, dynamic>>>{};
   int _sequence = 0;
   int? _activeSend;
   bool _disposed = false;
+  // Guidance this client queued and has not seen adopted. It is the idempotency record:
+  // on transport loss each entry is emitted as `interrupted` exactly once, then dropped.
+  final _unadopted = <String, CompanionGuidance>{};
+  // Adoption can be observed before the steer ACK is processed, so adoptions are also
+  // remembered on their own: recording a guidance that is already adopted is a no-op.
+  final _adopted = <String>{};
+  // `interrupted` is terminal too: the text has been handed back once already, so a
+  // later disconnect must not return it a second time, and a late ACK must not re-record it.
+  final _interrupted = <String>{};
   bool _sensitive = false;
   String? _stage;
   bool _cancelled = false;
@@ -111,6 +147,41 @@ class PiHarness extends CompanionHarness {
                   onActivity?.call();
                 } else if (event['hostId'] != null) {
                   unawaited(_handleHost(event));
+                } else if (event['run'] is Map) {
+                  // The backend announces the foreground user run so guidance binds to
+                  // exactly it: session id, request id and a fresh per-run epoch.
+                  final run = Map<String, dynamic>.from(event['run'] as Map);
+                  onRun?.call(
+                    CompanionRun(
+                      // The backend may send this as a number or a string; the binding
+                      // must not depend on which.
+                      requestId: run['requestId'].toString(),
+                      sessionId: run['sessionId'] as String?,
+                      epoch: (run['epoch'] as num?)?.toInt() ?? 0,
+                      phase: (run['phase'] as String?) ?? 'start',
+                    ),
+                  );
+                } else if (event['guidance'] is Map) {
+                  final guidance = Map<String, dynamic>.from(
+                    event['guidance'] as Map,
+                  );
+                  if (guidance['phase'] == 'adopted') {
+                    _unadopted.remove(guidance['guidanceId']);
+                    _adopted.add(guidance['guidanceId'] as String);
+                  }
+                  if (guidance['phase'] == 'interrupted') {
+                    _unadopted.remove(guidance['guidanceId']);
+                    _interrupted.add(guidance['guidanceId'] as String);
+                  }
+                  onGuidance?.call(
+                    CompanionGuidance(
+                      phase: guidance['phase'] as String,
+                      guidanceId: guidance['guidanceId'] as String,
+                      text: (guidance['text'] as String?) ?? '',
+                      sessionId: guidance['sessionId'] as String?,
+                      targetRunId: guidance['targetRunId'] as String?,
+                    ),
+                  );
                 } else if (event['collaboration'] is Map) {
                   // A collaboration turn is started outside the app, so it has its own
                   // event type instead of a request the app is waiting on.
@@ -225,6 +296,51 @@ class PiHarness extends CompanionHarness {
       await _request('ack_notice', {'noticeId': id});
     } catch (_) {
       /* Replayed after restart. */
+    }
+  }
+
+  @override
+  Future<CompanionSteerResult> steer({
+    required String guidanceId,
+    required String text,
+    required String sessionId,
+    required String targetRunId,
+    required int runEpoch,
+  }) async {
+    // Its own request id and result: the running send keeps its own ACK untouched.
+    try {
+      final data = await _request('steer', {
+        'guidanceId': guidanceId,
+        'text': text,
+        'sessionId': sessionId,
+        'targetRunId': targetRunId,
+        'runEpoch': runEpoch,
+      });
+      if (data['accepted'] == true &&
+          !_adopted.contains(guidanceId) &&
+          !_interrupted.contains(guidanceId)) {
+        // Remember it until adoption is observed, so a transport loss can hand it back.
+        // Skipped when adoption already arrived: order must not decide this.
+        _unadopted[guidanceId] = CompanionGuidance(
+          phase: 'queued',
+          guidanceId: guidanceId,
+          text: text,
+          sessionId: sessionId,
+          targetRunId: targetRunId,
+        );
+      }
+      return CompanionSteerResult(
+        accepted: data['accepted'] == true,
+        reason: data['reason'] as String?,
+        duplicate: data['duplicate'] == true,
+      );
+    } catch (_) {
+      // A refused or failed steer is reported, never silently turned into a send.
+      return const CompanionSteerResult(
+        accepted: false,
+        reason: 'REQUEST_FAILED',
+        duplicate: false,
+      );
     }
   }
 

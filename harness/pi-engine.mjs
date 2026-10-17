@@ -208,6 +208,15 @@ export class PiEngine {
       if (['message_end', 'tool_execution_end'].includes(event.type)) armTimeout(this.responseTimeoutMs);
       if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
       if (event.type === 'tool_execution_end') continuation?.recordTool(event);
+      // Adoption proof for steering: this is the SDK's own user message event, which is
+      // also what its session persistence records. Nothing is appended by hand here.
+      if (event.type === 'message_end' && event.message.role === 'user') {
+        const text = typeof event.message.content === 'string'
+          ? event.message.content
+          : event.message.content.filter(b => b.type === 'text').map(b => b.text).join('');
+        if (text.trim()) options.onGuidance?.(text);
+      }
+
       if (event.type === 'compaction_end' && event.errorMessage && !event.willRetry) recoveryFailed = true;
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         // Never append a retried partial answer to already visible text.
@@ -254,4 +263,20 @@ export class PiEngine {
     }
   }
   async abort() { this.continuation?.stop(); await this.session?.abort(); }
+  /// Queues literal user guidance into the running turn. Returns an explicit reason
+  /// when there is nothing to steer, so a caller never silently downgrades to a send.
+  steer(text) {
+    if (!this.session) return { accepted: false, reason: 'NOT_ACTIVE' };
+    const guidance = String(text ?? '').trim();
+    if (!guidance) return { accepted: false, reason: 'EMPTY' };
+    if (Buffer.byteLength(guidance) > 4096) return { accepted: false, reason: 'TOO_LARGE' };
+    // Literal text only. The session's own steer path runs input handlers and expands
+    // skills/templates; guidance must never be able to reach that.
+    if (guidance.startsWith('/')) return { accepted: false, reason: 'NOT_PLAIN_TEXT' };
+    this.session.agent.steer({ role: 'user', content: guidance, timestamp: Date.now() });
+    return { accepted: true };
+  }
+  /// True while the running turn still holds guidance that has not been adopted.
+  hasQueuedGuidance() { return this.session?.agent?.hasQueuedMessages?.() === true; }
+
 }
