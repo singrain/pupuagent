@@ -46,6 +46,7 @@ class PiHarness extends CompanionHarness {
         );
       }
       _unadopted.clear();
+      _adopted.clear();
       onRun?.call(
         const CompanionRun(
           requestId: '',
@@ -65,6 +66,9 @@ class PiHarness extends CompanionHarness {
   // Guidance this client queued and has not seen adopted. It is the idempotency record:
   // on transport loss each entry is emitted as `interrupted` exactly once, then dropped.
   final _unadopted = <String, CompanionGuidance>{};
+  // Adoption can be observed before the steer ACK is processed, so adoptions are also
+  // remembered on their own: recording a guidance that is already adopted is a no-op.
+  final _adopted = <String>{};
   bool _sensitive = false;
   String? _stage;
   bool _cancelled = false;
@@ -159,6 +163,7 @@ class PiHarness extends CompanionHarness {
                   );
                   if (guidance['phase'] == 'adopted') {
                     _unadopted.remove(guidance['guidanceId']);
+                    _adopted.add(guidance['guidanceId'] as String);
                   }
                   onGuidance?.call(
                     CompanionGuidance(
@@ -303,8 +308,9 @@ class PiHarness extends CompanionHarness {
         'targetRunId': targetRunId,
         'runEpoch': runEpoch,
       });
-      if (data['accepted'] == true) {
+      if (data['accepted'] == true && !_adopted.contains(guidanceId)) {
         // Remember it until adoption is observed, so a transport loss can hand it back.
+        // Skipped when adoption already arrived: order must not decide this.
         _unadopted[guidanceId] = CompanionGuidance(
           phase: 'queued',
           guidanceId: guidanceId,
