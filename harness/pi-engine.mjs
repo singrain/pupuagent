@@ -148,10 +148,36 @@ export class PiEngine {
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, memory: result.entry.text }) }], details: {} };
       },
     };
-    let timeout, timedOut = false;
-    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => {
-      timedOut = true; continuation?.stop(); void session.abort();
-    }, ms); };
+    let timeout = null, timedOut = false;
+    // Pausable deadline. While the machine sleeps the remaining budget is frozen, and a
+    // wake resumes exactly that remainder: never a fresh deadline, and a budget already
+    // spent before sleep is never revived. Repeated sleep/wake cycles add nothing.
+    // Native willSleep/didWake events drive this; a bare clock gap is not trusted.
+    let budgetMs = null, armedAt = null, timersPaused = false;
+    const mono = () => Number(process.hrtime.bigint() / 1000000n);
+    const fireTimeout = () => { timedOut = true; continuation?.stop(); void session.abort(); };
+    const armTimeout = ms => {
+      clearTimeout(timeout); timeout = null;
+      budgetMs = ms; armedAt = null;
+      if (timersPaused) return;                 // re-armed with the remainder on wake
+      armedAt = mono();
+      timeout = setTimeout(fireTimeout, ms);
+    };
+    /// Freeze the remaining budget and drop the wall-clock timer (idempotent).
+    this.pauseTimers = () => {
+      if (timersPaused) return;
+      timersPaused = true;
+      if (timeout && armedAt !== null) budgetMs = Math.max(0, budgetMs - (mono() - armedAt));
+      clearTimeout(timeout); timeout = null; armedAt = null;
+    };
+    /// Resume exactly the remainder; a budget spent before sleep stays spent.
+    this.resumeTimers = () => {
+      if (!timersPaused) return;
+      timersPaused = false;
+      if (budgetMs === null || budgetMs <= 0) return;
+      armedAt = mono();
+      timeout = setTimeout(fireTimeout, budgetMs);
+    };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {
@@ -270,6 +296,9 @@ export class PiEngine {
       throw error;
     } finally {
       clearTimeout(timeout); unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
+      // Release the lifecycle hooks with the run: a later wake must not re-arm a finished
+      // turn, and nothing may leak across runs or sessions.
+      this.pauseTimers = null; this.resumeTimers = null;
     }
   }
   async abort() { this.continuation?.stop(); await this.session?.abort(); }
