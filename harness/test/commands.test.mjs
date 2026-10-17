@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { mkdtemp, mkdir, readFile, rm, access, symlink, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { CommandAccess } from '../commands.mjs';
 import { executeCommand } from '../command-worker.mjs';
 import { FileAccess } from '../files.mjs';
@@ -80,6 +82,30 @@ test('command output bounded, nonzero exits retained, timeout and abort stop des
   setTimeout(() => controller.abort(), 100);
   assert.equal((await pending).cancelled, true);
   await assert.rejects(access(join(cwd, 'also-not-exist')));
+});
+
+test('host worker flushes a large escaped result before exiting', async t => {
+  const { cwd } = await area(t);
+  const child = spawn(process.execPath,
+    [fileURLToPath(new URL('../command-worker.mjs', import.meta.url)), '--host-worker'],
+    { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  t.after(() => child.kill());
+  child.stderr.resume();
+  const chunks = [];
+  // Leave the pipe unread briefly to exercise backpressure, as in the native host.
+  const resume = setTimeout(() => child.stdout.on('data', data => chunks.push(data)), 150);
+  t.after(() => clearTimeout(resume));
+  child.stdin.write(JSON.stringify({ cwd, command: 'head -c 70000 /dev/zero', timeoutSeconds: 10 }) + '\n');
+  const code = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => { child.kill(); reject(new Error('worker did not finish')); }, 15000);
+    child.once('error', error => { clearTimeout(timeout); reject(error); });
+    child.once('close', code => { clearTimeout(timeout); resolve(code); });
+  });
+  assert.equal(code, 0);
+  const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.truncated, true);
+  assert.equal(result.output, '\0'.repeat(65536));
 });
 
 test('external project Dart toolchain is discovered without bundling a runtime', async t => {

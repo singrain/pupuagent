@@ -409,7 +409,10 @@ class MainFlutterWindow: NSWindow {
                 DispatchQueue.main.async {
                   self.commandProcesses.removeValue(forKey: id)
                   if let value = value { result(value) }
-                  else { result(FlutterError(code: "command", message: "命令未能启动或被执行权限限制阻止；未放宽权限重试。", details: nil)) }
+                  else {
+                    let reason = process.terminationReason == .uncaughtSignal ? "信号" : "退出码"
+                    result(FlutterError(code: "command", message: "命令工作进程未返回完整结果（\(reason) \(process.terminationStatus)）。命令可能已经执行，请先核对结果，勿自动重试。", details: nil))
+                  }
                 }
               }
             } catch {
