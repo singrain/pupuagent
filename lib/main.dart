@@ -767,7 +767,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       builder: (context) => AlertDialog(
         title: const Text('清除本会话附件'),
         content: const Text(
-          '会清除本地记录与应用私有副本中的附件内容，清除后无法恢复。'
+          '会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。'
           '服务商侧已上传的内容不在本次范围内。'
           '另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。',
         ),
