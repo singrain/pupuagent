@@ -40,6 +40,7 @@ class ConnectionWatchdog {
   Timer? _timer;
   Duration _lastTouch = Duration.zero;
   bool _disposed = false;
+  bool _paused = false;
   int _consecutiveSuspends = 0;
 
   /// True when a fire was treated as a suspend rather than a lost connection. Exposed for
@@ -51,12 +52,26 @@ class ConnectionWatchdog {
     _lastTouch = _monotonic();
     _consecutiveSuspends = 0;   // real activity clears the fallback budget
     _timer?.cancel();
-    _timer = Timer(silence, _fire);
+    // While paused for a sleep nothing is armed: re-arming would let a wall-clock timer
+    // fire during the suspend, which is the whole failure this class guards against.
+    _timer = _paused ? null : Timer(silence, _fire);
   }
 
-  /// Called once the native side confirms a sleep/wake cycle, so the next gap is judged
-  /// against a fresh budget instead of the previous cycle's.
+  /// Suspends monitoring for a machine sleep: the timer is dropped rather than restarted,
+  /// so the silence budget is not spent while the process is frozen. Different from
+  /// [dispose] — a sleep is temporary and [resumeAfterWake] brings it back.
+  void pause() {
+    if (_disposed || _paused) return;
+    _paused = true;
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// Called once the native side confirms a sleep/wake cycle: resume monitoring and
+  /// restart the silence budget from now, so the suspended stretch never counts.
   void resumeAfterWake() {
+    if (_disposed) return;
+    _paused = false;
     _consecutiveSuspends = 0;
     touch();
   }

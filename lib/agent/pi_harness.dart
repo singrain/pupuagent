@@ -307,10 +307,15 @@ class PiHarness extends CompanionHarness {
     // guessed at. Lock screen is not sleep and never reaches here.
     if (phase != 'sleep' && phase != 'wake') return;
     if (phase == 'sleep') {
+      // Two stages, not one: the watchdog and the health probe both have to stop, or the
+      // watchdog's own timer can still fire a fresh ping (and the 10s kill) after the
+      // sleep. Lock screen is not wired here at all — it is not a sleep.
+      _watchdog?.pause();
       _healthProbe?.cancel();
     } else {
-      // Wake: treat it as activity and re-probe the same live process; the watchdog's
-      // own generation check keeps an old wake from re-arming a finished run.
+      // Wake: bring the watchdog back on a fresh silence budget. Probing the same live
+      // process immediately (instead of waiting out another silence window) is the next
+      // step and is deliberately NOT faked here.
       _watchdog?.resumeAfterWake();
     }
     try {
