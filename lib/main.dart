@@ -797,7 +797,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _send([String? preset, bool fromQueue = false]) async {
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
-    if (text.isEmpty ||
+    // Attachments alone are a valid send: text is not the only thing a turn can carry, and the
+    // engine hands an image-only prompt to the SDK, which supplies its own placeholder block.
+    final hasSendableAttachment = _pendingAttachments.any((draft) => draft.status == 'pending');
+    if ((text.isEmpty && !hasSendableAttachment) ||
         _historyLoading ||
         _viewingTask ||
         (_previewSession != null && !fromQueue)) {
