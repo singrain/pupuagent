@@ -276,7 +276,28 @@ export class PiEngine {
     this._stopped = false;   // before the first arm: a fresh run starts unstopped
     armTimeout(probe ? 25000 : this.responseTimeoutMs);
     try {
-      await session.prompt(message);
+      // Attachments reach the model only when it can actually see images, decided by this
+      // engine's single capability computation. The block shape is the flat one the session
+      // layer already stores and replays ({type:'image', data, mimeType}), and the SDK treats
+      // `content` as either a string or an array — both verified, not remembered. When the
+      // model cannot take images the message goes through unchanged rather than being
+      // silently wrapped: the UI has already told the user, and inventing a placeholder here
+      // would be pretending on their behalf.
+      const attachments = Array.isArray(options?.attachments) ? options.attachments : [];
+      const usable = attachments.filter(item =>
+        item && typeof item.bytesBase64 === 'string' && typeof item.mime === 'string' && item.mime.startsWith('image/'));
+      if (usable.length && this.supportsImages(config)) {
+        await session.prompt({
+          role: 'user',
+          timestamp: Date.now(),
+          content: [
+            { type: 'text', text: message },
+            ...usable.map(item => ({ type: 'image', data: item.bytesBase64, mimeType: item.mime })),
+          ],
+        });
+      } else {
+        await session.prompt(message);
+      }
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
