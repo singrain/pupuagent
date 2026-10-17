@@ -190,6 +190,11 @@ abstract class CompanionHarness {
   /// session: deleting only hides it and keeps the transcript (and the images) for undo, so
   /// only this actually removes the bytes. It never touches anything at the provider.
   Future<void> clearAttachments(String sessionId) async {}
+
+  /// Stages attachments chosen through the native panel. Returns drafts for the caller to
+  /// show; whether they can actually be used is decided against the runtime's declared
+  /// modality by the caller, never assumed here.
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => const [];
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
   Future<List<String>?> addFolders() async => null;

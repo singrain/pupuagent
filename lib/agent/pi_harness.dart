@@ -329,6 +329,23 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async {
+    // The native panel does the reading (and refuses oversized or special files); anything
+    // it hands back is kept exactly as it came, so nothing is silently converted here.
+    final raw = await _data.invokeListMethod<Object?>('chooseAttachments') ?? const [];
+    final drafts = <CompanionAttachmentDraft>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final name = item['name'];
+      final mime = item['mime'];
+      final bytes = item['bytesBase64'];
+      if (name is! String || mime is! String || bytes is! String) continue;
+      drafts.add(CompanionAttachmentDraft(name: name, mime: mime, bytesBase64: bytes));
+    }
+    return drafts;
+  }
+
+  @override
   Future<void> clearAttachments(String sessionId) async {
     // Errors surface unchanged so the caller can tell the three real cases apart:
     // SESSION_BUSY (a turn is running), TASK_SESSION_READ_ONLY (a scheduled task's session)
