@@ -148,14 +148,23 @@ export class PiEngine {
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, memory: result.entry.text }) }], details: {} };
       },
     };
+    // Each run owns a generation: closures captured here must stop acting the moment the
+    // run ends or is cancelled, otherwise a late wake or an already-queued timer could
+    // re-arm a finished turn or touch a newer one.
+    const runGeneration = (this._runGeneration || 0) + 1;
+    this._runGeneration = runGeneration;
+    const live = () => this._runGeneration === runGeneration;
     let timeout = null, timedOut = false;
     // Pausable deadline. While the machine sleeps the remaining budget is frozen, and a
     // wake resumes exactly that remainder: never a fresh deadline, and a budget already
     // spent before sleep is never revived. Repeated sleep/wake cycles add nothing.
     // Native willSleep/didWake events drive this; a bare clock gap is not trusted.
-    let budgetMs = null, armedAt = null, timersPaused = false;
+    let budgetMs = null, armedAt = null, timersPaused = false, fired = false;
     const mono = () => Number(process.hrtime.bigint() / 1000000n);
-    const fireTimeout = () => { timedOut = true; continuation?.stop(); void session.abort(); };
+    const fireTimeout = () => {
+      if (fired || !live()) return;    // terminal, and never for a finished generation
+      fired = true; timedOut = true; continuation?.stop(); void session.abort();
+    };
     const armTimeout = ms => {
       clearTimeout(timeout); timeout = null;
       budgetMs = ms; armedAt = null;
@@ -165,16 +174,18 @@ export class PiEngine {
     };
     /// Freeze the remaining budget and drop the wall-clock timer (idempotent).
     this.pauseTimers = () => {
-      if (timersPaused) return;
+      if (!live() || timersPaused) return;   // idempotent, and stale closures do nothing
       timersPaused = true;
       if (timeout && armedAt !== null) budgetMs = Math.max(0, budgetMs - (mono() - armedAt));
       clearTimeout(timeout); timeout = null; armedAt = null;
     };
-    /// Resume exactly the remainder; a budget spent before sleep stays spent.
+    /// Resume exactly the remainder; a budget spent before or during sleep stays spent
+    /// and terminates once instead of leaving an unsupervised deadline behind.
     this.resumeTimers = () => {
-      if (!timersPaused) return;
+      if (!live() || !timersPaused) return;  // a wake for an old generation is ignored
       timersPaused = false;
-      if (budgetMs === null || budgetMs <= 0) return;
+      if (budgetMs === null) return;                 // nothing was ever armed
+      if (budgetMs <= 0) { fireTimeout(); return; }  // expired while suspended
       armedAt = mono();
       timeout = setTimeout(fireTimeout, budgetMs);
     };
@@ -298,6 +309,9 @@ export class PiEngine {
       clearTimeout(timeout); unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
       // Release the lifecycle hooks with the run: a later wake must not re-arm a finished
       // turn, and nothing may leak across runs or sessions.
+      // Bump the generation first: every closure captured above goes inert, so neither a
+      // late wake nor a queued timer callback can re-arm this run or touch the next one.
+      this._runGeneration = (this._runGeneration || 0) + 1;
       this.pauseTimers = null; this.resumeTimers = null;
     }
   }
