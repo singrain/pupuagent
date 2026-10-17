@@ -154,6 +154,11 @@ abstract class CompanionHarness {
   /// model metadata (the single capability computation the backend already owns). False
   /// whenever that is unknown, so the UI can never claim to have seen an image.
   bool get imageInputSupported => false;
+
+  /// Stages attachments for the next send. Deliberately separate from `respond`: every fake
+  /// backend in the tests implements that signature, and widening it for one feature would
+  /// break all of them for no gain. Replaces the previous staging rather than appending.
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) {}
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];

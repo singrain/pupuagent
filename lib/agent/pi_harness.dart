@@ -99,6 +99,14 @@ class PiHarness extends CompanionHarness {
   bool get backgroundBusy => _backgroundBusy;
   @override
   bool get sensitiveInput => _sensitive;
+
+  /// Staged for the next send only; cleared by the caller staging an empty list after a
+  /// successful send, so a retry cannot silently re-send the same bytes.
+  List<CompanionAttachmentDraft> _stagedAttachments = const [];
+  @override
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) {
+    _stagedAttachments = List.unmodifiable(drafts);
+  }
   @override
   bool get imageInputSupported => _imageInputSupported;
   @override
@@ -540,7 +548,14 @@ class PiHarness extends CompanionHarness {
           PupuMood.happy,
         );
       }
-      final result = await _request('send', {'message': message});
+      final result = await _request('send', {
+        'message': message,
+        // Attachments ride the same request as the text so the two cannot drift apart. They go
+        // as they came; whether they can be used is the backend's decision, taken against the
+        // runtime's declared modality rather than inferred here.
+        if (_stagedAttachments.isNotEmpty)
+          'attachments': [for (final draft in _stagedAttachments) draft.toJson()],
+      });
       _apply(result);
       if (result['acceptedKey'] == true) {
         try {
