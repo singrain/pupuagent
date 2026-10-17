@@ -227,6 +227,15 @@ class MainFlutterWindow: NSWindow {
   private var transitionTimer: Timer?
   private var openingChat = false
   private var pointerMonitor: Any?
+  // Sleep lifecycle: the native side is the primary source for pausing the run's timers,
+  // so the Dart/Node layers are never judged by a clock gap alone. Lock screen is not
+  // wired here on purpose — lock screen is not sleep.
+  private var sleepObserver: Any?
+  private var wakeObserver: Any?
+  private var sleepGeneration = 0
+  // While a task runs, hold one activity per requester so App Nap does not stall it.
+  // Reference counted by id: one task finishing must not release another's activity.
+  private var activityTokens: [String: NSObjectProtocol] = [:]
   private var dragMoved = false
   private var chatOpen = false
   private var voiceShortcut = "control"
@@ -318,6 +327,23 @@ class MainFlutterWindow: NSWindow {
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: "所选文件夹没能全部完成授权，已有授权保持不变。", details: nil)) }
         }
+      case "runActivity":
+        // Reference-counted App Nap suppression: one token per requester id, so releasing
+        // one id can never end another task's activity. The option deliberately still
+        // allows idle system sleep — this reduces the chance of App Nap, it does not
+        // promise that work continues while the machine is asleep.
+        guard let payload = call.arguments as? [String: Any], let id = payload["id"] as? String else {
+          result(FlutterError(code: "activity", message: "缺少任务标识。", details: nil)); return
+        }
+        if payload["active"] as? Bool == true {
+          if activityTokens[id] == nil {
+            activityTokens[id] = ProcessInfo.processInfo.beginActivity(
+              options: .userInitiatedAllowingIdleSystemSleep, reason: "Pupu 正在执行任务")
+          }
+        } else if let token = activityTokens.removeValue(forKey: id) {
+          ProcessInfo.processInfo.endActivity(token)
+        }
+        result(activityTokens.count)
       case "listFolders":
         result(self.fileAccess.paths)
       case "removeFolder":
@@ -614,6 +640,31 @@ class MainFlutterWindow: NSWindow {
       guard let self = self, self.displayMode == "island" else { return }
       self.placeIsland()
       self.channel?.invokeMethod("islandGeometry", arguments: self.displaySettings())
+    }
+    // Each event carries a monotonic generation so the receiving side can drop stale or
+    // out-of-order events; the timestamp is for diagnostics only and is never used to
+    // decide whether the machine slept.
+    sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self = self else { return }
+      self.sleepGeneration += 1
+      self.channel?.invokeMethod("sleepLifecycle", arguments: [
+        "phase": "sleep",
+        "at": Int(Date().timeIntervalSince1970 * 1000),
+        "generation": self.sleepGeneration,
+      ])
+    }
+    wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self = self else { return }
+      self.sleepGeneration += 1
+      self.channel?.invokeMethod("sleepLifecycle", arguments: [
+        "phase": "wake",
+        "at": Int(Date().timeIntervalSince1970 * 1000),
+        "generation": self.sleepGeneration,
+      ])
     }
     installMenu()
     pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
@@ -951,6 +1002,12 @@ class MainFlutterWindow: NSWindow {
     transitionTimer?.invalidate()
     if let monitor = pointerMonitor { NSEvent.removeMonitor(monitor) }
     if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
+    if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    if let observer = wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    // Release every activity we still hold: a window that closes mid-task must not leave
+    // the process napping-suppressed, and nothing may leak across launches.
+    for token in activityTokens.values { ProcessInfo.processInfo.endActivity(token) }
+    activityTokens.removeAll()
   }
 }
 
