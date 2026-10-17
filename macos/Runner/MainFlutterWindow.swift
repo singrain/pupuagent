@@ -343,18 +343,46 @@ class MainFlutterWindow: NSWindow {
         panel.resolvesAliases = false
         guard panel.runModal() == .OK else { result([]); return }
         var chosen: [[String: Any]] = []
-        for url in panel.urls.prefix(5) {
+        var total = 0
+        var seen = 0
+        for url in panel.urls {
+          seen += 1
+          let name = url.lastPathComponent
+          // Every refusal is named and explained; nothing is skipped in silence.
+          if seen > 5 {
+            chosen.append(["name": name, "reason": "一次最多选 5 个文件"])
+            continue
+          }
           let scoped = url.startAccessingSecurityScopedResource()
           defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-          guard let data = try? Data(contentsOf: url), data.count <= 10 * 1024 * 1024 else { continue }
+          // Size is checked BEFORE the file is read: reading a huge file to discover it is huge
+          // is exactly the memory blow-up this is meant to prevent.
+          guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else {
+            chosen.append(["name": name, "reason": "读不了这个文件"])
+            continue
+          }
+          if size > 10 * 1024 * 1024 {
+            chosen.append(["name": name, "reason": "单个文件超过 10MB（实际 \(size / 1024 / 1024)MB）"])
+            continue
+          }
+          if total + size > 20 * 1024 * 1024 {
+            chosen.append(["name": name, "reason": "这一次总共超过 20MB"])
+            continue
+          }
+          guard let data = try? Data(contentsOf: url), data.count <= 10 * 1024 * 1024, data.count == size else {
+            chosen.append(["name": name, "reason": "读取失败或内容大小异常"])
+            continue
+          }
+          total += data.count
           let ext = url.pathExtension.lowercased()
           let mime = ext == "png" ? "image/png"
             : (ext == "jpg" || ext == "jpeg") ? "image/jpeg"
             : ext == "gif" ? "image/gif"
             : ext == "pdf" ? "application/pdf"
+            : ext == "txt" || ext == "md" || ext == "json" || ext == "csv" ? "text/plain"
             : "application/octet-stream"
           chosen.append([
-            "name": url.lastPathComponent,
+            "name": name,
             "mime": mime,
             "bytesBase64": data.base64EncodedString(),
           ])

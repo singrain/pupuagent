@@ -354,9 +354,21 @@ class PiHarness extends CompanionHarness {
     for (final item in raw) {
       if (item is! Map) continue;
       final name = item['name'];
+      if (name is! String) continue;
+      // The native side reports what it refused and why; those become visible failed chips rather
+      // than disappearing. A file that is silently dropped is the behaviour this replaced.
+      final reason = item['reason'];
+      if (reason is String) {
+        drafts.add(
+          CompanionAttachmentDraft(name: name, mime: '', bytesBase64: '')
+            ..status = 'failed'
+            ..reason = reason,
+        );
+        continue;
+      }
       final mime = item['mime'];
       final bytes = item['bytesBase64'];
-      if (name is! String || mime is! String || bytes is! String) continue;
+      if (mime is! String || bytes is! String) continue;
       drafts.add(CompanionAttachmentDraft(name: name, mime: mime, bytesBase64: bytes));
     }
     return drafts;
