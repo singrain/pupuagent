@@ -14,6 +14,9 @@ class PiHarness extends CompanionHarness {
   Process? _process;
   ConnectionWatchdog? _watchdog;
   Timer? _healthProbe;
+  /// True between a native sleep and its wake. The probe callback checks this too: a timer
+  /// that was already queued still runs after a pause.
+  bool _sleeping = false;
   final _commandIds = <String>{};
   void _connectionLost(Process running) {
     if (!identical(_process, running)) return;
@@ -314,10 +317,12 @@ class PiHarness extends CompanionHarness {
     if (!identical(_process, running)) return;   // a newer process owns the transport now
     try {
       running.stdin.writeln(jsonEncode({'method': 'ping'}));
-      _healthProbe = Timer(
-        const Duration(seconds: 10),
-        () => _connectionLost(running),
-      );
+      _healthProbe = Timer(const Duration(seconds: 10), () {
+        // A queued callback still runs after a pause, and a timer cannot be recalled, so the
+        // state is checked here as well: a machine sleep must not become a lost connection.
+        if (_sleeping || _disposed) return;
+        _connectionLost(running);
+      });
     } catch (_) {
       _connectionLost(running);
     }
@@ -343,10 +348,12 @@ class PiHarness extends CompanionHarness {
       // sleep. Lock screen is not wired here at all — it is not a sleep.
       _watchdog?.pause();
       _healthProbe?.cancel();
+      _sleeping = true;
     } else {
       // Wake: bring the watchdog back on a fresh silence budget, then ask the same live
       // process whether it is still there instead of waiting out another silence window.
       _watchdog?.resumeAfterWake();
+      _sleeping = false;
       final running = _process;
       if (running != null) _probeForLife(running);
     }
