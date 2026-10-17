@@ -9,6 +9,7 @@ import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
+import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
 
 // Capability wording lives only in the runtime info. An older install may still
 // carry a stale capability sentence inside its saved persona, so drop it by shape
@@ -96,6 +97,7 @@ export class PiEngine {
     }
     const readOnly = options.notification && !options.repairWorkspace;
     const sessions = join(root, 'sessions');
+    const continuation = !probe && !readOnly && !options.taskId ? createTaskContinuation() : null;
     await mkdir(sessions, { recursive: true });
     const activePath = join(root, options.taskId ? `task-session-${options.taskId}.json` : 'active-session.json');
     const targeted = options.existingSession;
@@ -121,6 +123,8 @@ export class PiEngine {
       getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
       extendResources: () => {}, reload: async () => {},
     };
+    const originalSystemPrompt = loader.getSystemPrompt;
+    loader.getSystemPrompt = () => originalSystemPrompt() + (continuation ? `\n${taskExecutionPrompt}` : '');
     const memoryTool = {
       name: 'remember_fact', label: '记住偏好',
       description: '保存用户明确要求记住的称呼、偏好或约定。禁止保存密钥或敏感信息。',
@@ -143,7 +147,7 @@ export class PiEngine {
       },
     };
     let timeout;
-    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => { void session.abort(); }, ms); };
+    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => { continuation?.stop(); void session.abort(); }, ms); };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {
@@ -157,8 +161,8 @@ export class PiEngine {
     if (!probe && !options.taskId) {
       try { if ((await outbox.route()).sessionId === manager.getSessionId()) collaborationTools = outbox.tools(manager.getSessionId()); } catch { /* Host has not bound this chat. */ }
     }
-    const availableTools = [memoryTool, memoryEditTool, ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []), ...commandTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
-    const customTools = probe ? [] : readOnly ? availableTools.filter(t => ['file_read', 'file_ls', 'file_search', 'notify_codex'].includes(t.name)) : options.repairWorkspace ? availableTools.filter(t => t.name.startsWith('file_') || ['run_command', 'notify_codex'].includes(t.name)) : availableTools;
+    const availableTools = [memoryTool, memoryEditTool, ...(continuation ? [continuation.tool] : []), ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []), ...commandTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
+    const customTools = probe ? [] : readOnly ? availableTools.filter(t => ['file_read', 'file_ls', 'file_search', 'notify_codex'].includes(t.name)) : options.repairWorkspace ? availableTools.filter(t => t.name.startsWith('file_') || ['run_command', 'notify_codex', 'report_task_state'].includes(t.name)) : availableTools;
     const { session } = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
       model, modelRuntime: this.runtime, resourceLoader: loader,
       thinkingLevel: 'off', tools: customTools.map(t => t.name), customTools,
@@ -179,6 +183,8 @@ export class PiEngine {
       ...context.filter(m => m.role !== 'system')];
     };
     this.session = session;
+    this.continuation = continuation;
+    continuation?.attach(session);
     let lastAttempt = null;
     let recoveryFailed = false;
     const unsubscribe = session.subscribe(event => {
@@ -192,6 +198,7 @@ export class PiEngine {
       // Renew on actual progress; a long chain of healthy steps is not a timeout.
       if (['message_update', 'message_end', 'tool_execution_end'].includes(event.type)) armTimeout(90000);
       if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
+      if (event.type === 'tool_execution_end') continuation?.recordTool(event);
       if (event.type === 'compaction_end' && event.errorMessage && !event.willRetry) recoveryFailed = true;
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         // Never append a retried partial answer to already visible text.
@@ -202,6 +209,12 @@ export class PiEngine {
     armTimeout(probe ? 25000 : 90000);
     try {
       await session.prompt(message);
+      if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
+      if (continuation?.haltReason) {
+        // A bounded continuation is incomplete, never silently label it success.
+        // Keep actual successful commands in history; do not replay the prompt.
+        return continuation.incompleteReply;
+      }
       // PI may omit a failed/truncated attempt from its projected context during
       // recovery. Never search that context for a reply: it can return an OLD turn.
       const last = lastAttempt;
@@ -213,9 +226,12 @@ export class PiEngine {
       if (options.taskId && session.messages.some(m => m.role === 'toolResult' && m.isError)) throw new Error('TASK_TOOL_FAILED');
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
-      if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       return text;
     } catch (error) {
+      if (continuation?.haltReason) {
+        if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
+        return continuation.incompleteReply;
+      }
       if (!probe && !options.taskId && commandResults.length) {
         await writeJson(activePath, { path: manager.getSessionFile() });
         const results = commandResults.map(result => result.content.filter(b => b.type === 'text').map(b => b.text).join('')).join('\n');
@@ -223,8 +239,8 @@ export class PiEngine {
       }
       throw error;
     } finally {
-      clearTimeout(timeout); unsubscribe(); session.dispose(); this.session = null;
+      clearTimeout(timeout); unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
     }
   }
-  async abort() { await this.session?.abort(); }
+  async abort() { this.continuation?.stop(); await this.session?.abort(); }
 }

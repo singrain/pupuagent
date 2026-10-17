@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PiEngine } from '../pi-engine.mjs';
+import { AppStore } from '../store.mjs';
+const call = (name, args) => ({ name, args });
+const state = name => call('report_task_state', { state: name, reason: 'fixture only', ...(name === 'continue' ? { next_step: 'finish remaining fixture steps' } : {}) });
+async function run(t, replies, options = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-continuation-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const requests = [], executed = [];
+  if (options.observed) Object.assign(options.observed, { requests, executed });
+  const server = createServer(async (req, res) => {
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const request = JSON.parse(Buffer.concat(chunks)); requests.push(request);
+    const reply = replies[requests.length - 1];
+    if (reply === undefined) { res.writeHead(500); res.end('unexpected extra request'); return; }
+    const calls = Array.isArray(reply);
+    const delta = calls ? { role: 'assistant', tool_calls: reply.map(({ name, args }, index) => ({ index, id: `c-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } : { role: 'assistant', content: reply };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const [d, finish] of [[delta, null], [{}, calls ? 'tool_calls' : 'stop']]) {
+      res.write(`data: ${JSON.stringify({ id: `r${requests.length}`, object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`);
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const store = new AppStore(root); await store.init();
+  const engine = new PiEngine(store); await engine.init();
+  engine.network = { tools: () => [{ name: 'fixture_step', label: 'Fixture', description: 'Self-created in-memory work only',
+    parameters: { type: 'object', properties: { step: { type: 'integer' } }, required: ['step'] },
+    execute: async (_id, args) => { executed.push(args.step); return { content: [{ type: 'text', text: 'ok' }], details: {} }; } }] };
+  const reply = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', '请完成八个自建测试步骤',
+    delta => { if (options.cancelOnText && delta.includes(options.cancelOnText)) void engine.abort(); }, false, options);
+  const files = await readdir(join(root, 'sessions'));
+  const entries = (await readFile(join(root, 'sessions', files.find(n => n.endsWith('.jsonl'))), 'utf8')).trim().split('\n').map(JSON.parse);
+  return { reply, requests, executed, entries };
+}
+test('real PI session resumes a premature stop without a new user turn or duplicate work', async t => {
+  const steps = n => call('fixture_step', { step: n });
+  const result = await run(t, [
+    [steps(1), steps(2), steps(3), state('continue')], '三步完成，接着做剩下五步。',
+    [steps(4), steps(5), steps(6), steps(7), steps(8), state('completed')], '八步完成。',
+  ]);
+  assert.equal(result.reply, '八步完成。');
+  assert.deepEqual(result.executed, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(result.requests.length, 4);
+  for (const r of result.requests) assert.equal(r.messages.filter(m => m.role === 'user').length, 1);
+  assert.equal(result.entries.filter(e => e.message?.role === 'user').length, 1);
+  assert.equal(result.entries.filter(e => e.message?.role === 'toolResult' && e.message.toolName === 'fixture_step').length, 8);
+});
+test('original eight-step natural loop is not capped by the extra-request budget', async t => {
+  const result = await run(t, [...Array.from({ length: 8 }, (_, i) => [call('fixture_step', { step: i + 1 })]), '八步完成。']);
+  assert.equal(result.executed.length, 8); assert.equal(result.requests.length, 9);
+});
+test('completion and missing state do not create automatic extra turns', async t => {
+  const a = await run(t, [[state('completed')], '完成。']); assert.equal(a.requests.length, 2);
+  const b = await run(t, ['普通回复。']); assert.equal(b.requests.length, 1);
+});
+test('status-only continuation is stopped as incomplete rather than spinning', async t => {
+  const r = await run(t, [[state('continue')], '接着做。', [state('continue')], '继续。']);
+  assert.equal(r.requests.length, 4); assert.match(r.reply, /还没完成.*实际工具进展/);
+});
+test('real provider budget counts successor tool turns and preserves executed work', async t => {
+  const r = await run(t, [[call('fixture_step', { step: 1 }), state('continue')], '接着做。',
+    [call('fixture_step', { step: 2 })], [call('fixture_step', { step: 3 })], [call('fixture_step', { step: 4 })]]);
+  assert.equal(r.requests.length, 5); assert.deepEqual(r.executed, [1, 2, 3, 4]);
+  assert.match(r.reply, /还没完成.*上限/);
+  assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
+});
+test('cancelling a real session at its premature stop prevents all extra work', async t => {
+  const observed = {};
+  await assert.rejects(run(t, [[call('fixture_step', { step: 1 }), state('continue')], '接着做。'],
+    { cancelOnText: '接着', observed }), /abort|cancel|REQUEST_FAILED/i);
+  assert.deepEqual(observed.executed, [1]); assert.equal(observed.requests.length, 2);
+});
+test('read-only collaboration notices receive no execution or continuation status tool', async t => {
+  const r = await run(t, ['收到。'], { notification: true });
+  assert.equal(r.requests.length, 1);
+  assert.ok(!r.requests[0].tools?.some(t => t.function?.name === 'report_task_state'));
+});
