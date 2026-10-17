@@ -118,19 +118,7 @@ class PiHarness extends CompanionHarness {
         return;
       }
       final running = _process!;
-      _watchdog = ConnectionWatchdog(() {
-        // After wake both processes may resume their timers in a different order.
-        // Probe first rather than treating the sleep interval as a dead process.
-        try {
-          running.stdin.writeln(jsonEncode({'method': 'ping'}));
-          _healthProbe = Timer(
-            const Duration(seconds: 10),
-            () => _connectionLost(running),
-          );
-        } catch (_) {
-          _connectionLost(running);
-        }
-      })..touch();
+      _watchdog = ConnectionWatchdog(() => _probeForLife(running))..touch();
       running.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
@@ -292,6 +280,23 @@ class PiHarness extends CompanionHarness {
     }
   }
 
+  /// Ask the live process whether it is still there, then allow a short grace before
+  /// treating the silence as a lost connection. Shared by the watchdog and by the wake
+  /// path, so a wake probes the same running process instead of waiting out another whole
+  /// silence window. Nothing is restarted or replayed here.
+  void _probeForLife(Process running) {
+    if (!identical(_process, running)) return;   // a newer process owns the transport now
+    try {
+      running.stdin.writeln(jsonEncode({'method': 'ping'}));
+      _healthProbe = Timer(
+        const Duration(seconds: 10),
+        () => _connectionLost(running),
+      );
+    } catch (_) {
+      _connectionLost(running);
+    }
+  }
+
   @override
   Future<void> acknowledgeNotice(String id) async {
     try {
@@ -313,10 +318,11 @@ class PiHarness extends CompanionHarness {
       _watchdog?.pause();
       _healthProbe?.cancel();
     } else {
-      // Wake: bring the watchdog back on a fresh silence budget. Probing the same live
-      // process immediately (instead of waiting out another silence window) is the next
-      // step and is deliberately NOT faked here.
+      // Wake: bring the watchdog back on a fresh silence budget, then ask the same live
+      // process whether it is still there instead of waiting out another silence window.
       _watchdog?.resumeAfterWake();
+      final running = _process;
+      if (running != null) _probeForLife(running);
     }
     try {
       await _request('lifecycle', {'phase': phase});
