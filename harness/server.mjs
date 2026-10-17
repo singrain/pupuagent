@@ -232,6 +232,11 @@ input.on('line', line => {
         try {
           result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),
+            // Attachments ride the same options object all the way to engine.run, which already
+            // receives it unchanged. Shape is checked here so nothing downstream has to guess;
+            // whether they can actually be used is decided by the engine against the runtime's
+            // declared modality, not here.
+            attachments: Array.isArray(request.attachments) ? request.attachments : undefined,
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.
