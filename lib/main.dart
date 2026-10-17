@@ -2200,6 +2200,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (!_settings) const SizedBox(height: 10),
+          // Honest capability notice. It appears only when there is something to warn about,
+          // and it never blocks or clears anything: the text and the staged files stay exactly
+          // as the user left them, because silently dropping input is worse than saying so.
+          if (!_settings && _pendingAttachments.isNotEmpty && !_harness.imageInputSupported)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '当前模型看不到图片，图片内容无法解析。'
+                '想让我处理它，可以先把文件路径或描述发给我，我用工具去做。',
+                style: const TextStyle(fontSize: 11, color: Color(0xFFB26500)),
+              ),
+            ),
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.
