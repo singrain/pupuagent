@@ -103,6 +103,17 @@ test('an already-queued callback is stale after pause, re-arm and cancel', () =>
   assert.deepEqual(h.fired(), [], 'and neither may one queued before a cancel');
 });
 
+test('a backwards clock jump cannot hand out free budget', () => {
+  const h = build();
+  h.deadline.arm(1000);
+  h.advance(400);                       // 400 of 1000 spent
+  h.deadline.pause();
+  h.advance(-1000);                     // time synchronisation moves the clock backwards
+  h.deadline.resume();
+  assert.equal(h.deadline.state().budget, 600,
+    'a rolled-back clock may not inflate the remaining budget');
+});
+
 test('without any sleep event a real timeout still fires', () => {
   const h = build();
   h.deadline.arm(800);

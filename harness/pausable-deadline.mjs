@@ -12,7 +12,11 @@
 //   unsupervised deadline behind.
 export function createPausableDeadline({
   onFire,
-  now = () => Date.now(),
+  // Monotonic by default: Date.now jumps on time synchronisation or a manual change, and
+  // a backwards jump would hand out free budget to a paused-then-resumed deadline.
+  // Callers may still inject a clock; the target runtime's behaviour is the thing that
+  // must be measured, not assumed.
+  now = () => Number(process.hrtime.bigint() / 1000000n),
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 } = {}) {
@@ -51,7 +55,12 @@ export function createPausableDeadline({
     if (cancelled || paused) return;
     paused = true;
     version += 1;                       // any queued callback is stale from here on
-    if (timer !== null && armedAt !== null) budget = Math.max(0, budget - (now() - armedAt));
+    if (timer !== null && armedAt !== null) {
+      // Defensive as well as monotonic by default: a non-monotonic or rolled-back clock
+      // must never turn spent time into extra budget.
+      const spent = Math.max(0, now() - armedAt);
+      budget = Math.max(0, budget - spent);
+    }
     drop();
   };
 
