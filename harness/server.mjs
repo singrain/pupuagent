@@ -194,7 +194,13 @@ input.on('line', line => {
       let result;
       if (request.method === 'init') {
         await engine.files.setRoots(request.roots || []); engine.timeZone = request.timeZone || 'Asia/Shanghai'; scheduler.timeZone = engine.timeZone;
-        result = await companion.init(request.apiKey); ready = true;
+        result = await companion.init(request.apiKey);
+        // Capability travels with the init reply, computed in one place (the engine), so the
+        // UI can be honest about attachments without a second source of truth. Read after
+        // init, because that is when the chosen model becomes known. Missing or unclear
+        // metadata reports false, never a hopeful true.
+        result = { ...(result || {}), imageInputSupported: engine.supportsImages(store.config || {}) };
+        ready = true;
       } else if (request.method === 'set_roots') {
         await engine.files.setRoots(request.roots || []); result = companion.view('文件夹已授权，现在可以让我操作里面的文件啦。');
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
