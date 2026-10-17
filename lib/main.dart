@@ -112,7 +112,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Which run/session each pending guidance belongs to, and where text returns when its
   // own session is not the one on screen. Both are cleared together with _guidance.
   final _guidanceSession = <String, String?>{};
-  final _draftBySession = <String, String>{};
   // Why the last steering attempt was refused; shown verbatim instead of silently
   // sending the text as an ordinary message.
   String? _steerRefusal;
@@ -933,8 +932,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (session == null || session == _activeSessionId) {
         if (!_input.text.contains(text)) _appendToInput(text);
       } else {
-        final existing = _draftBySession[session];
-        _draftBySession[session] = [
+        // Use the app's own per-session draft store: switching back to that chat then
+        // shows the text exactly where it belongs, with no second source of truth.
+        final existing = _sessionDrafts[session];
+        _sessionDrafts[session] = [
           if (existing != null && existing.isNotEmpty) existing,
           text,
         ].join('\n');
