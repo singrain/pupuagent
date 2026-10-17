@@ -834,7 +834,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // reader is looking further up.
       _jumpCompactToEnd();
     }
+    // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
+    // a failure can leave the exact bytes available for the user to retry deliberately.
+    final sending = List<CompanionAttachmentDraft>.of(_pendingAttachments);
+    for (final draft in sending) {
+      draft.status = 'sending';
+      draft.reason = null;
+    }
+    _harness.stageAttachments(sending);
     final response = await _harness.respond(text);
+    // A completed turn clears the staged files and the chips together: what was sent is no
+    // longer pending anything. Applied before the revision check so a view change cannot leave
+    // sent items looking unsent.
+    _harness.stageAttachments(const []);
+    if (mounted) {
+      setState(() {
+        for (final draft in _pendingAttachments) {
+          draft.status = 'sent';
+        }
+        _pendingAttachments.clear();
+      });
+    }
     if (!mounted || revision != _viewRevision) {
       return;
     }
