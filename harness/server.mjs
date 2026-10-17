@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 import { AppStore } from './store.mjs';
+import { createPausableDeadline } from './pausable-deadline.mjs';
 import { PiEngine } from './pi-engine.mjs';
 import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
@@ -41,11 +42,19 @@ const callbacks = new CallbackInbox(root, {
 await callbacks.recover();
 const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const hosts = new Map(); let hostSequence = 0;
+// Host waits are created per request, so they are kept in one registry the sleep
+// lifecycle can pause and resume as a group; each wait keeps its own remaining budget.
+const hostWaits = new Set();
 function requestHost(method, args) {
   const hostId = ++hostSequence;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { hosts.delete(hostId); reject(new Error('文件操作响应超时。')); }, method === 'runCommand' ? 905000 : 30000);
-    hosts.set(hostId, { resolve, reject, timer }); output({ hostId, method, args });
+    const wait = createPausableDeadline({
+      onFire: () => { hosts.delete(hostId); hostWaits.delete(wait); reject(new Error('文件操作响应超时。')); },
+    });
+    hostWaits.add(wait);
+    hosts.set(hostId, { resolve, reject, wait });
+    wait.arm(method === 'runCommand' ? 905000 : 30000);
+    output({ hostId, method, args });
   });
 }
 engine.files = new FileAccess(root, requestHost);
@@ -70,7 +79,8 @@ input.on('line', line => {
   let request; try { request = JSON.parse(line); } catch { return; }
   if (request.hostId) {
     const host = hosts.get(request.hostId); if (!host) return;
-    clearTimeout(host.timer); hosts.delete(request.hostId);
+    host.wait.cancel();   // terminal: a queued callback from this wait must not reject later
+    hosts.delete(request.hostId);
     if (request.error) { const error = new Error(request.error); error.code = request.errorCode; host.reject(error); }
     else host.resolve(request.value);
     return;
@@ -93,13 +103,17 @@ input.on('line', line => {
     // coverage is explicitly partial and never presented as complete.
     const hooked = typeof engine.pauseTimers === 'function' && typeof engine.resumeTimers === 'function';
     if (hooked) { if (phase === 'sleep') engine.pauseTimers(); else engine.resumeTimers(); }
+    // Host waits belong to the same registration: pausing only the engine would leave a
+    // file or command wait free to time out during the sleep.
+    for (const wait of hostWaits) { if (phase === 'sleep') wait.pause(); else wait.resume(); }
     output({
       id: request.id,
       result: {
         phase,
         engine: hooked ? (phase === 'sleep' ? 'paused' : 'resumed') : 'no-active-run',
+        hostWaits: hostWaits.size,
         coverage: 'partial',
-        uncovered: ['requestHost', 'command-worker', 'continuation-budget', 'readonly-audit'],
+        uncovered: ['command-worker', 'readonly-audit'],
       },
     });
     return;
