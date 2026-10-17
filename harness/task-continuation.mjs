@@ -132,7 +132,11 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
         { role: 'user', timestamp: Date.now(), content: JSON.stringify({ originalRequest: clip(String(originalIntent), 16000), recent }) },
       ] }, { ...requestOptions, signal: AbortSignal.any([signal || new AbortController().signal, auditController.signal]), maxTokens: 1024 });
       const result = await response.result();
-      activeAudit = null;   // the audit settled; its pausable guard is no longer needed
+      // The audit settled: cancel its guard rather than dropping the handle, so a late
+      // 20s abort can never fire into a finished run, and a sleep can no longer pause a
+      // deadline that belongs to nobody.
+      activeAudit?.cancel();
+      activeAudit = null;
       if (stopped || signal?.aborted) return;
       const calls = result.content?.filter(b => b.type === 'toolCall') || [];
       if (!['stop', 'toolUse'].includes(result.stopReason) || calls.length !== 1 || calls[0].name !== tool.name) {
