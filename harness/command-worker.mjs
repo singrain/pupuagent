@@ -9,6 +9,9 @@ import { createPausableDeadline } from './pausable-deadline.mjs';
 // executeCommand and reached only by the narrow lifecycle line on stdin, so the sleep
 // pause cannot be used to influence what runs — just when its budget is counted.
 let activeDeadline = null;
+// A sleep frame can arrive before the command has created its deadline; remember it so a
+// new worker inherits an already-sleeping machine instead of spending the budget.
+let workerAsleep = false;
 
 const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|SECRET_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
 // Credentials must never reach a user-approved command. Names are filtered by shape
@@ -89,6 +92,7 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45, writab
     const deadline = createPausableDeadline({ onFire: () => { timedOut = true; stop(); } });
     deadline.arm(timeoutSeconds * 1000);
     activeDeadline = deadline;
+    if (workerAsleep) deadline.pause();   // inherit a sleep that started before this command
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
     const cleanup = () => { activeDeadline = null; deadline.cancel(); signal?.removeEventListener('abort', abort); stop(); };
@@ -107,28 +111,35 @@ if (process.argv.includes('--host-worker')) {
   let started = false;
   let input = '';
   process.stdin.setEncoding('utf8');
+  // Consume the buffer line by line. Taking only the first line of each chunk left the
+  // initial command line in the buffer, so every later chunk re-read that same line and
+  // the control frames were discarded by the `started` guard. Handles several lines in
+  // one chunk as well as a line split across chunks.
   process.stdin.on('data', chunk => {
     input += chunk;
-    if (!input.includes('\n')) return;
-    const [line] = input.split('\n');
-    // Narrow lifecycle channel: one extra line that only moves the execution timer. It
-    // never starts work, never carries a command and never changes permissions.
-    if (/^\{\s*"lifecycle"/.test(line)) {
-      input = input.slice(line.length + 1);
-      try {
-        const phase = JSON.parse(line).lifecycle;
-        if (phase === 'sleep') activeDeadline?.pause();
-        else if (phase === 'wake') activeDeadline?.resume();
-      } catch (_) { /* ignore malformed control lines */ }
-      return;
+    for (let index = input.indexOf('\n'); index !== -1; index = input.indexOf('\n')) {
+      const line = input.slice(0, index);
+      input = input.slice(index + 1);
+      if (!line.trim()) continue;
+      if (started) {
+        // Afterwards only the narrow lifecycle frame is accepted: it moves the execution
+        // timer and can neither start work nor carry a command or permission change.
+        try {
+          const phase = JSON.parse(line).lifecycle;
+          if (phase === 'sleep') { workerAsleep = true; activeDeadline?.pause(); }
+          else if (phase === 'wake') { workerAsleep = false; activeDeadline?.resume(); }
+        } catch (_) { /* malformed control frame: ignored */ }
+        continue;
+      }
+      started = true;
+      // Exactly one initial payload, then only control frames. `line` — not a re-slice of
+      // the buffer — so the command can never be taken from a later frame.
+      Promise.resolve().then(() => executeCommand(JSON.parse(line), controller.signal))
+        // Pipe writes can be asynchronous, especially after JSON escaping expands
+        // the bounded command output. Exit only after the complete frame is flushed.
+        .then(value => { process.stdout.write(JSON.stringify(value), () => process.exit(0)); })
+        .catch(error => { process.stdout.write(JSON.stringify({ error: error.message }), () => process.exit(1)); });
     }
-    if (started) return;
-    started = true;
-    Promise.resolve().then(() => executeCommand(JSON.parse(input.split('\n')[0]), controller.signal))
-      // Pipe writes can be asynchronous, especially after JSON escaping expands
-      // the bounded command output. Exit only after the complete frame is flushed.
-      .then(value => { process.stdout.write(JSON.stringify(value), () => process.exit(0)); })
-      .catch(error => { process.stdout.write(JSON.stringify({ error: error.message }), () => process.exit(1)); });
   });
   process.stdin.on('end', () => controller.abort());
 }
