@@ -893,20 +893,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             draft.status = 'failed';
             draft.reason = '$error';
           }
+          // Restore the interaction here instead of rethrowing: an unhandled error left _busy
+          // true, so the composer stayed stuck in the sending state and further input was lost.
+          _busy = false;
         });
       }
-      rethrow;
+      return;
     }
-    // A completed turn clears the staged files and the chips together: what was sent is no
-    // longer pending anything. Applied before the revision check so a view change cannot leave
-    // sent items looking unsent.
+    // A failure normally arrives as a normal reply with completed == false, so the reply's own
+    // completion state decides whether anything was delivered — not the mere fact that the call
+    // returned. completed is a task state, never proof that an attachment was received.
+    final delivered = response.completed != false;
     _harness.stageAttachments(const []);
     if (mounted) {
       setState(() {
         for (final draft in _pendingAttachments) {
-          draft.status = 'sent';
+          draft.status = delivered ? 'sent' : 'failed';
+          if (!delivered) draft.reason = '任务没有完成，附件未确认送达';
         }
-        _pendingAttachments.clear();
+        // Only what was actually delivered leaves the pending list; anything else stays visible
+        // so the user can decide what to do with it.
+        if (delivered) _pendingAttachments.clear();
       });
     }
     if (!mounted || revision != _viewRevision) {
