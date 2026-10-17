@@ -23,9 +23,9 @@ export function placeholderFor(block) {
 function scrub(value, state) {
   if (Array.isArray(value)) return value.map(item => scrub(item, state));
   if (value && typeof value === 'object') {
-    // An image block is identified by its declared type only; the surrounding envelope is
-    // left alone so message roles, ids and ordering survive untouched.
-    if (value.type === 'image') {
+    // Narrowed to the real attachment payload: type image AND a base64 data string. A bare
+    // {type:'image'} somewhere else in the session structure is not ours to rewrite.
+    if (value.type === 'image' && typeof value.data === 'string' && value.data.length > 0) {
       state.cleared += 1;
       return { type: 'text', text: placeholderFor(value) };
     }

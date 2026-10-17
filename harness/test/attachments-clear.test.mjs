@@ -10,8 +10,12 @@ import { clearAttachmentsInFile } from '../attachments-clear.mjs';
 // show the original file cannot be damaged.
 
 const IMAGE = {
+  // Flat, matching what the SDK actually stores: {type:'image', data, mimeType}. An earlier
+  // fixture here used a nested `source` envelope, which the real session never contains — the
+  // narrowing in the clearer to real payload blocks is what surfaced that mistake.
   type: 'image',
-  source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(400) },
+  data: 'A'.repeat(400),
+  mimeType: 'image/png',
 };
 const sessionText = () => [
   JSON.stringify({ role: 'user', content: [{ type: 'text', text: '这是我拍的' }, IMAGE] }),
@@ -35,7 +39,7 @@ test('clearing replaces the image bytes but keeps the conversation structure', a
   assert.ok(result.reclaimedBytes > 300, `bytes actually reclaimed (${result.reclaimedBytes})`);
 
   const after = await readFile(file, 'utf8');
-  assert.ok(!after.includes(IMAGE.source.data), 'the image bytes are gone');
+  assert.ok(!after.includes(IMAGE.data), 'the image bytes are gone');
   assert.ok(after.includes('[已清除的附件'), 'a placeholder stands in their place');
   assert.equal(
     after.trim().split('\n').length,

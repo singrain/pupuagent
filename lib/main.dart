@@ -779,11 +779,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ) ?? false;
     if (!confirmed || !mounted) return;
     try {
-      await _harness.clearAttachments(session.id);
+      final result = await _harness.clearAttachments(session.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已清除这个会话的附件。')),
-      );
+      final cleared = (result['cleared'] as num?)?.toInt() ?? 0;
+      final partial = result['partial'] == true;
+      // Report what actually happened. "已清除" on a session with nothing to clear was a claim the
+      // result could not back up, and a partial clear has to say so rather than look complete.
+      final message = cleared == 0
+          ? '这个会话没有可清除的附件。'
+          : partial
+          ? '清除了 $cleared 处附件，但有些内容读不出来，可能还有残留。'
+          : '已清除 $cleared 处附件（回收约 ${result['reclaimedBytes']} 字节）。';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
       if (!mounted) return;
       // The backend distinguishes busy / read-only / not-found, so the reason is shown as-is

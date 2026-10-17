@@ -196,10 +196,10 @@ abstract class CompanionHarness {
   /// was suspended.
   Future<void> setLifecycle(String phase, {int? generation}) async {}
 
-  /// Reclaims the attachment bytes of one session. Deliberately separate from deleting a
-  /// session: deleting only hides it and keeps the transcript (and the images) for undo, so
-  /// only this actually removes the bytes. It never touches anything at the provider.
-  Future<void> clearAttachments(String sessionId) async {}
+  /// Reclaims the attachment bytes of one session and reports what actually happened
+  /// (cleared / reclaimedBytes / partial), so the UI can state the truth instead of assuming
+  /// success. Never touches anything at the provider.
+  Future<Map<String, Object?>> clearAttachments(String sessionId) async => const {};
 
   /// Stages attachments chosen through the native panel. Returns drafts for the caller to
   /// show; whether they can actually be used is decided against the runtime's declared
