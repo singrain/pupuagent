@@ -31,11 +31,20 @@ function stream(res, delta, finish = 'stop') {
   res.end('data: [DONE]\n\n');
 }
 
+// The model fixture also answers the independent, read-only completion review.
+// It cannot run the scenario's task tools or affect its execution request counts.
+function completionCheck(body, res) {
+  if (body.tools?.length !== 1 || body.tools[0].function?.name !== 'report_task_state') return false;
+  stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-completion-check', type: 'function',
+    function: { name: 'report_task_state', arguments: JSON.stringify({ state: 'completed', reason: 'Fixture scenario has no remaining steps' }) } }] }, 'tool_calls');
+  return true;
+}
+
 test('real PI SDK: conversational setup, streamed reply, memory tool and restart', async t => {
   const requests = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
-    const body = JSON.parse(raw); requests.push(body);
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return; requests.push(body);
     assert.equal(req.headers.authorization, 'Bearer pupu-test-secret');
     const last = body.messages.at(-1);
     if (last.role === 'user' && JSON.stringify(last.content).includes('记住')) {
@@ -115,7 +124,7 @@ test('PI schedules an action and later invokes a real file tool in a separate se
   const notices = [], requests = [];
   const server = createServer(async (req,res) => {
     let raw=''; for await (const bytes of req) raw += bytes;
-    const body=JSON.parse(raw); requests.push(body);
+    const body=JSON.parse(raw); if (completionCheck(body, res)) return; requests.push(body);
     const last=body.messages.at(-1);
     if(last.role==='user' && JSON.stringify(last.content).includes('schedule a note')) {
       stream(res,{role:'assistant',tool_calls:[{index:0,id:'schedule',type:'function',function:{name:'schedule_task',arguments:JSON.stringify({kind:'action',title:'Write note',text:'create file now',dueAt:new Date(Date.now()+5000).toISOString()})}}]},'tool_calls');
@@ -150,6 +159,7 @@ test('real PI SDK calls weather tool and receives source-backed data', async t =
   const server = createServer(async(req,res) => {
     let raw=''; for await(const bytes of req) raw+=bytes;
     const body=JSON.parse(raw),last=body.messages.at(-1);
+    if (completionCheck(body, res)) return;
     assert.ok(body.tools.some(t=>t.function.name==='weather_query'));
     if(last.role==='user') stream(res,{role:'assistant',tool_calls:[{index:0,id:'weather',type:'function',function:{name:'weather_query',arguments:'{"city":"Shenzhen"}'}}]},'tool_calls');
     else { toolResult=last.content; stream(res,{role:'assistant',content:'深圳27°C，来源Open-Meteo。'}); }
@@ -169,6 +179,7 @@ test('real PI SDK searches through the fallback tool and preserves all quick act
   const server = createServer(async(req,res) => {
     let raw=''; for await(const bytes of req) raw+=bytes;
     const body=JSON.parse(raw),last=body.messages.at(-1);
+    if (completionCheck(body, res)) return;
     if(last.role==='user') stream(res,{role:'assistant',tool_calls:[{index:0,id:'search',type:'function',function:{name:'web_search',arguments:'{"query":"test news today"}'}}]},'tool_calls');
     else { result=last.content; stream(res,{role:'assistant',content:'Found test news: https://example.com/news'}); }
   });
@@ -189,7 +200,7 @@ test('real PI SDK continues selected history, isolates a new chat and retains sh
   const requests = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
-    const body = JSON.parse(raw); requests.push(body);
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return; requests.push(body);
     stream(res, { role: 'assistant', content: '测试回复' });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -263,7 +274,7 @@ test('long default chat compacts within a small model budget and keeps full visi
   const requests = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
-    const body = JSON.parse(raw); requests.push(body);
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return; requests.push(body);
     const isReply = JSON.stringify(body.messages.at(-1).content).includes('LATEST_QUESTION');
     stream(res, { role: 'assistant', content: isReply ? 'LATEST_ANSWER' : 'Summary: prior test topics; no pending task.' });
   });
@@ -317,7 +328,7 @@ test('transient 429 retries the failed model call and never repeats a completed 
   engine.store.remember = async () => { remembers++; };
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
-    const body = JSON.parse(raw); calls++;
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return; calls++;
     if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'remember-once', type: 'function', function: { name: 'remember_fact', arguments: '{"fact":"test preference"}' } }] }, 'tool_calls');
     else if (calls === 2) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'rate limit exceeded', type: 'rate_limit_error' } })); }
     else {
@@ -339,7 +350,8 @@ test('completed command result survives a failed model follow-up without rerunni
   engine.commands = { tools: () => [{ name: 'run_command', label: 'test', description: 'test command', parameters: Type.Object({}),
     execute: async () => { commands++; return { content: [{ type: 'text', text: JSON.stringify({ exitCode: 0, output: 'COMMAND_ALREADY_DONE' }) }], details: {} }; } }] };
   const server = createServer(async (req, res) => {
-    for await (const _part of req) {} calls++;
+    let raw=''; for await (const part of req) raw+=part;
+    if (completionCheck(JSON.parse(raw), res)) return; calls++;
     if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'command-once', type: 'function', function: { name: 'run_command', arguments: '{}' } }] }, 'tool_calls');
     else { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'follow-up unavailable' } })); }
   });
@@ -355,7 +367,8 @@ test('assistant intermediate messages stream before the multi-step turn finishes
   const { engine } = await fixture(t);
   const completed = []; let calls = 0;
   const server = createServer(async (req, res) => {
-    for await (const _part of req) {} calls++;
+    let raw=''; for await (const part of req) raw+=part;
+    if (completionCheck(JSON.parse(raw), res)) return; calls++;
     if (calls === 1) stream(res, { role: 'assistant', content: 'Step one is starting.', tool_calls: [{ index: 0, id: 'memory-step', type: 'function', function: { name: 'remember_fact', arguments: '{"fact":"test only"}' } }] }, 'tool_calls');
     else { assert.deepEqual(completed, ['Step one is starting.']); stream(res, { role: 'assistant', content: 'All finished.' }); }
   });
@@ -409,7 +422,7 @@ test('a bound original session can reply to Codex through the real PI tool path'
   let calls = 0;
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
-    const body = JSON.parse(raw); calls++;
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return; calls++;
     assert.ok(body.tools.some(t => t.function.name === 'notify_codex'));
     assert.ok(body.tools.every(t => ['file_read','file_ls','file_search','notify_codex'].includes(t.function.name)));
     if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'callback', type: 'function', function: { name: 'notify_codex', arguments: JSON.stringify({ request_id: 'test-reverse', message: 'Review read; waiting for user.' }) } }] }, 'tool_calls');
@@ -435,7 +448,7 @@ test('resumed notification is read-only but next user turn restores relative wri
   const requests = [];
   const server = createServer(async(req,res) => {
     let raw=''; for await(const part of req) raw+=part;
-    const body=JSON.parse(raw); requests.push(body);
+    const body=JSON.parse(raw); if (completionCheck(body, res)) return; requests.push(body);
     if (body.messages.at(-1).role === 'user' && JSON.stringify(body.messages.at(-1).content).includes('write relative')) {
       stream(res,{role:'assistant',tool_calls:[{index:0,id:'relative-write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:'sample.dart',content:'void main() {}'})}}]},'tool_calls');
     } else stream(res,{role:'assistant',content:'OK'});
@@ -470,7 +483,7 @@ test('authorized repair resumes bound chat, writes only scoped workspace and lea
   const requests=[];
   const server=createServer(async(req,res)=>{
     let raw='';for await(const part of req)raw+=part;
-    const body=JSON.parse(raw);requests.push(body);
+    const body=JSON.parse(raw); if (completionCheck(body, res)) return;requests.push(body);
     if(body.messages.at(-1).role==='user') stream(res,{role:'assistant',tool_calls:[{index:0,id:'repair-write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:'fix.dart',content:'void main() {}'})}},{index:1,id:'outside',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:join(other,'denied.dart'),content:'must not write'})}}]},'tool_calls');
     else stream(res,{role:'assistant',content:'repair complete'});
   });

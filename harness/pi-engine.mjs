@@ -97,7 +97,7 @@ export class PiEngine {
     }
     const readOnly = options.notification && !options.repairWorkspace;
     const sessions = join(root, 'sessions');
-    const continuation = !probe && !readOnly && !options.taskId ? createTaskContinuation() : null;
+    const continuation = !probe && !readOnly && !options.taskId ? createTaskContinuation({ originalIntent: message }) : null;
     await mkdir(sessions, { recursive: true });
     const activePath = join(root, options.taskId ? `task-session-${options.taskId}.json` : 'active-session.json');
     const targeted = options.existingSession;
@@ -215,6 +215,7 @@ export class PiEngine {
         // Keep actual successful commands in history; do not replay the prompt.
         return continuation.incompleteReply;
       }
+      if (continuation?.wasStopped) throw new Error('REQUEST_ABORTED');
       // PI may omit a failed/truncated attempt from its projected context during
       // recovery. Never search that context for a reply: it can return an OLD turn.
       const last = lastAttempt;
