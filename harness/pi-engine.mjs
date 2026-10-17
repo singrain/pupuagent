@@ -157,40 +157,8 @@ export class PiEngine {
     if (!probe && !options.taskId) {
       try { if ((await outbox.route()).sessionId === manager.getSessionId()) collaborationTools = outbox.tools(manager.getSessionId()); } catch { /* Host has not bound this chat. */ }
     }
-    // State-only task reporting. It records the model's claim for this run and nothing
-    // else: no code, file, network or authorization action. The host, not this tool,
-    // decides what the claim means, so the reply never says "completed". Invalid input
-    // is rejected outright and never repaired into `continue`.
-    const taskState = { current: null, received: 0 };
-    this.taskState = taskState;
-    const taskStateTool = !probe && !readOnly && !options.taskId ? {
-      name: 'report_task_state', label: '报告任务状态',
-      description: '只声明当前任务状态，供宿主判断是否需要继续。不执行任何动作，也不等于任务已完成。state 为 continue 时必须给出 next_step。',
-      parameters: Type.Object({
-        state: Type.Union([Type.Literal('continue'), Type.Literal('completed'), Type.Literal('awaiting_user'), Type.Literal('blocked')]),
-        reason: Type.String({ maxLength: 512 }),
-        next_step: Type.Optional(Type.String({ maxLength: 512 })),
-      }),
-      execute: async (_id, args) => {
-        const raw = args ?? {};
-        const extra = Object.keys(raw).filter(key => !['state', 'reason', 'next_step'].includes(key));
-        const state = raw.state;
-        const reason = typeof raw.reason === 'string' ? raw.reason.trim() : '';
-        const nextStep = typeof raw.next_step === 'string' ? raw.next_step.trim() : null;
-        const lengths = [...reason].length <= 512 && (nextStep === null || [...nextStep].length <= 512);
-        const valid = ['continue', 'completed', 'awaiting_user', 'blocked'].includes(state)
-          && reason.length > 0 && lengths && extra.length === 0
-          && (state === 'continue' ? nextStep !== null && nextStep.length > 0 : nextStep === null);
-        if (!valid) {
-          return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'INVALID_STATE_REPORT' }) }], details: {} };
-        }
-        taskState.current = { state, reason, ...(nextStep ? { next_step: nextStep } : {}) };
-        taskState.received += 1;
-        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, received: state }) }], details: {} };
-      },
-    } : null;
-    const availableTools = [memoryTool, memoryEditTool, ...(taskStateTool ? [taskStateTool] : []), ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []), ...commandTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
-    const customTools = probe ? [] : readOnly ? availableTools.filter(t => ['file_read', 'file_ls', 'file_search', 'notify_codex'].includes(t.name)) : options.repairWorkspace ? availableTools.filter(t => t.name.startsWith('file_') || ['run_command', 'notify_codex', 'report_task_state'].includes(t.name)) : availableTools;
+    const availableTools = [memoryTool, memoryEditTool, ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []), ...commandTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
+    const customTools = probe ? [] : readOnly ? availableTools.filter(t => ['file_read', 'file_ls', 'file_search', 'notify_codex'].includes(t.name)) : options.repairWorkspace ? availableTools.filter(t => t.name.startsWith('file_') || ['run_command', 'notify_codex'].includes(t.name)) : availableTools;
     const { session } = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
       model, modelRuntime: this.runtime, resourceLoader: loader,
       thinkingLevel: 'off', tools: customTools.map(t => t.name), customTools,
