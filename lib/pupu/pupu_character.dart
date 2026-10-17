@@ -56,11 +56,18 @@ class PupuCharacter extends StatelessWidget {
               beat * .012,
           child: Transform.translate(
             offset: Offset(0, beat.abs() * -.7),
-            child: Image.asset(
-              'assets/design/pupu-working.png',
-              key: const ValueKey('pupu-working'),
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
+            // The generated square has more transparent padding than the
+            // painter. Match the visible body size, not the PNG canvas size.
+            child: ClipRect(
+              child: Transform.scale(
+                scale: 1.36,
+                child: Image.asset(
+                  'assets/design/pupu-working.png',
+                  key: const ValueKey('pupu-working'),
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                ),
+              ),
             ),
           ),
         ),
