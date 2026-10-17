@@ -378,7 +378,15 @@ export class PiEngine {
   }
   /// Process-level sleep state: set by the narrow lifecycle path so a run that starts
   /// while the machine is already asleep inherits the pause instead of burning budget.
-  setSleeping(flag) { this._sleeping = !!flag; }
+  setSleeping(flag) {
+    this._sleeping = !!flag;
+    // Propagate to a run that is already in flight. A new turn arms its deadline after the
+    // sleep event, and the continuation is created even later, so neither of them would hear
+    // about a sleep that already happened — their budgets would keep expiring while the
+    // machine is suspended. This is the inheritance Codex asked for.
+    if (this._sleeping) this.continuation?.pauseTimers?.();
+    else this.continuation?.resumeTimers?.();
+  }
   async abort() {
     // Cancel marks the run terminal immediately, so a wake arriving before the finally
     // block cannot re-arm timers or probe a run the user already stopped.
