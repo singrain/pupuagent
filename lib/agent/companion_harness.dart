@@ -116,6 +116,34 @@ class CompanionHistory {
   final String? activeId;
 }
 
+/// One attachment staged for the next message. Each keeps its own status so a failure is
+/// never collapsed into one vague sentence, and removing one only touches the local draft
+/// list — never anything already written into the session.
+class CompanionAttachmentDraft {
+  CompanionAttachmentDraft({
+    required this.name,
+    required this.mime,
+    required this.bytesBase64,
+  });
+
+  final String name;
+  final String mime;
+  final String bytesBase64;
+
+  /// pending → sending → sent, or failed together with a real [reason].
+  String status = 'pending';
+  String? reason;
+
+  bool get isPending => status == 'pending';
+  bool get isFailed => status == 'failed';
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'mime': mime,
+        'bytesBase64': bytesBase64,
+      };
+}
+
 /// The presentation only depends on this contract. Model/tool adapters come later.
 abstract class CompanionHarness {
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
