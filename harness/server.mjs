@@ -79,7 +79,8 @@ input.on('line', line => {
   let request; try { request = JSON.parse(line); } catch { return; }
   if (request.hostId) {
     const host = hosts.get(request.hostId); if (!host) return;
-    host.wait.cancel();   // terminal: a queued callback from this wait must not reject later
+    host.wait.cancel();          // terminal: a queued callback from this wait must not reject later
+    hostWaits.delete(host.wait); // and it must not stay registered for the next sleep
     hosts.delete(request.hostId);
     if (request.error) { const error = new Error(request.error); error.code = request.errorCode; host.reject(error); }
     else host.resolve(request.value);
