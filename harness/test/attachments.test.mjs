@@ -152,3 +152,38 @@ test('explicit attachment clearing reclaims the bytes and keeps the session usab
   const messages = reopened.getBranch().filter(entry => entry.type === 'message');
   assert.ok(messages.length >= 2, 'the conversation is still there after clearing');
 });
+
+test('clearing refuses while a turn is running and leaves the file untouched', async t => {
+  const root = await area(t);
+  const manager = SessionManager.create(root, join(root, 'sessions'));
+  const file = manager.getSessionFile();
+  manager.appendMessage(withImage('看看这张'));
+  const before = await readFile(file, 'utf8');
+
+  const history = new SessionHistory(root);
+  const { items } = await history.inventory();
+  const id = items[0].id;
+
+  await assert.rejects(() => history.clearAttachments(id, { busy: true }), /SESSION_BUSY/);
+  assert.equal(await readFile(file, 'utf8'), before,
+    'a refused clear must leave the file byte-identical, and must not run silently in the background');
+
+  const done = await history.clearAttachments(id);
+  assert.ok(done.cleared >= 1, 'once idle, the same call really does clear');
+  assert.equal((await readFile(file, 'utf8')).includes(IMAGE), false);
+});
+
+test('the default session cannot be deleted but can be cleared', async t => {
+  const root = await area(t);
+  const manager = SessionManager.create(root, join(root, 'sessions'));
+  manager.appendMessage(withImage('默认会话里的图'));
+
+  const history = new SessionHistory(root);
+  const { defaultId } = await history.inventory();
+  assert.ok(defaultId, 'inventory picks a default session');
+
+  // The product promise, asserted as a pair: deleting stays forbidden, clearing is allowed.
+  await assert.rejects(() => history.remove(defaultId), /DEFAULT_SESSION_PROTECTED/);
+  const result = await history.clearAttachments(defaultId);
+  assert.ok(result.cleared >= 1, 'clearing the default session is allowed — only deleting is not');
+});
