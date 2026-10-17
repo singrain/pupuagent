@@ -649,6 +649,12 @@ class MainFlutterWindow: NSWindow {
     ) { [weak self] _ in
       guard let self = self else { return }
       self.sleepGeneration += 1
+      // The command worker owns the timer that actually kills a command, so the sleep frame
+      // has to reach it: one narrow line, timing only — no command, no permission change.
+      // Skipped for workers that already exited, so nothing is written to a dead pipe.
+      for worker in self.commandProcesses.values where worker.isRunning {
+        (worker.standardInput as? FileHandle)?.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
+      }
       self.channel?.invokeMethod("sleepLifecycle", arguments: [
         "phase": "sleep",
         "at": Int(Date().timeIntervalSince1970 * 1000),
@@ -660,6 +666,10 @@ class MainFlutterWindow: NSWindow {
     ) { [weak self] _ in
       guard let self = self else { return }
       self.sleepGeneration += 1
+      // Release the worker's budget exactly where it was frozen: same narrow frame.
+      for worker in self.commandProcesses.values where worker.isRunning {
+        (worker.standardInput as? FileHandle)?.write(Data("{\"lifecycle\":\"wake\"}\n".utf8))
+      }
       self.channel?.invokeMethod("sleepLifecycle", arguments: [
         "phase": "wake",
         "at": Int(Date().timeIntervalSince1970 * 1000),
