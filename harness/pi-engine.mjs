@@ -192,13 +192,17 @@ export class PiEngine {
     this.continuation = continuation;
     continuation?.attach(session);
     let lastAttempt = null;
+    let lastSettledText = null;
     let recoveryFailed = false;
     const unsubscribe = session.subscribe(event => {
       if (event.type === 'message_end' && event.message.role === 'assistant') {
         lastAttempt = event.message;
         if (!probe && !['error', 'aborted', 'length'].includes(event.message.stopReason)) {
           const text = event.message.content.filter(b => b.type === 'text').map(b => b.text).join('');
-          if (text.trim()) options.onMessage?.(text);
+          if (text.trim()) {
+            if (event.message.stopReason === 'stop') lastSettledText = text;
+            options.onMessage?.(text);
+          }
         }
       }
       // Renew on actual progress; a long chain of healthy steps is not a timeout.
@@ -233,7 +237,10 @@ export class PiEngine {
       if (continuation?.haltReason) {
         // A bounded continuation is incomplete, never silently label it success.
         // Keep actual successful commands in history; do not replay the prompt.
-        return continuation.incompleteReply;
+        // A host-only audit must not replace or append to an answer the user
+        // is already reading. Keep incomplete status in diagnostics, not chat.
+        if (lastSettledText) return lastSettledText;
+        throw new Error('EMPTY_RESPONSE');
       }
       if (continuation?.wasStopped) throw new Error('REQUEST_ABORTED');
       // PI may omit a failed/truncated attempt from its projected context during
@@ -252,7 +259,10 @@ export class PiEngine {
     } catch (error) {
       if (continuation?.haltReason) {
         if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
-        return continuation.incompleteReply;
+        // A host-only audit must not replace or append to an answer the user
+        // is already reading. Keep incomplete status in diagnostics, not chat.
+        if (lastSettledText) return lastSettledText;
+        throw new Error('EMPTY_RESPONSE');
       }
       if (!probe && !options.taskId && commandResults.length) {
         await writeJson(activePath, { path: manager.getSessionFile() });

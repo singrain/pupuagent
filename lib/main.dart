@@ -1323,8 +1323,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     ),
                                   )
                                 : _showCompleted
-                                ? const Icon(
-                                    Icons.check_rounded,
+                                ? const PupuIcon(
+                                    PupuSymbol.check,
                                     key: ValueKey('island-completed'),
                                     size: 16,
                                     color: Color(0xFF8ADAB1),

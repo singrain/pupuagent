@@ -28,15 +28,8 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
   let pendingStep = null;
   let claim = null, progress = 0, previousProgress = null;
   let started = null, extraRequests = 0, stopped = false, timer;
-  let haltReason = null, haltClaim = null;
-  const halt = reason => {
-    if (!haltReason) {
-      haltReason = reason;
-      // Keep only the display explanation before discarding the actionable claim.
-      haltClaim = claim ? { state: claim.state, reason: claim.reason } : null;
-    }
-    claim = null;
-  };
+  let haltReason = null;
+  const halt = reason => { haltReason ??= reason; claim = null; };
   const beginExtraStage = () => {
     if (started !== null) return;
     started = now();
@@ -162,16 +155,6 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
     get wasStopped() { return stopped; },
     get canMarkCompleted() { return !stopped && !haltReason && !['blocked', 'awaiting_user', 'continue'].includes(claim?.state); },
     get haltReason() { return haltReason; },
-    get incompleteReply() {
-      if (!haltReason) return null;
-      if (haltReason === 'unverified') return '我先做到这里啦，已经完成的部分都保留着。不过还有些结果没确认好，暂时不能保证全部完成。';
-      if (haltReason === 'blocked') return haltClaim?.state === 'awaiting_user'
-        ? `有件事需要你确认一下：${haltClaim.reason}\n已经完成的部分都保留着，等你确认后再接着做。`
-        : `我在这一步遇到了阻碍：${haltClaim?.reason || '具体原因还没确认好。'}\n已经完成的部分都保留着，不会自动重跑。`;
-      return haltReason === 'no_progress'
-        ? '这轮还没完成，我先停一下啦：接着做时没有实际工具进展，我不想让你空等。已经完成的部分都保留着。'
-        : '这轮还没完成，额外续做已到时间或请求上限，我先停一下啦。已经完成的部分都保留着，你可以让我继续剩下的步骤。';
-    },
     dispose() { clearTimeout(timer); claim = null; if (agent) { agent.finishTurn = previousFinish; agent.streamFunction = previousStream; } },
   };
 }

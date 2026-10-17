@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 enum PupuSymbol {
+  check,
   mic,
   trash,
   chat,
@@ -60,6 +61,9 @@ class _LineIcon extends CustomPainter {
     }
 
     switch (symbol) {
+      case PupuSymbol.check:
+        path([const Offset(5, 12), const Offset(10, 17), const Offset(20, 7)]);
+        break;
       case PupuSymbol.mic:
         canvas.drawRRect(
           RRect.fromRectAndRadius(

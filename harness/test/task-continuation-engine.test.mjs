@@ -82,13 +82,13 @@ test('completion and missing state do not create automatic extra turns', async t
 });
 test('status-only continuation is stopped as incomplete rather than spinning', async t => {
   const r = await run(t, [[state('continue')], '接着做。', [state('continue')], '继续。']);
-  assert.equal(r.requests.length, 4); assert.match(r.reply, /还没完成.*实际工具进展/);
+  assert.equal(r.requests.length, 4); assert.equal(r.reply, '继续。');
 });
 test('real provider budget counts successor tool turns and preserves executed work', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 }), state('continue')], '接着做。',
     ...Array.from({ length: 12 }, (_, i) => [call('fixture_step', { step: i + 2 })])]);
   assert.equal(r.requests.length, 14); assert.deepEqual(r.executed, Array.from({ length: 13 }, (_, i) => i + 1));
-  assert.match(r.reply, /还没完成.*上限/);
+  assert.equal(r.reply, '接着做。');
   assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
 });
 test('cancelling a real session at its premature stop prevents all extra work', async t => {
@@ -118,7 +118,7 @@ test('missing status after real work triggers a read-only review and resumes rem
 test('review cannot execute a task tool or silently accept an invalid answer', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '先做到这里。'],
     { auditReplies: [[call('fixture_step', { step: 99 })]] });
-  assert.deepEqual(r.executed, [1]); assert.match(r.reply, /还有些结果没确认好/);
+  assert.deepEqual(r.executed, [1]); assert.equal(r.reply, '先做到这里。');
   assert.equal(r.requests.length, 3);
 });
 test('reviewed completed work settles; genuine blockers do not restart execution', async t => {
@@ -126,15 +126,22 @@ test('reviewed completed work settles; genuine blockers do not restart execution
     const r = await run(t, [[call('fixture_step', { step: 1 })], '本轮进度。'],
       { auditReplies: [[state(status)]] });
     assert.equal(r.requests.length, 3); assert.deepEqual(r.executed, [1]);
-    if (status === 'completed') assert.equal(r.reply, '本轮进度。');
-    if (status === 'blocked') { assert.match(r.reply, /遇到了阻碍.*fixture only/); assert.doesNotMatch(r.reply, /需要你确认/); }
-    if (status === 'awaiting_user') assert.match(r.reply, /需要你确认.*fixture only/);
-    if (status !== 'completed') assert.doesNotMatch(r.reply, /全部完成了|已经做完了/);
+    assert.equal(r.reply, '本轮进度。');
   }
 });
 test('missing status review failure stays bounded and never replays successful work', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '接着做。'], { auditReplies: ['没有按协议回答'] });
-  assert.equal(r.requests.length, 3); assert.deepEqual(r.executed, [1]); assert.match(r.reply, /还有些结果没确认好/);
+  assert.equal(r.requests.length, 3); assert.deepEqual(r.executed, [1]); assert.equal(r.reply, '接着做。');
+});
+test('an inconclusive host review does not interrupt an already delivered weather answer', async t => {
+  const visible = [];
+  const answer = '深圳今天晴，25°C。来源：天气工具。';
+  const r = await run(t, [[call('fixture_step', { step: 1 })], answer],
+    { auditReplies: ['not a state report'], onMessage: text => visible.push(text) });
+  assert.equal(r.reply, answer);
+  assert.deepEqual(visible, [answer]);
+  assert.deepEqual(r.executed, [1]);
+  assert.equal(r.entries.find(e => e.customType === 'pupu-completion-check')?.data.result, 'unverified');
 });
 test('the same missing-state fix works through the Anthropic Messages adapter', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '还有第二步未完成。',
@@ -154,7 +161,7 @@ test('cancellation during a read-only review prevents continuation', async t => 
 test('review cannot restart repeated text-only no-progress answers', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '接着做。', '还是接着做。'],
     { auditReplies: [[state('continue')]] });
-  assert.equal(r.requests.length, 4); assert.deepEqual(r.executed, [1]); assert.match(r.reply, /实际工具进展/);
+  assert.equal(r.requests.length, 4); assert.deepEqual(r.executed, [1]); assert.equal(r.reply, '还是接着做。');
 });
 test('a model issuing one tool per request can finish five remaining steps after review', async t => {
   const steps = n => call('fixture_step', { step: n });
