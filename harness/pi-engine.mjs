@@ -19,8 +19,23 @@ export function deliverableImages(attachments, imagesSupported) {
     .map(item => ({ data: item.bytesBase64, mimeType: item.mime }));
 }
 
-const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5 };
+const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, pixels: 8192 * 8192 };
 const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+
+/**
+ * Pixel dimensions read straight from the header, so a decompression bomb is refused before
+ * anything decodes it. PNG and GIF only: JPEG would need segment walking, which is not implemented
+ * here and is therefore not claimed.
+ */
+function imagePixels(mime, bytes) {
+  try {
+    if (mime === 'image/png' && bytes.length >= 24) return bytes.readUInt32BE(16) * bytes.readUInt32BE(20);
+    if (mime === 'image/gif' && bytes.length >= 10) return bytes.readUInt16LE(6) * bytes.readUInt16LE(8);
+  } catch {
+    return null;
+  }
+  return null;   // unknown: no claim either way
+}
 
 /** Decoded byte length of a base64 string, without decoding it. */
 function base64Bytes(value) {
@@ -59,6 +74,10 @@ export function validateAttachments(attachments) {
     if (total + bytes.length > LIMITS.total) { rejected.push({ name, reason: `本次总量超过 ${LIMITS.total / 1024 / 1024}MB` }); return; }
     if (mime.startsWith('image/') && !signatureMatches(mime, bytes)) {
       rejected.push({ name, reason: '文件内容与声明的图片类型不一致' }); return;
+    }
+    const pixels = imagePixels(mime, bytes);
+    if (pixels !== null && pixels > LIMITS.pixels) {
+      rejected.push({ name, reason: `图片太大（${pixels} 像素，上限 ${LIMITS.pixels}）` }); return;
     }
     total += bytes.length;
   });

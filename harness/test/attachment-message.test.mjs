@@ -67,6 +67,14 @@ test('the backend refuses oversized or mislabelled attachments on its own', () =
   const realPng = { name: 'ok.png', mime: 'image/png',
     bytesBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4X8AAAAASUVORK5CYII=' };
   assert.deepEqual(validateAttachments([realPng]), [], 'a valid image passes its own check');
+
+  // A PNG header that declares an enormous image: refused from the header alone, before anything
+  // would try to decode it.
+  const bomb = Buffer.from(realPng.bytesBase64, 'base64');
+  bomb.writeUInt32BE(100000, 16);
+  bomb.writeUInt32BE(100000, 20);
+  const bombDraft = { name: 'bomb.png', mime: 'image/png', bytesBase64: bomb.toString('base64') };
+  assert.match(validateAttachments([bombDraft])[0].reason, /图片太大/);
 });
 
 test('small text files are inlined as text instead of being called undeliverable', () => {
