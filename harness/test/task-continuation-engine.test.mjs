@@ -86,9 +86,20 @@ test('status-only continuation is stopped as incomplete rather than spinning', a
 });
 test('real provider budget counts successor tool turns and preserves executed work', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 }), state('continue')], '接着做。',
-    ...Array.from({ length: 12 }, (_, i) => [call('fixture_step', { step: i + 2 })])]);
-  assert.equal(r.requests.length, 14); assert.deepEqual(r.executed, Array.from({ length: 13 }, (_, i) => i + 1));
+    ...Array.from({ length: 120 }, (_, i) => [call('fixture_step', { step: i + 2 })])]);
+  assert.equal(r.requests.length, 122); assert.deepEqual(r.executed, Array.from({ length: 121 }, (_, i) => i + 1));
   assert.equal(r.reply, '接着做。');
+  assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
+});
+test('a productive continuation finishes beyond the previous twelve-request limit', async t => {
+  const r = await run(t, [
+    [call('fixture_step', { step: 1 }), state('continue')], '接着做剩余步骤。',
+    ...Array.from({ length: 19 }, (_, i) => [call('fixture_step', { step: i + 2 })]),
+    [call('fixture_step', { step: 21 }), state('completed')], '全部完成。',
+  ]);
+  assert.equal(r.reply, '全部完成。');
+  assert.deepEqual(r.executed, Array.from({ length: 21 }, (_, i) => i + 1));
+  assert.equal(new Set(r.executed).size, 21);
   assert.equal(r.entries.filter(e => e.message?.role === 'user').length, 1);
 });
 test('cancelling a real session at its premature stop prevents all extra work', async t => {
