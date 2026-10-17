@@ -218,6 +218,17 @@ class MainFlutterWindow: NSWindow {
     let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
     UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
   }
+  /// The lifecycle frame, built and written in exactly one place. Kept as a static function so the
+  /// bytes and the single-line framing can be asserted outside the app (see
+  /// .dev/qa/worker-lifecycle-frame-check.swift, which the host runs) instead of being trusted.
+  static func lifecycleFrame(_ phase: String) -> Data {
+    Data("{\"lifecycle\":\"\(phase)\"}\n".utf8)
+  }
+
+  static func writeLifecycle(_ phase: String, to handle: FileHandle) {
+    handle.write(lifecycleFrame(phase))
+  }
+
   private var commandProcesses: [String: Process] = [:]
   // The writable end of each worker's standard input. Needed because standardInput IS a Pipe
   // (not a FileHandle), so casting it produced nil and the sleep/wake frames were silently
@@ -494,7 +505,7 @@ class MainFlutterWindow: NSWindow {
               // it would start counting down in the middle of a suspend. Keyed by this command's own
               // id, so a frame can never reach a different worker's pipe.
               if self.isSleeping {
-                input.fileHandleForWriting.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
+                Self.writeLifecycle("sleep", to: input.fileHandleForWriting)
               }
               try process.run()
               input.fileHandleForWriting.write(payload + Data([10]))
@@ -728,7 +739,7 @@ class MainFlutterWindow: NSWindow {
       self.sleepGeneration += 1
       self.isSleeping = true
       for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
-        pipe.fileHandleForWriting.write(Data("{\"lifecycle\":\"sleep\"}\n".utf8))
+        Self.writeLifecycle("sleep", to: pipe.fileHandleForWriting)
       }
       self.channel?.invokeMethod("sleepLifecycle", arguments: [
         "phase": "sleep",
@@ -743,7 +754,7 @@ class MainFlutterWindow: NSWindow {
       self.sleepGeneration += 1
       self.isSleeping = false
       for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
-        pipe.fileHandleForWriting.write(Data("{\"lifecycle\":\"wake\"}\n".utf8))
+        Self.writeLifecycle("wake", to: pipe.fileHandleForWriting)
       }
       self.channel?.invokeMethod("sleepLifecycle", arguments: [
         "phase": "wake",
