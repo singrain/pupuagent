@@ -201,6 +201,12 @@ input.on('line', line => {
       else if (request.method === 'list_sessions') result = await history.list();
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
+      else if (request.method === 'clear_attachments') {
+        // Busy comes from the real run state, not from "which session is active": the default
+        // session is usually the active one and still has to be clearable. Unlike
+        // delete_session this actually reclaims the bytes — delete only hides the session.
+        result = await history.clearAttachments(request.sessionId, { busy: activeRun !== null });
+      }
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'new_session') result = await history.create();
       else {
