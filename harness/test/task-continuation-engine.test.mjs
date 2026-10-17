@@ -118,7 +118,7 @@ test('missing status after real work triggers a read-only review and resumes rem
 test('review cannot execute a task tool or silently accept an invalid answer', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '先做到这里。'],
     { auditReplies: [[call('fixture_step', { step: 99 })]] });
-  assert.deepEqual(r.executed, [1]); assert.match(r.reply, /尚未核实/);
+  assert.deepEqual(r.executed, [1]); assert.match(r.reply, /还有些结果没确认好/);
   assert.equal(r.requests.length, 3);
 });
 test('reviewed completed work settles; genuine blockers do not restart execution', async t => {
@@ -127,12 +127,14 @@ test('reviewed completed work settles; genuine blockers do not restart execution
       { auditReplies: [[state(status)]] });
     assert.equal(r.requests.length, 3); assert.deepEqual(r.executed, [1]);
     if (status === 'completed') assert.equal(r.reply, '本轮进度。');
-    if (status !== 'completed') assert.match(r.reply, /尚未核实/);
+    if (status === 'blocked') { assert.match(r.reply, /遇到了阻碍.*fixture only/); assert.doesNotMatch(r.reply, /需要你确认/); }
+    if (status === 'awaiting_user') assert.match(r.reply, /需要你确认.*fixture only/);
+    if (status !== 'completed') assert.doesNotMatch(r.reply, /全部完成了|已经做完了/);
   }
 });
 test('missing status review failure stays bounded and never replays successful work', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '接着做。'], { auditReplies: ['没有按协议回答'] });
-  assert.equal(r.requests.length, 3); assert.deepEqual(r.executed, [1]); assert.match(r.reply, /尚未核实/);
+  assert.equal(r.requests.length, 3); assert.deepEqual(r.executed, [1]); assert.match(r.reply, /还有些结果没确认好/);
 });
 test('the same missing-state fix works through the Anthropic Messages adapter', async t => {
   const r = await run(t, [[call('fixture_step', { step: 1 })], '还有第二步未完成。',
