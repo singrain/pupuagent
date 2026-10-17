@@ -100,8 +100,10 @@ if (process.argv.includes('--host-worker')) {
     if (started || !input.includes('\n')) return;
     started = true;
     Promise.resolve().then(() => executeCommand(JSON.parse(input.split('\n')[0]), controller.signal))
-      .then(value => { process.stdout.write(JSON.stringify(value)); process.exit(0); })
-      .catch(error => { process.stdout.write(JSON.stringify({ error: error.message })); process.exit(1); });
+      // Pipe writes can be asynchronous, especially after JSON escaping expands
+      // the bounded command output. Exit only after the complete frame is flushed.
+      .then(value => { process.stdout.write(JSON.stringify(value), () => process.exit(0)); })
+      .catch(error => { process.stdout.write(JSON.stringify({ error: error.message }), () => process.exit(1)); });
   });
   process.stdin.on('end', () => controller.abort());
 }
