@@ -7,9 +7,9 @@
 // and a clear report of what was actually reclaimed. The file system is injectable so the
 // regressions never touch real sessions.
 
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { chmod, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 
-const defaultFs = { readFile, writeFile, rename, unlink };
+const defaultFs = { chmod, readFile, rename, stat, unlink, writeFile };
 
 /** A human-readable stand-in for a block whose bytes were removed. */
 export function placeholderFor(block) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clearAttachmentsInFile } from '../attachments-clear.mjs';
@@ -105,6 +105,28 @@ test('no image block survives anywhere, which is what the next turn reads back',
     if (line.trim()) walk(JSON.parse(line));
   }
   assert.deepEqual(blocks, [], 'no image block remains for the next turn to pick up');
+});
+
+test('the original permissions survive the replace', async () => {
+  const { file } = await fixture();
+  await chmod(file, 0o600);
+
+  await clearAttachmentsInFile({ file });
+
+  // A fresh temp file is created with the default mode; without carrying the original across,
+  // a 0600 session file would quietly come back as 0644.
+  assert.equal((await stat(file)).mode & 0o777, 0o600, '0600 must stay 0600');
+});
+
+test('an unreadable line makes the result partial instead of complete', async () => {
+  const { file } = await fixture();
+  await writeFile(file, `${await readFile(file, 'utf8')}{"broken":\n`);
+
+  const result = await clearAttachmentsInFile({ file });
+
+  assert.ok(result.cleared >= 1, 'the readable attachments are still cleared');
+  assert.equal(result.partial, true, 'and the result says so rather than claiming a full clear');
+  assert.equal(result.unreadable, 1);
 });
 
 test('a session without attachments reports no work and changes nothing', async () => {
