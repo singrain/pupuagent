@@ -77,7 +77,10 @@ class ConnectionWatchdog {
   }
 
   void _fire() {
-    if (_disposed) return;
+    // A callback that was already queued still runs after a pause, and clearTimeout cannot
+    // recall it, so the state is checked here as well — cancelling the timer is not enough
+    // on its own.
+    if (_disposed || _paused) return;
     final quiet = _monotonic() - _lastTouch;
     // Timers may fire a hair early, so only a clearly shorter elapsed time means the
     // process was suspended; anything close to the configured silence is a real loss.
