@@ -96,11 +96,18 @@ export class SessionHistory {
   /// sessions that are currently just hidden. `busy` is supplied by the caller, which is the
   /// only layer that knows whether a turn is running against this file.
   async clearAttachments(id, { busy = false } = {}) {
-    const { items } = await this.inventory();
-    const item = items.find(s => s.id === id);
-    if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    if (item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
+    // Validated before anything is used as a lookup key.
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     if (busy) throw new Error('SESSION_BUSY');
+    // Resolved through SessionManager.list rather than inventory(): inventory filters out hidden
+    // sessions, so a hidden one answered SESSION_NOT_FOUND and could not be cleared at all — the
+    // opposite of what "delete only hides it" promises. Nothing here restores it, switches the
+    // active session or touches the undo index: it only rewrites that one file.
+    const all = await SessionManager.list(this.root, this.directory);
+    const item = all.find(entry => entry.id === id);
+    if (!item) throw new Error('SESSION_NOT_FOUND');
+    const taskPaths = await taskSessionTitles(this.root);
+    if (taskPaths.has(resolve(item.path))) throw new Error('TASK_SESSION_READ_ONLY');
     return clearAttachmentsInFile({ file: item.path });
   }
   async create() {

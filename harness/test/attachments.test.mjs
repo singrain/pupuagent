@@ -187,3 +187,29 @@ test('the default session cannot be deleted but can be cleared', async t => {
   const result = await history.clearAttachments(defaultId);
   assert.ok(result.cleared >= 1, 'clearing the default session is allowed — only deleting is not');
 });
+
+test('a hidden session can still be cleared, without restoring or switching it', async t => {
+  const root = await area(t);
+  const history = new SessionHistory(root);
+  await history.create();
+  const second = await history.create();
+  const target = await history.target(second.id);
+  const manager = SessionManager.open(target.path, history.directory, root);
+  manager.appendMessage(withImage('隐藏会话里的图'));
+  const before = await readFile(target.path, 'utf8');
+
+  await history.remove(second.id);
+  assert.equal(await readFile(target.path, 'utf8'), before,
+    'hiding keeps the transcript and its bytes — which is exactly why clearing is separate');
+
+  // Before the fix this threw SESSION_NOT_FOUND: inventory() filters hidden sessions out.
+  const result = await history.clearAttachments(second.id);
+  assert.ok(result.cleared >= 1, 'a hidden session is still clearable');
+  assert.equal((await readFile(target.path, 'utf8')).includes(IMAGE), false,
+    'and the bytes are actually reclaimed');
+
+  // Clearing must not undo the hiding or move the active session.
+  const { items, activeId } = await history.inventory();
+  assert.ok(!items.some(item => item.id === second.id), 'the session stays hidden');
+  assert.notEqual(activeId, second.id, 'clearing must not silently switch the active session');
+});
