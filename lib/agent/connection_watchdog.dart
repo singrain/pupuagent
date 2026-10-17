@@ -2,12 +2,21 @@ import 'dart:async';
 
 /// Monitors transport activity, never the total duration of an agent task.
 ///
-/// A wall-clock timer also fires when the machine slept or the app was napped: the
-/// process was suspended, no heartbeat could arrive, and on wake the timer is overdue
-/// even though the transport was never silent while running. Without this check the
-/// watchdog would kill a healthy backend (and the turn with it) right after every
-/// screen lock. So a fire is only a real loss when the monotonic clock agrees that the
-/// configured silence has actually elapsed.
+/// Scope, stated honestly after review:
+/// - This is ONE layer. The transport already pings after a silence and then grants a
+///   short health probe, so a single overdue timer does not by itself mean the backend is
+///   gone.
+/// - A wall-clock timer can fire late or early because the process was suspended, and
+///   whether the clock advances during sleep differs per platform and must be measured on
+///   the target machine. It is not proof that the machine slept.
+/// - The primary basis for suspend handling is therefore the native lifecycle
+///   notification (willSleep/didWake), which calls [resumeAfterWake]; the monotonic gap
+///   check here is only a bounded fallback and may not hide a real disconnection —
+///   [maxConsecutiveSuspends] bounds how many fires in a row may be dismissed, and after
+///   that a fire is always treated as a real loss.
+/// - Bounding the number of dismissed fires does NOT prove that real sleep recovery is
+///   correct; that needs the native events, the other timers in the run, and real-machine
+///   measurement. Do not read this class as "sleep interruptions are fixed".
 class ConnectionWatchdog {
   ConnectionWatchdog(
     this.onLost, {

@@ -88,9 +88,20 @@ input.on('line', line => {
   if (request.method === 'lifecycle') {
     const phase = request.phase;
     if (phase !== 'sleep' && phase !== 'wake') { output({ id: request.id, error: 'INVALID_LIFECYCLE_PHASE' }); return; }
-    if (phase === 'sleep') engine.pauseTimers?.();
-    else engine.resumeTimers?.();
-    output({ id: request.id, result: { phase, engine: phase === 'sleep' ? 'paused' : 'resumed' } });
+    // Report what actually happened rather than implying a full pause. With no run in
+    // flight there is nothing to pause; and only the engine layer is wired so far, so the
+    // coverage is explicitly partial and never presented as complete.
+    const hooked = typeof engine.pauseTimers === 'function' && typeof engine.resumeTimers === 'function';
+    if (hooked) { if (phase === 'sleep') engine.pauseTimers(); else engine.resumeTimers(); }
+    output({
+      id: request.id,
+      result: {
+        phase,
+        engine: hooked ? (phase === 'sleep' ? 'paused' : 'resumed') : 'no-active-run',
+        coverage: 'partial',
+        uncovered: ['requestHost', 'command-worker', 'continuation-budget', 'readonly-audit'],
+      },
+    });
     return;
   }
   // History browsing must not wait behind a model turn or command approval.
