@@ -43,6 +43,22 @@ void main() {
     expect(watchdog.suspendSwallowed, 0);
   });
 
+  test('the suspend fallback is bounded: a stuck clock still reports a loss', () async {
+    var lost = 0;
+    final watchdog = ConnectionWatchdog(
+      () => lost += 1,
+      silence: const Duration(milliseconds: 30),
+      // Never advances, as if the clock assumption were wrong on this machine.
+      monotonic: () => Duration.zero,
+    );
+    addTearDown(watchdog.dispose);
+    watchdog.touch();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    expect(lost, greaterThanOrEqualTo(1),
+        reason: 'the gap check is a fallback and may not hide a real loss indefinitely');
+  });
+
   test('activity keeps it quiet and dispose stops all callbacks', () async {
     var now = Duration.zero;
     var lost = 0;
