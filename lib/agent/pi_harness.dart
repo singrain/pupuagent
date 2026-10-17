@@ -30,6 +30,9 @@ class PiHarness extends CompanionHarness {
     _process = null;
     _initializing = null;
     _backgroundBusy = false;
+    // Release the suppressor with the process: a dead transport must not keep the app
+    // marked as busy, and a later run acquires its own token again.
+    unawaited(_holdActivity(false));
     _failRequests();
     // Un-adopted guidance returns exactly once, then the binding is released. The UI
     // never has to guess, and nothing is replayed on reconnect.
@@ -132,6 +135,12 @@ class PiHarness extends CompanionHarness {
                 if (event['heartbeat'] == true) return;
                 if (event.containsKey('activity')) {
                   _backgroundBusy = event['activity'] == true;
+                  // Hold an App Nap suppressor for as long as the backend reports real
+                  // work. This is the task lifecycle: ordinary turns, collaboration
+                  // deliveries and scheduled runs all surface here, so one token per
+                  // backend process covers every one of them without the UI having to
+                  // refresh to keep the task moving.
+                  unawaited(_holdActivity(_backgroundBusy));
                   onActivity?.call();
                 } else if (event['hostId'] != null) {
                   unawaited(_handleHost(event));
@@ -277,6 +286,20 @@ class PiHarness extends CompanionHarness {
       } catch (_) {
         /* Process exited. */
       }
+    }
+  }
+
+  /// Holds or releases the native App Nap suppression for this backend process. One
+  /// stable id per process, so a release can never end another task's activity, and a
+  /// failure to reach the host is never fatal to the run.
+  Future<void> _holdActivity(bool active) async {
+    try {
+      await _data.invokeMethod<Object?>('runActivity', {
+        'id': 'backend',
+        'active': active,
+      });
+    } catch (_) {
+      /* A missing or older host simply does not suppress App Nap. */
     }
   }
 
