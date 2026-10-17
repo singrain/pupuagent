@@ -1651,7 +1651,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('会话已删除'),
+          content: const Text('会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。'),
           duration: const Duration(seconds: 3),
           persist: false,
           action: SnackBarAction(

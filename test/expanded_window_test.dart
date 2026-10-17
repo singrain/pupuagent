@@ -47,7 +47,7 @@ void main() {
       await tester.pump();
       expect(harness.active, 'two');
       expect(find.text('旧会话'), findsNothing);
-      expect(find.text('会话已删除'), findsOneWidget);
+      expect(find.textContaining('会话已隐藏'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('撤销'));
       await tester.pump();
@@ -63,10 +63,10 @@ void main() {
       await tester.tap(find.byTooltip('删除会话').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('会话已删除'), findsOneWidget);
+      expect(find.textContaining('会话已隐藏'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('会话已删除'), findsNothing);
+      expect(find.textContaining('会话已隐藏'), findsNothing);
       expect(find.text('撤销'), findsNothing);
       await tester.tap(find.text('任务记录样本'));
       await tester.pump();
