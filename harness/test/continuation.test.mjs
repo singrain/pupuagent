@@ -54,13 +54,24 @@ async function runPrompt({ finishTurn, maxContinuations = Infinity }) {
       return { action: 'continue' };
     },
   });
+  const seen = { userContents: [], userStarts: 0 };
+  agent.subscribe(event => {
+    if (event.type === 'message_start' && event.message.role === 'user') seen.userStarts += 1;
+    if (event.message?.role === 'user') {
+      const content = typeof event.message.content === 'string'
+        ? event.message.content
+        : JSON.stringify(event.message.content);
+      if (!seen.userContents.includes(content)) seen.userContents.push(content);
+    }
+  });
   await agent.prompt('第一条');
   await agent.waitForIdle();
   return {
     calls,
     continuations,
     transcript: agent.state.messages.length,
-    roles: agent.state.messages.map(m => `${m.role}${m.content && typeof m.content !== 'string' && m.content[0]?.type === 'toolResult' ? ':toolResult' : ''}`),
+    userContents: seen.userContents,
+    userStarts: seen.userStarts,
   };
 }
 
@@ -83,12 +94,24 @@ test('a bounded controller stops even when the hook keeps asking', async () => {
   assert.equal(bounded.continuations, 3);
 });
 
-test('each continued turn is a real turn in the transcript, not a fake user message', t => {
-  return runPrompt({ finishTurn: true, maxContinuations: 2 }).then(bounded => {
-    // Assert the meaningful part; report the exact shape instead of guessing it.
-    assert.equal(bounded.calls, 3);
-    assert.equal(bounded.roles.at(-1), 'assistant', 'the last message is a real assistant turn');
-    assert.equal(bounded.roles.includes('assistant'), true);
-    t.diagnostic(`transcript roles with 2 continuations: ${bounded.roles.join(' | ')}`);
-  });
+test('continuation adds assistant turns only: user messages are unchanged', async () => {
+  const baseline = await runPrompt({});
+  const continued = await runPrompt({ finishTurn: true, maxContinuations: 2 });
+
+  // The seeded history plus the one explicit prompt are the only user messages, and they
+  // are identical in both runs. An earlier claim that native continuation inserts a user
+  // message came from misreading this fixture and is withdrawn: the only change is the
+  // extra assistant turns.
+  assert.deepEqual(continued.userContents, baseline.userContents);
+  assert.equal(
+    continued.userStarts,
+    1,
+    'only the explicit prompt emits a user message_start; the seeded history emits none',
+  );
+  assert.equal(
+    continued.calls,
+    baseline.calls + 2,
+    'two continuations, two extra provider requests',
+  );
+  assert.equal(continued.transcript, baseline.transcript + 2);
 });
