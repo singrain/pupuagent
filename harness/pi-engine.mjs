@@ -170,9 +170,19 @@ export class PiEngine {
       deadline.arm(ms);
     };
     /// Freeze the remaining budget (idempotent). A finished or cancelled run is inert.
-    this.pauseTimers = () => { if (!live()) return; deadline.pause(); };
+    this.pauseTimers = () => {
+      if (!live()) return;
+      deadline.pause();
+      // The extra-continuation stage keeps its own budget; pausing only this layer would
+      // leave the other one free to abort during a sleep.
+      continuation?.pauseTimers?.();
+    };
     /// Resume exactly the remainder; a budget spent before or during sleep ends once.
-    this.resumeTimers = () => { if (!live()) return; deadline.resume(); };
+    this.resumeTimers = () => {
+      if (!live()) return;
+      deadline.resume();
+      continuation?.resumeTimers?.();
+    };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {

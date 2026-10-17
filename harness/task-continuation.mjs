@@ -27,14 +27,37 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
   let latestRequest;
   let pendingStep = null;
   let claim = null, progress = 0, previousProgress = null;
-  let started = null, extraRequests = 0, stopped = false, timer;
+  let started = null, extraRequests = 0, stopped = false, timer = null;
+  let pausedAt = null;
   let haltReason = null;
   const halt = reason => { haltReason ??= reason; claim = null; };
+  const armBudget = () => {
+    clearTimeout(timer);
+    const remaining = Math.max(0, maxMs - (now() - started));
+    timer = setTimeout(() => { halt('budget'); stopped = true; void session.abort(); }, remaining);
+    timer.unref?.();
+  };
   const beginExtraStage = () => {
     if (started !== null) return;
     started = now();
-    timer = setTimeout(() => { halt('budget'); stopped = true; void session.abort(); }, maxMs);
-    timer.unref?.();
+    armBudget();
+  };
+  /// Freeze the extra-stage budget while the machine sleeps (idempotent).
+  const pauseTimers = () => {
+    if (pausedAt !== null) return;
+    pausedAt = now();
+    clearTimeout(timer); timer = null;
+  };
+  /// Resume with exactly the remainder: the frozen stretch is excluded by shifting the
+  /// origin, so this works whether or not the clock advances during sleep. A budget that
+  /// was already spent terminates once instead of being revived.
+  const resumeTimers = () => {
+    if (pausedAt === null) return;
+    started = started === null ? null : started + (now() - pausedAt);
+    pausedAt = null;
+    if (started === null) return;
+    if (now() - started >= maxMs) { halt('budget'); stopped = true; void session.abort(); return; }
+    armBudget();
   };
   const spendRequest = () => {
     if (stopped) throw new Error('TASK_STOPPED');
@@ -147,7 +170,7 @@ export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
     };
   }
   return {
-    tool, attach,
+    tool, attach, pauseTimers, resumeTimers,
     recordTool(event) {
       if (!['report_task_state', 'notify_codex', 'current_time'].includes(event.toolName) && !event.isError) progress++;
     },
