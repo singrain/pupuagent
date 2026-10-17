@@ -135,9 +135,12 @@ input.on('line', line => {
         engine: hooked ? (phase === 'sleep' ? 'paused' : 'resumed') : 'no-active-run',
         hostWaits: hostWaits.size,
         coverage: 'partial',
-        // Kept truthful: the read-only audit is covered now, so it must not appear here;
-        // the command worker is still not, and real sleep still needs host measurement.
-        uncovered: ['command-worker', 'host-machine-measurement'],
+        // Kept truthful: the read-only audit is covered now, so it must not appear here.
+        // Still not covered: the command worker's own timer, and — most importantly — a
+        // real end-to-end task while the screen is locked but the machine stays awake has
+        // NOT been verified. An activity that permits idle system sleep must not be read
+        // as a promise that work continues all night.
+        uncovered: ['command-worker', 'host-machine-measurement', 'locked-awake-full-task-unverified'],
       },
     });
     return;
