@@ -150,6 +150,11 @@ abstract class CompanionHarness {
     duplicate: false,
   );
   Future<void> acknowledgeNotice(String id) async {}
+
+  /// Suspends or resumes the run's timers for a machine sleep. `phase` is only 'sleep'
+  /// or 'wake'; anything else is ignored. Backends that cannot pause answer with partial
+  /// coverage instead of pretending the whole chain was suspended.
+  Future<void> setLifecycle(String phase) async {}
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
   Future<List<String>?> addFolders() async => null;
