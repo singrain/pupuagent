@@ -149,6 +149,11 @@ abstract class CompanionHarness {
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
   String get label => '本地互动预览';
   bool get sensitiveInput => false;
+
+  /// Whether the running model actually accepts images, as declared by the runtime's own
+  /// model metadata (the single capability computation the backend already owns). False
+  /// whenever that is unknown, so the UI can never claim to have seen an image.
+  bool get imageInputSupported => false;
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];
