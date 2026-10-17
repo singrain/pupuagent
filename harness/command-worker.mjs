@@ -3,6 +3,12 @@ import { spawn } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { userInfo } from 'node:os';
+import { createPausableDeadline } from './pausable-deadline.mjs';
+
+// The execution timer of the command currently running in this worker. Set by
+// executeCommand and reached only by the narrow lifecycle line on stdin, so the sleep
+// pause cannot be used to influence what runs — just when its budget is counted.
+let activeDeadline = null;
 
 const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|SECRET_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
 // Credentials must never reach a user-approved command. Names are filtered by shape
@@ -76,10 +82,16 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45, writab
       if (remaining > 0) output = Buffer.concat([output, bytes.subarray(0, remaining)]);
     };
     child.stdout.on('data', collect); child.stderr.on('data', collect);
-    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutSeconds * 1000);
+    // The execution budget is pausable so a machine sleep does not consume it: the outer
+    // layers can be paused all they like, but this is the timer that actually kills the
+    // command. A single narrow channel (a lifecycle line on stdin) drives it, and it can
+    // only pause or resume timing — it cannot carry a command or change authorisation.
+    const deadline = createPausableDeadline({ onFire: () => { timedOut = true; stop(); } });
+    deadline.arm(timeoutSeconds * 1000);
+    activeDeadline = deadline;
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
-    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); stop(); };
+    const cleanup = () => { activeDeadline = null; deadline.cancel(); signal?.removeEventListener('abort', abort); stop(); };
     child.on('error', error => { cleanup(); reject(error); });
     child.on('close', (exitCode, exitSignal) => {
       cleanup(); resolve({ cwd, exitCode, signal: exitSignal, output: output.toString('utf8'), truncated, timedOut, cancelled });
@@ -97,7 +109,20 @@ if (process.argv.includes('--host-worker')) {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => {
     input += chunk;
-    if (started || !input.includes('\n')) return;
+    if (!input.includes('\n')) return;
+    const [line] = input.split('\n');
+    // Narrow lifecycle channel: one extra line that only moves the execution timer. It
+    // never starts work, never carries a command and never changes permissions.
+    if (/^\{\s*"lifecycle"/.test(line)) {
+      input = input.slice(line.length + 1);
+      try {
+        const phase = JSON.parse(line).lifecycle;
+        if (phase === 'sleep') activeDeadline?.pause();
+        else if (phase === 'wake') activeDeadline?.resume();
+      } catch (_) { /* ignore malformed control lines */ }
+      return;
+    }
+    if (started) return;
     started = true;
     Promise.resolve().then(() => executeCommand(JSON.parse(input.split('\n')[0]), controller.signal))
       // Pipe writes can be asynchronous, especially after JSON escaping expands
