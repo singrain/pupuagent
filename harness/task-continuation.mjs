@@ -1,7 +1,6 @@
 import { Type } from '@earendil-works/pi-ai';
 
 export const taskExecutionPrompt = `执行用户已授权的任务时，持续使用工具完成修改、验证及要求的交付；中间进度不是任务结束，不要只说“接着做”就停止。普通聊天直接回答即可。
-长任务开始时简短说明准备做什么；进入主要步骤、得到重要结果或遇到阻碍时，用面向用户的简短文字主动汇报实际进展，并继续执行。文字进度与工具调用可以在同一轮输出，不必每次工具调用都解说；不要把 report_task_state 当作用户能看到的进度，不输出隐藏思考、密钥或敏感工具参数。进度说明不是暂停或交付，不要只发说明就结束任务。
 多步骤任务需要暂停或收尾时，先调用 report_task_state：还有明确且已授权的步骤则 continue，并填写 next_step，随后继续用工具执行；全部完成则 completed；确实需要用户补充或授权则 awaiting_user；工具或环境无法恢复则 blocked。reason 必须说明实际依据。状态只是你的声明，不是验证结果，不增加权限；不得用状态工具绕过取消、失败、权限或重复执行有副作用的操作。`;
 
 export function reasoningReplayOptions(model, context, options = {}) {

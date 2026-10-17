@@ -39,7 +39,7 @@ async function run(t, replies, options = {}) {
       emit('message_delta', { delta: { stop_reason: calls ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
       emit('message_stop', {}); res.end(); return;
     }
-    const delta = calls ? { role: 'assistant', ...(options.reasoningReplay && normalIndex === 1 ? { reasoning_content: 'fixture reasoning' } : {}), tool_calls: reply.map(({ name, args }, index) => ({ index, id: `c-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } : { role: 'assistant', content: reply };
+    const delta = calls ? { role: 'assistant', ...(options.toolText ? { content: options.toolText } : {}), ...(options.reasoningReplay && normalIndex === 1 ? { reasoning_content: 'fixture reasoning' } : {}), tool_calls: reply.map(({ name, args }, index) => ({ index, id: `c-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } : { role: 'assistant', content: reply };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const [d, finish] of [[delta, null], [{}, calls ? 'tool_calls' : 'stop']]) {
       res.write(`data: ${JSON.stringify({ id: `r${requests.length}`, object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`);
@@ -54,7 +54,7 @@ async function run(t, replies, options = {}) {
     parameters: { type: 'object', properties: { step: { type: 'integer' } }, required: ['step'] },
     execute: async (_id, args) => { executed.push(args.step); return { content: [{ type: 'text', text: 'ok' }], details: {} }; } }] };
   const reply = await engine.run({ provider: 'pupu-custom', model: 'fixture', ...(options.api ? { api: options.api } : {}), baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', '请完成八个自建测试步骤',
-    delta => { if (options.cancelOnText && delta.includes(options.cancelOnText)) void engine.abort(); }, false, options);
+    delta => { options.onDelta?.(delta); if (options.cancelOnText && delta.includes(options.cancelOnText)) void engine.abort(); }, false, options);
   const files = await readdir(join(root, 'sessions'));
   const entries = (await readFile(join(root, 'sessions', files.find(n => n.endsWith('.jsonl'))), 'utf8')).trim().split('\n').map(JSON.parse);
   return { reply, requests, executed, entries };
@@ -202,4 +202,32 @@ test('observed reasoning replay requirements survive a context-only continuation
   assert.ok(progress.includes('这一步处理好了，我在等模型继续…'));
   assert.deepEqual(messages, ['真正的答复']);
   assert.equal(r.entries.filter(e => e.message?.role === 'assistant').length, 2);
+ });
+
+ test('diagnostics compare wire and decoded text without capturing private bodies', async t => {
+  const r = await run(t, [[call('fixture_step', { step: 1 }), state('completed')], 'private-fixture-body']);
+  const observations = r.entries.filter(e => e.customType === 'pupu-model-stream').map(e => e.data);
+  assert.equal(observations.length, 2);
+  assert.equal(observations[0].wireTextChars, 0);
+  assert.equal(observations[0].decodedTextChars, 0);
+  assert.equal(observations[0].decodedToolCalls, 2);
+  assert.equal(observations[1].wireTextChars, 'private-fixture-body'.length);
+  assert.equal(observations[1].decodedTextChars, 'private-fixture-body'.length);
+  assert.ok(observations[1].firstEventMs >= 0);
+  assert.ok(!JSON.stringify(observations).includes('private-fixture-body'));
+ });
+
+ test('mixed reasoning, text and tools reach display callbacks without losing narration', async t => {
+  const deltas = [], messages = [];
+  const r = await run(t, [[call('fixture_step', { step: 1 }), state('completed')], '最终结果'], {
+    reasoningReplay: true, toolText: '正在处理第一步',
+    onDelta: d => deltas.push(d), onMessage: m => messages.push(m),
+  });
+  assert.deepEqual(messages, ['正在处理第一步', '最终结果']);
+  assert.equal(deltas.join(''), '正在处理第一步最终结果');
+  const rows = r.entries.filter(e => e.customType === 'pupu-model-stream').map(e => e.data);
+  assert.ok(rows[0].wireReasoningChars > 0);
+  assert.equal(rows[0].wireTextChars, '正在处理第一步'.length);
+  assert.equal(rows[0].decodedTextChars, rows[0].wireTextChars);
+  assert.deepEqual(r.executed, [1]);
  });

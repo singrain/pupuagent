@@ -1,3 +1,4 @@
+import { observeModelStream } from './stream-diagnostics.mjs';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
@@ -188,6 +189,8 @@ export class PiEngine {
     };
     this.session = session;
     this.continuation = continuation;
+    session.agent.streamFunction = observeModelStream(session.agent.streamFunction,
+      data => manager.appendCustomEntry('pupu-model-stream', data));
     continuation?.attach(session);
     const progress = text => { if (!probe) options.onProgress?.(text); };
     progress('我在等模型回应…');
