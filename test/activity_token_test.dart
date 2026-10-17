@@ -78,10 +78,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     final held = calls.where((c) => c['active'] == true).toList();
     final released = calls.where((c) => c['active'] == false).toList();
     expect(held, isNotEmpty, reason: 'real work must hold the suppressor');
-    expect(held.every((c) => c['id'] == 'backend'), isTrue,
-        reason: 'one stable id per backend process, whatever work is running');
+    // One id per process instance, so a replaced backend cannot release the new one's
+    // activity by accident.
+    expect(held.every((c) => '${c['id']}'.startsWith('backend-')), isTrue,
+        reason: 'the id is scoped to a process instance');
     expect(released, isNotEmpty,
         reason: 'the suppressor must be released when the process goes away');
-    expect(released.first['id'], 'backend');
+    expect(released.first['id'], held.last['id'],
+        reason: 'the release must use the id the process acquired');
   });
 }
