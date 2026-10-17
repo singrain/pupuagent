@@ -111,6 +111,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // True while a collaboration turn started outside the app is running, so the card
   // can show progress even though the app never sent a request for it.
   bool _collaborationBusy = false;
+  // Last native sleep/wake generation seen. Events carrying an older or equal number are
+  // stale duplicates and are dropped instead of pausing or resuming the wrong moment.
+  int _sleepGeneration = 0;
   // The collaboration turn currently on screen, and the session this card is showing.
   // The CLI may target another chat without activating it, so both are needed to keep
   // a foreign turn out of this thread.
@@ -227,6 +230,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (call.method == 'islandGeometry') {
         final info = Map<String, dynamic>.from(call.arguments as Map);
         setState(() => _readIslandGeometry(info));
+      }
+      if (call.method == 'sleepLifecycle') {
+        await _onSleepLifecycle(call.arguments);
       }
       if (call.method == 'speechEvent') {
         final event = Map<String, dynamic>.from(call.arguments as Map);
@@ -959,6 +965,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     _guidanceSession.clear();
     setState(() {});
+  }
+
+  /// Machine sleep/wake arrives from the native side; the phase is only ever 'sleep' or
+  /// 'wake' (lock screen is not wired), and a stale generation is ignored. Nothing here
+  /// replays work: it only suspends and resumes the run's timers.
+  Future<void> _onSleepLifecycle(Object? arguments) async {
+    if (arguments is! Map) return;
+    final phase = arguments['phase'];
+    if (phase != 'sleep' && phase != 'wake') return;
+    final generation = arguments['generation'];
+    if (generation is int) {
+      if (generation <= _sleepGeneration) return;
+      _sleepGeneration = generation;
+    }
+    await _harness.setLifecycle(phase as String);
   }
 
   void _onGuidance(CompanionGuidance event) {
