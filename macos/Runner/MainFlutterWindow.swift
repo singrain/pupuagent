@@ -336,14 +336,14 @@ class MainFlutterWindow: NSWindow {
           result(FlutterError(code: "activity", message: "缺少任务标识。", details: nil)); return
         }
         if payload["active"] as? Bool == true {
-          if activityTokens[id] == nil {
-            activityTokens[id] = ProcessInfo.processInfo.beginActivity(
+          if self.activityTokens[id] == nil {
+            self.activityTokens[id] = ProcessInfo.processInfo.beginActivity(
               options: .userInitiatedAllowingIdleSystemSleep, reason: "Pupu 正在执行任务")
           }
-        } else if let token = activityTokens.removeValue(forKey: id) {
+        } else if let token = self.activityTokens.removeValue(forKey: id) {
           ProcessInfo.processInfo.endActivity(token)
         }
-        result(activityTokens.count)
+        result(self.activityTokens.count)
       case "listFolders":
         result(self.fileAccess.paths)
       case "removeFolder":
