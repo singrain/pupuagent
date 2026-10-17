@@ -757,6 +757,43 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!_settings) unawaited(_focusInput());
   }
 
+  /// Explicitly clears this session's attachment bytes. Deliberately separate from deleting the
+  /// session: deleting only hides it and keeps the transcript (and the images) for undo. The
+  /// dialog says both halves plainly — what is removed locally, and what is out of scope at the
+  /// provider — so nobody reads a local clear as a remote deletion.
+  Future<void> _clearAttachments(CompanionSession session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清除本会话附件'),
+        content: const Text(
+          '会清除本地记录与应用私有副本中的附件内容，清除后无法恢复。'
+          '服务商侧已上传的内容不在本次范围内。'
+          '另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    try {
+      await _harness.clearAttachments(session.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已清除这个会话的附件。')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      // The backend distinguishes busy / read-only / not-found, so the reason is shown as-is
+      // instead of being flattened into one vague sentence.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('没能清除：$error')),
+      );
+    }
+  }
+
   Future<void> _send([String? preset, bool fromQueue = false]) async {
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
@@ -1777,9 +1814,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               fontWeight: FontWeight.w400,
                             ),
                           ),
-                          trailing: session.isDefault
-                              ? null
-                              : IconButton(
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Clearing sits next to deleting on purpose: the two do different
+                              // things, and only this one actually reclaims the bytes.
+                              IconButton(
+                                tooltip: '清除本会话附件',
+                                onPressed:
+                                    _busy ||
+                                        _historyLoading ||
+                                        _harness.backgroundBusy ||
+                                        session.kind != 'chat'
+                                    ? null
+                                    : () => _clearAttachments(session),
+                                icon: const PupuIcon(
+                                  PupuSymbol.trash,
+                                  size: 14,
+                                  color: Color(0xFFB26500),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                padding: const EdgeInsets.all(4),
+                              ),
+                              if (!session.isDefault)
+                              IconButton(
                                   tooltip: '删除会话',
                                   onPressed:
                                       _busy ||
@@ -1799,6 +1861,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                   ),
                                   padding: const EdgeInsets.all(4),
                                 ),
+                            ],
+                          ),
                           subtitle: session.isDefault
                               ? const Text(
                                   '默认会话',
