@@ -110,6 +110,10 @@ test('a session without attachments reports no work and changes nothing', async 
   await writeFile(file, plain);
 
   const result = await clearAttachmentsInFile({ file });
-  assert.deepEqual(result, { cleared: 0, reclaimedBytes: 0, unchanged: true });
+  assert.deepEqual(
+    { ...result, partial: result.partial },
+    { cleared: 0, reclaimedBytes: 0, unchanged: true, partial: false, unreadable: 0 },
+    'no work, nothing written, and nothing claimed as cleared',
+  );
   assert.equal(await readFile(file, 'utf8'), plain);
 });

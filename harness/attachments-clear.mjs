@@ -43,7 +43,10 @@ function scrubLine(line, state) {
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return line;   // Not JSON: leave it exactly as it was rather than guessing.
+    // Not JSON: left exactly as it was, and recorded. A line we could not read might be holding
+    // attachment bytes we therefore cannot reclaim, so the result must not claim a full clear.
+    state.unreadable += 1;
+    return line;
   }
   return JSON.stringify(scrub(parsed, state));
 }
@@ -58,21 +61,34 @@ function scrubLine(line, state) {
  */
 export async function clearAttachmentsInFile({ file, fs = defaultFs }) {
   const original = await fs.readFile(file, 'utf8');
-  const state = { cleared: 0 };
+  const state = { cleared: 0, unreadable: 0 };
   const rewritten = original.split('\n').map(line => scrubLine(line, state)).join('\n');
 
   if (state.cleared === 0) {
-    return { cleared: 0, reclaimedBytes: 0, unchanged: true };   // idempotent no-op
+    return { cleared: 0, reclaimedBytes: 0, unchanged: true, partial: state.unreadable > 0, unreadable: state.unreadable };   // idempotent no-op
   }
 
   const temp = `${file}.clear-${process.pid}-${Date.now()}`;
   try {
     await fs.writeFile(temp, rewritten, 'utf8');
+    // Keep the original file's permissions: a fresh temp file is created with the default mode,
+    // which would quietly widen a 0600 session file to 0644.
+    if (fs.stat && fs.chmod) {
+      const mode = (await fs.stat(file)).mode & 0o777;
+      await fs.chmod(temp, mode);
+    }
     await fs.rename(temp, file);            // atomic within the same directory
   } catch (error) {
     await fs.unlink(temp).catch(() => {});  // the original was never touched
     throw error;
   }
   const reclaimedBytes = Buffer.byteLength(original, 'utf8') - Buffer.byteLength(rewritten, 'utf8');
-  return { cleared: state.cleared, reclaimedBytes, unchanged: false };
+  return {
+    cleared: state.cleared,
+    reclaimedBytes,
+    unchanged: false,
+    // Honest reporting: lines we could not read may still hold attachment bytes.
+    partial: state.unreadable > 0,
+    unreadable: state.unreadable,
+  };
 }
