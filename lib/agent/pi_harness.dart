@@ -47,6 +47,7 @@ class PiHarness extends CompanionHarness {
       }
       _unadopted.clear();
       _adopted.clear();
+      _interrupted.clear();
       onRun?.call(
         const CompanionRun(
           requestId: '',
@@ -69,6 +70,9 @@ class PiHarness extends CompanionHarness {
   // Adoption can be observed before the steer ACK is processed, so adoptions are also
   // remembered on their own: recording a guidance that is already adopted is a no-op.
   final _adopted = <String>{};
+  // `interrupted` is terminal too: the text has been handed back once already, so a
+  // later disconnect must not return it a second time, and a late ACK must not re-record it.
+  final _interrupted = <String>{};
   bool _sensitive = false;
   String? _stage;
   bool _cancelled = false;
@@ -164,6 +168,10 @@ class PiHarness extends CompanionHarness {
                   if (guidance['phase'] == 'adopted') {
                     _unadopted.remove(guidance['guidanceId']);
                     _adopted.add(guidance['guidanceId'] as String);
+                  }
+                  if (guidance['phase'] == 'interrupted') {
+                    _unadopted.remove(guidance['guidanceId']);
+                    _interrupted.add(guidance['guidanceId'] as String);
                   }
                   onGuidance?.call(
                     CompanionGuidance(
@@ -308,7 +316,9 @@ class PiHarness extends CompanionHarness {
         'targetRunId': targetRunId,
         'runEpoch': runEpoch,
       });
-      if (data['accepted'] == true && !_adopted.contains(guidanceId)) {
+      if (data['accepted'] == true &&
+          !_adopted.contains(guidanceId) &&
+          !_interrupted.contains(guidanceId)) {
         // Remember it until adoption is observed, so a transport loss can hand it back.
         // Skipped when adoption already arrived: order must not decide this.
         _unadopted[guidanceId] = CompanionGuidance(

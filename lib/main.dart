@@ -981,6 +981,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // `interrupted`: unconsumed guidance is handed back. The backend sends each one
     // once, but an untracked delivery must still not be dropped on the floor.
     _guidance.remove(event.guidanceId);
+    _guidanceSession.remove(event.guidanceId);
     setState(() {});
     if (event.text.isEmpty || _input.text.contains(event.text)) return;
     _appendToInput(event.text);

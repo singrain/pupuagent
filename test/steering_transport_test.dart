@@ -12,7 +12,27 @@ import 'package:pupu/agent/pi_harness.dart';
 // The fake backend speaks the harness protocol and then exits, which is exactly the
 // disconnect path under test.
 
-const _node = '/path/to/pupu/.dev/node-runtime/node';
+/// Never depend on one machine's absolute paths: an explicit override first, then the
+/// PATH, and only then the app's own runtime if it happens to be there.
+String _resolveNode() {
+  final override = Platform.environment['PUPU_TEST_NODE'];
+  if (override != null && File(override).existsSync()) return override;
+  try {
+    final which = Process.runSync('which', ['node']);
+    final found = (which.stdout as String).trim();
+    if (which.exitCode == 0 && found.isNotEmpty && File(found).existsSync()) return found;
+  } catch (_) {
+    /* fall through */
+  }
+  for (final candidate in const [
+    '/path/to/pupu/.dev/node-runtime/node',
+    '/usr/local/bin/node',
+    '/opt/homebrew/bin/node',
+  ]) {
+    if (File(candidate).existsSync()) return candidate;
+  }
+  fail('no node runtime found: set PUPU_TEST_NODE to a node executable');
+}
 
 Future<Script> _fakeBackend(Directory folder, String afterSteer) async {
   final script = File('${folder.path}/fake.mjs');
@@ -32,6 +52,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     out({ guidance: { phase: 'queued', guidanceId: r.guidanceId, text: r.text, sessionId: 'live', targetRunId: target } });
     if (AFTER === 'adopted') {
       out({ guidance: { phase: 'adopted', guidanceId: r.guidanceId, text: r.text, sessionId: 'live', targetRunId: target } });
+    }
+    if (AFTER === 'interrupted') {
+      out({ guidance: { phase: 'interrupted', guidanceId: r.guidanceId, text: r.text, sessionId: 'live', targetRunId: target } });
     }
     setTimeout(() => process.exit(0), 60);
     return;
@@ -55,7 +78,7 @@ Future<_Fixture> _start(Directory folder, String afterSteer) async {
       .setMockMethodCallHandler(data, (call) async {
         if (call.method == 'paths') {
           return {
-            'node': _node,
+            'node': _resolveNode(),
             'harness': script.file.absolute.path,
             'data': folder.absolute.path,
             'roots': <String>[],
@@ -142,5 +165,28 @@ void main() {
     expect(returned, ['只归还一次'], reason: 'idempotent: one return, not two');
     expect(fixture.runs.where((r) => r.phase == 'ended').length, 1,
         reason: 'the binding is released once');
+  });
+
+  test('an interrupted return happens once even if the transport then dies', () async {
+    final folder = await Directory('.dev/tmp').createTemp('pupu-steer-interrupted-');
+    final fixture = await _start(folder, 'interrupted');
+    final task = fixture.harness.respond('fixture only');
+    final run = await fixture.started.future.timeout(const Duration(seconds: 5));
+    await fixture.harness.steer(
+      guidanceId: 'g-interrupted',
+      text: '中断过的不该退两次',
+      sessionId: 'live',
+      targetRunId: run.requestId,
+      runEpoch: 1,
+    );
+    await task;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    final returned = fixture.events
+        .where((event) => event.phase == 'interrupted')
+        .map((event) => event.text)
+        .toList();
+    expect(returned, ['中断过的不该退两次'],
+        reason: 'interrupted is terminal: the later disconnect must not return it again');
   });
 }
