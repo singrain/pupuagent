@@ -143,7 +143,7 @@ export class PiEngine {
       },
     };
     let timeout;
-    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => { this._stopped = true; void session.abort(); }, ms); };
+    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => { void session.abort(); }, ms); };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {
@@ -211,32 +211,6 @@ export class PiEngine {
       ...context.filter(m => m.role !== 'system')];
     };
     this.session = session;
-    // Bounded continuation controller. It lives inside this same authorized run and only
-    // reacts at SDK turn boundaries: it never starts a new prompt, never replays a command
-    // and never caps the natural multi-step tool loop (that loop does not consult this).
-    let granted = 0, providerCalls = 0, callsAtFirstGrant = 0;
-    let toolCount = 0, toolCountAtGrant = 0, firstGrantAt = null;
-    const previousStream = session.agent.streamFunction;
-    session.agent.streamFunction = (...args) => { providerCalls += 1; return previousStream(...args); };
-    const previousFinishTurn = session.agent.finishTurn;
-    session.agent.finishTurn = async (turn, turnSignal) => {
-      // Any existing decision (extension/end/cancel) wins outright.
-      const previous = previousFinishTurn ? await previousFinishTurn(turn, turnSignal) : undefined;
-      if (previous) return previous;
-      if (this._stopped) return undefined;
-      const claim = this.taskState?.current;
-      if (!claim || claim.state !== 'continue') return undefined;   // only an explicit claim
-      if (granted >= 3) return undefined;                            // at most 3 extra turns
-      const now = process.hrtime.bigint();                           // monotonic clock
-      if (firstGrantAt !== null && Number(now - firstGrantAt) / 1e9 > 300) return undefined;
-      if (firstGrantAt !== null && providerCalls - callsAtFirstGrant > 3) return undefined;
-      if (toolCount === toolCountAtGrant) return undefined;          // no progress: stop
-      this.taskState.current = null;                                 // consume the claim
-      granted += 1;
-      toolCountAtGrant = toolCount;
-      if (firstGrantAt === null) { firstGrantAt = now; callsAtFirstGrant = providerCalls; }
-      return { action: 'continue' };
-    };
     let lastAttempt = null;
     let recoveryFailed = false;
     const unsubscribe = session.subscribe(event => {
@@ -249,7 +223,6 @@ export class PiEngine {
       }
       // Renew on actual progress; a long chain of healthy steps is not a timeout.
       if (['message_update', 'message_end', 'tool_execution_end'].includes(event.type)) armTimeout(90000);      if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
-      if (event.type === 'tool_execution_end') toolCount += 1;
       // Adoption proof for steering: this is the SDK's own user message event, which is
       // also what its session persistence records. Nothing is appended by hand here.
       if (event.type === 'message_end' && event.message.role === 'user') {
@@ -266,7 +239,6 @@ export class PiEngine {
       }
     });
     armTimeout(probe ? 25000 : 90000);
-    this._stopped = false;
     try {
       await session.prompt(message);
       // PI may omit a failed/truncated attempt from its projected context during
@@ -293,7 +265,7 @@ export class PiEngine {
       clearTimeout(timeout); unsubscribe(); session.dispose(); this.session = null;
     }
   }
-  async abort() { this._stopped = true; await this.session?.abort(); }
+  async abort() { await this.session?.abort(); }
   /// Queues literal user guidance into the running turn. Returns an explicit reason
   /// when there is nothing to steer, so a caller never silently downgrades to a send.
   steer(text) {
