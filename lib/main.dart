@@ -871,9 +871,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // reader is looking further up.
       _jumpCompactToEnd();
     }
+    // The model cannot see images. Ask instead of quietly degrading: sending text only is the
+    // user's decision, and the pictures stay in the composer until it is made.
+    final hasUnsendableImages = _pendingAttachments.any(
+      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'));
+    if (hasUnsendableImages && !_harness.imageInputSupported) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('当前模型看不到图片'),
+          content: const Text('这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('只发文字')),
+          ],
+        ),
+      ) ?? false;
+      if (!proceed || !mounted) return;
+    }
     // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
     // a failure can leave the exact bytes available for the user to retry deliberately.
-    final sending = List<CompanionAttachmentDraft>.of(_pendingAttachments);
+    final sending = _pendingAttachments
+        .where((draft) => !draft.mime.startsWith('image/') || _harness.imageInputSupported)
+        .toList();
     for (final draft in sending) {
       draft.status = 'sending';
       draft.reason = null;
@@ -907,13 +927,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.stageAttachments(const []);
     if (mounted) {
       setState(() {
-        for (final draft in _pendingAttachments) {
+        for (final draft in sending) {
           draft.status = delivered ? 'sent' : 'failed';
           if (!delivered) draft.reason = '任务没有完成，附件未确认送达';
         }
-        // Only what was actually delivered leaves the pending list; anything else stays visible
-        // so the user can decide what to do with it.
-        if (delivered) _pendingAttachments.clear();
+        // Only what was actually dispatched leaves the pending list. Images the model cannot see
+        // were never dispatched, so they stay visible instead of vanishing with a text-only send.
+        if (delivered) _pendingAttachments.removeWhere((draft) => sending.contains(draft));
       });
     }
     if (!mounted || revision != _viewRevision) {
