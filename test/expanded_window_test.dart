@@ -7,6 +7,36 @@ import 'package:pupu/main.dart';
 import 'package:pupu/agent/companion_harness.dart';
 
 void main() {
+  testWidgets('cold start loads old history when expanded during a running turn', (tester) async {
+    tester.view.physicalSize = const Size(380, 524);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const desktop = MethodChannel('pupu/desktop');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(desktop, (call) async {
+      if (call.method == 'setExpanded') tester.view.physicalSize = const Size(1000, 720);
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(desktop, null));
+    final harness = _StreamingHarness()..active = 'one';
+    await tester.pumpWidget(PupuApp(harness: harness));
+    await tester.tapAt(const Offset(190, 464));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.enterText(find.byType(TextField), '继续本轮任务');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.tap(find.byTooltip('展开窗口'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(find.text('第一段回复', findRichText: true), findsOneWidget);
+    expect(find.text('继续本轮任务', findRichText: true), findsOneWidget);
+    harness.onPartial?.call('实时输出保留');
+    await tester.pump();
+    expect(find.text('实时输出保留', findRichText: true), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'expanded mode browses sessions, continues a chat and keeps Pupu',
     (tester) async {

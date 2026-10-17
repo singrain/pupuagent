@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'agent/companion_harness.dart';
 import 'agent/pi_harness.dart';
+import 'agent/history_merge.dart';
 import 'pupu/pupu_character.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/pupu_icon.dart';
@@ -1434,7 +1435,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final catalog = await _harness.listSessions();
       if (!mounted || revision != _historyRevision) return;
       final id = _viewingTask ? _selectedSession : catalog.activeId;
-      final messages = loadMessages && id != null && !_busy
+      final wasWorking = _busy || _collaborationBusy;
+      final messages = loadMessages && id != null
           ? await _harness.openSession(id)
           : null;
       if (!mounted || revision != _historyRevision) return;
@@ -1443,7 +1445,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _selectedSession = id;
         // What this card is showing. A collaboration turn for any other chat is ignored.
         _activeSessionId = id;
-        if (messages != null) _thread = messages;
+        if (messages != null) {
+          _thread = wasWorking || _busy || _collaborationBusy
+              ? mergeChatHistory(messages, _thread)
+              : messages;
+        }
         _historyError = null;
       });
       if (messages != null) _scrollToLatest();
