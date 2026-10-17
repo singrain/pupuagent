@@ -42,8 +42,10 @@ const callbacks = new CallbackInbox(root, {
 await callbacks.recover();
 const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const hosts = new Map(); let hostSequence = 0;
-// Host waits are created per request, so they are kept in one registry the sleep
-// lifecycle can pause and resume as a group; each wait keeps its own remaining budget.
+// Sleep is process-global state, not a one-off pass over whatever timers exist right now:
+// an idle sleep must survive until the wake, and anything created while asleep must
+// inherit the pause. The version lets a stale or repeated event be rejected.
+let sleeping = false, lifecycleVersion = 0;
 const hostWaits = new Set();
 function requestHost(method, args) {
   const hostId = ++hostSequence;
@@ -54,6 +56,9 @@ function requestHost(method, args) {
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
     wait.arm(method === 'runCommand' ? 905000 : 30000);
+    // A wait created during a sleep starts frozen: otherwise it would burn its budget while
+    // the machine is suspended and time out on wake.
+    if (sleeping) wait.pause();
     output({ hostId, method, args });
   });
 }
@@ -99,6 +104,11 @@ input.on('line', line => {
   if (request.method === 'lifecycle') {
     const phase = request.phase;
     if (phase !== 'sleep' && phase !== 'wake') { output({ id: request.id, error: 'INVALID_LIFECYCLE_PHASE' }); return; }
+    // Record the state even with nothing running: an idle sleep must survive until the
+    // wake so anything created in between inherits it. The version orders repeated or
+    // stale events.
+    sleeping = phase === 'sleep';
+    lifecycleVersion += 1;
     // Report what actually happened rather than implying a full pause. With no run in
     // flight there is nothing to pause; and only the engine layer is wired so far, so the
     // coverage is explicitly partial and never presented as complete.
