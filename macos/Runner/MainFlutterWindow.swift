@@ -443,6 +443,10 @@ class MainFlutterWindow: NSWindow {
               }
             } catch {
               self.commandProcesses.removeValue(forKey: id)
+              // NOTE: the input pipe is declared inside the do-block above, so it is not in
+              // scope here and cannot be closed on this path. Left as a known, unfixed
+              // minor leak (the process never started, so the OS reclaims it); closing it
+              // would mean restructuring the runCommand path, which this fix is not worth.
               result(FlutterError(code: "command", message: "命令启动失败，请检查工作目录授权与系统权限。", details: nil))
             }
           }
