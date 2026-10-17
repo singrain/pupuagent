@@ -302,6 +302,26 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<void> setLifecycle(String phase) async {
+    // Only the two phases the native side may send; anything else is ignored rather than
+    // guessed at. Lock screen is not sleep and never reaches here.
+    if (phase != 'sleep' && phase != 'wake') return;
+    if (phase == 'sleep') {
+      _healthProbe?.cancel();
+    } else {
+      // Wake: treat it as activity and re-probe the same live process; the watchdog's
+      // own generation check keeps an old wake from re-arming a finished run.
+      _watchdog?.resumeAfterWake();
+    }
+    try {
+      await _request('lifecycle', {'phase': phase});
+    } catch (_) {
+      // A failed control call must not take the live turn down, and it never replays
+      // anything. The backend reports partial coverage on its own.
+    }
+  }
+
+  @override
   Future<CompanionSteerResult> steer({
     required String guidanceId,
     required String text,

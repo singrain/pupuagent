@@ -153,29 +153,37 @@ export class PiEngine {
     // re-arm a finished turn or touch a newer one.
     const runGeneration = (this._runGeneration || 0) + 1;
     this._runGeneration = runGeneration;
-    const live = () => this._runGeneration === runGeneration;
+    const live = () => this._runGeneration === runGeneration && !this._stopped;
     let timeout = null, timedOut = false;
+    // Deadline version: clearTimeout does not recall a callback that already entered the
+    // queue, so every arm/pause/resume bumps this and a stale callback simply returns.
+    let deadlineVersion = 0;
     // Pausable deadline. While the machine sleeps the remaining budget is frozen, and a
     // wake resumes exactly that remainder: never a fresh deadline, and a budget already
     // spent before sleep is never revived. Repeated sleep/wake cycles add nothing.
     // Native willSleep/didWake events drive this; a bare clock gap is not trusted.
     let budgetMs = null, armedAt = null, timersPaused = false, fired = false;
     const mono = () => Number(process.hrtime.bigint() / 1000000n);
-    const fireTimeout = () => {
-      if (fired || !live()) return;    // terminal, and never for a finished generation
+    const fireTimeout = (version) => {
+      // Terminal and version checks together: an already-queued callback from a previous
+      // arm must not abort after a pause, a re-arm, a cancel or a finished run.
+      if (fired || version !== deadlineVersion || !live()) return;
       fired = true; timedOut = true; continuation?.stop(); void session.abort();
     };
     const armTimeout = ms => {
       clearTimeout(timeout); timeout = null;
       budgetMs = ms; armedAt = null;
+      if (this._stopped) { deadlineVersion += 1; return; }   // terminal: never re-arm
       if (timersPaused) return;                 // re-armed with the remainder on wake
+      const version = ++deadlineVersion;
       armedAt = mono();
-      timeout = setTimeout(fireTimeout, ms);
+      timeout = setTimeout(() => fireTimeout(version), ms);
     };
     /// Freeze the remaining budget and drop the wall-clock timer (idempotent).
     this.pauseTimers = () => {
       if (!live() || timersPaused) return;   // idempotent, and stale closures do nothing
       timersPaused = true;
+      deadlineVersion += 1;                  // any queued callback is now stale
       if (timeout && armedAt !== null) budgetMs = Math.max(0, budgetMs - (mono() - armedAt));
       clearTimeout(timeout); timeout = null; armedAt = null;
     };
@@ -185,9 +193,10 @@ export class PiEngine {
       if (!live() || !timersPaused) return;  // a wake for an old generation is ignored
       timersPaused = false;
       if (budgetMs === null) return;                 // nothing was ever armed
-      if (budgetMs <= 0) { fireTimeout(); return; }  // expired while suspended
+      if (budgetMs <= 0) { fireTimeout(deadlineVersion); return; }  // expired while suspended
+      const version = ++deadlineVersion;
       armedAt = mono();
-      timeout = setTimeout(fireTimeout, budgetMs);
+      timeout = setTimeout(() => fireTimeout(version), budgetMs);
     };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
@@ -264,6 +273,7 @@ export class PiEngine {
         onDelta(event.assistantMessageEvent.delta);
       }
     });
+    this._stopped = false;   // before the first arm: a fresh run starts unstopped
     armTimeout(probe ? 25000 : this.responseTimeoutMs);
     try {
       await session.prompt(message);
@@ -315,7 +325,13 @@ export class PiEngine {
       this.pauseTimers = null; this.resumeTimers = null;
     }
   }
-  async abort() { this.continuation?.stop(); await this.session?.abort(); }
+  async abort() {
+    // Cancel marks the run terminal immediately, so a wake arriving before the finally
+    // block cannot re-arm timers or probe a run the user already stopped.
+    this._stopped = true;
+    this.continuation?.stop();
+    await this.session?.abort();
+  }
   /// Queues literal user guidance into the running turn. Returns an explicit reason
   /// when there is nothing to steer, so a caller never silently downgrades to a send.
   steer(text) {
