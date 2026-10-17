@@ -127,7 +127,9 @@ input.on('line', line => {
         engine: hooked ? (phase === 'sleep' ? 'paused' : 'resumed') : 'no-active-run',
         hostWaits: hostWaits.size,
         coverage: 'partial',
-        uncovered: ['command-worker', 'readonly-audit'],
+        // Kept truthful: the read-only audit is covered now, so it must not appear here;
+        // the command worker is still not, and real sleep still needs host measurement.
+        uncovered: ['command-worker', 'host-machine-measurement'],
       },
     });
     return;
