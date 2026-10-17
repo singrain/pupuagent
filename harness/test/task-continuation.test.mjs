@@ -83,3 +83,16 @@ test('claims and request budgets are isolated to a run and callbacks retain cont
   await report(a.controller); assert.equal(await b.session.agent.finishTurn(end()), undefined);
   assert.deepEqual(await a.session.agent.finishTurn(end()), { action: 'continue' });
 });
+test('default continuation survives the previous five-minute limit but stops at two hours', async t => {
+  let clock = 0, requests = 0;
+  const c = createTaskContinuation({ now: () => clock });
+  const s = { agent: { streamFunction: () => ++requests }, abort: async () => {} };
+  c.attach(s); t.after(() => c.dispose());
+  await report(c); await s.agent.finishTurn(end());
+  clock = 6 * 60 * 1000;
+  assert.doesNotThrow(() => s.agent.streamFunction());
+  assert.equal(requests, 1);
+  clock = 2 * 60 * 60 * 1000;
+  assert.throws(() => s.agent.streamFunction(), /TASK_CONTINUATION_LIMIT/);
+  assert.equal(requests, 1, 'the expired request must never reach the provider');
+});

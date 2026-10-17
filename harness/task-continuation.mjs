@@ -22,7 +22,9 @@ export function reasoningReplayOptions(model, context, options = {}) {
 
 // One controller per prompt. Claims are deliberately not persisted or taken from
 // transcript text: an old conversation cannot authorize a new continuation.
-export function createTaskContinuation({ maxRequests = 12, maxMs = 300000,
+// Product iterations need room after an early model stop. These limits bound the
+// extra stage; individual provider/tool deadlines and no-progress checks still apply.
+export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 * 1000,
   now = () => performance.now(), originalIntent = null } = {}) {
   let session, agent, previousStream, previousFinish;
   let latestRequest;
