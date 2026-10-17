@@ -182,6 +182,11 @@ input.on('line', line => {
   }
   queue = queue.then(async () => {
     try {
+      // Foreground work is real work too. Until now only collaboration deliveries and
+      // scheduled runs emitted activity, so a normal user turn never held the App Nap
+      // suppressor on the host side. Emitted here rather than in the UI, so a task keeps
+      // running without any foreground refresh.
+      output({ activity: true });
       if (cancelled.delete(request.id)) { output({ id: request.id, result: companion.view('好，先停在这里。') }); return; }
       let result;
       if (request.method === 'init') {
@@ -239,7 +244,11 @@ input.on('line', line => {
       cancelled.delete(request.id);
       output({ id: request.id, result });
       if (request.method === 'init') for (const notice of scheduler.events) output({ notice });
-    } catch { output({ id: request.id, error: 'Pupu 暂时没能完成这次请求，请重试。' }); }
+    } catch { output({ id: request.id, error: 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
+      // Released on every path — success, error, and the early return above — so a finished
+      // or cancelled turn can never keep the app marked as busy.
+      output({ activity: false });
+    }
   });
 });
 const timer = setInterval(() => {
