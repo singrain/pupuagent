@@ -21,7 +21,7 @@ async function run(t, replies, options = {}) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: { message: 'reasoning_content must be passed back', type: 'invalid_request_error' } })); return;
     }
-    const audit = request.tools?.length === 1 && (request.tools[0].function?.name || request.tools[0].name) === 'report_task_state';
+    const audit = request.tools?.length === 1 && (request.tools[0].function?.name || request.tools[0].name) === 'report_task_state' && JSON.stringify(request.system ?? request.messages.filter(m => m.role === 'system')).includes('只读收尾检查器');
     if (audit && options.cancelDuringAudit) { void engine.abort(); res.destroy(); return; }
     const reply = audit ? (options.auditReplies || [[state('completed')]])[auditIndex++] : replies[normalIndex++];
     if (reply === undefined) { res.writeHead(500); res.end('unexpected extra request'); return; }
@@ -97,10 +97,10 @@ test('cancelling a real session at its premature stop prevents all extra work', 
     { cancelOnText: '接着', observed }), /abort|cancel|REQUEST_FAILED/i);
   assert.deepEqual(observed.executed, [1]); assert.equal(observed.requests.length, 2);
 });
-test('read-only collaboration notices receive no execution or continuation status tool', async t => {
+test('collaboration messages retain task continuation without a new user turn', async t => {
   const r = await run(t, ['收到。'], { notification: true });
   assert.equal(r.requests.length, 1);
-  assert.ok(!r.requests[0].tools?.some(t => t.function?.name === 'report_task_state'));
+  assert.ok(r.requests[0].tools?.some(t => t.function?.name === 'report_task_state'));
 });
 test('missing status after real work triggers a read-only review and resumes remaining steps', async t => {
   const steps = n => call('fixture_step', { step: n });

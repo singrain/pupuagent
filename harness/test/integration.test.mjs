@@ -74,7 +74,7 @@ function stream(res, delta, finish = 'stop') {
 // The model fixture also answers the independent, read-only completion review.
 // It cannot run the scenario's task tools or affect its execution request counts.
 function completionCheck(body, res) {
-  if (body.tools?.length !== 1 || body.tools[0].function?.name !== 'report_task_state') return false;
+  if (body.tools?.length !== 1 || body.tools[0].function?.name !== 'report_task_state' || !body.messages.some(m => m.role === 'system' && String(m.content).includes('只读收尾检查器'))) return false;
   stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-completion-check', type: 'function',
     function: { name: 'report_task_state', arguments: JSON.stringify({ state: 'completed', reason: 'Fixture scenario has no remaining steps' }) } }] }, 'tool_calls');
   return true;
@@ -418,7 +418,7 @@ test('assistant intermediate messages stream before the multi-step turn finishes
   assert.deepEqual(completed, ['Step one is starting.', 'All finished.']);
 });
 
-test('targeted notification resumes its exact session with read-only tools and preserves active chat', async t => {
+test('targeted collaboration keeps write tools in its exact session and preserves active chat', async t => {
   const { SessionHistory } = await import('../history.mjs');
   const { FileAccess } = await import('../files.mjs');
   const { root, store, engine } = await fixture(t);
@@ -444,8 +444,8 @@ test('targeted notification resumes its exact session with read-only tools and p
   assert.ok((await history.open(one.id)).messages.some(m => m.text === 'Codex notification received'));
   assert.equal((await history.open(two.id)).messages.length, 0);
   assert.ok(requests[0].tools.length > 0);
-  assert.ok(requests[0].tools.every(t => ['file_read','file_ls','file_search'].includes(t.function.name)));
-  assert.ok(requests[0].messages[0].content.includes('本机协作通知'));
+  assert.ok(requests[0].tools.every(t => ['file_read','file_ls','file_search','file_write','file_edit','file_move','report_task_state'].includes(t.function.name)));
+  assert.ok(requests[0].messages[0].content.includes('本机协作消息'));
   await assert.rejects(engine.run(config, 'test-key', 'no fallback', () => {}, false,
     { existingSession: { ...target, id: 'wrong' }, notification: true }), /SESSION_NOT_FOUND/);
   assert.equal(requests.length, 1);
@@ -464,7 +464,7 @@ test('a bound original session can reply to Codex through the real PI tool path'
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw); if (completionCheck(body, res)) return; calls++;
     assert.ok(body.tools.some(t => t.function.name === 'notify_codex'));
-    assert.ok(body.tools.every(t => ['file_read','file_ls','file_search','notify_codex'].includes(t.function.name)));
+    assert.ok(body.tools.every(t => ['file_read','file_ls','file_search','file_write','file_edit','file_move','run_command','report_task_state','notify_codex'].includes(t.function.name)));
     if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'callback', type: 'function', function: { name: 'notify_codex', arguments: JSON.stringify({ request_id: 'test-reverse', message: 'Review read; waiting for user.' }) } }] }, 'tool_calls');
     else stream(res, { role: 'assistant', content: 'Pupu: callback queued' });
   });
@@ -478,19 +478,28 @@ test('a bound original session can reply to Codex through the real PI tool path'
   assert.equal((await history.list()).activeId, two.id); assert.equal((await history.list()).items.length, 2);
 });
 
-test('resumed notification is read-only but next user turn restores relative write tools', async t => {
+test('resumed collaboration can write immediately while directory guards remain enforced', async t => {
   const { mkdir } = await import('node:fs/promises');
   const { FileAccess } = await import('../files.mjs');
+  const { CommandAccess } = await import('../commands.mjs');
   const { SessionHistory } = await import('../history.mjs');
   const { root, store, engine, companion } = await fixture(t);
   const workspace = join(root, 'authorized'); await mkdir(workspace);
   engine.files = new FileAccess(join(root, 'private')); await engine.files.setRoots([workspace]);
+  const commands = [];
+  engine.commands = new CommandAccess(engine.files, async (method, args) => { commands.push({method, cwd: args.cwd}); return {exitCode: 0, output: 'fixture only'}; });
   const requests = [];
   const server = createServer(async(req,res) => {
     let raw=''; for await(const part of req) raw+=part;
     const body=JSON.parse(raw); if (completionCheck(body, res)) return; requests.push(body);
     if (body.messages.at(-1).role === 'user' && JSON.stringify(body.messages.at(-1).content).includes('write relative')) {
       stream(res,{role:'assistant',tool_calls:[{index:0,id:'relative-write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:'sample.dart',content:'void main() {}'})}}]},'tool_calls');
+    } else if (body.messages.at(-1).role === 'user' && JSON.stringify(body.messages.at(-1).content).includes('notification')) {
+      stream(res,{role:'assistant',tool_calls:[
+        {index:0,id:'notice-write',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:'notice.txt',content:'written in collaboration'})}},
+        {index:1,id:'notice-outside',type:'function',function:{name:'file_write',arguments:JSON.stringify({path:join(root,'denied.txt'),content:'must not write'})}},
+        {index:2,id:'notice-command',type:'function',function:{name:'run_command',arguments:JSON.stringify({cwd:workspace,command:'echo fixture',reason:'isolated test'})}},
+      ]},'tool_calls');
     } else stream(res,{role:'assistant',content:'OK'});
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -500,8 +509,16 @@ test('resumed notification is read-only but next user turn restores relative wri
   await companion.send('initial');
   const history = new SessionHistory(root), catalog = await history.list();
   await engine.run(config,'test-secret','notification',()=>{},false,{notification:true,existingSession:await history.target(catalog.activeId)});
-  assert.ok(!requests.at(-1).tools.some(t=>t.function.name==='file_write'));
-  assert.ok(requests.at(-1).messages[0].content.includes('协作通知（只读）'));
+  assert.ok(requests.at(-1).tools.some(t=>t.function.name==='file_write'));
+  assert.ok(requests.at(-1).tools.some(t=>t.function.name==='run_command'));
+  assert.ok(requests.at(-1).messages[0].content.includes('沿用已授权目录及命令确认'));
+  assert.equal(await readFile(join(workspace,'notice.txt'),'utf8'),'written in collaboration');
+  await assert.rejects(readFile(join(root,'denied.txt')), {code:'ENOENT'});
+  assert.deepEqual(commands, [{method:'runCommand',cwd:workspace}]);
+  await engine.files.setRoots([]);
+  await engine.run(config,'test-secret','revoked',()=>{},false,{notification:true,existingSession:await history.target(catalog.activeId)});
+  assert.ok(!requests.at(-1).tools.some(t=>['file_write','run_command'].includes(t.function.name)));
+  await engine.files.setRoots([workspace]);
   await companion.send('write relative');
   assert.ok(requests.at(-1).tools.some(t=>t.function.name==='file_write'));
   assert.equal(await readFile(join(workspace,'sample.dart'),'utf8'),'void main() {}');
