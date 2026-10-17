@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
+import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';
 import { FileAccess } from './files.mjs';
@@ -154,50 +155,24 @@ export class PiEngine {
     const runGeneration = (this._runGeneration || 0) + 1;
     this._runGeneration = runGeneration;
     const live = () => this._runGeneration === runGeneration && !this._stopped;
-    let timeout = null, timedOut = false;
-    // Deadline version: clearTimeout does not recall a callback that already entered the
-    // queue, so every arm/pause/resume bumps this and a stale callback simply returns.
-    let deadlineVersion = 0;
-    // Pausable deadline. While the machine sleeps the remaining budget is frozen, and a
-    // wake resumes exactly that remainder: never a fresh deadline, and a budget already
-    // spent before sleep is never revived. Repeated sleep/wake cycles add nothing.
-    // Native willSleep/didWake events drive this; a bare clock gap is not trusted.
-    let budgetMs = null, armedAt = null, timersPaused = false, fired = false;
-    const mono = () => Number(process.hrtime.bigint() / 1000000n);
-    const fireTimeout = (version) => {
-      // Terminal and version checks together: an already-queued callback from a previous
-      // arm must not abort after a pause, a re-arm, a cancel or a finished run.
-      if (fired || version !== deadlineVersion || !live()) return;
-      fired = true; timedOut = true; continuation?.stop(); void session.abort();
-    };
+    let timedOut = false;
+    // One pausable deadline per run. It lives in a module so its sleep semantics are
+    // covered by directed tests with an injectable clock
+    // (harness/test/pausable-deadline.test.mjs), not only by real-machine runs.
+    const deadline = createPausableDeadline({
+      onFire: () => {
+        if (!live()) return;
+        timedOut = true; continuation?.stop(); void session.abort();
+      },
+    });
     const armTimeout = ms => {
-      clearTimeout(timeout); timeout = null;
-      budgetMs = ms; armedAt = null;
-      if (this._stopped) { deadlineVersion += 1; return; }   // terminal: never re-arm
-      if (timersPaused) return;                 // re-armed with the remainder on wake
-      const version = ++deadlineVersion;
-      armedAt = mono();
-      timeout = setTimeout(() => fireTimeout(version), ms);
+      if (this._stopped) { deadline.cancel(); return; }   // terminal: never re-arm
+      deadline.arm(ms);
     };
-    /// Freeze the remaining budget and drop the wall-clock timer (idempotent).
-    this.pauseTimers = () => {
-      if (!live() || timersPaused) return;   // idempotent, and stale closures do nothing
-      timersPaused = true;
-      deadlineVersion += 1;                  // any queued callback is now stale
-      if (timeout && armedAt !== null) budgetMs = Math.max(0, budgetMs - (mono() - armedAt));
-      clearTimeout(timeout); timeout = null; armedAt = null;
-    };
-    /// Resume exactly the remainder; a budget spent before or during sleep stays spent
-    /// and terminates once instead of leaving an unsupervised deadline behind.
-    this.resumeTimers = () => {
-      if (!live() || !timersPaused) return;  // a wake for an old generation is ignored
-      timersPaused = false;
-      if (budgetMs === null) return;                 // nothing was ever armed
-      if (budgetMs <= 0) { fireTimeout(deadlineVersion); return; }  // expired while suspended
-      const version = ++deadlineVersion;
-      armedAt = mono();
-      timeout = setTimeout(() => fireTimeout(version), budgetMs);
-    };
+    /// Freeze the remaining budget (idempotent). A finished or cancelled run is inert.
+    this.pauseTimers = () => { if (!live()) return; deadline.pause(); };
+    /// Resume exactly the remainder; a budget spent before or during sleep ends once.
+    this.resumeTimers = () => { if (!live()) return; deadline.resume(); };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {
@@ -316,7 +291,8 @@ export class PiEngine {
       }
       throw error;
     } finally {
-      clearTimeout(timeout); unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
+      deadline.cancel();   // terminal: nothing may re-arm after this run ends
+      unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
       // Release the lifecycle hooks with the run: a later wake must not re-arm a finished
       // turn, and nothing may leak across runs or sessions.
       // Bump the generation first: every closure captured above goes inert, so neither a
