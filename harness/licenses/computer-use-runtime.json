@@ -1,0 +1,15 @@
+{
+  "extension": "0.1.28",
+  "platformPackage": "0.1.3",
+  "driver": "0.35.4",
+  "teamId": "YCK386LBJ7",
+  "files": {
+    "Contents/CodeResources": "6ce7ef116a28f75082089cea9a291254bdebf5003e4a05ca1770a08c816832e6",
+    "Contents/Info.plist": "86d325087c1c41f43a3e17346f98f1d9bd5b6ba006f9626fd3168841436a6408",
+    "Contents/MacOS/cua-cursor-theme": "d561e7ae447272cc61b509b675a004bc516ebbf81bdb6da9c18d55f5dbf5fe8b",
+    "Contents/MacOS/cua-driver": "d0fff7f17a79ddf862ae187fa828f83c77de43c078d4964470e9ad93f5f1e88f",
+    "Contents/Resources/AppIcon.icns": "a23ece4fd5e883b511890fd917f3480141aa20a73ed1a862a98c50de984ab793",
+    "Contents/_CodeSignature/CodeResources": "339816b634e280923b66c2cd761bd4d67cda775522d8a87a9828aa6653d5d17c",
+    "Contents/embedded.provisionprofile": "6d0ef96f919a526c5245089d62319f53c81345a0a92cc3ef2a5911ca2e871b91"
+  }
+}

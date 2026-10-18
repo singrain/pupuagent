@@ -310,6 +310,7 @@ class MainFlutterWindow: NSWindow {
   private let speechInput = PupuSpeechInput()
   private var expandedMode = false
   private var displayMode = "desktop"
+  private var desktopReadApprovals: [pid_t: String] = [:]
   private var desktopFrame: NSRect?
   private var screenObserver: NSObjectProtocol?
   private var compactFrame: NSRect?
@@ -377,6 +378,68 @@ class MainFlutterWindow: NSWindow {
                   "node": resources.appendingPathComponent("pupu-runtime/node").path,
                   "roots": self.fileAccess.paths, "timeZone": TimeZone.current.identifier])
         } catch { result(FlutterError(code: "storage", message: "无法打开 Pupu 的本地数据。", details: nil)) }
+      case "desktopPermissionHelp":
+        let alert = NSAlert()
+        alert.messageText = "还需要你允许 Cua Driver 读取界面文字"
+        alert.informativeText = "请在系统设置 → 隐私与安全性 → 辅助功能中添加并允许 Cua Driver。只读版本不需要屏幕录制。下面可以同时打开设置并在 Finder 中选中随 Pupu 提供的驱动，方便你把它添加进去。授权完成后再发一次查看请求；本次不会自动重试。"
+        alert.addButton(withTitle: "稍后"); alert.addButton(withTitle: "打开设置并显示驱动")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn {
+          if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+          }
+          if let resources = Bundle.main.resourceURL {
+            let helper = resources.appendingPathComponent("pupu-harness/node_modules/@amaster.ai/pi-computer-use-cua-driver-darwin-universal/bin/CuaDriver.app")
+            if FileManager.default.fileExists(atPath: helper.path) {
+              NSWorkspace.shared.activateFileViewerSelecting([helper])
+            }
+          }
+        }
+        result(true)
+      case "desktopApplications":
+        let args = call.arguments as? [String: Any] ?? [:]
+        let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
+        let alert = NSAlert()
+        alert.messageText = "允许 Pupu 查看正在运行的应用名称？"
+        alert.informativeText = "只读取应用名称和标识，不读取窗口正文。结果会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。本次不会截图、点击或输入。"
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许本次查看")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else {
+          result(FlutterError(code: "desktop_denied", message: "你取消了本次桌面查看。", details: nil)); return
+        }
+        result(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { app -> [String: Any]? in
+          guard let id = app.bundleIdentifier else { return nil }
+          return ["name": app.localizedName ?? id, "bundleId": id]
+        })
+      case "desktopAuthorize":
+        guard let args = call.arguments as? [String: Any], let bundle = args["bundleId"] as? String,
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
+              !app.isTerminated else {
+          result(FlutterError(code: "desktop_target", message: "该应用尚未运行，请先自行打开。", details: nil)); return
+        }
+        let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
+        let alert = NSAlert()
+        alert.messageText = "允许 Pupu 读取「\(app.localizedName ?? bundle)」的界面文字？"
+        alert.informativeText = "只查看本次指定应用的第一个可读取窗口。文字会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许本次读取")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn, !app.isTerminated else {
+          result(FlutterError(code: "desktop_denied", message: "本次界面读取未获批准。", details: nil)); return
+        }
+        self.desktopReadApprovals[app.processIdentifier] = bundle
+        result(["pid": Int(app.processIdentifier), "name": app.localizedName ?? bundle])
+      case "desktopValidateTarget", "desktopReleaseTarget":
+        guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
+              rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String else {
+          result(FlutterError(code: "desktop_target", message: "桌面读取目标无效。", details: nil)); return
+        }
+        let pid = pid_t(rawPid)
+        if call.method == "desktopReleaseTarget" { self.desktopReadApprovals.removeValue(forKey: pid); result(true); return }
+        guard self.desktopReadApprovals[pid] == bundle, let app = NSRunningApplication(processIdentifier: pid),
+              !app.isTerminated, app.bundleIdentifier == bundle else {
+          result(FlutterError(code: "desktop_target", message: "原应用已退出或本次授权已失效，请重新确认。", details: nil)); return
+        }
+        result(true)
       case "chooseFolder":
         self.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)

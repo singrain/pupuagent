@@ -14,6 +14,7 @@ class PiHarness extends CompanionHarness {
   Process? _process;
   ConnectionWatchdog? _watchdog;
   Timer? _healthProbe;
+
   /// True between a native sleep and its wake. The probe callback checks this too: a timer
   /// that was already queued still runs after a pause.
   bool _sleeping = false;
@@ -80,6 +81,7 @@ class PiHarness extends CompanionHarness {
   // later disconnect must not return it a second time, and a late ACK must not re-record it.
   final _interrupted = <String>{};
   bool _sensitive = false;
+
   /// Mirrors the backend's single capability computation. Starts false and only becomes true
   /// when the backend says so, so an unknown model is treated as text-only rather than hopefully.
   bool _imageInputSupported = false;
@@ -107,6 +109,7 @@ class PiHarness extends CompanionHarness {
   void stageAttachments(List<CompanionAttachmentDraft> drafts) {
     _stagedAttachments = List.unmodifiable(drafts);
   }
+
   @override
   bool get imageInputSupported => _imageInputSupported;
   @override
@@ -293,6 +296,11 @@ class PiHarness extends CompanionHarness {
         'fileOp',
         'runCommand',
         'cancelCommand',
+        'desktopApplications',
+        'desktopAuthorize',
+        'desktopValidateTarget',
+        'desktopReleaseTarget',
+        'desktopPermissionHelp',
       ].contains(event['method'])) {
         throw StateError('unsupported host operation');
       }
@@ -338,7 +346,8 @@ class PiHarness extends CompanionHarness {
   /// path, so a wake probes the same running process instead of waiting out another whole
   /// silence window. Nothing is restarted or replayed here.
   void _probeForLife(Process running) {
-    if (!identical(_process, running)) return;   // a newer process owns the transport now
+    if (!identical(_process, running))
+      return; // a newer process owns the transport now
     try {
       running.stdin.writeln(jsonEncode({'method': 'ping'}));
       _healthProbe = Timer(const Duration(seconds: 10), () {
@@ -367,7 +376,9 @@ class PiHarness extends CompanionHarness {
     return _draftsFromNative('clipboardAttachments');
   }
 
-  Future<List<CompanionAttachmentDraft>> _draftsFromNative(String method) async {
+  Future<List<CompanionAttachmentDraft>> _draftsFromNative(
+    String method,
+  ) async {
     final raw = await _data.invokeListMethod<Object?>(method) ?? const [];
     final drafts = <CompanionAttachmentDraft>[];
     for (final item in raw) {
@@ -392,13 +403,15 @@ class PiHarness extends CompanionHarness {
       // Carrying it here is what lets the engine read a PDF honestly instead of guessing locally.
       final pdfText = item['pdfText'];
       final pdfTextError = item['pdfTextError'];
-      drafts.add(CompanionAttachmentDraft(
-        name: name,
-        mime: mime,
-        bytesBase64: bytes,
-        pdfText: pdfText is String ? pdfText : null,
-        pdfTextError: pdfTextError is String ? pdfTextError : null,
-      ));
+      drafts.add(
+        CompanionAttachmentDraft(
+          name: name,
+          mime: mime,
+          bytesBase64: bytes,
+          pdfText: pdfText is String ? pdfText : null,
+          pdfTextError: pdfTextError is String ? pdfTextError : null,
+        ),
+      );
     }
     return drafts;
   }
@@ -596,7 +609,9 @@ class PiHarness extends CompanionHarness {
         // as they came; whether they can be used is the backend's decision, taken against the
         // runtime's declared modality rather than inferred here.
         if (_stagedAttachments.isNotEmpty)
-          'attachments': [for (final draft in _stagedAttachments) draft.toJson()],
+          'attachments': [
+            for (final draft in _stagedAttachments) draft.toJson(),
+          ],
       });
       _apply(result);
       if (result['acceptedKey'] == true) {

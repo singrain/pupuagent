@@ -7,6 +7,7 @@ mkdir -p "$PUPU_RESOURCES/pupu-harness" "$PUPU_RESOURCES/pupu-runtime"
 cp "$PUPU_ROOT"/harness/*.mjs "$PUPU_ROOT/harness/character.json" "$PUPU_ROOT/harness/package.json" "$PUPU_RESOURCES/pupu-harness/"
 mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
+cp "$PUPU_ROOT/harness/licenses/computer-use-runtime.json" "$PUPU_RESOURCES/pupu-harness/licenses/"
 # Use one embedded runtime, independent of the user's PATH or global PI install.
 if [ ! -f "$PUPU_ROOT/.dev/node-runtime/node" ]; then
   mkdir -p "$PUPU_ROOT/.dev/node-runtime"

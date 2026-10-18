@@ -6,6 +6,7 @@ import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
+import { DesktopAccess } from './computer-use.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { SessionHistory } from './history.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
@@ -56,7 +57,7 @@ function requestHost(method, args) {
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['desktopApplications', 'desktopAuthorize', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();
@@ -65,6 +66,7 @@ function requestHost(method, args) {
 }
 engine.files = new FileAccess(root, requestHost);
 engine.commands = new CommandAccess(engine.files, requestHost);
+engine.desktop = new DesktopAccess(root, requestHost);
 const scheduler = new Scheduler(root, {
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');

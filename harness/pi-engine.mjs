@@ -479,7 +479,16 @@ export class PiEngine {
     if (!probe) {
       try { await outbox.route(); collaborationTools = outbox.tools(manager.getSessionId(), options.taskId ? { taskId: options.taskId } : {}); } catch { /* No valid host-bound destination. */ }
     }
-    const availableTools = [memoryTool, memoryEditTool, ...(continuation ? [continuation.tool] : []), ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []), ...commandTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
+    // Desktop reads require a foreground user's per-call confirmation. Never expose this new
+    // capability to scheduled/collaboration/probe runs, even though file tools stay unchanged.
+    const desktopTools = !probe && !options.taskId && !options.notification && !options.repairWorkspace
+      ? (this.desktop?.tools(config.provider) || []).map(tool => ({ ...tool,
+        execute: async (...args) => {
+          armTimeout(305000);
+          try { return await tool.execute(...args); } finally { armTimeout(this.responseTimeoutMs); }
+        },
+      })) : [];
+    const availableTools = [memoryTool, memoryEditTool, ...(continuation ? [continuation.tool] : []), ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []), ...commandTools, ...desktopTools, ...collaborationTools, ...(options.taskId ? [] : this.scheduler?.tools() || [])];
     const customTools = probe ? [] : (options.repairWorkspace || options.notification) ? availableTools.filter(t => t.name.startsWith('file_') || ['run_command', 'notify_codex', 'report_task_state'].includes(t.name)) : availableTools;
     runtimeToolNames = customTools.map(t => t.name);
     const { session } = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
