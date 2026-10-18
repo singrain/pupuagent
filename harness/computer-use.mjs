@@ -59,10 +59,11 @@ export async function verifyDriver(app, lock) {
   return lock;
 }
 
-export function boundedManifest(pid) {
+export function boundedManifest(pid, windowId = null) {
   // v3 separates the immutable launch mode from the capability document itself.
   return { version: 3, expires_after: '10m', idle_timeout: '2m',
-    resources: { desktop: { applications: [pid] } }, allow: { tools: [...allowed] } };
+    resources: { desktop: { applications: [pid], windows: Number.isSafeInteger(windowId) ? [{ pid, window_id: windowId }] : [] } },
+    allow: { tools: [...allowed] } };
 }
 
 // Public MCP protocol, using the exact runtime distributed with pi-computer-use. The extension's
@@ -82,7 +83,7 @@ export class ReadOnlyDriver {
     this.dir = await mkdtemp('/private/tmp/pupu-cua-');
     this.socket = join(this.dir, 'driver.sock');
     const manifest = join(this.dir, 'read-only.json');
-    await writeFile(manifest, JSON.stringify(boundedManifest(this.pid)), { mode: 0o600 });
+    await writeFile(manifest, JSON.stringify(boundedManifest(this.pid, this.windowId)), { mode: 0o600 });
     this.env = { ...driverEnvironment(this.dir), CUA_DRIVER_PERMISSION_MODE: 'bounded',
       CUA_DRIVER_CAPABILITY_MANIFEST_FILE: manifest, CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: '1' };
     this.lease = spawn('/bin/sh', ['-c',
@@ -90,6 +91,7 @@ export class ReadOnlyDriver {
       'pupu-cua-lease', this.layout.binaryPath, this.socket], { env: this.env, stdio: ['pipe', 'ignore', 'ignore'] });
     await new Promise((resolve, reject) => { this.lease.once('spawn', resolve); this.lease.once('error', reject); });
     this.lease.on('error', () => {});
+    this.lease.stdin.on('error', () => {});
     this.lease.unref(); this.lease.stdin.unref?.();
     const envArgs = Object.entries(this.env).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
     // Skip the upstream *setup dialog*, not TCC. Missing AX authorization must remain a refusal;
@@ -114,9 +116,18 @@ export class ReadOnlyDriver {
   }
   async call(name, args, signal) {
     const clean = readOnlyArguments(name, args, this.pid);
+    if (name === 'get_window_state' && args.window_id !== this.windowId) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');
     signal?.throwIfAborted();
     if (!this.client) throw new Error('DESKTOP_NOT_CONNECTED');
     return this.client.callTool({ name, arguments: clean }, undefined, { signal, timeout: 10000 });
+  }
+  async selectWindow(windowId, signal) {
+    if (!Number.isSafeInteger(windowId) || windowId < 0) throw new Error('DESKTOP_ARGUMENT_DENIED');
+    // A PID metadata grant is not a window-content grant in Driver v3. Restart with the
+    // selected window in a fresh immutable manifest; never widen a running policy silently.
+    await this.close();
+    this.windowId = windowId;
+    await this.start(signal);
   }
   async close() {
     let stopped = true;
@@ -186,6 +197,7 @@ export class DesktopAccess {
           // permission-expansion path and never starts an app or picks another app as a fallback.
           await this.host('desktopValidateTarget', { pid: target.pid, bundleId });
           signal?.throwIfAborted();
+          await driver.selectWindow(window.window_id, signal);
           const result = await driver.call('get_window_state', { pid: target.pid, window_id: window.window_id }, signal);
           const text = boundedText(result);
           signal?.throwIfAborted();

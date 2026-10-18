@@ -27,6 +27,8 @@ test('driver launch disables telemetry and update checks without inheriting secr
   assert.deepEqual(readOnlyArguments('check_permissions', {}, 42), { prompt: false, probe_direct_capture: false });
   assert.throws(() => readOnlyArguments('check_permissions', { prompt: true }, 42), /ARGUMENT_DENIED/);
   assert.deepEqual(manifest.resources.desktop.applications, [42]);
+  assert.deepEqual(manifest.resources.desktop.windows, []);
+  assert.deepEqual(boundedManifest(42, 7).resources.desktop.windows, [{ pid: 42, window_id: 7 }]);
 });
 test('runtime integrity fails on replacement, extra code or symlinks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-integrity-')); t.after(() => rm(root, { recursive: true, force: true }));
@@ -46,6 +48,7 @@ test('unexpected capture is rejected and text truncation is explicit', () => {
 function fixture({ denied = false, wrongPid = false, image = false } = {}) {
   const calls = [];
   const driver = { start: async () => calls.push('start'), close: async () => calls.push('close'),
+    selectWindow: async id => calls.push(['selectWindow', id]),
     call: async (name, args) => {
       calls.push([name, args]);
       if (name === 'check_permissions') return { structuredContent: { accessibility: true } };
@@ -65,7 +68,7 @@ test('approval precedes startup; identity recheck precedes read; release and clo
   const result = await access.tools('fixture-provider')[1].execute('id', { bundleId: 'test.fixture' });
   assert.match(result.content[0].text, /PUBLIC FIXTURE 42/);
   assert.deepEqual(calls.map(c => Array.isArray(c) ? c[0] : c),
-    ['desktopAuthorize', 'create', 'start', 'check_permissions', 'list_windows', 'desktopValidateTarget', 'get_window_state', 'close', 'desktopReleaseTarget']);
+    ['desktopAuthorize', 'create', 'start', 'check_permissions', 'list_windows', 'desktopValidateTarget', 'selectWindow', 'get_window_state', 'close', 'desktopReleaseTarget']);
 });
 test('declined approval never starts a driver', async () => {
   const { access, calls } = fixture({ denied: true });
