@@ -134,6 +134,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a per-item delivery result decides what leaves the composer', (tester) async {
+    final harness = _AttachHarness(images: true);
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(find.byType(TextField).first, '发一下');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // The backend reports per item: one delivered, one refused. Completion state says nothing about
+    // either, which is exactly why the UI must not infer from it.
+    harness.onAttachmentResult?.call([
+      {'name': 'photo.png', 'delivered': true},
+      {'name': 'doc.pdf', 'delivered': false, 'reason': '暂不支持这种类型'},
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('doc.pdf'), findsOneWidget,
+        reason: 'the refused file stays visible so the user can decide what to do with it');
+    expect(find.textContaining('暂不支持这种类型'), findsOneWidget,
+        reason: 'with the reason the backend gave, not a vague failure');
+  });
+
   testWidgets('cancelling the image question loses nothing and does not stick in busy', (tester) async {
     final harness = _AttachHarness(images: false);
     await openChat(tester, harness);
