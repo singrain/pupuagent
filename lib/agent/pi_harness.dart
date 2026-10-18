@@ -14,6 +14,9 @@ class PiHarness extends CompanionHarness {
   Process? _process;
   ConnectionWatchdog? _watchdog;
   Timer? _healthProbe;
+  /// True between a native sleep and its wake. The probe callback checks this too: a timer
+  /// that was already queued still runs after a pause.
+  bool _sleeping = false;
   final _commandIds = <String>{};
   void _connectionLost(Process running) {
     if (!identical(_process, running)) return;
@@ -30,6 +33,9 @@ class PiHarness extends CompanionHarness {
     _process = null;
     _initializing = null;
     _backgroundBusy = false;
+    // Release the suppressor with the process: a dead transport must not keep the app
+    // marked as busy, and a later run acquires its own token again.
+    unawaited(_holdActivity(false, running));
     _failRequests();
     // Un-adopted guidance returns exactly once, then the binding is released. The UI
     // never has to guess, and nothing is replayed on reconnect.
@@ -74,6 +80,9 @@ class PiHarness extends CompanionHarness {
   // later disconnect must not return it a second time, and a late ACK must not re-record it.
   final _interrupted = <String>{};
   bool _sensitive = false;
+  /// Mirrors the backend's single capability computation. Starts false and only becomes true
+  /// when the backend says so, so an unknown model is treated as text-only rather than hopefully.
+  bool _imageInputSupported = false;
   String? _stage;
   bool _cancelled = false;
   bool _backgroundBusy = false;
@@ -90,6 +99,16 @@ class PiHarness extends CompanionHarness {
   bool get backgroundBusy => _backgroundBusy;
   @override
   bool get sensitiveInput => _sensitive;
+
+  /// Staged for the next send only; cleared by the caller staging an empty list after a
+  /// successful send, so a retry cannot silently re-send the same bytes.
+  List<CompanionAttachmentDraft> _stagedAttachments = const [];
+  @override
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) {
+    _stagedAttachments = List.unmodifiable(drafts);
+  }
+  @override
+  bool get imageInputSupported => _imageInputSupported;
   @override
   List<String> get suggestions => _suggestions;
 
@@ -118,19 +137,7 @@ class PiHarness extends CompanionHarness {
         return;
       }
       final running = _process!;
-      _watchdog = ConnectionWatchdog(() {
-        // After wake both processes may resume their timers in a different order.
-        // Probe first rather than treating the sleep interval as a dead process.
-        try {
-          running.stdin.writeln(jsonEncode({'method': 'ping'}));
-          _healthProbe = Timer(
-            const Duration(seconds: 10),
-            () => _connectionLost(running),
-          );
-        } catch (_) {
-          _connectionLost(running);
-        }
-      })..touch();
+      _watchdog = ConnectionWatchdog(() => _probeForLife(running))..touch();
       running.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
@@ -144,7 +151,20 @@ class PiHarness extends CompanionHarness {
                 if (event['heartbeat'] == true) return;
                 if (event.containsKey('activity')) {
                   _backgroundBusy = event['activity'] == true;
+                  // Hold an App Nap suppressor for as long as the backend reports real
+                  // work. This is the task lifecycle: ordinary turns, collaboration
+                  // deliveries and scheduled runs all surface here, so one token per
+                  // backend process covers every one of them without the UI having to
+                  // refresh to keep the task moving.
+                  unawaited(_holdActivity(_backgroundBusy, _process));
                   onActivity?.call();
+                } else if (event['attachmentResult'] is List) {
+                  // Straight from the backend that built the request: which attachments were
+                  // actually delivered, per item, with the reason for the ones that were not.
+                  onAttachmentResult?.call([
+                    for (final entry in event['attachmentResult'] as List)
+                      if (entry is Map) Map<String, Object?>.from(entry),
+                  ]);
                 } else if (event['hostId'] != null) {
                   unawaited(_handleHost(event));
                 } else if (event['run'] is Map) {
@@ -247,6 +267,10 @@ class PiHarness extends CompanionHarness {
         'timeZone': paths['timeZone'],
       });
       _apply(result);
+      // The backend owns the capability computation, so it travels with the init reply. Absent
+      // or unclear means text-only: the UI must never claim to have seen an image it cannot
+      // actually parse.
+      _imageInputSupported = result['imageInputSupported'] == true;
       _greeting = result['text'] as String;
     } catch (_) {
       _process?.kill();
@@ -292,12 +316,119 @@ class PiHarness extends CompanionHarness {
     }
   }
 
+  /// Holds or releases the native App Nap suppression for a backend process. The id is
+  /// derived from that process instance, and the release passes the same instance, so a
+  /// late release from a replaced backend can never release the new one's activity. A
+  /// failure to reach the host is never fatal to the run.
+  Future<void> _holdActivity(bool active, Process? process) async {
+    final pid = process?.pid;
+    if (pid == null) return;
+    try {
+      await _data.invokeMethod<Object?>('runActivity', {
+        'id': 'backend-$pid',
+        'active': active,
+      });
+    } catch (_) {
+      /* A missing or older host simply does not suppress App Nap. */
+    }
+  }
+
+  /// Ask the live process whether it is still there, then allow a short grace before
+  /// treating the silence as a lost connection. Shared by the watchdog and by the wake
+  /// path, so a wake probes the same running process instead of waiting out another whole
+  /// silence window. Nothing is restarted or replayed here.
+  void _probeForLife(Process running) {
+    if (!identical(_process, running)) return;   // a newer process owns the transport now
+    try {
+      running.stdin.writeln(jsonEncode({'method': 'ping'}));
+      _healthProbe = Timer(const Duration(seconds: 10), () {
+        // A queued callback still runs after a pause, and a timer cannot be recalled, so the
+        // state is checked here as well: a machine sleep must not become a lost connection.
+        if (_sleeping || _disposed) return;
+        _connectionLost(running);
+      });
+    } catch (_) {
+      _connectionLost(running);
+    }
+  }
+
+  @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async {
+    // The native panel does the reading (and refuses oversized or special files); anything
+    // it hands back is kept exactly as it came, so nothing is silently converted here.
+    final raw = await _data.invokeListMethod<Object?>('chooseAttachments') ?? const [];
+    final drafts = <CompanionAttachmentDraft>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final name = item['name'];
+      if (name is! String) continue;
+      // The native side reports what it refused and why; those become visible failed chips rather
+      // than disappearing. A file that is silently dropped is the behaviour this replaced.
+      final reason = item['reason'];
+      if (reason is String) {
+        drafts.add(
+          CompanionAttachmentDraft(name: name, mime: '', bytesBase64: '')
+            ..status = 'failed'
+            ..reason = reason,
+        );
+        continue;
+      }
+      final mime = item['mime'];
+      final bytes = item['bytesBase64'];
+      if (mime is! String || bytes is! String) continue;
+      drafts.add(CompanionAttachmentDraft(name: name, mime: mime, bytesBase64: bytes));
+    }
+    return drafts;
+  }
+
+  @override
+  Future<Map<String, Object?>> clearAttachments(String sessionId) async {
+    // Errors surface unchanged so the caller can tell the three real cases apart: SESSION_BUSY
+    // (a turn is running), TASK_SESSION_READ_ONLY (a scheduled task's session) and
+    // SESSION_NOT_FOUND. Hidden sessions are clearable too — only deleting one is refused — and
+    // the reply reports cleared/reclaimedBytes/partial so the UI never has to assume.
+    return await _request('clear_attachments', {'sessionId': sessionId});
+  }
+
   @override
   Future<void> acknowledgeNotice(String id) async {
     try {
       await _request('ack_notice', {'noticeId': id});
     } catch (_) {
       /* Replayed after restart. */
+    }
+  }
+
+  @override
+  Future<void> setLifecycle(String phase, {int? generation}) async {
+    // Only the two phases the native side may send; anything else is ignored rather than
+    // guessed at. Lock screen is not sleep and never reaches here.
+    if (phase != 'sleep' && phase != 'wake') return;
+    if (phase == 'sleep') {
+      // Two stages, not one: the watchdog and the health probe both have to stop, or the
+      // watchdog's own timer can still fire a fresh ping (and the 10s kill) after the
+      // sleep. Lock screen is not wired here at all — it is not a sleep.
+      _watchdog?.pause();
+      _healthProbe?.cancel();
+      _sleeping = true;
+    } else {
+      // Wake: bring the watchdog back on a fresh silence budget, then ask the same live
+      // process whether it is still there instead of waiting out another silence window.
+      _watchdog?.resumeAfterWake();
+      _sleeping = false;
+      final running = _process;
+      if (running != null) _probeForLife(running);
+    }
+    try {
+      await _request('lifecycle', {
+        'phase': phase,
+        // Forwarded so the backend can drop a stale or repeated event on its own side too,
+        // rather than trusting the UI's ordering.
+        'generation': ?generation,
+      });
+    } catch (_) {
+      // A failed control call must not take the live turn down, and it never replays
+      // anything. The backend reports partial coverage on its own.
     }
   }
 
@@ -437,7 +568,14 @@ class PiHarness extends CompanionHarness {
           PupuMood.happy,
         );
       }
-      final result = await _request('send', {'message': message});
+      final result = await _request('send', {
+        'message': message,
+        // Attachments ride the same request as the text so the two cannot drift apart. They go
+        // as they came; whether they can be used is the backend's decision, taken against the
+        // runtime's declared modality rather than inferred here.
+        if (_stagedAttachments.isNotEmpty)
+          'attachments': [for (final draft in _stagedAttachments) draft.toJson()],
+      });
       _apply(result);
       if (result['acceptedKey'] == true) {
         try {

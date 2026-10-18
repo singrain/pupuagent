@@ -116,11 +116,65 @@ class CompanionHistory {
   final String? activeId;
 }
 
+/// One attachment staged for the next message. Each keeps its own status so a failure is
+/// never collapsed into one vague sentence, and removing one only touches the local draft
+/// list — never anything already written into the session.
+class CompanionAttachmentDraft {
+  CompanionAttachmentDraft({
+    required this.name,
+    required this.mime,
+    required this.bytesBase64,
+    String? id,
+  }) : id = id ?? 'att-${_nextDraftId()}';
+
+  /// Stable identity for this attachment. Names are not identities: two files can share one, and a
+  /// same-named draft can appear while a send is in flight, which is how a per-item result used to
+  /// rewrite the wrong draft.
+  final String id;
+
+  static int _draftCounter = 0;
+  static int _nextDraftId() => ++_draftCounter;
+
+  final String name;
+  final String mime;
+  final String bytesBase64;
+
+  /// pending → sending → sent, or failed together with a real [reason].
+  String status = 'pending';
+  String? reason;
+
+  bool get isPending => status == 'pending';
+  bool get isFailed => status == 'failed';
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'name': name,
+        'mime': mime,
+        'bytesBase64': bytesBase64,
+      };
+}
+
 /// The presentation only depends on this contract. Model/tool adapters come later.
 abstract class CompanionHarness {
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
   String get label => '本地互动预览';
   bool get sensitiveInput => false;
+
+  /// Per-item delivery of the attachments of the last send, as decided by the backend that
+  /// actually built the request: `name`, `delivered`, and a `reason` when it was not. The UI must
+  /// read this instead of inferring delivery from the turn's completion — a turn can finish
+  /// cleanly while an attachment never reached the model.
+  void Function(List<Map<String, Object?>> results)? onAttachmentResult;
+
+  /// Whether the running model actually accepts images, as declared by the runtime's own
+  /// model metadata (the single capability computation the backend already owns). False
+  /// whenever that is unknown, so the UI can never claim to have seen an image.
+  bool get imageInputSupported => false;
+
+  /// Stages attachments for the next send. Deliberately separate from `respond`: every fake
+  /// backend in the tests implements that signature, and widening it for one feature would
+  /// break all of them for no gain. Replaces the previous staging rather than appending.
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) {}
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];
@@ -150,6 +204,23 @@ abstract class CompanionHarness {
     duplicate: false,
   );
   Future<void> acknowledgeNotice(String id) async {}
+
+  /// Suspends or resumes the run's timers for a machine sleep. `phase` is only 'sleep'
+  /// or 'wake'; anything else is ignored. [generation] is the native event sequence
+  /// number, forwarded so the backend can reject a stale or repeated event too. Backends
+  /// that cannot pause answer with partial coverage instead of pretending the whole chain
+  /// was suspended.
+  Future<void> setLifecycle(String phase, {int? generation}) async {}
+
+  /// Reclaims the attachment bytes of one session and reports what actually happened
+  /// (cleared / reclaimedBytes / partial), so the UI can state the truth instead of assuming
+  /// success. Never touches anything at the provider.
+  Future<Map<String, Object?>> clearAttachments(String sessionId) async => const {};
+
+  /// Stages attachments chosen through the native panel. Returns drafts for the caller to
+  /// show; whether they can actually be used is decided against the runtime's declared
+  /// modality by the caller, never assumed here.
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => const [];
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
   Future<List<String>?> addFolders() async => null;

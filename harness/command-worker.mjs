@@ -3,6 +3,15 @@ import { spawn } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { userInfo } from 'node:os';
+import { createPausableDeadline } from './pausable-deadline.mjs';
+
+// The execution timer of the command currently running in this worker. Set by
+// executeCommand and reached only by the narrow lifecycle line on stdin, so the sleep
+// pause cannot be used to influence what runs — just when its budget is counted.
+let activeDeadline = null;
+// A sleep frame can arrive before the command has created its deadline; remember it so a
+// new worker inherits an already-sleeping machine instead of spending the budget.
+let workerAsleep = false;
 
 const CREDENTIAL_NAME = /(?:API_?KEY|ACCESS_KEY|KEY_ID|SECRET_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/i;
 // Credentials must never reach a user-approved command. Names are filtered by shape
@@ -76,10 +85,17 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45, writab
       if (remaining > 0) output = Buffer.concat([output, bytes.subarray(0, remaining)]);
     };
     child.stdout.on('data', collect); child.stderr.on('data', collect);
-    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutSeconds * 1000);
+    // The execution budget is pausable so a machine sleep does not consume it: the outer
+    // layers can be paused all they like, but this is the timer that actually kills the
+    // command. A single narrow channel (a lifecycle line on stdin) drives it, and it can
+    // only pause or resume timing — it cannot carry a command or change authorisation.
+    const deadline = createPausableDeadline({ onFire: () => { timedOut = true; stop(); } });
+    deadline.arm(timeoutSeconds * 1000);
+    activeDeadline = deadline;
+    if (workerAsleep) deadline.pause();   // inherit a sleep that started before this command
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
-    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); stop(); };
+    const cleanup = () => { activeDeadline = null; deadline.cancel(); signal?.removeEventListener('abort', abort); stop(); };
     child.on('error', error => { cleanup(); reject(error); });
     child.on('close', (exitCode, exitSignal) => {
       cleanup(); resolve({ cwd, exitCode, signal: exitSignal, output: output.toString('utf8'), truncated, timedOut, cancelled });
@@ -95,15 +111,35 @@ if (process.argv.includes('--host-worker')) {
   let started = false;
   let input = '';
   process.stdin.setEncoding('utf8');
+  // Consume the buffer line by line. Taking only the first line of each chunk left the
+  // initial command line in the buffer, so every later chunk re-read that same line and
+  // the control frames were discarded by the `started` guard. Handles several lines in
+  // one chunk as well as a line split across chunks.
   process.stdin.on('data', chunk => {
     input += chunk;
-    if (started || !input.includes('\n')) return;
-    started = true;
-    Promise.resolve().then(() => executeCommand(JSON.parse(input.split('\n')[0]), controller.signal))
-      // Pipe writes can be asynchronous, especially after JSON escaping expands
-      // the bounded command output. Exit only after the complete frame is flushed.
-      .then(value => { process.stdout.write(JSON.stringify(value), () => process.exit(0)); })
-      .catch(error => { process.stdout.write(JSON.stringify({ error: error.message }), () => process.exit(1)); });
+    for (let index = input.indexOf('\n'); index !== -1; index = input.indexOf('\n')) {
+      const line = input.slice(0, index);
+      input = input.slice(index + 1);
+      if (!line.trim()) continue;
+      if (started) {
+        // Afterwards only the narrow lifecycle frame is accepted: it moves the execution
+        // timer and can neither start work nor carry a command or permission change.
+        try {
+          const phase = JSON.parse(line).lifecycle;
+          if (phase === 'sleep') { workerAsleep = true; activeDeadline?.pause(); }
+          else if (phase === 'wake') { workerAsleep = false; activeDeadline?.resume(); }
+        } catch (_) { /* malformed control frame: ignored */ }
+        continue;
+      }
+      started = true;
+      // Exactly one initial payload, then only control frames. `line` — not a re-slice of
+      // the buffer — so the command can never be taken from a later frame.
+      Promise.resolve().then(() => executeCommand(JSON.parse(line), controller.signal))
+        // Pipe writes can be asynchronous, especially after JSON escaping expands
+        // the bounded command output. Exit only after the complete frame is flushed.
+        .then(value => { process.stdout.write(JSON.stringify(value), () => process.exit(0)); })
+        .catch(error => { process.stdout.write(JSON.stringify({ error: error.message }), () => process.exit(1)); });
+    }
   });
   process.stdin.on('end', () => controller.abort());
 }

@@ -3,7 +3,151 @@ import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
+
+/// Picks the attachments the model can actually receive, in the shape the SDK's prompt option
+/// expects. Pure on purpose so it is covered by a directed offline test.
+///
+/// The prompt call is `prompt(text, options)` and its images entries are shaped
+/// `{ data, mimeType }` — both read out of the installed package. An earlier version passed a
+/// whole message object to prompt(), which threw `text.startsWith is not a function`: no
+/// request ever reached the model, so this must stay a string plus an option.
+export function deliverableImages(attachments, imagesSupported) {
+  if (!imagesSupported) return [];
+  const items = Array.isArray(attachments) ? attachments : [];
+  return items
+    .filter(item => item && typeof item.bytesBase64 === 'string' && item.bytesBase64.length
+      && typeof item.mime === 'string' && item.mime.startsWith('image/'))
+    .map(item => ({ data: item.bytesBase64, mimeType: item.mime }));
+}
+
+const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, pixels: 8192 * 8192 };
+
+/**
+ * The stable identity of an attachment: the id the caller assigned when staging it. Names are not
+ * identities — two files can share one, and a same-named draft can appear mid-send, which is exactly
+ * how a per-item result used to rewrite the wrong draft.
+ */
+export function attachmentId(item) {
+  return typeof item?.id === 'string' && item.id ? item.id : `name:${item?.name ?? 'unknown'}`;
+}
+const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+
+/**
+ * Pixel dimensions read straight from the header, so a decompression bomb is refused before
+ * anything decodes it. PNG and GIF only: JPEG would need segment walking, which is not implemented
+ * here and is therefore not claimed.
+ */
+function imagePixels(mime, bytes) {
+  try {
+    if (mime === 'image/png' && bytes.length >= 24) return bytes.readUInt32BE(16) * bytes.readUInt32BE(20);
+    if (mime === 'image/gif' && bytes.length >= 10) return bytes.readUInt16LE(6) * bytes.readUInt16LE(8);
+  } catch {
+    return null;
+  }
+  return null;   // unknown: no claim either way
+}
+
+/** Decoded byte length of a base64 string, without decoding it. */
+function base64Bytes(value) {
+  return Math.floor(value.replace(/[^A-Za-z0-9+/=]/g, '').length * 0.75);
+}
+
+/** Magic-number check: the declared type has to match what the bytes actually are. */
+function signatureMatches(mime, bytes) {
+  const head = bytes.subarray(0, 8);
+  const hex = head.toString('hex');
+  if (mime === 'image/png') return hex.startsWith('89504e47');
+  if (mime === 'image/jpeg') return hex.startsWith('ffd8ff');
+  if (mime === 'image/gif') return hex.startsWith('47494638');
+  return true;   // not an image: nothing is claimed about its signature here
+}
+
+/**
+ * Independent backend check of the same limits the picker applies, so a caller that skips the UI
+ * cannot push something oversized or mislabelled through. Returns per-item refusals, never a
+ * silent drop.
+ */
+export function validateAttachments(attachments) {
+  return partitionAttachments(attachments).rejected;
+}
+
+/**
+ * Splits attachments into the ones that may be used and the ones that may not. Reporting a refusal
+ * is not enough on its own: the send path, the text inlining and everything the SDK sees must read
+ * *this* result, otherwise the refusal is only a message while the bytes still travel. That was a
+ * real defect — six valid images were reported as "at most 5" and six image_url entries arrived at
+ * the provider anyway.
+ */
+export function partitionAttachments(attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const accepted = [];
+  const rejected = [];
+  let total = 0;
+  items.forEach((item, index) => {
+    const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+    if (index >= LIMITS.count) { rejected.push({ name, reason: `一次最多 ${LIMITS.count} 个文件`, index }); return; }
+    const mime = item && typeof item.mime === 'string' ? item.mime : '';
+    const raw = item && typeof item.bytesBase64 === 'string' ? item.bytesBase64 : '';
+    if (!raw) { rejected.push({ name, reason: '内容为空或读取失败', index }); return; }
+    // Size is judged from the encoded length before allocating the decoded buffer for anything
+    // that is already too big; the exact check runs after decoding as well.
+    if (base64Bytes(raw) > LIMITS.perFile) { rejected.push({ name, reason: `单个文件超过 ${LIMITS.perFile / 1024 / 1024}MB`, index }); return; }
+    let bytes;
+    try { bytes = Buffer.from(raw, 'base64'); } catch { rejected.push({ name, reason: '不是有效的 base64 内容', index }); return; }
+    if (!bytes.length) { rejected.push({ name, reason: '不是有效的 base64 内容', index }); return; }
+    if (bytes.length > LIMITS.perFile) { rejected.push({ name, reason: `单个文件超过 ${LIMITS.perFile / 1024 / 1024}MB`, index }); return; }
+    if (total + bytes.length > LIMITS.total) { rejected.push({ name, reason: `本次总量超过 ${LIMITS.total / 1024 / 1024}MB`, index }); return; }
+    if (mime.startsWith('image/') && !signatureMatches(mime, bytes)) {
+      rejected.push({ name, reason: '文件内容与声明的图片类型不一致', index }); return;
+    }
+    const pixels = imagePixels(mime, bytes);
+    if (pixels !== null && pixels > LIMITS.pixels) {
+      rejected.push({ name, reason: `图片太大（${pixels} 像素，上限 ${LIMITS.pixels}）`, index }); return;
+    }
+    total += bytes.length;
+    accepted.push(item);
+  });
+  return { accepted, rejected };
+}
+
+/**
+ * Small text files are inlined into the prompt as text, which is what makes .txt usable at all:
+ * they used to be announced as undeliverable binaries. Anything that is not decodable text stays
+ * out and is reported through undeliverableAttachments instead of being guessed at.
+ */
+export function inlineTextAttachments(attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const parts = [];
+  for (const item of items) {
+    if (!item || typeof item.mime !== 'string' || typeof item.bytesBase64 !== 'string') continue;
+    if (!TEXT_MIMES.has(item.mime.split(';')[0].trim())) continue;
+    const bytes = Buffer.from(item.bytesBase64, 'base64');
+    if (!bytes.length || bytes.length > 64 * 1024) continue;   // too big to inline: reported, not truncated
+    const text = bytes.toString('utf8');
+    if (text.includes('\uFFFD')) continue;                     // not valid UTF-8: not text, after all
+    const name = typeof item.name === 'string' ? item.name : '文本文件';
+    parts.push({ id: attachmentId(item), text: `--- ${name} ---\n${text}` });
+  }
+  return parts;
+}
+
+/// Classifies what cannot actually be delivered, so nothing is dropped in silence. Pure for
+/// the same reason as above: the honest-report rule is easier to keep than to remember.
+export function undeliverableAttachments(attachments, imagesSupported) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const rejected = [];
+  for (const item of items) {
+    const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+    const mime = item && typeof item.mime === 'string' ? item.mime : '';
+    const hasBytes = !!(item && typeof item.bytesBase64 === 'string' && item.bytesBase64.length);
+    if (!hasBytes) rejected.push({ name, reason: '内容为空或读取失败' });
+    else if (!mime.startsWith('image/')) rejected.push({ name, reason: `暂不支持这种类型（${mime || '未知类型'}）` });
+    else if (!imagesSupported) rejected.push({ name, reason: '当前模型看不到图片' });
+  }
+  return rejected;
+}
 import { readJson, writeJson } from './store.mjs';
+import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';
 import { FileAccess } from './files.mjs';
@@ -35,6 +179,18 @@ export class PiEngine {
     });
   }
   modelNames(provider) { return this.runtime.getModels(provider).map(m => m.id); }
+  /// Whether the configured model accepts images, read from the SDK's own model metadata:
+  /// `input` is an array of "text" | "image". Verified against the installed SDK rather than
+  /// remembered — the name I recalled first does not exist there. Anything missing, unclear
+  /// or throwing is reported as false, so the UI can never claim to have seen an image.
+  supportsImages(config) {
+    try {
+      const model = this.runtime.getModel(config.provider, config.model);
+      return Array.isArray(model?.input) && model.input.includes('image');
+    } catch {
+      return false;
+    }
+  }
   async model(config, key) {
     if (config.baseUrl) {
       this.runtime.registerProvider('pupu-custom', {
@@ -149,10 +305,43 @@ export class PiEngine {
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, memory: result.entry.text }) }], details: {} };
       },
     };
-    let timeout, timedOut = false;
-    const armTimeout = ms => { clearTimeout(timeout); timeout = setTimeout(() => {
-      timedOut = true; continuation?.stop(); void session.abort();
-    }, ms); };
+    // Each run owns a generation: closures captured here must stop acting the moment the
+    // run ends or is cancelled, otherwise a late wake or an already-queued timer could
+    // re-arm a finished turn or touch a newer one.
+    const runGeneration = (this._runGeneration || 0) + 1;
+    this._runGeneration = runGeneration;
+    const live = () => this._runGeneration === runGeneration && !this._stopped;
+    let timedOut = false;
+    // One pausable deadline per run. It lives in a module so its sleep semantics are
+    // covered by directed tests with an injectable clock
+    // (harness/test/pausable-deadline.test.mjs), not only by real-machine runs.
+    const deadline = createPausableDeadline({
+      onFire: () => {
+        if (!live()) return;
+        timedOut = true; continuation?.stop(); void session.abort();
+      },
+    });
+    const armTimeout = ms => {
+      if (this._stopped) { deadline.cancel(); return; }   // terminal: never re-arm
+      deadline.arm(ms);
+      // A run created during a sleep inherits it: arm, then freeze immediately, so the
+      // budget is not spent while the machine is suspended.
+      if (this._sleeping) deadline.pause();
+    };
+    /// Freeze the remaining budget (idempotent). A finished or cancelled run is inert.
+    this.pauseTimers = () => {
+      if (!live()) return;
+      deadline.pause();
+      // The extra-continuation stage keeps its own budget; pausing only this layer would
+      // leave the other one free to abort during a sleep.
+      continuation?.pauseTimers?.();
+    };
+    /// Resume exactly the remainder; a budget spent before or during sleep ends once.
+    this.resumeTimers = () => {
+      if (!live()) return;
+      deadline.resume();
+      continuation?.resumeTimers?.();
+    };
     const commandResults = [];
     const commandTools = (options.taskId ? [] : commands?.tools() || []).map(tool => ({ ...tool,
       execute: async (...args) => {
@@ -232,9 +421,71 @@ export class PiEngine {
         onDelta(event.assistantMessageEvent.delta);
       }
     });
+    this._stopped = false;   // before the first arm: a fresh run starts unstopped
     armTimeout(probe ? 25000 : this.responseTimeoutMs);
     try {
-      await session.prompt(message);
+      // Attachments reach the model only when it can actually see images, decided by this
+      // engine's single capability computation. The block shape is the flat one the session
+      // layer already stores and replays ({type:'image', data, mimeType}), and the SDK treats
+      // `content` as either a string or an array — both verified, not remembered. When the
+      // model cannot take images the message goes through unchanged rather than being
+      // silently wrapped: the UI has already told the user, and inventing a placeholder here
+      // would be pretending on their behalf.
+      const imagesSupported = this.supportsImages(config);
+      // Nothing may vanish in silence: anything that cannot be delivered gets its own visible
+      // note first, so a reply never looks as if those files had been read. The user's own
+      // words are left untouched — the note is a separate line, not a rewritten message.
+      for (const item of undeliverableAttachments(options?.attachments, imagesSupported)) {
+        options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
+      }
+      // One accepted set drives everything the model can see: the images option, the inlined text
+      // and the refusals we report. Reporting a refusal while still sending the bytes was a real
+      // defect (six images reported as "at most 5", six image_url entries at the provider).
+      const { accepted, rejected } = partitionAttachments(options?.attachments);
+      for (const item of rejected) {
+        options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
+      }
+      const images = deliverableImages(accepted, imagesSupported);
+      const inlined = inlineTextAttachments(accepted);
+      // Delivery is decided from what actually goes into this request, never from "the pre-check
+      // accepted it". Previously a text-only model still reported images as delivered (the ternary
+      // below only looked at the mime type), and the whole result was emitted before the request
+      // was even attempted — so an HTTP 401 still looked like success to the UI.
+      const inlinedText = new Set(inlined.map(entry => entry.text));
+      const deliveredIds = new Set();
+      for (const item of accepted) {
+        const mime = typeof item?.mime === 'string' ? item.mime : '';
+        if (mime.startsWith('image/')) {
+          if (images.some(image => image.data === item.bytesBase64)) deliveredIds.add(attachmentId(item));
+          continue;
+        }
+        const text = inlined.find(entry => entry.id === attachmentId(item));
+        if (text && inlinedText.has(text.text)) deliveredIds.add(attachmentId(item));
+      }
+      const resultsFor = delivered => (Array.isArray(options?.attachments) ? options.attachments : [])
+        .map((item, index) => {
+          const id = attachmentId(item);
+          const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+          // Match the refusal by input index, never by name: two attachments can share a name, and
+          // with the name lookup the second one's refusal overwrote the first one's real delivery.
+          const refusal = rejected.find(entry => entry.index === index);
+          if (refusal) return { id, name, delivered: false, status: 'rejected', reason: refusal.reason };
+          if (delivered && deliveredIds.has(id)) return { id, name, delivered: true, status: 'delivered' };
+          if (!delivered) return { id, name, delivered: false, status: 'prepared' };
+          // Accepted, but it demonstrably did not enter this request: say why instead of guessing.
+          const mime = typeof item?.mime === 'string' ? item.mime : '';
+          const reason = mime.startsWith('image/')
+            ? (imagesSupported ? '未能作为图片送出' : '当前模型看不到图片')
+            : '这类文件还不能发送（本轮只支持图片与可内联的小文本）';
+          return { id, name, delivered: false, status: 'rejected', reason };
+        });
+      // Small text files travel as text, which is what makes .txt usable at all; they used to be
+      // announced as undeliverable binaries.
+      const prompt = inlined.length ? `${message}\n\n${inlined.map(entry => entry.text).join('\n\n')}` : message;
+      // Text first, images through the SDK's own option: that is the verified interface, and it
+      // keeps persistence, extensions and compaction on their normal path.
+      options?.onAttachmentResult?.(resultsFor(false));
+      await session.prompt(prompt, images.length ? { images } : {});
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
@@ -258,6 +509,11 @@ export class PiEngine {
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
+      // Delivery is reported only once the turn actually reached its end successfully. Reporting it
+      // right after prompt() returned was too early: a 401 arrives from the stream *after* the call
+      // resolves, so the attachments were already marked delivered while the request had failed.
+      // On any failure the UI stays on "prepared", which it must treat as not delivered.
+      options?.onAttachmentResult?.(resultsFor(true));
       return text;
     } catch (error) {
       if (continuation?.haltReason) {
@@ -274,10 +530,34 @@ export class PiEngine {
       }
       throw error;
     } finally {
-      clearTimeout(timeout); unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
+      deadline.cancel();   // terminal: nothing may re-arm after this run ends
+      unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null;
+      // Release the lifecycle hooks with the run: a later wake must not re-arm a finished
+      // turn, and nothing may leak across runs or sessions.
+      // Bump the generation first: every closure captured above goes inert, so neither a
+      // late wake nor a queued timer callback can re-arm this run or touch the next one.
+      this._runGeneration = (this._runGeneration || 0) + 1;
+      this.pauseTimers = null; this.resumeTimers = null;
     }
   }
-  async abort() { this.continuation?.stop(); await this.session?.abort(); }
+  /// Process-level sleep state: set by the narrow lifecycle path so a run that starts
+  /// while the machine is already asleep inherits the pause instead of burning budget.
+  setSleeping(flag) {
+    this._sleeping = !!flag;
+    // Propagate to a run that is already in flight. A new turn arms its deadline after the
+    // sleep event, and the continuation is created even later, so neither of them would hear
+    // about a sleep that already happened — their budgets would keep expiring while the
+    // machine is suspended. This is the inheritance Codex asked for.
+    if (this._sleeping) this.continuation?.pauseTimers?.();
+    else this.continuation?.resumeTimers?.();
+  }
+  async abort() {
+    // Cancel marks the run terminal immediately, so a wake arriving before the finally
+    // block cannot re-arm timers or probe a run the user already stopped.
+    this._stopped = true;
+    this.continuation?.stop();
+    await this.session?.abort();
+  }
   /// Queues literal user guidance into the running turn. Returns an explicit reason
   /// when there is nothing to steer, so a caller never silently downgrades to a send.
   steer(text) {

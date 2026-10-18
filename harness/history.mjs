@@ -2,6 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
+import { clearAttachmentsInFile } from './attachments-clear.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -88,6 +89,26 @@ export class SessionHistory {
     index.deleted = index.deleted.filter(value => value !== id);
     await writeJson(this.indexPath, index);
     return this.list();
+  }
+  /// Explicit clearing of one session's attachment bytes. Deliberately separate from
+  /// remove(): remove only hides a session and keeps the PI log for undo, so the bytes stay
+  /// on disk — this one actually reclaims them, and it works for the default session and for
+  /// sessions that are currently just hidden. `busy` is supplied by the caller, which is the
+  /// only layer that knows whether a turn is running against this file.
+  async clearAttachments(id, { busy = false } = {}) {
+    // Validated before anything is used as a lookup key.
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    if (busy) throw new Error('SESSION_BUSY');
+    // Resolved through SessionManager.list rather than inventory(): inventory filters out hidden
+    // sessions, so a hidden one answered SESSION_NOT_FOUND and could not be cleared at all — the
+    // opposite of what "delete only hides it" promises. Nothing here restores it, switches the
+    // active session or touches the undo index: it only rewrites that one file.
+    const all = await SessionManager.list(this.root, this.directory);
+    const item = all.find(entry => entry.id === id);
+    if (!item) throw new Error('SESSION_NOT_FOUND');
+    const taskPaths = await taskSessionTitles(this.root);
+    if (taskPaths.has(resolve(item.path))) throw new Error('TASK_SESSION_READ_ONLY');
+    return clearAttachmentsInFile({ file: item.path });
   }
   async create() {
     await mkdir(this.directory, { recursive: true });

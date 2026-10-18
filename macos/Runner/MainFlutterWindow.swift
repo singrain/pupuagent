@@ -218,7 +218,22 @@ class MainFlutterWindow: NSWindow {
     let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
     UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
   }
+  /// The lifecycle frame, built and written in exactly one place. Kept as a static function so the
+  /// bytes and the single-line framing can be asserted outside the app (see
+  /// .dev/qa/worker-lifecycle-frame-check.swift, which the host runs) instead of being trusted.
+  static func lifecycleFrame(_ phase: String) -> Data {
+    Data("{\"lifecycle\":\"\(phase)\"}\n".utf8)
+  }
+
+  static func writeLifecycle(_ phase: String, to handle: FileHandle) {
+    handle.write(lifecycleFrame(phase))
+  }
+
   private var commandProcesses: [String: Process] = [:]
+  // The writable end of each worker's standard input. Needed because standardInput IS a Pipe
+  // (not a FileHandle), so casting it produced nil and the sleep/wake frames were silently
+  // never written at all. Keyed by the same command id as the process.
+  private var commandPipes: [String: Pipe] = [:]
   private var commandAlerts: [String: NSAlert] = [:]
   private let fileQueue = DispatchQueue(label: "pupu.files")
   private let credentialQueue = DispatchQueue(label: "pupu.credentials")
@@ -227,6 +242,18 @@ class MainFlutterWindow: NSWindow {
   private var transitionTimer: Timer?
   private var openingChat = false
   private var pointerMonitor: Any?
+  // Sleep lifecycle: the native side is the primary source for pausing the run's timers,
+  // so the Dart/Node layers are never judged by a clock gap alone. Lock screen is not
+  // wired here on purpose — lock screen is not sleep.
+  private var sleepObserver: Any?
+  private var wakeObserver: Any?
+  private var sleepGeneration = 0
+  // Whether the machine is currently asleep, as last told by the native side. Needed so a worker
+  // created *during* a sleep inherits it instead of starting with a full budget.
+  private var isSleeping = false
+  // While a task runs, hold one activity per requester so App Nap does not stall it.
+  // Reference counted by id: one task finishing must not release another's activity.
+  private var activityTokens: [String: NSObjectProtocol] = [:]
   private var dragMoved = false
   private var chatOpen = false
   private var voiceShortcut = "control"
@@ -318,6 +345,80 @@ class MainFlutterWindow: NSWindow {
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: "所选文件夹没能全部完成授权，已有授权保持不变。", details: nil)) }
         }
+      case "chooseAttachments":
+        // Same native-panel pattern as folder selection. Binaries are read here and returned
+        // as base64 so the Dart side never has to guess a path's format, and the size limit
+        // is applied before anything is loaded into memory. Special files and folders are
+        // refused by the panel configuration itself.
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.resolvesAliases = false
+        guard panel.runModal() == .OK else { result([]); return }
+        var chosen: [[String: Any]] = []
+        var total = 0
+        var seen = 0
+        for url in panel.urls {
+          seen += 1
+          let name = url.lastPathComponent
+          // Every refusal is named and explained; nothing is skipped in silence.
+          if seen > 5 {
+            chosen.append(["name": name, "reason": "一次最多选 5 个文件"])
+            continue
+          }
+          let scoped = url.startAccessingSecurityScopedResource()
+          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+          // Size is checked BEFORE the file is read: reading a huge file to discover it is huge
+          // is exactly the memory blow-up this is meant to prevent.
+          guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else {
+            chosen.append(["name": name, "reason": "读不了这个文件"])
+            continue
+          }
+          if size > 10 * 1024 * 1024 {
+            chosen.append(["name": name, "reason": "单个文件超过 10MB（实际 \(size / 1024 / 1024)MB）"])
+            continue
+          }
+          if total + size > 20 * 1024 * 1024 {
+            chosen.append(["name": name, "reason": "这一次总共超过 20MB"])
+            continue
+          }
+          guard let data = try? Data(contentsOf: url), data.count <= 10 * 1024 * 1024, data.count == size else {
+            chosen.append(["name": name, "reason": "读取失败或内容大小异常"])
+            continue
+          }
+          total += data.count
+          let ext = url.pathExtension.lowercased()
+          let mime = ext == "png" ? "image/png"
+            : (ext == "jpg" || ext == "jpeg") ? "image/jpeg"
+            : ext == "gif" ? "image/gif"
+            : ext == "pdf" ? "application/pdf"
+            : ext == "txt" || ext == "md" || ext == "json" || ext == "csv" ? "text/plain"
+            : "application/octet-stream"
+          chosen.append([
+            "name": name,
+            "mime": mime,
+            "bytesBase64": data.base64EncodedString(),
+          ])
+        }
+        result(chosen)
+      case "runActivity":
+        // Reference-counted App Nap suppression: one token per requester id, so releasing
+        // one id can never end another task's activity. The option deliberately still
+        // allows idle system sleep — this reduces the chance of App Nap, it does not
+        // promise that work continues while the machine is asleep.
+        guard let payload = call.arguments as? [String: Any], let id = payload["id"] as? String else {
+          result(FlutterError(code: "activity", message: "缺少任务标识。", details: nil)); return
+        }
+        if payload["active"] as? Bool == true {
+          if self.activityTokens[id] == nil {
+            self.activityTokens[id] = ProcessInfo.processInfo.beginActivity(
+              options: .userInitiatedAllowingIdleSystemSleep, reason: "Pupu 正在执行任务")
+          }
+        } else if let token = self.activityTokens.removeValue(forKey: id) {
+          ProcessInfo.processInfo.endActivity(token)
+        }
+        result(self.activityTokens.count)
       case "listFolders":
         result(self.fileAccess.paths)
       case "removeFolder":
@@ -399,8 +500,18 @@ class MainFlutterWindow: NSWindow {
               payloadArgs["protectedPaths"] = [support]
               let payload = try JSONSerialization.data(withJSONObject: payloadArgs)
               self.commandProcesses[id] = process
+              self.commandPipes[id] = input
               try process.run()
+              // The initial payload goes FIRST. The worker takes the first line it reads as its
+              // command, so writing the sleep frame ahead of it made the worker parse the frame as
+              // a command ("命令参数不正确") — proven by the reviewer's A/B: payload first exited 0,
+              // frame first exited 1.
               input.fileHandleForWriting.write(payload + Data([10]))
+              // Then the inherited sleep, through the same pipe: a worker created while the machine
+              // is asleep must not start with a full budget.
+              if self.isSleeping {
+                Self.writeLifecycle("sleep", to: input.fileHandleForWriting)
+              }
               self.fileQueue.async {
                 let data = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
@@ -408,6 +519,7 @@ class MainFlutterWindow: NSWindow {
                 let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 DispatchQueue.main.async {
                   self.commandProcesses.removeValue(forKey: id)
+                  self.commandPipes.removeValue(forKey: id)
                   if let value = value { result(value) }
                   else {
                     let reason = process.terminationReason == .uncaughtSignal ? "信号" : "退出码"
@@ -417,6 +529,11 @@ class MainFlutterWindow: NSWindow {
               }
             } catch {
               self.commandProcesses.removeValue(forKey: id)
+              // The map entry goes too: leaving it behind would let a later sleep frame look up a
+              // worker that never started. The pipe handle itself is declared inside the do-block
+              // above and is out of scope here, so that part still relies on the OS reclaiming it
+              // (the process never started).
+              self.commandPipes.removeValue(forKey: id)
               result(FlutterError(code: "command", message: "命令启动失败，请检查工作目录授权与系统权限。", details: nil))
             }
           }
@@ -614,6 +731,39 @@ class MainFlutterWindow: NSWindow {
       guard let self = self, self.displayMode == "island" else { return }
       self.placeIsland()
       self.channel?.invokeMethod("islandGeometry", arguments: self.displaySettings())
+    }
+    // Each event carries a monotonic generation so the receiving side can drop stale or
+    // out-of-order events; the timestamp is for diagnostics only and is never used to
+    // decide whether the machine slept.
+    sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self = self else { return }
+      self.sleepGeneration += 1
+      self.isSleeping = true
+      for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
+        Self.writeLifecycle("sleep", to: pipe.fileHandleForWriting)
+      }
+      self.channel?.invokeMethod("sleepLifecycle", arguments: [
+        "phase": "sleep",
+        "at": Int(Date().timeIntervalSince1970 * 1000),
+        "generation": self.sleepGeneration,
+      ])
+    }
+    wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self = self else { return }
+      self.sleepGeneration += 1
+      self.isSleeping = false
+      for (id, pipe) in self.commandPipes where self.commandProcesses[id]?.isRunning == true {
+        Self.writeLifecycle("wake", to: pipe.fileHandleForWriting)
+      }
+      self.channel?.invokeMethod("sleepLifecycle", arguments: [
+        "phase": "wake",
+        "at": Int(Date().timeIntervalSince1970 * 1000),
+        "generation": self.sleepGeneration,
+      ])
     }
     installMenu()
     pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
@@ -951,6 +1101,12 @@ class MainFlutterWindow: NSWindow {
     transitionTimer?.invalidate()
     if let monitor = pointerMonitor { NSEvent.removeMonitor(monitor) }
     if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
+    if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    if let observer = wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    // Release every activity we still hold: a window that closes mid-task must not leave
+    // the process napping-suppressed, and nothing may leak across launches.
+    for token in activityTokens.values { ProcessInfo.processInfo.endActivity(token) }
+    activityTokens.removeAll()
   }
 }
 

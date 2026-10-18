@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 import { AppStore } from './store.mjs';
+import { createPausableDeadline } from './pausable-deadline.mjs';
 import { PiEngine } from './pi-engine.mjs';
 import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
@@ -42,11 +43,24 @@ const callbacks = new CallbackInbox(root, {
 await callbacks.recover();
 const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 const hosts = new Map(); let hostSequence = 0;
+// Sleep is process-global state, not a one-off pass over whatever timers exist right now:
+// an idle sleep must survive until the wake, and anything created while asleep must
+// inherit the pause. The version lets a stale or repeated event be rejected.
+let sleeping = false, lifecycleVersion = 0;
+const hostWaits = new Set();
 function requestHost(method, args) {
   const hostId = ++hostSequence;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { hosts.delete(hostId); reject(new Error('文件操作响应超时。')); }, method === 'runCommand' ? 905000 : 30000);
-    hosts.set(hostId, { resolve, reject, timer }); output({ hostId, method, args });
+    const wait = createPausableDeadline({
+      onFire: () => { hosts.delete(hostId); hostWaits.delete(wait); reject(new Error('文件操作响应超时。')); },
+    });
+    hostWaits.add(wait);
+    hosts.set(hostId, { resolve, reject, wait });
+    wait.arm(method === 'runCommand' ? 905000 : 30000);
+    // A wait created during a sleep starts frozen: otherwise it would burn its budget while
+    // the machine is suspended and time out on wake.
+    if (sleeping) wait.pause();
+    output({ hostId, method, args });
   });
 }
 engine.files = new FileAccess(root, requestHost);
@@ -71,13 +85,67 @@ input.on('line', line => {
   let request; try { request = JSON.parse(line); } catch { return; }
   if (request.hostId) {
     const host = hosts.get(request.hostId); if (!host) return;
-    clearTimeout(host.timer); hosts.delete(request.hostId);
+    host.wait.cancel();          // terminal: a queued callback from this wait must not reject later
+    hostWaits.delete(host.wait); // and it must not stay registered for the next sleep
+    hosts.delete(request.hostId);
     if (request.error) { const error = new Error(request.error); error.code = request.errorCode; host.reject(error); }
     else host.resolve(request.value);
     return;
   }
   if (request.method === 'ping') { output({ heartbeat: true }); return; }
   if (request.method === 'abort') { if (request.requestId) cancelled.add(request.requestId); void engine.abort(); return; }
+  // Sleep lifecycle control. It sits with ping/abort instead of the serial queue, because
+  // it must not wait behind a model turn or a tool call. It only manages timers: it never
+  // starts a task, changes authorization or runs a command, and upstream errors or a real
+  // process exit still propagate on their own.
+  //
+  // NOT yet covered by this entry (tracked in Requirement/计时清单与睡眠暂停-20261017-pupu.md):
+  // requestHost waits, the command worker's execution timeout, the continuation budget and
+  // the 20s read-only audit AbortSignal. Pausing only this layer is not a fix.
+  if (request.method === 'lifecycle') {
+    const phase = request.phase;
+    if (phase !== 'sleep' && phase !== 'wake') { output({ id: request.id, error: 'INVALID_LIFECYCLE_PHASE' }); return; }
+    // Record the state even with nothing running: an idle sleep must survive until the
+    // wake so anything created in between inherits it. The version orders repeated or
+    // stale events.
+    // A stale or repeated event is refused here too, not only in the UI: the native side
+    // numbers its events and the backend keeps its own counter, so ordering does not
+    // depend on the UI delivering them in order.
+    const generation = Number.isInteger(request.generation) ? request.generation : null;
+    if (generation !== null && generation <= lifecycleVersion) {
+      output({ id: request.id, result: { phase, skipped: 'stale-generation', generation, version: lifecycleVersion } });
+      return;
+    }
+    sleeping = phase === 'sleep';
+    lifecycleVersion = generation !== null ? generation : lifecycleVersion + 1;
+    // The engine keeps its own persistent flag so a run started after an idle sleep still
+    // inherits the pause; the continuation and audit follow the engine's own pause call.
+    engine.setSleeping?.(sleeping);
+    // Report what actually happened rather than implying a full pause. With no run in
+    // flight there is nothing to pause; and only the engine layer is wired so far, so the
+    // coverage is explicitly partial and never presented as complete.
+    const hooked = typeof engine.pauseTimers === 'function' && typeof engine.resumeTimers === 'function';
+    if (hooked) { if (phase === 'sleep') engine.pauseTimers(); else engine.resumeTimers(); }
+    // Host waits belong to the same registration: pausing only the engine would leave a
+    // file or command wait free to time out during the sleep.
+    for (const wait of hostWaits) { if (phase === 'sleep') wait.pause(); else wait.resume(); }
+    output({
+      id: request.id,
+      result: {
+        phase,
+        engine: hooked ? (phase === 'sleep' ? 'paused' : 'resumed') : 'no-active-run',
+        hostWaits: hostWaits.size,
+        coverage: 'partial',
+        // Kept truthful: the read-only audit is covered now, so it must not appear here.
+        // Still not covered: the command worker's own timer, and — most importantly — a
+        // real end-to-end task while the screen is locked but the machine stays awake has
+        // NOT been verified. An activity that permits idle system sleep must not be read
+        // as a promise that work continues all night.
+        uncovered: ['command-worker', 'host-machine-measurement', 'locked-awake-full-task-unverified'],
+      },
+    });
+    return;
+  }
   // History browsing must not wait behind a model turn or command approval.
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
     Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
@@ -118,17 +186,34 @@ input.on('line', line => {
   }
   queue = queue.then(async () => {
     try {
+      // Foreground work is real work too. Until now only collaboration deliveries and
+      // scheduled runs emitted activity, so a normal user turn never held the App Nap
+      // suppressor on the host side. Emitted here rather than in the UI, so a task keeps
+      // running without any foreground refresh.
+      output({ activity: true });
       if (cancelled.delete(request.id)) { output({ id: request.id, result: companion.view('好，先停在这里。') }); return; }
       let result;
       if (request.method === 'init') {
         await engine.files.setRoots(request.roots || []); engine.timeZone = request.timeZone || 'Asia/Shanghai'; scheduler.timeZone = engine.timeZone;
-        result = await companion.init(request.apiKey); ready = true;
+        result = await companion.init(request.apiKey);
+        // Capability travels with the init reply, computed in one place (the engine), so the
+        // UI can be honest about attachments without a second source of truth. Read after
+        // init, because that is when the chosen model becomes known. Missing or unclear
+        // metadata reports false, never a hopeful true.
+        result = { ...(result || {}), imageInputSupported: engine.supportsImages(store.config || {}) };
+        ready = true;
       } else if (request.method === 'set_roots') {
         await engine.files.setRoots(request.roots || []); result = companion.view('文件夹已授权，现在可以让我操作里面的文件啦。');
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
+      else if (request.method === 'clear_attachments') {
+        // Busy comes from the real run state, not from "which session is active": the default
+        // session is usually the active one and still has to be clearable. Unlike
+        // delete_session this actually reclaims the bytes — delete only hides the session.
+        result = await history.clearAttachments(request.sessionId, { busy: activeRun !== null });
+      }
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'new_session') result = await history.create();
       else {
@@ -148,6 +233,15 @@ input.on('line', line => {
         try {
           result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),
+            // Per-item delivery, straight from the engine that decided it. Previously the UI
+            // inferred delivery from the turn's completion state, which says nothing about whether
+            // an attachment was actually accepted.
+            onAttachmentResult: results => output({ id: request.id, attachmentResult: results }),
+            // Attachments ride the same options object all the way to engine.run, which already
+            // receives it unchanged. Shape is checked here so nothing downstream has to guess;
+            // whether they can actually be used is decided by the engine against the runtime's
+            // declared modality, not here.
+            attachments: Array.isArray(request.attachments) ? request.attachments : undefined,
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.
@@ -175,7 +269,11 @@ input.on('line', line => {
       cancelled.delete(request.id);
       output({ id: request.id, result });
       if (request.method === 'init') for (const notice of scheduler.events) output({ notice });
-    } catch { output({ id: request.id, error: 'Pupu 暂时没能完成这次请求，请重试。' }); }
+    } catch { output({ id: request.id, error: 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
+      // Released on every path — success, error, and the early return above — so a finished
+      // or cancelled turn can never keep the app marked as busy.
+      output({ activity: false });
+    }
   });
 });
 const timer = setInterval(() => {

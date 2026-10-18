@@ -109,9 +109,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
   final _queued = <String>[];
+
+  /// Attachments staged for the next message. Each entry carries its own status, so a
+  /// per-item failure is reported per item, and removing one only affects this local list
+  /// — never anything already written into the session.
+  final _pendingAttachments = <CompanionAttachmentDraft>[];
   // True while a collaboration turn started outside the app is running, so the card
   // can show progress even though the app never sent a request for it.
   bool _collaborationBusy = false;
+  // Last native sleep/wake generation seen. Events carrying an older or equal number are
+  // stale duplicates and are dropped instead of pausing or resuming the wrong moment.
+  int _sleepGeneration = 0;
+  /// Ids of the drafts in the send that is currently in flight, so a delivery result can only touch
+  /// the attachments it actually belongs to. Matching by name used to rewrite same-named drafts that
+  /// were never part of this send.
+  final _sendingIds = <String>{};
   // The collaboration turn currently on screen, and the session this card is showing.
   // The CLI may target another chat without activating it, so both are needed to keep
   // a foreign turn out of this thread.
@@ -209,6 +221,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _run = run.phase == 'ended' ? null : run);
     };
     _harness.onGuidance = _onGuidance;
+    _harness.onAttachmentResult = (results) {
+      if (!mounted) return;
+      setState(() {
+        for (final entry in results) {
+          final id = entry['id'];
+          // Only this send's own attachments; an id that was never part of it is not ours to change.
+          if (id is! String || !_sendingIds.contains(id)) continue;
+          final delivered = entry['delivered'] == true;
+          for (final draft in _pendingAttachments) {
+            if (draft.id != id) continue;
+            draft.status = delivered ? 'sent' : 'failed';
+            draft.reason = delivered ? null : (entry['reason'] as String? ?? '没有确认送达');
+          }
+        }
+      });
+    };
     _harness.onTransportLost = _onTransportLost;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
@@ -228,6 +256,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (call.method == 'islandGeometry') {
         final info = Map<String, dynamic>.from(call.arguments as Map);
         setState(() => _readIslandGeometry(info));
+      }
+      if (call.method == 'sleepLifecycle') {
+        await _onSleepLifecycle(call.arguments);
       }
       if (call.method == 'speechEvent') {
         final event = Map<String, dynamic>.from(call.arguments as Map);
@@ -747,10 +778,57 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!_settings) unawaited(_focusInput());
   }
 
+  /// Explicitly clears this session's attachment bytes. Deliberately separate from deleting the
+  /// session: deleting only hides it and keeps the transcript (and the images) for undo. The
+  /// dialog says both halves plainly — what is removed locally, and what is out of scope at the
+  /// provider — so nobody reads a local clear as a remote deletion.
+  Future<void> _clearAttachments(CompanionSession session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清除本会话附件'),
+        content: const Text(
+          '会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。'
+          '服务商侧已上传的内容不在本次范围内。'
+          '另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    try {
+      final result = await _harness.clearAttachments(session.id);
+      if (!mounted) return;
+      final cleared = (result['cleared'] as num?)?.toInt() ?? 0;
+      final partial = result['partial'] == true;
+      // Report what actually happened. "已清除" on a session with nothing to clear was a claim the
+      // result could not back up, and a partial clear has to say so rather than look complete.
+      final message = cleared == 0
+          ? '这个会话没有可清除的附件。'
+          : partial
+          ? '清除了 $cleared 处附件，但有些内容读不出来，可能还有残留。'
+          : '已清除 $cleared 处附件（回收约 ${result['reclaimedBytes']} 字节）。';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!mounted) return;
+      // The backend distinguishes busy / read-only / not-found, so the reason is shown as-is
+      // instead of being flattened into one vague sentence.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('没能清除：$error')),
+      );
+    }
+  }
+
   Future<void> _send([String? preset, bool fromQueue = false]) async {
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
-    if (text.isEmpty ||
+    // Attachments alone are a valid send: text is not the only thing a turn can carry, and the
+    // engine hands an image-only prompt to the SDK, which supplies its own placeholder block.
+    final hasSendableAttachment = _pendingAttachments.any((draft) => draft.status == 'pending');
+    if ((text.isEmpty && !hasSendableAttachment) ||
         _historyLoading ||
         _viewingTask ||
         (_previewSession != null && !fromQueue)) {
@@ -802,6 +880,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = title;
     }
+    // The user's decision comes BEFORE anything is committed: previously this ran after
+    // _input.clear() and _busy = true, so cancelling threw the draft away and left the composer
+    // stuck in the sending state. Cancelling now touches nothing at all.
+    final hasUnsendableImages = _pendingAttachments.any(
+      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'));
+    if (hasUnsendableImages && !_harness.imageInputSupported) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('当前模型看不到图片'),
+          content: const Text('这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('只发文字')),
+          ],
+        ),
+      ) ?? false;
+      if (!proceed || !mounted) return;
+    }
+    // Remembered so a failed turn can put the text back: it is cleared just below on the
+    // assumption that the turn will be sent.
+    final draftText = text;
     _moodTimer?.cancel();
     if (_notice != null) _dismissNotice();
     // A queued message was typed earlier, so clearing here would wipe a draft the
@@ -824,7 +924,67 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // reader is looking further up.
       _jumpCompactToEnd();
     }
-    final response = await _harness.respond(text);
+    // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
+    // a failure can leave the exact bytes available for the user to retry deliberately.
+    final sending = _pendingAttachments
+        .where((draft) => !draft.mime.startsWith('image/') || _harness.imageInputSupported)
+        .toList();
+    for (final draft in sending) {
+      draft.status = 'sending';
+      draft.reason = null;
+    }
+    _harness.stageAttachments(sending);
+    _sendingIds
+      ..clear()
+      ..addAll(sending.map((draft) => draft.id));
+    final CompanionReply response;
+    try {
+      response = await _harness.respond(text);
+    } catch (error) {
+      // Per-item, with the real reason. The staged bytes and the chips stay exactly as they
+      // were: a failure must not throw away what the user chose, and a retry stays a
+      // deliberate user action rather than something retried silently behind their back.
+      _harness.stageAttachments(const []);
+      if (mounted) {
+        setState(() {
+          // Only the drafts that were actually part of this send. Marking every pending attachment
+          // used to blame attachments the user deliberately left out — for example the image that
+          // stayed behind when a text-only model was told to send text only.
+          for (final draft in _pendingAttachments.where((draft) => _sendingIds.contains(draft.id))) {
+            draft.status = 'failed';
+            draft.reason = '$error';
+          }
+          // Restore the interaction here instead of rethrowing: an unhandled error left _busy
+          // true, so the composer stayed stuck in the sending state and further input was lost.
+          _busy = false;
+        });
+        // Put the text back too — it was cleared on the assumption that the turn would be sent.
+        // Only when the box is still empty, so anything typed since is never overwritten.
+        if (!fromQueue && _input.text.trim().isEmpty) _input.text = draftText;
+      }
+      return;
+    }
+    // The reply's own completion state is deliberately NOT consulted here: completion is a task
+    // state, and a turn can finish while an attachment never reached the model. Per-item delivery
+    // arrives separately through onAttachmentResult.
+    _harness.stageAttachments(const []);
+    _harness.stageAttachments(const []);
+    if (mounted) {
+      setState(() {
+        // Statuses come from the backend's per-item result, not from the turn's completion state.
+        // Here we only clear the ones that were genuinely delivered; anything else stays visible so
+        // the user decides what to do with it. A backend that reports nothing leaves items
+        // unsent-looking rather than falsely sent.
+        for (final draft in sending) {
+          if (draft.status != 'sent') {
+            draft.status = 'failed';
+            draft.reason ??= '没有确认送达（任务完成不代表附件已被接收）';
+          }
+        }
+        _pendingAttachments.removeWhere(
+          (draft) => draft.status == 'sent' && sending.contains(draft));
+      });
+    }
     if (!mounted || revision != _viewRevision) {
       return;
     }
@@ -960,6 +1120,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     _guidanceSession.clear();
     setState(() {});
+  }
+
+  /// Machine sleep/wake arrives from the native side; the phase is only ever 'sleep' or
+  /// 'wake' (lock screen is not wired), and a stale generation is ignored. Nothing here
+  /// replays work: it only suspends and resumes the run's timers.
+  Future<void> _onSleepLifecycle(Object? arguments) async {
+    if (arguments is! Map) return;
+    final phase = arguments['phase'];
+    if (phase != 'sleep' && phase != 'wake') return;
+    final generation = arguments['generation'];
+    if (generation is int) {
+      if (generation <= _sleepGeneration) return;
+      _sleepGeneration = generation;
+    }
+    await _harness.setLifecycle(
+      phase as String,
+      generation: generation is int ? generation : null,
+    );
   }
 
   void _onGuidance(CompanionGuidance event) {
@@ -1569,7 +1747,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('会话已删除'),
+          content: const Text('会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。'),
           duration: const Duration(seconds: 3),
           persist: false,
           action: SnackBarAction(
@@ -1732,9 +1910,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               fontWeight: FontWeight.w400,
                             ),
                           ),
-                          trailing: session.isDefault
-                              ? null
-                              : IconButton(
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Clearing sits next to deleting on purpose: the two do different
+                              // things, and only this one actually reclaims the bytes.
+                              IconButton(
+                                tooltip: '清除本会话附件',
+                                onPressed:
+                                    _busy ||
+                                        _historyLoading ||
+                                        _harness.backgroundBusy ||
+                                        session.kind != 'chat'
+                                    ? null
+                                    : () => _clearAttachments(session),
+                                icon: const PupuIcon(
+                                  PupuSymbol.trash,
+                                  size: 14,
+                                  color: Color(0xFFB26500),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                padding: const EdgeInsets.all(4),
+                              ),
+                              if (!session.isDefault)
+                              IconButton(
                                   tooltip: '删除会话',
                                   onPressed:
                                       _busy ||
@@ -1754,6 +1957,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                   ),
                                   padding: const EdgeInsets.all(4),
                                 ),
+                            ],
+                          ),
                           subtitle: session.isDefault
                               ? const Text(
                                   '默认会话',
@@ -1764,6 +1969,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 )
                               : session.kind == 'task'
                               ? const Text(
+                                  // Deliberately constant: whether the *current* turn is running says
+                                  // nothing about a completed historical task, so labelling rows from
+                                  // global busy marked every old record as in progress. The running
+                                  // indication belongs to the browse hint, which is about this view.
                                   '任务记录 · 只读',
                                   style: TextStyle(
                                     fontSize: 10,
@@ -2086,7 +2295,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             (_previewSession != null
                                 ? '浏览中 · 任务继续运行'
                                 : _viewingTask
-                                ? '任务记录'
+                                // The turn keeps running while the card shows a task record, so
+                                // say so: without this the switch looked like an interruption
+                                // even though nothing was cancelled.
+                                ? (_busy || _harness.backgroundBusy
+                                    ? '任务记录 · 仍在进行'
+                                    : '任务记录')
                                 : _harness.label))
                       : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
                   style: const TextStyle(
@@ -2192,6 +2406,46 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (!_settings) const SizedBox(height: 10),
+          // Honest capability notice. It appears only when there is something to warn about,
+          // and it never blocks or clears anything: the text and the staged files stay exactly
+          // as the user left them, because silently dropping input is worse than saying so.
+          if (!_settings && _pendingAttachments.isNotEmpty && !_harness.imageInputSupported)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '当前模型看不到图片，图片内容无法解析。'
+                '想让我处理它，可以先把文件路径或描述发给我，我用工具去做。',
+                style: const TextStyle(fontSize: 11, color: Color(0xFFB26500)),
+              ),
+            ),
+          // Staged attachments sit just above the composer so they are visible while typing.
+          // Each chip shows its own real state and can be removed individually; a chip that is
+          // already being sent cannot be removed, and removal never touches the session.
+          if (!_settings && _pendingAttachments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final draft in _pendingAttachments)
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        draft.isFailed
+                            ? '${draft.name}：${draft.reason ?? '发送失败'}'
+                            : draft.status == 'sending'
+                            ? '${draft.name}（发送中）'
+                            : draft.name,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      onDeleted: draft.status == 'sending'
+                          ? null
+                          : () => setState(() => _pendingAttachments.remove(draft)),
+                    ),
+                ],
+              ),
+            ),
           if (!_settings)
             Container(
               decoration: BoxDecoration(
@@ -2206,6 +2460,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               padding: const EdgeInsets.only(left: 12, right: 4),
               child: Row(
                 children: [
+                  // Attachment entry sits with the composer controls. Choosing happens through
+                  // the native panel, and whatever it returns becomes a visible chip at once,
+                  // so nothing is sent without the user seeing it first. Disabled while
+                  // browsing history or a task record, unlike the text field's own guard.
+                  IconButton(
+                    tooltip: '添加图片或文件',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.attach_file, size: 18),
+                    onPressed: _viewingTask || _previewSession != null || _settings
+                        ? null
+                        : () async {
+                            final picked = await _harness.chooseAttachments();
+                            if (!mounted || picked.isEmpty) return;
+                            setState(() => _pendingAttachments.addAll(picked));
+                          },
+                  ),
                   Expanded(
                     child: TextField(
                       enabled:
@@ -2235,7 +2505,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                       decoration: InputDecoration(
                         hintText: _previewSession != null
-                            ? '正在浏览；任务完成后可在此继续对话'
+                            // Say the turn is still running, not just that this view is temporary:
+                            // the user reported the switch as looking like an interruption, and this
+                            // is the line they actually see while a task record is open.
+                            ? ((_busy || _harness.backgroundBusy)
+                                  ? '正在浏览；任务仍在进行，完成后可在此继续对话'
+                                  : '正在浏览；任务完成后可在此继续对话')
                             : _viewingTask
                             ? '这是任务记录，请从左侧选择对话'
                             : _harness.sensitiveInput
