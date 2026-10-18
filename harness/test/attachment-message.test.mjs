@@ -82,8 +82,9 @@ test('small text files are inlined as text instead of being called undeliverable
   const parts = inlineTextAttachments([txt]);
 
   assert.equal(parts.length, 1);
-  assert.ok(parts[0].includes('notes.txt'), 'the file is named');
-  assert.ok(parts[0].includes('第一行'), 'and its text is carried');
+  assert.equal(parts[0].id, 'name:notes.txt', 'each inlined part carries a stable identity');
+  assert.ok(parts[0].text.includes('notes.txt'), 'the file is named');
+  assert.ok(parts[0].text.includes('第一行'), 'and its text is carried');
 
   // Not text after all: repeated replacement characters mean it must not be pasted in as if it were.
   const binary = { name: 'blob.txt', mime: 'text/plain', bytesBase64: Buffer.from([0xff, 0xfe, 0x00, 0x01]).toString('base64') };

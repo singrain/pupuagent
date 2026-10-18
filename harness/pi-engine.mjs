@@ -20,6 +20,15 @@ export function deliverableImages(attachments, imagesSupported) {
 }
 
 const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, pixels: 8192 * 8192 };
+
+/**
+ * The stable identity of an attachment: the id the caller assigned when staging it. Names are not
+ * identities — two files can share one, and a same-named draft can appear mid-send, which is exactly
+ * how a per-item result used to rewrite the wrong draft.
+ */
+export function attachmentId(item) {
+  return typeof item?.id === 'string' && item.id ? item.id : `name:${item?.name ?? 'unknown'}`;
+}
 const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
 
 /**
@@ -116,7 +125,7 @@ export function inlineTextAttachments(attachments) {
     const text = bytes.toString('utf8');
     if (text.includes('\uFFFD')) continue;                     // not valid UTF-8: not text, after all
     const name = typeof item.name === 'string' ? item.name : '文本文件';
-    parts.push(`--- ${name} ---\n${text}`);
+    parts.push({ id: attachmentId(item), text: `--- ${name} ---\n${text}` });
   }
   return parts;
 }
@@ -431,29 +440,48 @@ export class PiEngine {
       for (const item of rejected) {
         options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
       }
-      // An explicit per-item delivery result, so the UI never has to infer delivery from whether
-      // the turn completed: completion is a task state, and a turn can finish with an attachment
-      // that never reached the model. Sent items are the ones that survived validation and are
-      // actually going into this request; anything else is reported as not delivered.
-      const results = (Array.isArray(options?.attachments) ? options.attachments : []).map(item => {
-        const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
-        const refusal = rejected.find(entry => entry.name === name);
-        if (refusal) return { name, delivered: false, reason: refusal.reason };
-        const usable = accepted.includes(item)
-          && (imagesSupported ? typeof item?.mime === 'string' : true);
-        return usable
-          ? { name, delivered: true }
-          : { name, delivered: false, reason: '当前模型看不到图片' };
-      });
-      options?.onAttachmentResult?.(results);
       const images = deliverableImages(accepted, imagesSupported);
       const inlined = inlineTextAttachments(accepted);
+      // Delivery is decided from what actually goes into this request, never from "the pre-check
+      // accepted it". Previously a text-only model still reported images as delivered (the ternary
+      // below only looked at the mime type), and the whole result was emitted before the request
+      // was even attempted — so an HTTP 401 still looked like success to the UI.
+      const inlinedText = new Set(inlined.map(entry => entry.text));
+      const deliveredIds = new Set();
+      for (const item of accepted) {
+        const mime = typeof item?.mime === 'string' ? item.mime : '';
+        if (mime.startsWith('image/')) {
+          if (images.some(image => image.data === item.bytesBase64)) deliveredIds.add(attachmentId(item));
+          continue;
+        }
+        const text = inlined.find(entry => entry.id === attachmentId(item));
+        if (text && inlinedText.has(text.text)) deliveredIds.add(attachmentId(item));
+      }
+      const resultsFor = delivered => (Array.isArray(options?.attachments) ? options.attachments : [])
+        .map(item => {
+          const id = attachmentId(item);
+          const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+          const refusal = rejected.find(entry => entry.name === name);
+          if (refusal) return { id, name, delivered: false, status: 'rejected', reason: refusal.reason };
+          if (delivered && deliveredIds.has(id)) return { id, name, delivered: true, status: 'delivered' };
+          if (!delivered) return { id, name, delivered: false, status: 'prepared' };
+          // Accepted, but it demonstrably did not enter this request: say why instead of guessing.
+          const mime = typeof item?.mime === 'string' ? item.mime : '';
+          const reason = mime.startsWith('image/')
+            ? (imagesSupported ? '未能作为图片送出' : '当前模型看不到图片')
+            : '这类文件还不能发送（本轮只支持图片与可内联的小文本）';
+          return { id, name, delivered: false, status: 'rejected', reason };
+        });
       // Small text files travel as text, which is what makes .txt usable at all; they used to be
       // announced as undeliverable binaries.
-      const prompt = inlined.length ? `${message}\n\n${inlined.join('\n\n')}` : message;
+      const prompt = inlined.length ? `${message}\n\n${inlined.map(entry => entry.text).join('\n\n')}` : message;
       // Text first, images through the SDK's own option: that is the verified interface, and it
       // keeps persistence, extensions and compaction on their normal path.
+      options?.onAttachmentResult?.(resultsFor(false));
       await session.prompt(prompt, images.length ? { images } : {});
+      // Only now, with the request actually accepted, may anything be called delivered. A failure
+      // (401, disconnect) leaves the UI on "prepared", which it must treat as not delivered.
+      options?.onAttachmentResult?.(resultsFor(true));
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
