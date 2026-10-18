@@ -501,14 +501,17 @@ class MainFlutterWindow: NSWindow {
               let payload = try JSONSerialization.data(withJSONObject: payloadArgs)
               self.commandProcesses[id] = process
               self.commandPipes[id] = input
-              // Created while the machine is asleep: hand it the sleep frame right away, otherwise
-              // it would start counting down in the middle of a suspend. Keyed by this command's own
-              // id, so a frame can never reach a different worker's pipe.
+              try process.run()
+              // The initial payload goes FIRST. The worker takes the first line it reads as its
+              // command, so writing the sleep frame ahead of it made the worker parse the frame as
+              // a command ("命令参数不正确") — proven by the reviewer's A/B: payload first exited 0,
+              // frame first exited 1.
+              input.fileHandleForWriting.write(payload + Data([10]))
+              // Then the inherited sleep, through the same pipe: a worker created while the machine
+              // is asleep must not start with a full budget.
               if self.isSleeping {
                 Self.writeLifecycle("sleep", to: input.fileHandleForWriting)
               }
-              try process.run()
-              input.fileHandleForWriting.write(payload + Data([10]))
               self.fileQueue.async {
                 let data = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
