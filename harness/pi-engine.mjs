@@ -518,6 +518,10 @@ export class PiEngine {
     let lastAttempt = null;
     let lastSettledText = null;
     let recoveryFailed = false;
+    // Filled in inside the request block once the per-item report can be built. The subscription
+    // below lives in this outer scope and cannot see inside that block, so it reads this holder
+    // instead of a block-scoped name (which threw ReferenceError and broke every attachment run).
+    let confirmDelivery = null;
     const unsubscribe = session.subscribe(event => {
       if (event.type === 'compaction_start') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'compaction_end') { armTimeout(this.responseTimeoutMs); }
@@ -537,6 +541,14 @@ export class PiEngine {
       // response allowance, then use the shorter gap once real output arrives.
       if (event.type === 'message_update') armTimeout(this.streamTimeoutMs);
       if (['message_end', 'tool_execution_end'].includes(event.type)) armTimeout(this.responseTimeoutMs);
+      // Confirming delivery from events needs a narrow trigger: a *failed* attempt also emits
+      // message_start/message_end (the SDK reports the failure as a message), so "an event arrived"
+      // proves nothing. Only real model output does — streamed text, a completed assistant message
+      // that did not error or abort, or a tool the model asked for. A 401 produces none of those.
+      const assistantEndedWithOutput = event.type === 'message_end' && event.message?.role === 'assistant'
+        && !['error', 'aborted'].includes(event.message.stopReason);
+      const streamedText = event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta';
+      if (assistantEndedWithOutput || streamedText || event.type === 'tool_execution_start') confirmDelivery?.();
       if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
       if (event.type === 'tool_execution_end') continuation?.recordTool(event);
       // Adoption proof for steering: this is the SDK's own user message event, which is
@@ -596,6 +608,11 @@ export class PiEngine {
         const text = inlined.find(entry => entry.id === attachmentId(item));
         if (text && inlinedText.has(text.text)) deliveredIds.add(attachmentId(item));
       }
+      // The aggregate text budget can keep an otherwise-readable file out, and its reason is more
+      // specific than "this kind of file cannot be sent", so it is looked up rather than guessed.
+      const budgetRefusals = new Map(
+        planTextDelivery(options?.attachments).refused.map(entry => [entry.id, entry.reason]),
+      );
       const resultsFor = delivered => (Array.isArray(options?.attachments) ? options.attachments : [])
         .map((item, index) => {
           const id = attachmentId(item);
@@ -610,9 +627,17 @@ export class PiEngine {
           const mime = typeof item?.mime === 'string' ? item.mime : '';
           const reason = mime.startsWith('image/')
             ? (imagesSupported ? '未能作为图片送出' : '当前模型看不到图片')
-            : '这类文件还不能发送（本轮只支持图片与可内联的小文本）';
+            : (budgetRefusals.get(id) ?? textRefusalReason(item));
           return { id, name, delivered: false, status: 'rejected', reason };
         });
+      // Emitted once, as soon as the request is demonstrably in flight. Never before it: a 401 or a
+      // refused connection produces no assistant-side event at all, so nothing is claimed for it.
+      let deliveryConfirmed = false;
+      confirmDelivery = () => {
+        if (deliveryConfirmed) return;
+        deliveryConfirmed = true;
+        options?.onAttachmentResult?.(resultsFor(true));
+      };
       // Small text files travel as text, which is what makes .txt usable at all; they used to be
       // announced as undeliverable binaries.
       const prompt = inlined.length ? `${message}\n\n${inlined.map(entry => entry.text).join('\n\n')}` : message;
@@ -643,11 +668,12 @@ export class PiEngine {
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
-      // Delivery is reported only once the turn actually reached its end successfully. Reporting it
-      // right after prompt() returned was too early: a 401 arrives from the stream *after* the call
-      // resolves, so the attachments were already marked delivered while the request had failed.
-      // On any failure the UI stays on "prepared", which it must treat as not delivered.
-      options?.onAttachmentResult?.(resultsFor(true));
+      // Delivery is confirmed the moment the provider accepted the payload, not only when the run
+      // ends cleanly: continuing to require a clean ending turned delivered attachments into
+      // failures whenever a turn ended through continuation, truncation or an abort. Still never
+      // confirmed from prompt() returning alone — a 401 arrives from the stream after that call
+      // resolves, which is why the signal is an assistant-side event.
+      confirmDelivery();
       return text;
     } catch (error) {
       if (continuation?.haltReason) {
