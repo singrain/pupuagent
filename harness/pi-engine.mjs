@@ -458,10 +458,12 @@ export class PiEngine {
         if (text && inlinedText.has(text.text)) deliveredIds.add(attachmentId(item));
       }
       const resultsFor = delivered => (Array.isArray(options?.attachments) ? options.attachments : [])
-        .map(item => {
+        .map((item, index) => {
           const id = attachmentId(item);
           const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
-          const refusal = rejected.find(entry => entry.name === name);
+          // Match the refusal by input index, never by name: two attachments can share a name, and
+          // with the name lookup the second one's refusal overwrote the first one's real delivery.
+          const refusal = rejected.find(entry => entry.index === index);
           if (refusal) return { id, name, delivered: false, status: 'rejected', reason: refusal.reason };
           if (delivered && deliveredIds.has(id)) return { id, name, delivered: true, status: 'delivered' };
           if (!delivered) return { id, name, delivered: false, status: 'prepared' };

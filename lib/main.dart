@@ -946,7 +946,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _harness.stageAttachments(const []);
       if (mounted) {
         setState(() {
-          for (final draft in _pendingAttachments) {
+          // Only the drafts that were actually part of this send. Marking every pending attachment
+          // used to blame attachments the user deliberately left out — for example the image that
+          // stayed behind when a text-only model was told to send text only.
+          for (final draft in _pendingAttachments.where((draft) => _sendingIds.contains(draft.id))) {
             draft.status = 'failed';
             draft.reason = '$error';
           }
