@@ -232,6 +232,10 @@ input.on('line', line => {
         try {
           result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),
+            // Per-item delivery, straight from the engine that decided it. Previously the UI
+            // inferred delivery from the turn's completion state, which says nothing about whether
+            // an attachment was actually accepted.
+            onAttachmentResult: results => output({ id: request.id, attachmentResult: results }),
             // Attachments ride the same options object all the way to engine.run, which already
             // receives it unchanged. Shape is checked here so nothing downstream has to guess;
             // whether they can actually be used is decided by the engine against the runtime's

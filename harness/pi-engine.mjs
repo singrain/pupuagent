@@ -431,6 +431,21 @@ export class PiEngine {
       for (const item of rejected) {
         options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
       }
+      // An explicit per-item delivery result, so the UI never has to infer delivery from whether
+      // the turn completed: completion is a task state, and a turn can finish with an attachment
+      // that never reached the model. Sent items are the ones that survived validation and are
+      // actually going into this request; anything else is reported as not delivered.
+      const results = (Array.isArray(options?.attachments) ? options.attachments : []).map(item => {
+        const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
+        const refusal = rejected.find(entry => entry.name === name);
+        if (refusal) return { name, delivered: false, reason: refusal.reason };
+        const usable = accepted.includes(item)
+          && (imagesSupported ? typeof item?.mime === 'string' : true);
+        return usable
+          ? { name, delivered: true }
+          : { name, delivered: false, reason: '当前模型看不到图片' };
+      });
+      options?.onAttachmentResult?.(results);
       const images = deliverableImages(accepted, imagesSupported);
       const inlined = inlineTextAttachments(accepted);
       // Small text files travel as text, which is what makes .txt usable at all; they used to be
