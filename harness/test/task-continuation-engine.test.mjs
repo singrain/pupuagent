@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { PiEngine } from '../pi-engine.mjs';
 import { AppStore } from '../store.mjs';
 const call = (name, args) => ({ name, args });
-const state = name => call('report_task_state', { state: name, reason: 'fixture only', ...(name === 'continue' ? { next_step: 'finish remaining fixture steps' } : {}) });
+const state = name => call('report_task_state', { state: name, reason: 'fixture only', ...(name === 'continue' ? { next_step: 'finish remaining fixture steps', next_step_mode: 'execute_now' } : {}) });
 async function run(t, replies, options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-continuation-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -229,3 +229,14 @@ test('observed reasoning replay requirements survive a context-only continuation
   assert.equal(rows[0].decodedTextChars, rows[0].wireTextChars);
   assert.deepEqual(r.executed, [1]);
  });
+
+
+test('scheduled follow-up waits settle without an extra model response', async t => {
+  const visible = [];
+  const r = await run(t, [[call('fixture_step', { step: 1 }), call('report_task_state', {
+    state: 'continue', reason: 'fixture timer has been scheduled', next_step: 'a future timer reports back', next_step_mode: 'wait_external',
+  })], '已经安排好了，到点告诉你。'], { onMessage: text => visible.push(text) });
+  assert.equal(r.requests.length, 2, 'no spurious third model call after the final message');
+  assert.deepEqual(r.executed, [1]);
+  assert.deepEqual(visible, ['已经安排好了，到点告诉你。']);
+});

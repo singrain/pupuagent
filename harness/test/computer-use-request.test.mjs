@@ -29,7 +29,7 @@ test('only approved desktop fixture text enters the real PI provider request', a
  t.after(async()=>{server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});});
  const {engine,config}=await engineFor(root,`http://127.0.0.1:${server.address().port}/v1`);
  const events=[];
- engine.desktop=new DesktopAccess(root,async name=>{events.push(name);return name==='desktopAuthorize'?{pid:42}:true;},()=>({
+ engine.desktop=new DesktopAccess(root,async name=>{events.push(name);return name==='desktopAuthorize'?{pid:42}:name==='desktopSelectWindow'?{windowId:7}:true;},()=>({
   start:async()=>events.push('start'),close:async()=>events.push('close'),selectWindow:async()=>{},
   call:async name=>name==='check_permissions'?{structuredContent:{accessibility:true}}:name==='list_windows'?{structuredContent:{windows:[{pid:42,window_id:7}]}}:{content:[{type:'text',text:'PUBLIC_DESKTOP_FIXTURE_42'}]}
  }));

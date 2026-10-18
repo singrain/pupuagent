@@ -281,6 +281,21 @@ class MainFlutterWindow: NSWindow {
   // (not a FileHandle), so casting it produced nil and the sleep/wake frames were silently
   // never written at all. Keyed by the same command id as the process.
   private var commandPipes: [String: Pipe] = [:]
+  private var desktopAlerts: [String: NSAlert] = [:]
+  private var desktopCancelled = Set<String>()
+  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], completion: @escaping (NSApplication.ModalResponse) -> Void) {
+    guard let id = args["requestId"] as? String, !id.isEmpty else { completion(.cancel); return }
+    if desktopCancelled.remove(id) != nil { completion(.cancel); return }
+    desktopAlerts[id] = alert
+    ignoresMouseEvents = false
+    NSApp.activate(ignoringOtherApps: true)
+    makeKeyAndOrderFront(nil)
+    alert.beginSheetModal(for: self) { response in
+      self.desktopAlerts.removeValue(forKey: id)
+      self.desktopCancelled.remove(id)
+      completion(response)
+    }
+  }
   private var commandAlerts: [String: NSAlert] = [:]
   private let fileQueue = DispatchQueue(label: "pupu.files")
   private let credentialQueue = DispatchQueue(label: "pupu.credentials")
@@ -378,13 +393,23 @@ class MainFlutterWindow: NSWindow {
                   "node": resources.appendingPathComponent("pupu-runtime/node").path,
                   "roots": self.fileAccess.paths, "timeZone": TimeZone.current.identifier])
         } catch { result(FlutterError(code: "storage", message: "无法打开 Pupu 的本地数据。", details: nil)) }
+      case "desktopCancel":
+        if let args = call.arguments as? [String: Any], let id = args["requestId"] as? String {
+          if let alert = self.desktopAlerts[id] { self.endSheet(alert.window, returnCode: .cancel) }
+          else {
+            if self.desktopCancelled.count >= 256 { self.desktopCancelled.removeAll() }
+            self.desktopCancelled.insert(id)
+          }
+        }
+        result(true)
       case "desktopPermissionHelp":
+        let args = call.arguments as? [String: Any] ?? [:]
         let alert = NSAlert()
         alert.messageText = "还需要你允许 Cua Driver 读取界面文字"
         alert.informativeText = "请在系统设置 → 隐私与安全性 → 辅助功能中添加并允许 Cua Driver。只读版本不需要屏幕录制。下面可以同时打开设置并在 Finder 中选中随 Pupu 提供的驱动，方便你把它添加进去。授权完成后再发一次查看请求；本次不会自动重试。"
         alert.addButton(withTitle: "稍后"); alert.addButton(withTitle: "打开设置并显示驱动")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn {
+        self.showDesktopAlert(alert, args: args) { response in
+        if response == .alertSecondButtonReturn {
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
           }
@@ -396,6 +421,7 @@ class MainFlutterWindow: NSWindow {
           }
         }
         result(true)
+        }
       case "desktopApplications":
         let args = call.arguments as? [String: Any] ?? [:]
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
@@ -403,14 +429,15 @@ class MainFlutterWindow: NSWindow {
         alert.messageText = "允许 Pupu 查看正在运行的应用名称？"
         alert.informativeText = "只读取应用名称和标识，不读取窗口正文。结果会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。本次不会截图、点击或输入。"
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许本次查看")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertSecondButtonReturn else {
-          result(FlutterError(code: "desktop_denied", message: "你取消了本次桌面查看。", details: nil)); return
+        self.showDesktopAlert(alert, args: args) { response in
+          guard response == .alertSecondButtonReturn else {
+            result(FlutterError(code: "desktop_denied", message: "你取消了本次桌面查看。", details: nil)); return
+          }
+          result(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { app -> [String: Any]? in
+            guard let id = app.bundleIdentifier else { return nil }
+            return ["name": app.localizedName ?? id, "bundleId": id]
+          })
         }
-        result(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { app -> [String: Any]? in
-          guard let id = app.bundleIdentifier else { return nil }
-          return ["name": app.localizedName ?? id, "bundleId": id]
-        })
       case "desktopAuthorize":
         guard let args = call.arguments as? [String: Any], let bundle = args["bundleId"] as? String,
               let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
@@ -419,15 +446,45 @@ class MainFlutterWindow: NSWindow {
         }
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
         let alert = NSAlert()
-        alert.messageText = "允许 Pupu 读取「\(app.localizedName ?? bundle)」的界面文字？"
-        alert.informativeText = "只查看本次指定应用的第一个可读取窗口。文字会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许本次读取")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertSecondButtonReturn, !app.isTerminated else {
-          result(FlutterError(code: "desktop_denied", message: "本次界面读取未获批准。", details: nil)); return
+        alert.messageText = "允许 Pupu 查看「\(app.localizedName ?? bundle)」的窗口列表？"
+        alert.informativeText = "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "选择窗口")
+        self.showDesktopAlert(alert, args: args) { response in
+          guard response == .alertSecondButtonReturn, !app.isTerminated else {
+            result(FlutterError(code: "desktop_denied", message: "本次界面读取未获批准。", details: nil)); return
+          }
+          self.desktopReadApprovals[app.processIdentifier] = bundle
+          result(["pid": Int(app.processIdentifier), "name": app.localizedName ?? bundle])
         }
-        self.desktopReadApprovals[app.processIdentifier] = bundle
-        result(["pid": Int(app.processIdentifier), "name": app.localizedName ?? bundle])
+      case "desktopSelectWindow":
+        guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
+              rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String,
+              self.desktopReadApprovals[pid_t(rawPid)] == bundle,
+              let app = NSRunningApplication(processIdentifier: pid_t(rawPid)), !app.isTerminated,
+              app.bundleIdentifier == bundle,
+              let windows = args["windows"] as? [[String: Any]], !windows.isEmpty,
+              windows.allSatisfy({ ($0["windowId"] as? Int).map { $0 >= 0 } ?? false }) else {
+          result(FlutterError(code: "desktop_target", message: "原应用或窗口已变化，请重新发起查看。", details: nil)); return
+        }
+        let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
+        let alert = NSAlert()
+        alert.messageText = "选择本次允许读取的窗口"
+        alert.informativeText = "应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只读取下方选定窗口的文字，发送给 \(provider) 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。"
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 460, height: 28), pullsDown: false)
+        for (index, window) in windows.enumerated() {
+          let title = String((window["title"] as? String ?? "未命名窗口").prefix(240))
+          picker.addItem(withTitle: "\(index + 1). \(title) · #\(window["windowId"] as! Int)")
+        }
+        alert.accessoryView = picker
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许读取选定窗口")
+        self.showDesktopAlert(alert, args: args) { response in
+          let index = picker.indexOfSelectedItem
+          guard response == .alertSecondButtonReturn, windows.indices.contains(index), !app.isTerminated,
+                self.desktopReadApprovals[pid_t(rawPid)] == bundle else {
+            result(FlutterError(code: "desktop_denied", message: "你取消了本次窗口读取。", details: nil)); return
+          }
+          result(["windowId": windows[index]["windowId"] as! Int])
+        }
       case "desktopValidateTarget", "desktopReleaseTarget":
         guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
               rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String else {

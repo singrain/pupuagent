@@ -19,6 +19,17 @@ class PiHarness extends CompanionHarness {
   /// that was already queued still runs after a pause.
   bool _sleeping = false;
   final _commandIds = <String>{};
+  final _desktopIds = <String>{};
+  void _cancelDesktopPrompts() {
+    for (final id in _desktopIds.toList()) {
+      unawaited(
+        _data
+            .invokeMethod<void>('desktopCancel', {'requestId': id})
+            .catchError((_) {}),
+      );
+    }
+  }
+
   void _connectionLost(Process running) {
     if (!identical(_process, running)) return;
     _watchdog?.dispose();
@@ -30,6 +41,7 @@ class PiHarness extends CompanionHarness {
             .catchError((_) {}),
       );
     }
+    _cancelDesktopPrompts();
     running.kill();
     _process = null;
     _initializing = null;
@@ -290,6 +302,16 @@ class PiHarness extends CompanionHarness {
         ? (args?['commandId'] as String?)
         : null;
     if (commandId != null) _commandIds.add(commandId);
+    final desktopId =
+        [
+          'desktopApplications',
+          'desktopAuthorize',
+          'desktopSelectWindow',
+          'desktopPermissionHelp',
+        ].contains(event['method'])
+        ? (args?['requestId'] as String?)
+        : null;
+    if (desktopId != null) _desktopIds.add(desktopId);
     final response = <String, dynamic>{'hostId': event['hostId']};
     try {
       if (![
@@ -298,6 +320,8 @@ class PiHarness extends CompanionHarness {
         'cancelCommand',
         'desktopApplications',
         'desktopAuthorize',
+        'desktopSelectWindow',
+        'desktopCancel',
         'desktopValidateTarget',
         'desktopReleaseTarget',
         'desktopPermissionHelp',
@@ -315,6 +339,7 @@ class PiHarness extends CompanionHarness {
       response['error'] = '文件操作失败。';
     }
     if (commandId != null) _commandIds.remove(commandId);
+    if (desktopId != null) _desktopIds.remove(desktopId);
     if (!_disposed && identical(running, _process)) {
       try {
         running?.stdin.writeln(jsonEncode(response));
@@ -346,8 +371,9 @@ class PiHarness extends CompanionHarness {
   /// path, so a wake probes the same running process instead of waiting out another whole
   /// silence window. Nothing is restarted or replayed here.
   void _probeForLife(Process running) {
-    if (!identical(_process, running))
+    if (!identical(_process, running)) {
       return; // a newer process owns the transport now
+    }
     try {
       running.stdin.writeln(jsonEncode({'method': 'ping'}));
       _healthProbe = Timer(const Duration(seconds: 10), () {
@@ -702,6 +728,7 @@ class PiHarness extends CompanionHarness {
   @override
   Future<void> cancel() async {
     _cancelled = true;
+    _cancelDesktopPrompts();
     _process?.stdin.writeln(
       jsonEncode({'method': 'abort', 'requestId': _activeSend}),
     );
@@ -710,6 +737,7 @@ class PiHarness extends CompanionHarness {
   @override
   void dispose() {
     _disposed = true;
+    _cancelDesktopPrompts();
     _watchdog?.dispose();
     _healthProbe?.cancel();
     onAssistantMessage = null;

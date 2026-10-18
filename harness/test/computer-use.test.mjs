@@ -58,7 +58,7 @@ function fixture({ denied = false, wrongPid = false, image = false } = {}) {
   const host = async (method, args) => {
     calls.push([method, args]);
     if (denied) throw new Error('USER_DECLINED');
-    return method === 'desktopAuthorize' ? { pid: 42 } : [];
+    return method === 'desktopAuthorize' ? { pid: 42 } : method === 'desktopSelectWindow' ? { windowId: 7 } : [];
   };
   const access = new DesktopAccess('/isolated', host, () => { calls.push('create'); return driver; });
   return { access, calls };
@@ -68,7 +68,7 @@ test('approval precedes startup; identity recheck precedes read; release and clo
   const result = await access.tools('fixture-provider')[1].execute('id', { bundleId: 'test.fixture' });
   assert.match(result.content[0].text, /PUBLIC FIXTURE 42/);
   assert.deepEqual(calls.map(c => Array.isArray(c) ? c[0] : c),
-    ['desktopAuthorize', 'create', 'start', 'check_permissions', 'list_windows', 'desktopValidateTarget', 'selectWindow', 'get_window_state', 'close', 'desktopReleaseTarget']);
+    ['desktopAuthorize', 'create', 'start', 'check_permissions', 'list_windows', 'desktopSelectWindow', 'desktopValidateTarget', 'selectWindow', 'get_window_state', 'desktopValidateTarget', 'close', 'desktopReleaseTarget']);
 });
 test('declined approval never starts a driver', async () => {
   const { access, calls } = fixture({ denied: true });
@@ -101,4 +101,54 @@ test('missing AX trust is explicit and never reaches a window read', async () =>
   await assert.rejects(access.tools()[1].execute('id', { bundleId: 'test.fixture' }), /辅助功能/);
   assert.ok(calls.includes('desktopPermissionHelp'));
   assert.ok(!calls.includes('list_windows')); assert.ok(calls.includes('closed'));
+});
+
+test('the chosen second window alone is read and audit contains metadata without titles or body', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-window-choice-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const calls = [];
+  const access = new DesktopAccess(root, async (name, args) => {
+    if (name === 'desktopAuthorize') return { pid: 42 };
+    if (name === 'desktopSelectWindow') {
+      assert.equal(args.windows.length, 2);
+      assert.equal(args.windows[1].title, 'SECOND_FIXTURE_TITLE');
+      return { windowId: 8 };
+    }
+    return true;
+  }, () => ({
+    start: async () => {}, close: async () => {}, selectWindow: async id => calls.push(['select', id]),
+    call: async (name, args) => {
+      if (name === 'check_permissions') return { structuredContent: { accessibility: true } };
+      if (name === 'list_windows') return { structuredContent: { windows: [{ pid: 42, window_id: 7, title: 'FIRST_FIXTURE_TITLE' }, { pid: 42, window_id: 8, title: 'SECOND_FIXTURE_TITLE' }] } };
+      calls.push(['read', args.window_id]);
+      return { content: [{ type: 'text', text: 'PUBLIC_FIXTURE_BODY' }] };
+    },
+  }));
+  const result = await access.tools()[1].execute('id', { bundleId: 'test.fixture' });
+  assert.deepEqual(calls, [['select', 8], ['read', 8]]);
+  assert.match(result.content[0].text, /可能不完整/);
+  const { readFile } = await import('node:fs/promises');
+  const audit = await readFile(join(root, 'desktop-read-audit.json'), 'utf8');
+  assert.equal(JSON.parse(audit)[0].windowId, 8);
+  assert.ok(!audit.includes('FIXTURE_TITLE') && !audit.includes('FIXTURE_BODY'));
+});
+test('an outstanding native prompt is cancelled immediately and a late approval is released', async () => {
+  const signal = new AbortController();
+  let resolve, ready;
+  const started = new Promise(r => ready = r);
+  const calls = [];
+  const access = new DesktopAccess('/isolated', (name, args) => {
+    calls.push([name, args]);
+    if (name === 'desktopAuthorize') return new Promise(r => { resolve = r; ready(); });
+    return Promise.resolve(true);
+  }, () => { throw new Error('DRIVER_MUST_NOT_START'); });
+  const operation = access.tools()[1].execute('id', { bundleId: 'test.fixture' }, signal.signal);
+  await started;
+  signal.abort();
+  await assert.rejects(operation, /abort/i);
+  assert.ok(calls.some(c => c[0] === 'desktopCancel'));
+  resolve({ pid: 42 });
+  await new Promise(r => setImmediate(r));
+  assert.ok(calls.some(c => c[0] === 'desktopReleaseTarget'));
+  assert.equal(access.busy, false);
 });

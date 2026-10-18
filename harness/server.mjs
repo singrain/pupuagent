@@ -53,11 +53,15 @@ function requestHost(method, args) {
   const hostId = ++hostSequence;
   return new Promise((resolve, reject) => {
     const wait = createPausableDeadline({
-      onFire: () => { hosts.delete(hostId); hostWaits.delete(wait); reject(new Error('文件操作响应超时。')); },
+      onFire: () => {
+        hosts.delete(hostId); hostWaits.delete(wait);
+        if (method.startsWith('desktop') && args?.requestId) output({ hostId: ++hostSequence, method: 'desktopCancel', args: { requestId: args.requestId } });
+        reject(new Error(method.startsWith('desktop') ? '本次桌面查看确认已超时，不会自动重试。' : '文件操作响应超时。'));
+      },
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : ['desktopApplications', 'desktopAuthorize', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['desktopApplications', 'desktopAuthorize', 'desktopSelectWindow', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();

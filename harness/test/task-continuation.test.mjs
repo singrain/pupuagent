@@ -27,7 +27,7 @@ function fixture(options = {}, previous) {
   const controller = createTaskContinuation({ maxRequests: 3, ...options }); controller.attach(session);
   return { controller, session, requests: () => requests, aborted: () => aborted };
 }
-const report = (c, state = 'continue') => c.tool.execute('state', { state, reason: 'fixture', ...(state === 'continue' ? { next_step: 'fixture remaining work' } : {}) });
+const report = (c, state = 'continue') => c.tool.execute('state', { state, reason: 'fixture', ...(state === 'continue' ? { next_step: 'fixture remaining work', next_step_mode: 'execute_now' } : {}) });
 test('continuation consumes explicit claims only at a normal tool-free stop', async t => {
   const { controller: c, session: s } = fixture(); t.after(() => c.dispose());
   await report(c);
@@ -95,4 +95,20 @@ test('default continuation survives the previous five-minute limit but stops at 
   clock = 2 * 60 * 60 * 1000;
   assert.throws(() => s.agent.streamFunction(), /TASK_CONTINUATION_LIMIT/);
   assert.equal(requests, 1, 'the expired request must never reach the provider');
+});
+
+
+test('external waits never dispatch an immediate continuation or spend its budget', async t => {
+  const { controller: c, session: s, requests } = fixture(); t.after(() => c.dispose());
+  const response = await c.tool.execute('wait', { state: 'continue', reason: 'already scheduled', next_step: 'future scheduled fixture check', next_step_mode: 'wait_external' });
+  assert.equal(JSON.parse(response.content[0].text).received, 'waiting_external');
+  assert.equal(await s.agent.finishTurn(end()), undefined);
+  assert.equal(requests(), 0);
+  assert.equal(c.canMarkCompleted, false);
+});
+test('ambiguous legacy continuation reports cannot trigger new requests', async t => {
+  const { controller: c, session: s } = fixture(); t.after(() => c.dispose());
+  const response = await c.tool.execute('legacy', { state: 'continue', reason: 'fixture', next_step: 'unknown trigger' });
+  assert.equal(response.isError, true);
+  assert.equal(await s.agent.finishTurn(end()), undefined);
 });
