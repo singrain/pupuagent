@@ -559,3 +559,43 @@ test('authorized repair resumes bound chat, writes only scoped workspace and lea
   await engine.files.setRoots([other]);
   await assert.rejects(engine.run(config,'test-secret','revoked',()=>{},false,{existingSession:target,notification:true,repairWorkspace:workspace}),/授权/);
 });
+
+test('due scheduled action and another chat can notify the same Codex destination through real PI', {timeout:15000}, async t=>{
+  const {Scheduler}=await import('../scheduler.mjs');
+  const {SessionHistory}=await import('../history.mjs');
+  const {CodexOutbox}=await import('../codex-outbox.mjs');
+  const {root,engine}=await fixture(t);
+  const history=new SessionHistory(root),bound=await history.create(),active=await history.create();
+  const outbox=new CodexOutbox(root),thread='91678bf0-d97c-56e0-82aa-e399cd62e4fa';
+  await outbox.bind(thread,bound.id);
+  const originalActive=await readFile(join(root,'active-session.json'),'utf8');
+  let scheduledCalls=0,chatCalls=0;
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);
+    if(completionCheck(body,res))return;
+    const names=body.tools.map(t=>t.function.name);
+    const scheduled=!names.includes('schedule_task');
+    if(scheduled)scheduledCalls++;else chatCalls++;
+    assert.ok(names.includes('notify_codex'));
+    if(scheduled){assert.ok(!names.includes('run_command'));assert.ok(!names.includes('cancel_task'));}
+    if(body.messages.at(-1).role==='tool')stream(res,{role:'assistant',content:'Notification queued in fixture.'});
+    else stream(res,{role:'assistant',tool_calls:[{index:0,id:'notify',type:'function',function:{name:'notify_codex',arguments:JSON.stringify({request_id:scheduled?'due-notice':'chat-notice',message:'fixture delivery'})}}]},'tool_calls');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const config={provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`};
+  let now=Date.parse('2026-10-18T06:29:59Z');
+  const scheduler=new Scheduler(root,{now:()=>now,execute:task=>engine.run(config,'fixture-key',task.text,()=>{},false,{taskId:task.id})});
+  await scheduler.init();engine.scheduler=scheduler;
+  const task=await scheduler.create({kind:'action',title:'fixture scheduled notification',text:'Notify Codex of the fixture delivery.',dueAt:'2026-10-18T06:30:00Z'});
+  now+=1000;await scheduler.runDue();
+  assert.equal(scheduler.tasks[0].status,'completed');assert.equal(scheduledCalls,2);
+  let receipt=await outbox.read(outbox.path('due-notice'));
+  assert.equal(receipt.threadId,thread);assert.equal(receipt.sessionId,bound.id);assert.equal(receipt.taskId,task.id);
+  assert.notEqual(receipt.sourceSessionId,bound.id);assert.notEqual(receipt.sourceSessionId,active.id);
+  assert.equal(await readFile(join(root,'active-session.json'),'utf8'),originalActive);
+  await engine.run(config,'fixture-key','Notify Codex from this different chat.',()=>{});
+  receipt=await outbox.read(outbox.path('chat-notice'));
+  assert.equal(receipt.sessionId,bound.id);assert.equal(receipt.sourceSessionId,active.id);assert.equal(chatCalls,2);
+  assert.equal((await history.list()).activeId,active.id);
+});

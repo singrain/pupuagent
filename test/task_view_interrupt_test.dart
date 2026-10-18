@@ -80,15 +80,22 @@ void main() {
     await tester.tap(find.byTooltip('展开窗口'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
+    await tester.tap(find.byTooltip('展开任务记录'));
+    await tester.pump();
     await tester.tap(find.text('任务记录样本'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
 
-    expect(harness.cancelCalls, 0,
-        reason: 'looking at a task record is a read-only preview, not a cancel');
+    expect(
+      harness.cancelCalls,
+      0,
+      reason: 'looking at a task record is a read-only preview, not a cancel',
+    );
 
     // The running turn must still complete and deliver its reply.
-    harness.replies.removeAt(0).complete(const CompanionReply('任务结束', PupuMood.idle));
+    harness.replies
+        .removeAt(0)
+        .complete(const CompanionReply('任务结束', PupuMood.idle));
     await tester.pump();
     await tester.pump();
     expect(harness.received, ['开始一个长任务']);
@@ -96,33 +103,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the running turn keeps its progress state while a task is previewed', (
-    tester,
-  ) async {
-    final harness = await pumpChat(tester);
+  testWidgets(
+    'the running turn keeps its progress state while a task is previewed',
+    (tester) async {
+      final harness = await pumpChat(tester);
 
-    await tester.enterText(find.byType(TextField), '长任务二');
-    await tester.testTextInput.receiveAction(TextInputAction.send);
-    await tester.pump();
+      await tester.enterText(find.byType(TextField), '长任务二');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
 
-    await tester.tap(find.byTooltip('展开窗口'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
-    await tester.tap(find.text('任务记录样本'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
+      await tester.tap(find.byTooltip('展开窗口'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      await tester.tap(find.byTooltip('展开任务记录'));
+      await tester.pump();
+      await tester.tap(find.text('任务记录样本'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
 
-    // Either the chat is still shown, or the task view is explicitly a preview; what may
-    // not happen is the app pretending nothing is running.
-    final stopVisible = find.byTooltip('停止').evaluate().isNotEmpty;
-    final previewVisible = find.text('后台任务结果').evaluate().isNotEmpty;
-    expect(stopVisible || previewVisible, true,
-        reason: 'while a turn runs, the UI must still show it either as running or as a preview');
-    expect(harness.cancelCalls, 0);
-    harness.replies.removeAt(0).complete(const CompanionReply('结束', PupuMood.idle));
-    await tester.pump();
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-  });
+      // Either the chat is still shown, or the task view is explicitly a preview; what may
+      // not happen is the app pretending nothing is running.
+      final stopVisible = find.byTooltip('停止').evaluate().isNotEmpty;
+      final previewVisible = find.text('后台任务结果').evaluate().isNotEmpty;
+      expect(
+        stopVisible || previewVisible,
+        true,
+        reason: 'while a turn runs, the UI must still show it either as running or as a preview',
+      );
+      expect(harness.cancelCalls, 0);
+      harness.replies
+          .removeAt(0)
+          .complete(const CompanionReply('结束', PupuMood.idle));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

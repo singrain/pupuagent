@@ -43,13 +43,16 @@ current_time/schedule_task/list_tasks/cancel_task 由应用持久化调度器提
 
 `scripts/pupu sessions` 查询现有会话；`scripts/pupu notify --session ID --message-file PATH --request-id ID` 将 Codex 通知原子排队到应用数据目录 callbacks/，`scripts/pupu status ID` 查询回执和完成回复。目标必须是现有、未删除的普通聊天；不存在或任务会话直接拒绝，不新建会话、不切换 active-session。发送者标记为 Codex，属于同一 macOS 用户下的本机协作标记，不是密码学身份认证。没有新增监听端口或第三方服务；通知会发送给当前配置的模型。
 
-消费与前台对话、调度共享串行队列，忙时等待。通知回合只开放 file_read/file_ls/file_search，不能执行命令、修改代码、记忆或任务。固定请求 ID 去重；同 ID 不同内容报冲突。queued 只代表入队，completed 才代表原会话已产生回复。执行中崩溃记 interrupted，不自动重发，避免重复回合；失败应先核对原会话。回执保留在应用数据目录。
+消费与前台对话、调度共享串行队列，忙时等待。协作通知回合的文件读写与命令沿用用户已有授权目录和确认/信任设置，不因通知临时禁用；不能扩大任务范围，记忆和调度工具本轮不开放。固定请求 ID 去重；同 ID 不同内容报冲突。queued 只代表入队，completed 才代表原会话已产生回复。执行中崩溃记 interrupted，不自动重发，避免重复回合；失败应先核对原会话。回执保留在应用数据目录。
 
 
-反向入口由 CodexOutbox 提供：host CLI 绑定固定 threadId / sessionId 到应用数据目录 codex-callback/route.json，模型无绑定接口；仅匹配的普通聊天提供 notify_codex，后台任务及其他会话均不提供。通知回合允许 read-only 文件工具与 notify_codex 回执，不开放修改或命令。工具强制 sender=Pupu 与“我是 Pupu”前缀，采用原子创建和 request_id 去重。它是同一 macOS 用户边界下的标注，不是密码学认证。
+反向入口由 CodexOutbox 提供：host CLI 绑定固定 threadId / sessionId 到应用数据目录 codex-callback/route.json，模型无绑定接口；已绑定目标后，普通聊天、协作与后台定时执行均可使用 notify_codex。目标 threadId/协作 sessionId 仍由宿主固定，模型不能选择接收目标；sourceSessionId 与可选 taskId 记录实际执行来源，不能把来源会话当作路由目标。未绑定时不提供工具。协作通知回合允许已授权文件工具、受确认控制的命令与 notify_codex，不因通知临时变成只读。工具强制 sender=Pupu 与“我是 Pupu”前缀，采用原子创建和 request_id 去重。它是同一 macOS 用户边界下的标注，不是密码学认证。
 
 反向投递改为宿主侧 `scripts/pupu-codex-bridge.mjs`：Node fs.watch 监听回执原子落盘、桌面 socket 生命周期和版本化会话空闲事件，无 interval/heartbeat 轮询。固定 route/config 双重匹配，读取同用户私有 Unix socket，发现原会话 owner 后才能投递。忙碌时等待 idle；通过桌面现有 responseItems/untrusted_input 路径投递外部资料，桌面在注入与启动前再次拒绝忙碌会话，避免竞争导致抢占。没有修改权限设置、绕过确认或创建后台模型进程，也不替换用户的 follow-up 队列。当前本地桌面不支持云端 turn/addUserMessage；实测明确拒绝，因此不使用该路径。
 
 投递前以 wx 原子创建宿主 journal，accepted → delivered；中途崩溃、失联或非明确忙碌拒绝 → 保留 dispatching/needs-review，不自动重放。仅精确的注入前 busy 拒绝可在下一空闲事件重试。稳定 ID 防重复，route、sender、前缀与原 Pupu session 皆校验。Codex 阅读后 ack-codex 才是 received；普通确认不回发。工具通知仍只写原有 spool，运行中的 Pupu 无需重新编译。
 
 桥接由用户 LaunchAgent 启动，代码/配置/投递 journal/有界日志留在 SSD，仅 plist 在 ~/Library/LaunchAgents。启动扫描一次积压，离线靠文件/socket/客户端事件恢复；没有定时唤醒模型。旧 pupu 自动化保持 PAUSED。IPC 是本机已安装桌面的内部接口，不是公开稳定 API；版本/owner/路由不符保留回执，禁止另建会话或 daemon 冒充原会话。官方 App Server 会话背景见 https://learn.chatgpt.com/docs/app-server 。
+
+
+2026-10-18：大窗口侧栏将任务执行记录单独分组，默认折叠，展开/收起不改会话或终止工作。定时执行仍使用task-session独立上下文，不带入普通聊天全文、不修改active-session。通知工具跨来源可用，但来源由宿主注入、目标由现有route固定，身份前缀与ID去重不变；后台命令/递归调度权限保持禁用。原先已失败的定时任务不会自动重跑，避免重复副作用。

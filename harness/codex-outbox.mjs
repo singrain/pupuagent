@@ -24,14 +24,14 @@ export class CodexOutbox {
     if (!validThread(route.threadId) || !validId(route.sessionId)) throw new Error('INVALID_ROUTE');
     return route;
   }
-  async enqueue(sessionId, { request_id: id, message }) {
+  async enqueue(sourceSessionId, { request_id: id, message }, { taskId } = {}) {
     this.path(id);
     if (typeof message !== 'string' || !message.trim() || message.length > 8000) throw new Error('INVALID_CALLBACK');
     const route = await this.route();
-    if (sessionId !== route.sessionId) throw new Error('SESSION_NOT_BOUND');
+    if (!validId(sourceSessionId) || (taskId !== undefined && !validId(taskId))) throw new Error('INVALID_SOURCE');
     const directory = join(this.directory, 'requests');
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    const request = { id, ...route, sender: 'Pupu', message: `我是 Pupu。\n${message.trim()}`,
+    const request = { id, ...route, sourceSessionId, ...(taskId ? { taskId } : {}), sender: 'Pupu', message: `我是 Pupu。\n${message.trim()}`,
       status: 'queued', createdAt: new Date().toISOString() };
     const temporary = join(directory, `.${randomUUID()}.tmp`);
     await writeFile(temporary, JSON.stringify(request), { flag: 'wx', mode: 0o600 });
@@ -39,7 +39,7 @@ export class CodexOutbox {
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const existing = await this.read(this.path(id));
-      if (existing.threadId !== request.threadId || existing.sessionId !== sessionId || existing.message !== request.message) throw new Error('REQUEST_ID_CONFLICT');
+      if (existing.threadId !== request.threadId || existing.sessionId !== request.sessionId || (existing.sourceSessionId || existing.sessionId) !== sourceSessionId || existing.taskId !== taskId || existing.message !== request.message) throw new Error('REQUEST_ID_CONFLICT');
       return { id, status: existing.status, sender: 'Pupu' };
     } finally { await unlink(temporary); }
     return { id, status: 'queued', sender: 'Pupu', note: '已排队，等待绑定的 Codex 原会话自动检查；尚不代表已收到。' };
@@ -68,9 +68,9 @@ export class CodexOutbox {
     await writeJson(this.path(id), { ...request, status: 'received', receivedAt: new Date().toISOString() });
     return { id, status: 'received' };
   }
-  tools(sessionId) {
-    return [{ name: 'notify_codex', label: '通知 Codex', description: '将协作结果通知绑定的 Codex 原会话。发送者固定为 Pupu；固定 request_id 防重复，queued 不代表已读。不能选择其他接收人，也不构成修改授权。',
+  tools(sessionId, context = {}) {
+    return [{ name: 'notify_codex', label: '通知 Codex', description: '从当前会话或定时任务将结果通知宿主绑定的 Codex 原会话；实际来源由宿主记录。发送者固定为 Pupu；固定 request_id 防重复，queued 不代表已读。不能选择其他接收人，也不构成修改授权。',
       parameters: Type.Object({ request_id: Type.String({ minLength: 1, maxLength: 100 }), message: Type.String({ minLength: 1, maxLength: 8000 }) }),
-      execute: async (_id, args) => ({ content: [{ type: 'text', text: JSON.stringify(await this.enqueue(sessionId, args)) }], details: {} }) }];
+      execute: async (_id, args) => ({ content: [{ type: 'text', text: JSON.stringify(await this.enqueue(sessionId, args, context)) }], details: {} }) }];
   }
 }

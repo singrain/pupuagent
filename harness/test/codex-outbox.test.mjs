@@ -13,12 +13,12 @@ const other = '83c47130-39d0-5807-9dd9-4177f5ea70e0';
 async function area(t) {
  const root=await mkdtemp(join(tmpdir(),'pupu-outbox-'));t.after(()=>rm(root,{recursive:true,force:true}));return root;
 }
-test('Pupu reverse callback pins both sessions, forces identity and deduplicates concurrent sends', async t=>{
+test('Pupu reverse callback pins the destination, forces identity and deduplicates concurrent sends', async t=>{
  const root=await area(t),outbox=new CodexOutbox(root);
  await assert.rejects(outbox.enqueue('session-one',{request_id:'before-bind',message:'test'}));
  await outbox.bind(thread,'session-one');
  const args={request_id:'one',message:'review ready'};
- await assert.rejects(outbox.enqueue('session-two',args),/SESSION_NOT_BOUND/);
+ await assert.rejects(outbox.enqueue('../bad-source',args),/INVALID_SOURCE/);
  await assert.rejects(outbox.enqueue('session-one',{...args,request_id:'../escape'}),/INVALID_REQUEST_ID/);
  await Promise.all(Array.from({length:5},()=>outbox.enqueue('session-one',args)));
  await assert.rejects(outbox.enqueue('session-one',{...args,message:'changed'}),/REQUEST_ID_CONFLICT/);
@@ -51,4 +51,19 @@ test('host CLI binding, inbox and acknowledgement preserve original sessions and
  assert.equal((await history.list()).activeId,session.id);assert.equal((await history.list()).items.length,1);
  await assert.rejects(run('codex-inbox','--thread',other));
  await assert.rejects(run('codex-inbox','--thread',thread,'--extra','x'));
+});
+
+test('other source sessions and scheduled tasks retain a pinned destination and their true origin',async t=>{
+ const root=await area(t),outbox=new CodexOutbox(root);await outbox.bind(thread,'bound-chat');
+ const args={request_id:'scheduled-origin',message:'fixture notification',threadId:other,sessionId:'forged'};
+ await outbox.tools('task-session',{taskId:'task-one'})[0].execute('call',args);
+ const receipt=(await outbox.pending(thread))[0];
+ assert.equal(receipt.threadId,thread);assert.equal(receipt.sessionId,'bound-chat');
+ assert.equal(receipt.sourceSessionId,'task-session');assert.equal(receipt.taskId,'task-one');
+ await outbox.enqueue('other-chat',{request_id:'other-origin',message:'other fixture'});
+ assert.equal((await outbox.read(outbox.path('other-origin'))).sourceSessionId,'other-chat');
+ await assert.rejects(outbox.enqueue('unrelated',{request_id:'scheduled-origin',message:'fixture notification'},{taskId:'task-one'}),/REQUEST_ID_CONFLICT/);
+ await outbox.tools('task-session',{taskId:'task-one'})[0].execute('again',args);
+ assert.equal((await outbox.pending(thread)).length,2);
+ assert.equal((await outbox.route()).sessionId,'bound-chat');
 });

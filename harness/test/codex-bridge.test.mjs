@@ -95,3 +95,16 @@ test('an idle-to-busy race is retryable only after the exact pre-dispatch busy r
  const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}});await bridge.drain();assert.equal(refollowed,true);
  await bridge.drain();assert.equal(attempts,2);assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'delivered');
 });
+
+test('scheduled source is displayed as provenance without changing the bound route',async t=>{
+ const {c,receipt}=await fixture(t);
+ const scheduled={...receipt,sourceSessionId:'scheduled-session',taskId:'task-one'};
+ validateReceipt(scheduled,c,receipt.id);
+ const turn=prepareTurn(scheduled,c);
+ assert.equal(turn.request.threadId,threadId);
+ assert.ok(turn.request.input[0].text.includes('scheduled-session'));
+ assert.ok(turn.request.input[0].text.includes('task-one'));
+ const data=JSON.parse(turn.context.responseItems[1].output[0].text);
+ assert.equal(data.sessionId,c.sessionId);assert.equal(data.sourceSessionId,'scheduled-session');
+ assert.throws(()=>validateReceipt({...scheduled,sourceSessionId:'bad\nidentity'},c,receipt.id));
+});

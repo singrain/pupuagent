@@ -120,6 +120,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Last native sleep/wake generation seen. Events carrying an older or equal number are
   // stale duplicates and are dropped instead of pausing or resuming the wrong moment.
   int _sleepGeneration = 0;
+
   /// Ids of the drafts in the send that is currently in flight, so a delivery result can only touch
   /// the attachments it actually belongs to. Matching by name used to rewrite same-named drafts that
   /// were never part of this send.
@@ -152,6 +153,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   ({String reply, String? message})? _conversation;
   String? _detailTitle;
   int _viewRevision = 0;
+  bool _taskHistoryExpanded = false;
   final _notices = <CompanionNotice>[];
   CompanionNotice? get _notice => _notices.isEmpty ? null : _notices.first;
   Timer? _moodTimer;
@@ -232,7 +234,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           for (final draft in _pendingAttachments) {
             if (draft.id != id) continue;
             draft.status = delivered ? 'sent' : 'failed';
-            draft.reason = delivered ? null : (entry['reason'] as String? ?? '没有确认送达');
+            draft.reason = delivered
+                ? null
+                : (entry['reason'] as String? ?? '没有确认送达');
           }
         }
       });
@@ -783,21 +787,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// dialog says both halves plainly — what is removed locally, and what is out of scope at the
   /// provider — so nobody reads a local clear as a remote deletion.
   Future<void> _clearAttachments(CompanionSession session) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清除本会话附件'),
-        content: const Text(
-          '会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。'
-          '服务商侧已上传的内容不在本次范围内。'
-          '另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
-        ],
-      ),
-    ) ?? false;
+    final confirmed =
+        await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('清除本会话附件'),
+            content: const Text(
+              '会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。'
+              '服务商侧已上传的内容不在本次范围内。'
+              '另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('清除'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
     if (!confirmed || !mounted) return;
     try {
       final result = await _harness.clearAttachments(session.id);
@@ -811,14 +823,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           : partial
           ? '清除了 $cleared 处附件，但有些内容读不出来，可能还有残留。'
           : '已清除 $cleared 处附件（回收约 ${result['reclaimedBytes']} 字节）。';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
       if (!mounted) return;
       // The backend distinguishes busy / read-only / not-found, so the reason is shown as-is
       // instead of being flattened into one vague sentence.
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('没能清除：$error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('没能清除：$error')));
     }
   }
 
@@ -827,7 +839,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final text = (preset ?? _input.text).trim();
     // Attachments alone are a valid send: text is not the only thing a turn can carry, and the
     // engine hands an image-only prompt to the SDK, which supplies its own placeholder block.
-    final hasSendableAttachment = _pendingAttachments.any((draft) => draft.status == 'pending');
+    final hasSendableAttachment = _pendingAttachments.any(
+      (draft) => draft.status == 'pending',
+    );
     if ((text.isEmpty && !hasSendableAttachment) ||
         _historyLoading ||
         _viewingTask ||
@@ -884,19 +898,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // _input.clear() and _busy = true, so cancelling threw the draft away and left the composer
     // stuck in the sending state. Cancelling now touches nothing at all.
     final hasUnsendableImages = _pendingAttachments.any(
-      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'));
+      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'),
+    );
     if (hasUnsendableImages && !_harness.imageInputSupported) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('当前模型看不到图片'),
-          content: const Text('这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('只发文字')),
-          ],
-        ),
-      ) ?? false;
+      final proceed =
+          await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('当前模型看不到图片'),
+              content: const Text(
+                '这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('取消'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('只发文字'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
       if (!proceed || !mounted) return;
     }
     // Remembered so a failed turn can put the text back: it is cleared just below on the
@@ -927,7 +952,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
     // a failure can leave the exact bytes available for the user to retry deliberately.
     final sending = _pendingAttachments
-        .where((draft) => !draft.mime.startsWith('image/') || _harness.imageInputSupported)
+        .where(
+          (draft) =>
+              !draft.mime.startsWith('image/') || _harness.imageInputSupported,
+        )
         .toList();
     for (final draft in sending) {
       draft.status = 'sending';
@@ -950,7 +978,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Only the drafts that were actually part of this send. Marking every pending attachment
           // used to blame attachments the user deliberately left out — for example the image that
           // stayed behind when a text-only model was told to send text only.
-          for (final draft in _pendingAttachments.where((draft) => _sendingIds.contains(draft.id))) {
+          for (final draft in _pendingAttachments.where(
+            (draft) => _sendingIds.contains(draft.id),
+          )) {
             draft.status = 'failed';
             draft.reason = '$error';
           }
@@ -982,7 +1012,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           }
         }
         _pendingAttachments.removeWhere(
-          (draft) => draft.status == 'sent' && sending.contains(draft));
+          (draft) => draft.status == 'sent' && sending.contains(draft),
+        );
       });
     }
     if (!mounted || revision != _viewRevision) {
@@ -1779,6 +1810,90 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  Widget _sessionHistoryTile(CompanionSession session) => Padding(
+    padding: const EdgeInsets.only(bottom: 3),
+    child: ListTile(
+      dense: true,
+      visualDensity: const VisualDensity(vertical: -1),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      minLeadingWidth: 16,
+      horizontalTitleGap: 10,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      selected: session.id == (_previewSession?.id ?? _selectedSession),
+      enabled: !_historyLoading,
+      selectedTileColor: const Color(0xFFE9E9E9),
+      textColor: const Color(0xFF505050),
+      selectedColor: const Color(0xFF202020),
+      leading: PupuIcon(
+        session.kind == 'task' ? PupuSymbol.clock : PupuSymbol.chat,
+        size: 15,
+        color: const Color(0xFF7A7A7A),
+      ),
+      title: Text(
+        session.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w400),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Clearing sits next to deleting on purpose: the two do different
+          // things, and only this one actually reclaims the bytes.
+          IconButton(
+            tooltip: '清除本会话附件',
+            onPressed:
+                _busy ||
+                    _historyLoading ||
+                    _harness.backgroundBusy ||
+                    session.kind != 'chat'
+                ? null
+                : () => _clearAttachments(session),
+            icon: const PupuIcon(
+              PupuSymbol.trash,
+              size: 14,
+              color: Color(0xFFB26500),
+            ),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: const EdgeInsets.all(4),
+          ),
+          if (!session.isDefault)
+            IconButton(
+              tooltip: '删除会话',
+              onPressed: _busy || _historyLoading || _harness.backgroundBusy
+                  ? null
+                  : () => _deleteSession(session),
+              icon: const PupuIcon(
+                PupuSymbol.trash,
+                size: 14,
+                color: Color(0xFF999999),
+              ),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              padding: const EdgeInsets.all(4),
+            ),
+        ],
+      ),
+      subtitle: session.isDefault
+          ? const Text(
+              '默认会话',
+              style: TextStyle(fontSize: 10, color: Color(0xFF999999)),
+            )
+          : session.kind == 'task'
+          ? const Text(
+              // Deliberately constant: whether the *current* turn is running says
+              // nothing about a completed historical task, so labelling rows from
+              // global busy marked every old record as in progress. The running
+              // indication belongs to the browse hint, which is about this view.
+              '任务记录 · 只读',
+              style: TextStyle(fontSize: 10, color: Color(0xFF999999)),
+            )
+          : null,
+      onTap: () => _selectSession(session),
+    ),
+  );
+
   Widget _largeWindow() => Row(
     children: [
       Container(
@@ -1873,117 +1988,44 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           ),
                         ),
                       ),
-                    ..._sessions.map(
-                      (session) => Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: ListTile(
-                          dense: true,
-                          visualDensity: const VisualDensity(vertical: -1),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                          ),
-                          minLeadingWidth: 16,
-                          horizontalTitleGap: 10,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          selected:
-                              session.id ==
-                              (_previewSession?.id ?? _selectedSession),
-                          enabled: !_historyLoading,
-                          selectedTileColor: const Color(0xFFE9E9E9),
-                          textColor: const Color(0xFF505050),
-                          selectedColor: const Color(0xFF202020),
-                          leading: PupuIcon(
-                            session.kind == 'task'
-                                ? PupuSymbol.clock
-                                : PupuSymbol.chat,
-                            size: 15,
-                            color: const Color(0xFF7A7A7A),
-                          ),
-                          title: Text(
-                            session.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w400,
+                    ..._sessions
+                        .where((s) => s.kind != 'task')
+                        .map(_sessionHistoryTile),
+                    if (_sessions.any((s) => s.kind == 'task'))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Tooltip(
+                          message: _taskHistoryExpanded ? '收起任务记录' : '展开任务记录',
+                          child: TextButton.icon(
+                            onPressed: () => setState(
+                              () =>
+                                  _taskHistoryExpanded = !_taskHistoryExpanded,
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFF777777),
+                              alignment: Alignment.centerLeft,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 12,
+                              ),
+                            ),
+                            icon: Icon(
+                              _taskHistoryExpanded
+                                  ? Icons.expand_more
+                                  : Icons.chevron_right,
+                              size: 17,
+                            ),
+                            label: Text(
+                              '任务记录 · ${_sessions.where((s) => s.kind == 'task').length}',
+                              style: const TextStyle(fontSize: 12),
                             ),
                           ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Clearing sits next to deleting on purpose: the two do different
-                              // things, and only this one actually reclaims the bytes.
-                              IconButton(
-                                tooltip: '清除本会话附件',
-                                onPressed:
-                                    _busy ||
-                                        _historyLoading ||
-                                        _harness.backgroundBusy ||
-                                        session.kind != 'chat'
-                                    ? null
-                                    : () => _clearAttachments(session),
-                                icon: const PupuIcon(
-                                  PupuSymbol.trash,
-                                  size: 14,
-                                  color: Color(0xFFB26500),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                                padding: const EdgeInsets.all(4),
-                              ),
-                              if (!session.isDefault)
-                              IconButton(
-                                  tooltip: '删除会话',
-                                  onPressed:
-                                      _busy ||
-                                          _historyLoading ||
-                                          _harness.backgroundBusy
-                                      ? null
-                                      : () => _deleteSession(session),
-                                  icon: const PupuIcon(
-                                    PupuSymbol.trash,
-                                    size: 14,
-                                    color: Color(0xFF999999),
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 28,
-                                    minHeight: 28,
-                                  ),
-                                  padding: const EdgeInsets.all(4),
-                                ),
-                            ],
-                          ),
-                          subtitle: session.isDefault
-                              ? const Text(
-                                  '默认会话',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: Color(0xFF999999),
-                                  ),
-                                )
-                              : session.kind == 'task'
-                              ? const Text(
-                                  // Deliberately constant: whether the *current* turn is running says
-                                  // nothing about a completed historical task, so labelling rows from
-                                  // global busy marked every old record as in progress. The running
-                                  // indication belongs to the browse hint, which is about this view.
-                                  '任务记录 · 只读',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: Color(0xFF999999),
-                                  ),
-                                )
-                              : null,
-                          onTap: () => _selectSession(session),
                         ),
                       ),
-                    ),
+                    if (_taskHistoryExpanded)
+                      ..._sessions
+                          .where((s) => s.kind == 'task')
+                          .map(_sessionHistoryTile),
                   ],
                 ),
               ),
@@ -2299,8 +2341,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 // say so: without this the switch looked like an interruption
                                 // even though nothing was cancelled.
                                 ? (_busy || _harness.backgroundBusy
-                                    ? '任务记录 · 仍在进行'
-                                    : '任务记录')
+                                      ? '任务记录 · 仍在进行'
+                                      : '任务记录')
                                 : _harness.label))
                       : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
                   style: const TextStyle(
@@ -2409,7 +2451,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Honest capability notice. It appears only when there is something to warn about,
           // and it never blocks or clears anything: the text and the staged files stay exactly
           // as the user left them, because silently dropping input is worse than saying so.
-          if (!_settings && _pendingAttachments.isNotEmpty && !_harness.imageInputSupported)
+          if (!_settings &&
+              _pendingAttachments.isNotEmpty &&
+              !_harness.imageInputSupported)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
@@ -2441,7 +2485,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                       onDeleted: draft.status == 'sending'
                           ? null
-                          : () => setState(() => _pendingAttachments.remove(draft)),
+                          : () => setState(
+                              () => _pendingAttachments.remove(draft),
+                            ),
                     ),
                 ],
               ),
@@ -2468,7 +2514,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     tooltip: '添加图片或文件',
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.attach_file, size: 18),
-                    onPressed: _viewingTask || _previewSession != null || _settings
+                    onPressed:
+                        _viewingTask || _previewSession != null || _settings
                         ? null
                         : () async {
                             final picked = await _harness.chooseAttachments();
