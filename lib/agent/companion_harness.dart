@@ -124,7 +124,16 @@ class CompanionAttachmentDraft {
     required this.name,
     required this.mime,
     required this.bytesBase64,
-  });
+    String? id,
+  }) : id = id ?? 'att-${_nextDraftId()}';
+
+  /// Stable identity for this attachment. Names are not identities: two files can share one, and a
+  /// same-named draft can appear while a send is in flight, which is how a per-item result used to
+  /// rewrite the wrong draft.
+  final String id;
+
+  static int _draftCounter = 0;
+  static int _nextDraftId() => ++_draftCounter;
 
   final String name;
   final String mime;
@@ -138,6 +147,7 @@ class CompanionAttachmentDraft {
   bool get isFailed => status == 'failed';
 
   Map<String, Object?> toJson() => {
+        'id': id,
         'name': name,
         'mime': mime,
         'bytesBase64': bytesBase64,

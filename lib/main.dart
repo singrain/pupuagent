@@ -119,6 +119,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Last native sleep/wake generation seen. Events carrying an older or equal number are
   // stale duplicates and are dropped instead of pausing or resuming the wrong moment.
   int _sleepGeneration = 0;
+  /// Ids of the drafts in the send that is currently in flight, so a delivery result can only touch
+  /// the attachments it actually belongs to. Matching by name used to rewrite same-named drafts that
+  /// were never part of this send.
+  final _sendingIds = <String>{};
   // The collaboration turn currently on screen, and the session this card is showing.
   // The CLI may target another chat without activating it, so both are needed to keep
   // a foreign turn out of this thread.
@@ -220,14 +224,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted) return;
       setState(() {
         for (final entry in results) {
-          final name = entry['name'];
+          final id = entry['id'];
+          // Only this send's own attachments; an id that was never part of it is not ours to change.
+          if (id is! String || !_sendingIds.contains(id)) continue;
           final delivered = entry['delivered'] == true;
           for (final draft in _pendingAttachments) {
-            if (draft.name != name) continue;
-            // The backend's per-item verdict replaces anything the UI could infer from whether the
-            // turn completed: completion is a task state, not proof an attachment was received.
+            if (draft.id != id) continue;
             draft.status = delivered ? 'sent' : 'failed';
-            draft.reason = delivered ? null : (entry['reason'] as String? ?? '没有发送成功');
+            draft.reason = delivered ? null : (entry['reason'] as String? ?? '没有确认送达');
           }
         }
       });
@@ -929,6 +933,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       draft.reason = null;
     }
     _harness.stageAttachments(sending);
+    _sendingIds
+      ..clear()
+      ..addAll(sending.map((draft) => draft.id));
     final CompanionReply response;
     try {
       response = await _harness.respond(text);

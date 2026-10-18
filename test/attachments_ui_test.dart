@@ -147,11 +147,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // The backend reports per item: one delivered, one refused. Completion state says nothing about
-    // either, which is exactly why the UI must not infer from it.
+    // The backend reports per item, identified by the stable id this send actually carried — not by
+    // name, which two files can share. Completion state says nothing about either, which is exactly
+    // why the UI must not infer from it.
+    final dispatched = harness.staged.firstWhere((drafts) => drafts.isNotEmpty,
+        orElse: () => const <CompanionAttachmentDraft>[]);
+    final photo = dispatched.firstWhere((draft) => draft.name == 'photo.png');
+    final doc = dispatched.firstWhere((draft) => draft.name == 'doc.pdf');
     harness.onAttachmentResult?.call([
-      {'name': 'photo.png', 'delivered': true},
-      {'name': 'doc.pdf', 'delivered': false, 'reason': '暂不支持这种类型'},
+      {'id': photo.id, 'name': 'photo.png', 'delivered': true, 'status': 'delivered'},
+      {'id': doc.id, 'name': 'doc.pdf', 'delivered': false, 'status': 'rejected', 'reason': '暂不支持这种类型'},
     ]);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
