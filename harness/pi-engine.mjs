@@ -58,30 +58,46 @@ function signatureMatches(mime, bytes) {
  * silent drop.
  */
 export function validateAttachments(attachments) {
+  return partitionAttachments(attachments).rejected;
+}
+
+/**
+ * Splits attachments into the ones that may be used and the ones that may not. Reporting a refusal
+ * is not enough on its own: the send path, the text inlining and everything the SDK sees must read
+ * *this* result, otherwise the refusal is only a message while the bytes still travel. That was a
+ * real defect — six valid images were reported as "at most 5" and six image_url entries arrived at
+ * the provider anyway.
+ */
+export function partitionAttachments(attachments) {
   const items = Array.isArray(attachments) ? attachments : [];
+  const accepted = [];
   const rejected = [];
   let total = 0;
   items.forEach((item, index) => {
     const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
-    if (index >= LIMITS.count) { rejected.push({ name, reason: `一次最多 ${LIMITS.count} 个文件` }); return; }
+    if (index >= LIMITS.count) { rejected.push({ name, reason: `一次最多 ${LIMITS.count} 个文件`, index }); return; }
     const mime = item && typeof item.mime === 'string' ? item.mime : '';
     const raw = item && typeof item.bytesBase64 === 'string' ? item.bytesBase64 : '';
-    if (!raw) { rejected.push({ name, reason: '内容为空或读取失败' }); return; }
+    if (!raw) { rejected.push({ name, reason: '内容为空或读取失败', index }); return; }
+    // Size is judged from the encoded length before allocating the decoded buffer for anything
+    // that is already too big; the exact check runs after decoding as well.
+    if (base64Bytes(raw) > LIMITS.perFile) { rejected.push({ name, reason: `单个文件超过 ${LIMITS.perFile / 1024 / 1024}MB`, index }); return; }
     let bytes;
-    try { bytes = Buffer.from(raw, 'base64'); } catch { rejected.push({ name, reason: '不是有效的 base64 内容' }); return; }
-    if (!bytes.length) { rejected.push({ name, reason: '不是有效的 base64 内容' }); return; }
-    if (bytes.length > LIMITS.perFile) { rejected.push({ name, reason: `单个文件超过 ${LIMITS.perFile / 1024 / 1024}MB` }); return; }
-    if (total + bytes.length > LIMITS.total) { rejected.push({ name, reason: `本次总量超过 ${LIMITS.total / 1024 / 1024}MB` }); return; }
+    try { bytes = Buffer.from(raw, 'base64'); } catch { rejected.push({ name, reason: '不是有效的 base64 内容', index }); return; }
+    if (!bytes.length) { rejected.push({ name, reason: '不是有效的 base64 内容', index }); return; }
+    if (bytes.length > LIMITS.perFile) { rejected.push({ name, reason: `单个文件超过 ${LIMITS.perFile / 1024 / 1024}MB`, index }); return; }
+    if (total + bytes.length > LIMITS.total) { rejected.push({ name, reason: `本次总量超过 ${LIMITS.total / 1024 / 1024}MB`, index }); return; }
     if (mime.startsWith('image/') && !signatureMatches(mime, bytes)) {
-      rejected.push({ name, reason: '文件内容与声明的图片类型不一致' }); return;
+      rejected.push({ name, reason: '文件内容与声明的图片类型不一致', index }); return;
     }
     const pixels = imagePixels(mime, bytes);
     if (pixels !== null && pixels > LIMITS.pixels) {
-      rejected.push({ name, reason: `图片太大（${pixels} 像素，上限 ${LIMITS.pixels}）` }); return;
+      rejected.push({ name, reason: `图片太大（${pixels} 像素，上限 ${LIMITS.pixels}）`, index }); return;
     }
     total += bytes.length;
+    accepted.push(item);
   });
-  return rejected;
+  return { accepted, rejected };
 }
 
 /**
@@ -408,13 +424,15 @@ export class PiEngine {
       for (const item of undeliverableAttachments(options?.attachments, imagesSupported)) {
         options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
       }
-      // Backend-side checks, independent of the picker: nothing oversized or mislabelled gets in
-      // just because a caller skipped the UI.
-      for (const item of validateAttachments(options?.attachments)) {
+      // One accepted set drives everything the model can see: the images option, the inlined text
+      // and the refusals we report. Reporting a refusal while still sending the bytes was a real
+      // defect (six images reported as "at most 5", six image_url entries at the provider).
+      const { accepted, rejected } = partitionAttachments(options?.attachments);
+      for (const item of rejected) {
         options?.onMessage?.(`「${item.name}」没有发出去：${item.reason}。`);
       }
-      const images = deliverableImages(options?.attachments, imagesSupported);
-      const inlined = inlineTextAttachments(options?.attachments);
+      const images = deliverableImages(accepted, imagesSupported);
+      const inlined = inlineTextAttachments(accepted);
       // Small text files travel as text, which is what makes .txt usable at all; they used to be
       // announced as undeliverable binaries.
       const prompt = inlined.length ? `${message}\n\n${inlined.join('\n\n')}` : message;
