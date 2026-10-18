@@ -2267,7 +2267,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             (_previewSession != null
                                 ? '浏览中 · 任务继续运行'
                                 : _viewingTask
-                                ? '任务记录'
+                                // The turn keeps running while the card shows a task record, so
+                                // say so: without this the switch looked like an interruption
+                                // even though nothing was cancelled.
+                                ? (_busy || _harness.backgroundBusy
+                                    ? '任务记录 · 仍在进行'
+                                    : '任务记录')
                                 : _harness.label))
                       : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
                   style: const TextStyle(
