@@ -58,12 +58,31 @@ void main() {
     // The content-area line the user reads while a task record is open.
     expect(find.text('正在浏览；任务仍在进行，完成后可在此继续对话'), findsOneWidget,
         reason: 'the preview must say the turn is still running, not only that it will finish');
-    // The task entry in the list carries the same fact, so the list is not misleading either.
-    expect(find.text('任务记录 · 只读 · 仍在进行'), findsOneWidget);
+    // Ownership matters: the running indication belongs to this view, not to the task rows. An old
+    // completed record must not be labelled from the global busy flag.
+    expect(find.text('任务记录 · 只读'), findsOneWidget,
+        reason: 'a task row says what it is, not whether some other turn is running');
+    expect(find.textContaining('仍在进行'), findsOneWidget,
+        reason: 'exactly one place claims activity, and it is the browse hint');
 
     harness.replies.removeAt(0).complete(const CompanionReply('结束', PupuMood.idle));
     await tester.pump();
     await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('once the turn ends nothing claims it is still running', (tester) async {
+    final harness = await _openTaskWhileRunning(tester);
+
+    harness.replies.removeAt(0).complete(const CompanionReply('结束', PupuMood.idle));
+    await tester.pump();
+    await tester.pump();
+
+    // Asserted as behaviour rather than as one exact string: the wording may change, but the fact
+    // that something is still running must not survive the turn.
+    expect(find.textContaining('仍在进行'), findsNothing,
+        reason: 'the indication must track the real turn state, whatever the exact wording');
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 }

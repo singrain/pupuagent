@@ -1947,11 +1947,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                   ),
                                 )
                               : session.kind == 'task'
-                              ? Text(
-                                  _busy || _harness.backgroundBusy
-                                      ? '任务记录 · 只读 · 仍在进行'
-                                      : '任务记录 · 只读',
-                                  style: const TextStyle(
+                              ? const Text(
+                                  // Deliberately constant: whether the *current* turn is running says
+                                  // nothing about a completed historical task, so labelling rows from
+                                  // global busy marked every old record as in progress. The running
+                                  // indication belongs to the browse hint, which is about this view.
+                                  '任务记录 · 只读',
+                                  style: TextStyle(
                                     fontSize: 10,
                                     color: Color(0xFF999999),
                                   ),
