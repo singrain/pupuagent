@@ -1947,9 +1947,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                   ),
                                 )
                               : session.kind == 'task'
-                              ? const Text(
-                                  '任务记录 · 只读',
-                                  style: TextStyle(
+                              ? Text(
+                                  _busy || _harness.backgroundBusy
+                                      ? '任务记录 · 只读 · 仍在进行'
+                                      : '任务记录 · 只读',
+                                  style: const TextStyle(
                                     fontSize: 10,
                                     color: Color(0xFF999999),
                                   ),
@@ -2480,7 +2482,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                       decoration: InputDecoration(
                         hintText: _previewSession != null
-                            ? '正在浏览；任务完成后可在此继续对话'
+                            // Say the turn is still running, not just that this view is temporary:
+                            // the user reported the switch as looking like an interruption, and this
+                            // is the line they actually see while a task record is open.
+                            ? ((_busy || _harness.backgroundBusy)
+                                  ? '正在浏览；任务仍在进行，完成后可在此继续对话'
+                                  : '正在浏览；任务完成后可在此继续对话')
                             : _viewingTask
                             ? '这是任务记录，请从左侧选择对话'
                             : _harness.sensitiveInput
