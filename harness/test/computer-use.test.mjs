@@ -152,3 +152,22 @@ test('an outstanding native prompt is cancelled immediately and a late approval 
   assert.ok(calls.some(c => c[0] === 'desktopReleaseTarget'));
   assert.equal(access.busy, false);
 });
+
+
+test('multiple untitled windows cannot be guessed or read before informed approval', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-ambiguous-window-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let read = false, selected = false, closed = false;
+  const access = new DesktopAccess(root, async name => {
+    if (name === 'desktopAuthorize') return { pid: 42 };
+    if (name === 'desktopSelectWindow') selected = true;
+    return true;
+  }, () => ({ start: async () => {}, close: async () => { closed = true; },
+    call: async name => {
+      if (name === 'check_permissions') return { structuredContent: { accessibility: true } };
+      if (name === 'list_windows') return { structuredContent: { windows: [{ pid: 42, window_id: 7, title: '' }, { pid: 42, window_id: 8, title: '' }] } };
+      read = true;
+    } }));
+  await assert.rejects(access.tools()[1].execute('id', { bundleId: 'test.fixture' }), /多个窗口.*完整标题/);
+  assert.equal(selected, false); assert.equal(read, false); assert.equal(closed, true);
+});

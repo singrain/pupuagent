@@ -164,6 +164,7 @@ export function desktopError(error) {
     DESKTOP_READ_ONLY: '当前只支持查看界面文字，不能执行这个动作。',
     DESKTOP_BUSY: '我正在查看另一个窗口，请稍后再试。',
     DESKTOP_APP_NOT_RUNNING: '该应用尚未运行，请先自行打开。',
+    DESKTOP_WINDOW_AMBIGUOUS: '该应用有多个窗口，但组件没有提供完整标题，暂时无法可靠确认目标。请先只保留要查看的窗口，再发起查看。',
     DESKTOP_NO_READABLE_WINDOW: '没有找到可读取的窗口，请先打开需要查看的窗口。',
     DESKTOP_WINDOW_NOT_APPROVED: '本次窗口没有获得批准，请重新选择。',
     DESKTOP_TARGET_MISMATCH: '窗口或应用发生变化，请重新确认。',
@@ -248,8 +249,11 @@ export class DesktopAccess {
           const records = (Array.isArray(data) ? data : data?.windows)?.filter(w =>
             w.pid === target.pid && Number.isSafeInteger(w.window_id) && w.window_id >= 0);
           if (!records?.length) throw new Error('DESKTOP_NO_READABLE_WINDOW');
+          if (records.length > 1 && records.some(w => typeof w.title !== 'string' || !w.title.trim())) {
+            throw new Error('DESKTOP_WINDOW_AMBIGUOUS');
+          }
           const selected = await this.ask('desktopSelectWindow', { pid: target.pid, bundleId, provider,
-            windows: records.map(w => ({ windowId: w.window_id, title: String(w.title || w.name || '未命名窗口').slice(0, 240) })) }, signal);
+            windows: records.map(w => ({ windowId: w.window_id, title: String(w.title?.trim() || '此应用唯一窗口（组件未提供标题）').slice(0, 240) })) }, signal);
           if (!records.some(w => w.window_id === selected?.windowId)) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');
           windowId = selected.windowId;
           await this.host('desktopValidateTarget', { pid: target.pid, bundleId });
