@@ -356,7 +356,19 @@ class PiHarness extends CompanionHarness {
   Future<List<CompanionAttachmentDraft>> chooseAttachments() async {
     // The native panel does the reading (and refuses oversized or special files); anything
     // it hands back is kept exactly as it came, so nothing is silently converted here.
-    final raw = await _data.invokeListMethod<Object?>('chooseAttachments') ?? const [];
+    return _draftsFromNative('chooseAttachments');
+  }
+
+  @override
+  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async {
+    // ⌘V on the composer: the pasteboard is read natively, because a file copied in Finder is not
+    // plain text and Flutter's own clipboard can only offer text. Plain text pastes as usual — this
+    // path deliberately never returns it, so ordinary copying is untouched.
+    return _draftsFromNative('clipboardAttachments');
+  }
+
+  Future<List<CompanionAttachmentDraft>> _draftsFromNative(String method) async {
+    final raw = await _data.invokeListMethod<Object?>(method) ?? const [];
     final drafts = <CompanionAttachmentDraft>[];
     for (final item in raw) {
       if (item is! Map) continue;
@@ -376,7 +388,17 @@ class PiHarness extends CompanionHarness {
       final mime = item['mime'];
       final bytes = item['bytesBase64'];
       if (mime is! String || bytes is! String) continue;
-      drafts.add(CompanionAttachmentDraft(name: name, mime: mime, bytesBase64: bytes));
+      // A PDF arrives with the system parser's verdict attached (the text, or why there is none).
+      // Carrying it here is what lets the engine read a PDF honestly instead of guessing locally.
+      final pdfText = item['pdfText'];
+      final pdfTextError = item['pdfTextError'];
+      drafts.add(CompanionAttachmentDraft(
+        name: name,
+        mime: mime,
+        bytesBase64: bytes,
+        pdfText: pdfText is String ? pdfText : null,
+        pdfTextError: pdfTextError is String ? pdfTextError : null,
+      ));
     }
     return drafts;
   }

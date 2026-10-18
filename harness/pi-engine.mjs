@@ -30,7 +30,103 @@ const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, p
 export function attachmentId(item) {
   return typeof item?.id === 'string' && item.id ? item.id : `name:${item?.name ?? 'unknown'}`;
 }
-const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+const TEXT_MIMES = new Set([
+  'text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'text/html',
+  'text/xml', 'text/yaml', 'text/javascript', 'application/json', 'application/xml',
+  'application/x-yaml', 'application/javascript',
+]);
+
+/** Text that is only reachable through a filename: the mime type on those is unreliable. */
+const TEXT_EXTENSIONS = /(\.txt|\.md|\.markdown|\.csv|\.tsv|\.json|\.jsonl|\.xml|\.yaml|\.yml|\.log|\.ini|\.toml|\.conf|\.srt|\.vtt|\.tex|\.py|\.js|\.mjs|\.ts|\.tsx|\.swift|\.dart|\.java|\.kt|\.c|\.h|\.cpp|\.cs|\.go|\.rs|\.rb|\.php|\.sh|\.sql|\.css|\.html?)$/i;
+
+/**
+ * Byte ceiling for inlining a file as text. It used to be 64KB, which the user rightly called far
+ * too small: a report CSV or a source file blows straight through it. 256KB keeps a single
+ * attachment from swamping the context while covering the everyday cases.
+ */
+const MAX_INLINE_BYTES = 256 * 1024;
+
+/**
+ * Ceiling for everything inlined as text in one request. The per-file cap alone is not enough: the
+ * PDF path could inflate each of its streams under a bound of its own and still hand back a dozen
+ * megabytes of text in total, which then went straight into the context. Checked before
+ * accumulating, and an item that would cross it is refused with a reason — never trimmed.
+ */
+const MAX_TOTAL_INLINE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Decodes bytes that are *text* but not necessarily UTF-8. UTF-16 with a BOM is recognised because
+ * spreadsheet exports produce it routinely; anything that still does not decode as text is left
+ * alone rather than guessed at.
+ */
+function decodeTextBytes(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.subarray(2).toString('utf16le');
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const swapped = Buffer.from(bytes.subarray(2));
+    if (swapped.length % 2 === 1) return null;
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  const text = bytes.toString('utf8');
+  return text.includes('\uFFFD') ? null : text;
+}
+
+/**
+ * PDFs are deliberately not parsed here any more. A hand-rolled reader over the content streams
+ * could only ever prove that it had found *some* text, never that it had found all of it: a body
+ * stored as a hex string, or glyphs mapped through an embedded font, came back as a convincing
+ * fragment — worse than an honest failure, because it was accepted as a complete reading. The
+ * desktop app extracts PDF text with the system PDFKit and passes the result along as pdfText;
+ * this side only carries it, and refuses the file when there is no extraction to carry.
+ */
+
+/**
+ * One decision point for "can this file be turned into text, and what is the text". Both the
+ * inlining path and the refusal report call it, so the two can never disagree: a file is either
+ * delivered or explained, never both.
+ */
+export function inlinableText(item) {
+  if (!item || typeof item.mime !== 'string' || typeof item.bytesBase64 !== 'string') return null;
+  const mime = item.mime.split(';')[0].trim().toLowerCase();
+  const name = typeof item.name === 'string' ? item.name : '文本文件';
+  const bytes = Buffer.from(item.bytesBase64, 'base64');
+  if (!bytes.length) return null;
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
+    // Only what the system PDF parser produced. There is no local fallback, on purpose: a partial
+    // reading that still looks complete is the exact failure this replaced.
+    const text = typeof item.pdfText === 'string' ? item.pdfText : '';
+    if (!text.trim()) return null;
+    return { id: attachmentId(item), text: `--- ${name}（PDF 提取的文字） ---\n${text}` };
+  }
+  if (!TEXT_MIMES.has(mime) && !mime.startsWith('text/') && !TEXT_EXTENSIONS.test(name)) return null;
+  if (bytes.length > MAX_INLINE_BYTES) return null;
+  const text = decodeTextBytes(bytes);
+  if (text === null) return null;
+  return { id: attachmentId(item), text: `--- ${name} ---\n${text}` };
+}
+
+/** Why a file could not be turned into text. Mirrors inlinableText exactly, so every refusal is
+ * specific: "too big" and "could not read the text out" are different problems for the user. */
+function textRefusalReason(item) {
+  const mime = typeof item?.mime === 'string' ? item.mime.split(';')[0].trim().toLowerCase() : '';
+  const name = typeof item?.name === 'string' ? item.name : '未命名文件';
+  const bytes = typeof item?.bytesBase64 === 'string' ? Buffer.from(item.bytesBase64, 'base64') : Buffer.alloc(0);
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
+    const why = typeof item?.pdfTextError === 'string' ? item.pdfTextError.trim() : '';
+    return why
+      ? `这个 PDF 的文字没能完整读出来（${why}）`
+      : '这个 PDF 的文字没能读出来（本机没有给出解析结果，不猜内容）';
+  }
+  if (!TEXT_MIMES.has(mime) && !mime.startsWith('text/') && !TEXT_EXTENSIONS.test(name)) {
+    return `暂不支持这种类型（${mime || '未知类型'}）`;
+  }
+  if (bytes.length > MAX_INLINE_BYTES) {
+    return `文件太大（${Math.round(bytes.length / 1024)}KB，上限 ${MAX_INLINE_BYTES / 1024}KB）`;
+  }
+  return '这不是能直接当文字读的文件（编码无法识别）';
+}
 
 /**
  * Pixel dimensions read straight from the header, so a decompression bomb is refused before
@@ -111,37 +207,64 @@ export function partitionAttachments(attachments) {
 }
 
 /**
+ * Decides, once per request, which attachments become text and which are refused — per file and in
+ * aggregate. inlineTextAttachments and undeliverableAttachments both read this one plan, so a file
+ * can never be reported as delivered and refused at the same time, and the budget is applied to
+ * what actually goes in rather than to each file in isolation.
+ */
+export function planTextDelivery(attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const inline = [];
+  const refused = [];
+  let total = 0;
+  for (const item of items) {
+    const part = inlinableText(item);
+    if (!part) continue;
+    const size = Buffer.byteLength(part.text, 'utf8');
+    if (total + size > MAX_TOTAL_INLINE_BYTES) {
+      refused.push({
+        id: part.id,
+        reason: `本次请求里可内联的文字合计上限 ${MAX_TOTAL_INLINE_BYTES / (1024 * 1024)}MB，这个没有再内联（内容不会被截断）`,
+      });
+      continue;
+    }
+    total += size;
+    inline.push(part);
+  }
+  return { inline, refused };
+}
+
+/**
  * Small text files are inlined into the prompt as text, which is what makes .txt usable at all:
  * they used to be announced as undeliverable binaries. Anything that is not decodable text stays
  * out and is reported through undeliverableAttachments instead of being guessed at.
  */
 export function inlineTextAttachments(attachments) {
-  const items = Array.isArray(attachments) ? attachments : [];
-  const parts = [];
-  for (const item of items) {
-    if (!item || typeof item.mime !== 'string' || typeof item.bytesBase64 !== 'string') continue;
-    if (!TEXT_MIMES.has(item.mime.split(';')[0].trim())) continue;
-    const bytes = Buffer.from(item.bytesBase64, 'base64');
-    if (!bytes.length || bytes.length > 64 * 1024) continue;   // too big to inline: reported, not truncated
-    const text = bytes.toString('utf8');
-    if (text.includes('\uFFFD')) continue;                     // not valid UTF-8: not text, after all
-    const name = typeof item.name === 'string' ? item.name : '文本文件';
-    parts.push({ id: attachmentId(item), text: `--- ${name} ---\n${text}` });
-  }
-  return parts;
+  return planTextDelivery(attachments).inline;
 }
 
 /// Classifies what cannot actually be delivered, so nothing is dropped in silence. Pure for
 /// the same reason as above: the honest-report rule is easier to keep than to remember.
 export function undeliverableAttachments(attachments, imagesSupported) {
   const items = Array.isArray(attachments) ? attachments : [];
+  const overBudget = new Map(planTextDelivery(items).refused.map((entry) => [entry.id, entry.reason]));
   const rejected = [];
   for (const item of items) {
     const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
     const mime = item && typeof item.mime === 'string' ? item.mime : '';
     const hasBytes = !!(item && typeof item.bytesBase64 === 'string' && item.bytesBase64.length);
     if (!hasBytes) rejected.push({ name, reason: '内容为空或读取失败' });
-    else if (!mime.startsWith('image/')) rejected.push({ name, reason: `暂不支持这种类型（${mime || '未知类型'}）` });
+    else if (!mime.startsWith('image/')) {
+      // Text-like files and PDFs are inlined by inlineTextAttachments using the same decision, so
+      // they must not be refused here. Only what really cannot be delivered is reported — including
+      // an item the aggregate budget kept out, which would otherwise look delivered.
+      if (inlinableText(item)) {
+        const reason = overBudget.get(attachmentId(item));
+        if (reason) rejected.push({ name, reason });
+        continue;
+      }
+      rejected.push({ name, reason: textRefusalReason(item) });
+    }
     else if (!imagesSupported) rejected.push({ name, reason: '当前模型看不到图片' });
   }
   return rejected;
