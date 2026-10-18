@@ -402,6 +402,55 @@ class MainFlutterWindow: NSWindow {
           ])
         }
         result(chosen)
+      case "clipboardAttachments":
+        // ⌘V on the composer. The pasteboard is inspected for files and images only: plain text is
+        // left to the text field itself, which is why this never returns text. Limits match the
+        // picker exactly, so pasting cannot be a way around them.
+        let board = NSPasteboard.general
+        var chosen: [[String: Any]] = []
+        var total = 0
+        var seen = 0
+        func attach(name: String, mime: String, data: Data) {
+          seen += 1
+          if seen > 5 {
+            chosen.append(["name": name, "reason": "一次最多 5 个文件"])
+            return
+          }
+          if data.count > 10 * 1024 * 1024 {
+            chosen.append(["name": name, "reason": "单个文件超过 10MB（实际 \(data.count / 1024 / 1024)MB）"])
+            return
+          }
+          if total + data.count > 20 * 1024 * 1024 {
+            chosen.append(["name": name, "reason": "这一次总共超过 20MB"])
+            return
+          }
+          total += data.count
+          chosen.append(["name": name, "mime": mime, "bytesBase64": data.base64EncodedString()])
+        }
+        func mime(for ext: String) -> String {
+          switch ext {
+          case "png": return "image/png"
+          case "jpg", "jpeg": return "image/jpeg"
+          case "gif": return "image/gif"
+          case "pdf": return "application/pdf"
+          case "txt", "md", "json", "csv": return "text/plain"
+          default: return "application/octet-stream"
+          }
+        }
+        let fileURLs = (board.readObjects(forClasses: [NSURL.self],
+                                          options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        for url in fileURLs {
+          guard let data = try? Data(contentsOf: url) else {
+            chosen.append(["name": url.lastPathComponent, "reason": "读取失败或内容大小异常"])
+            continue
+          }
+          attach(name: url.lastPathComponent, mime: mime(for: url.pathExtension.lowercased()), data: data)
+        }
+        if fileURLs.isEmpty, let image = NSImage(pasteboard: board), let tiff = image.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+          attach(name: "剪贴板图片.png", mime: "image/png", data: png)
+        }
+        result(chosen)
       case "runActivity":
         // Reference-counted App Nap suppression: one token per requester id, so releasing
         // one id can never end another task's activity. The option deliberately still

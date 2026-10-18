@@ -221,6 +221,9 @@ abstract class CompanionHarness {
   /// show; whether they can actually be used is decided against the runtime's declared
   /// modality by the caller, never assumed here.
   Future<List<CompanionAttachmentDraft>> chooseAttachments() async => const [];
+
+  /// Attachments sitting on the system pasteboard, for ⌘V on the composer. Text is not included.
+  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async => const [];
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
   Future<List<String>?> addFolders() async => null;

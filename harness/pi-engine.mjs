@@ -104,7 +104,9 @@ function pdfText(bytes) {
     while ((match = streams.exec(raw)) !== null) {
       const body = Buffer.from(match[1], 'latin1');
       let text = null;
-      try { text = inflateSync(body).toString('latin1'); }
+      // A bound on the inflated size: a PDF can declare a tiny compressed stream that expands to
+      // gigabytes, and that must fail rather than exhaust memory.
+      try { text = inflateSync(body, { maxOutputLength: 8 * 1024 * 1024 }).toString('latin1'); }
       catch { text = body.toString('latin1'); }
       if (/\bBT\b/.test(text) && /(Tj|TJ)/.test(text)) chunks.push(text);
     }

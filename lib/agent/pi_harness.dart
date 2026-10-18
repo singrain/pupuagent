@@ -356,7 +356,19 @@ class PiHarness extends CompanionHarness {
   Future<List<CompanionAttachmentDraft>> chooseAttachments() async {
     // The native panel does the reading (and refuses oversized or special files); anything
     // it hands back is kept exactly as it came, so nothing is silently converted here.
-    final raw = await _data.invokeListMethod<Object?>('chooseAttachments') ?? const [];
+    return _draftsFromNative('chooseAttachments');
+  }
+
+  @override
+  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async {
+    // ⌘V on the composer: the pasteboard is read natively, because a file copied in Finder is not
+    // plain text and Flutter's own clipboard can only offer text. Plain text pastes as usual — this
+    // path deliberately never returns it, so ordinary copying is untouched.
+    return _draftsFromNative('clipboardAttachments');
+  }
+
+  Future<List<CompanionAttachmentDraft>> _draftsFromNative(String method) async {
+    final raw = await _data.invokeListMethod<Object?>(method) ?? const [];
     final drafts = <CompanionAttachmentDraft>[];
     for (final item in raw) {
       if (item is! Map) continue;

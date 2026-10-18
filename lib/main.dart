@@ -680,6 +680,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   KeyEventResult _handleInputKey(FocusNode node, KeyEvent event) {
+    // ⌘V: the pasteboard is checked for files and images, which the field's own paste cannot
+    // deliver — Finder puts a file URL there, not text. Text is still pasted by hand below, so an
+    // ordinary copy behaves exactly as before and nothing is swallowed by intercepting the key.
+    if (event.logicalKey == LogicalKeyboardKey.keyV &&
+        event is KeyDownEvent &&
+        HardwareKeyboard.instance.isMetaPressed &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed) {
+      unawaited(_pasteIntoComposer());
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey != LogicalKeyboardKey.enter &&
         event.logicalKey != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
@@ -782,6 +793,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// session: deleting only hides it and keeps the transcript (and the images) for undo. The
   /// dialog says both halves plainly — what is removed locally, and what is out of scope at the
   /// provider — so nobody reads a local clear as a remote deletion.
+  /// ⌘V on the composer: attaches files or an image from the pasteboard, and pastes any text
+  /// exactly as the field would have. Both can be present at once, so neither is skipped, and an
+  /// ordinary text-only clipboard behaves just like the default paste.
+  Future<void> _pasteIntoComposer() async {
+    if (_viewingTask || _previewSession != null || _settings) return;
+    final attachments = await _harness.clipboardAttachments();
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (!mounted) return;
+    if (attachments.isNotEmpty) {
+      setState(() => _pendingAttachments.addAll(attachments));
+      _toast('已把剪贴板里的 ${attachments.length} 个文件放到待发送。');
+    }
+    if (text.isEmpty || _harness.sensitiveInput) return;
+    final value = _input.value;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+    _input.value = TextEditingValue(
+      text: value.text.replaceRange(start, end, text),
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
   /// Settings-side entry point for attachment management: it targets the conversation that is
   /// currently active. This is the one place the action lives in now that the list no longer
   /// carries a per-row button.
