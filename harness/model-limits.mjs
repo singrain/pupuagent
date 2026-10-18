@@ -37,11 +37,16 @@ export function customModelLimits(config) {
     source: catalog.source === 'conservative-fallback' ? 'user-declared' : `${catalog.source}+user-declared` };
 }
 
+// Hard model capacity and working-context size are separate budgets.
+export const COMPACTION_TRIGGER_TOKENS = 150000;
+export const COMPACTION_RECENT_TOKENS = 32000;
 export function compactionBudget(model) {
   const context = model.contextWindow;
+  const responseReserve = Math.min(Math.floor(context / 4), Math.max(8192,
+    Math.min(128000, Math.ceil(context / 10)), model.maxTokens + 4096));
+  const trigger = Math.min(COMPACTION_TRIGGER_TOKENS, context - responseReserve);
   return { enabled: true,
-    reserveTokens: Math.min(Math.floor(context / 4), Math.max(8192,
-      Math.min(128000, Math.ceil(context / 10)), model.maxTokens + 4096)),
-    keepRecentTokens: Math.min(100000, Math.floor(context / 5)),
+    reserveTokens: context - trigger,
+    keepRecentTokens: Math.min(COMPACTION_RECENT_TOKENS, Math.floor(context / 5), Math.floor(trigger / 2)),
   };
 }

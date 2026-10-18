@@ -196,6 +196,8 @@ export class PiEngine {
     let lastSettledText = null;
     let recoveryFailed = false;
     const unsubscribe = session.subscribe(event => {
+      if (event.type === 'compaction_start') { armTimeout(this.responseTimeoutMs); }
+      if (event.type === 'compaction_end') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'message_end' && event.message.role === 'assistant') {
         lastAttempt = event.message;
         if (!probe && !['error', 'aborted', 'length'].includes(event.message.stopReason)) {
