@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +39,28 @@ class _AttachHarness extends CompanionHarness {
   Future<CompanionReply> respond(String message) async {
     sent.add(message);
     if (fail) throw StateError('后端拒绝了这次发送');
+    return const CompanionReply('收到', PupuMood.idle);
+  }
+}
+
+// Holds the send open so a per-item result can arrive *while the turn is in flight* — the order the
+// real backend uses ("prepared" first, then the outcome). Poking results in only after completion
+// would hide the defect this file now guards: "prepared" being painted as a failure before the
+// model had even started replying. It stages a single file so an absence assertion means something.
+class _GatedHarness extends _AttachHarness {
+  _GatedHarness() : super(images: true);
+
+  final release = Completer<void>();
+
+  @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => [
+        CompanionAttachmentDraft(name: 'photo.png', mime: 'image/png', bytesBase64: 'AAA'),
+      ];
+
+  @override
+  Future<CompanionReply> respond(String message) async {
+    sent.add(message);
+    await release.future;
     return const CompanionReply('收到', PupuMood.idle);
   }
 }
@@ -268,5 +291,102 @@ void main() {
 
     expect(harness.sent.length, 1, reason: 'an attachment-only turn is a real send, not a dead button');
     expect(harness.staged.expand((drafts) => drafts).map((d) => d.name), contains('photo.png'));
+  });
+
+  testWidgets('prepared is not a failure, and a later delivery wins', (tester) async {
+    final harness = _GatedHarness();
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).first, '发一下');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final dispatched = harness.staged.firstWhere((drafts) => drafts.isNotEmpty,
+        orElse: () => const <CompanionAttachmentDraft>[]);
+    final photo = dispatched.firstWhere((draft) => draft.name == 'photo.png');
+
+    // The request exists but the provider has not been observed accepting it yet: a long prompt
+    // can pre-fill for a while, and that is not a failure. This is the reported symptom.
+    harness.onAttachmentResult?.call([
+      {'id': photo.id, 'name': 'photo.png', 'delivered': false, 'status': 'prepared'},
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('没有确认送达'), findsNothing,
+        reason: 'an in-flight attachment must not be announced as undelivered');
+    expect(find.textContaining('photo.png'), findsOneWidget,
+        reason: 'and it stays visible while it is in flight');
+
+    harness.onAttachmentResult?.call([
+      {'id': photo.id, 'name': 'photo.png', 'delivered': true, 'status': 'delivered'},
+    ]);
+    harness.release.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('photo.png'), findsNothing,
+        reason: 'a delivered attachment leaves the composer instead of looking unsent');
+    expect(find.textContaining('没有确认送达'), findsNothing);
+  });
+
+  testWidgets('prepared followed by a real refusal shows the backend reason', (tester) async {
+    final harness = _GatedHarness();
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).first, '发一下');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final dispatched = harness.staged.firstWhere((drafts) => drafts.isNotEmpty,
+        orElse: () => const <CompanionAttachmentDraft>[]);
+    final photo = dispatched.firstWhere((draft) => draft.name == 'photo.png');
+
+    harness.onAttachmentResult?.call([
+      {'id': photo.id, 'name': 'photo.png', 'delivered': false, 'status': 'prepared'},
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('没有确认送达'), findsNothing, reason: 'still in flight');
+
+    harness.onAttachmentResult?.call([
+      {'id': photo.id, 'name': 'photo.png', 'delivered': false, 'status': 'rejected',
+        'reason': '文件太大（300KB，上限 256KB）'},
+    ]);
+    harness.release.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('文件太大（300KB，上限 256KB）'), findsOneWidget,
+        reason: 'a real refusal reports the reason the backend gave');
+    expect(find.textContaining('没有确认送达（任务完成不代表附件已被接收）'), findsNothing,
+        reason: 'and a stated reason is never overwritten by the no-confirmation fallback');
+  });
+
+  testWidgets('a turn that ends with no confirmation still says so', (tester) async {
+    final harness = _GatedHarness();
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).first, '发一下');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // No per-item result ever arrives, including no "prepared" one: the turn simply ends.
+    harness.release.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('没有确认送达（任务完成不代表附件已被接收）'), findsOneWidget,
+        reason: 'the fallback still applies when the backend confirms nothing');
+    expect(find.textContaining('photo.png'), findsOneWidget,
+        reason: 'and the file stays for a deliberate retry');
   });
 }

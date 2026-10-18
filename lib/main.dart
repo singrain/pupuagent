@@ -231,8 +231,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Only this send's own attachments; an id that was never part of it is not ours to change.
           if (id is! String || !_sendingIds.contains(id)) continue;
           final delivered = entry['delivered'] == true;
+          // "prepared" means the request has been built but the provider has not been observed
+          // accepting it yet — a long prompt can pre-fill for a while. Painting that as a failure
+          // put "没有确认送达" on screen before the reply had even started. It stays a neutral
+          // in-flight state instead; only a real per-item refusal fails here, and the fallback at
+          // the end of the turn still catches a run that ends with no confirmation at all.
+          final status = entry['status'];
           for (final draft in _pendingAttachments) {
             if (draft.id != id) continue;
+            if (status == 'prepared' && !delivered) {
+              draft.status = 'sending';
+              draft.reason = null;
+              continue;
+            }
             draft.status = delivered ? 'sent' : 'failed';
             draft.reason = delivered
                 ? null
