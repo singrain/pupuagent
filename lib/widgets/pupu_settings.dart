@@ -13,6 +13,9 @@ class PupuSettings extends StatelessWidget {
     required this.onLongPress,
     required this.onAction,
     required this.onKeyboardSettings,
+    // Attachment management lives here rather than in the conversation list: the list is for
+    // choosing a conversation, and the user asked for one place to manage attachments.
+    this.onClearAttachments,
     required this.folders,
     required this.foldersBusy,
     required this.foldersError,
@@ -37,6 +40,7 @@ class PupuSettings extends StatelessWidget {
   final ValueChanged<bool> onLongPress;
   final ValueChanged<String> onAction;
   final VoidCallback onKeyboardSettings;
+  final VoidCallback? onClearAttachments;
   static const shortcuts = {
     'control': 'Control',
     'option': 'Option',
@@ -81,6 +85,23 @@ class PupuSettings extends StatelessWidget {
             '灵动岛常驻屏幕顶部，点击展开聊天。',
             style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
           ),
+          const Divider(height: 28),
+          const Text(
+            '附件',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，'
+            '图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。',
+            style: TextStyle(fontSize: 12, height: 1.6, color: Color(0xFF888888)),
+          ),
+          const SizedBox(height: 6),
+          if (onClearAttachments != null)
+            TextButton(
+              onPressed: onClearAttachments,
+              child: const Text('清除本会话附件', style: TextStyle(fontSize: 12)),
+            ),
           const Divider(height: 28),
           const Text(
             '语音输入',

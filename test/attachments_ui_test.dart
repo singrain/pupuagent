@@ -65,15 +65,16 @@ Future<void> openChat(WidgetTester tester, CompanionHarness harness) async {
 }
 
 void main() {
-  testWidgets('a text-only model says so plainly and keeps everything staged', (tester) async {
+  testWidgets('staged files stay put even when the model cannot use images', (tester) async {
     final harness = _AttachHarness(images: false);
     await openChat(tester, harness);
 
     await tester.tap(find.byTooltip('添加图片或文件'));
     await tester.pump(); await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.textContaining('图片内容无法解析'), findsOneWidget,
-        reason: 'the model cannot see images, so the UI must say so rather than pretend');
+    // There is deliberately no up-front capability notice any more: it cannot be right for every
+    // model and it told the user a CSV was unreadable, which was plainly wrong. What is still
+    // guaranteed is that staging never silently discards what the user picked.
     expect(find.textContaining('photo.png'), findsOneWidget, reason: 'nothing is discarded');
     expect(find.textContaining('doc.pdf'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -167,7 +168,7 @@ void main() {
         reason: 'with the reason the backend gave, not a vague failure');
   });
 
-  testWidgets('cancelling the image question loses nothing and does not stick in busy', (tester) async {
+  testWidgets('an unsupported image does not hold up the text and is not dispatched', (tester) async {
     final harness = _AttachHarness(images: false);
     await openChat(tester, harness);
 
@@ -175,32 +176,22 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
+    // There is no question any more: the send goes out at once and the unusable image is filtered
+    // out of the request instead of the whole turn waiting on a decision. The truth is reported
+    // afterwards, per item, from what actually entered the request.
     const draft = '这段文字不应丢失';
     await tester.enterText(find.byType(TextField).first, draft);
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.text('取消'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    // The reviewer's repro: the question used to be asked after the draft was already committed,
-    // so cancelling emptied the box and left the composer busy (nothing could be typed again).
-    expect(harness.sent, isEmpty, reason: 'cancelling must not send anything');
-    expect(find.text(draft), findsOneWidget, reason: 'and the text the user typed must still be there');
-
-    // Not stuck: a normal send still works afterwards.
-    await tester.testTextInput.receiveAction(TextInputAction.send);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('只发文字'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(harness.sent, [draft], reason: 'the composer recovered and nothing was lost');
+    expect(harness.sent, [draft], reason: 'the text is sent without waiting for a decision');
+    expect(find.textContaining('photo.png'), findsOneWidget,
+        reason: 'the unusable image stays staged instead of being thrown away');
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('an unsupported image asks first instead of silently degrading', (tester) async {
+  testWidgets('an unsupported image is left out of the request, not faked in', (tester) async {
     final harness = _AttachHarness(images: false);
     await openChat(tester, harness);
 
@@ -213,19 +204,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Asked, not assumed: the choice is the user's, and nothing has been sent yet.
-    // The inline notice and the dialog title both say this, so more than one match is correct.
-    expect(find.textContaining('当前模型看不到图片'), findsWidgets);
-    expect(harness.sent, isEmpty, reason: 'nothing goes out before the user chooses');
-
-    await tester.tap(find.text('只发文字'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(harness.sent, ['看看这张'], reason: 'the text goes out under the user choice');
-    // The picture was never dispatched, so it must still be sitting there rather than vanishing.
+    expect(find.textContaining('当前模型看不到图片'), findsNothing,
+        reason: 'no up-front claim about what the model can do: it would be wrong for a vision model '
+            'and it contradicted a readable CSV');
+    expect(harness.sent, ['看看这张'], reason: 'the text goes out');
+    final dispatched = harness.staged.firstWhere((drafts) => drafts.isNotEmpty,
+        orElse: () => const <CompanionAttachmentDraft>[]);
+    expect(dispatched.where((d) => d.mime.startsWith('image/')), isEmpty,
+        reason: 'the image must not enter a request the model cannot use it in');
     expect(find.textContaining('photo.png'), findsOneWidget,
-        reason: 'a text-only send must not carry the image away');
+        reason: 'it is kept, so it is still there once a model that can read it is configured');
   });
 
   testWidgets('attachments alone can be sent without any text', (tester) async {

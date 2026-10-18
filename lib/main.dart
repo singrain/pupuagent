@@ -782,6 +782,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// session: deleting only hides it and keeps the transcript (and the images) for undo. The
   /// dialog says both halves plainly — what is removed locally, and what is out of scope at the
   /// provider — so nobody reads a local clear as a remote deletion.
+  /// Settings-side entry point for attachment management: it targets the conversation that is
+  /// currently active. This is the one place the action lives in now that the list no longer
+  /// carries a per-row button.
+  void _clearActiveAttachments() {
+    final match = _sessions.where((s) => s.id == _activeSessionId).toList();
+    if (match.isEmpty) {
+      _toast('先打开一个会话，再来清理它的附件。');
+      return;
+    }
+    unawaited(_clearAttachments(match.first));
+  }
+
   Future<void> _clearAttachments(CompanionSession session) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -880,25 +892,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = title;
     }
-    // The user's decision comes BEFORE anything is committed: previously this ran after
-    // _input.clear() and _busy = true, so cancelling threw the draft away and left the composer
-    // stuck in the sending state. Cancelling now touches nothing at all.
-    final hasUnsendableImages = _pendingAttachments.any(
-      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'));
-    if (hasUnsendableImages && !_harness.imageInputSupported) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('当前模型看不到图片'),
-          content: const Text('这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('只发文字')),
-          ],
-        ),
-      ) ?? false;
-      if (!proceed || !mounted) return;
-    }
+    // No capability dialog here. It claimed "this model cannot see images" up front, which is
+    // wrong the moment a vision model is configured and read as a general statement about what the
+    // assistant can do — the user pointed out that a CSV is readable while the notice said
+    // otherwise. The truth is reported per item, after the fact, from what really entered the
+    // request: images that cannot be used are filtered out and come back as not delivered.
     // Remembered so a failed turn can put the text back: it is cleared just below on the
     // assumption that the turn will be sent.
     final draftText = text;
@@ -1913,29 +1911,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Clearing sits next to deleting on purpose: the two do different
-                              // things, and only this one actually reclaims the bytes.
-                              IconButton(
-                                tooltip: '清除本会话附件',
-                                onPressed:
-                                    _busy ||
-                                        _historyLoading ||
-                                        _harness.backgroundBusy ||
-                                        session.kind != 'chat'
-                                    ? null
-                                    : () => _clearAttachments(session),
-                                icon: const PupuIcon(
-                                  PupuSymbol.trash,
-                                  size: 14,
-                                  color: Color(0xFFB26500),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                                padding: const EdgeInsets.all(4),
-                              ),
+                              // The clear-attachments action deliberately does NOT live here: the list
+                              // is for choosing a conversation, and the user asked for this to be
+                              // managed in one place instead. It is now in 设置.
                               if (!session.isDefault)
                               IconButton(
                                   tooltip: '删除会话',
@@ -2108,6 +2086,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onAddFolders: () => _changeFolders(),
         onRemoveFolder: (path) => _changeFolders(remove: path),
         onKeyboardSettings: () => _native('openSpeechSettings'),
+        onClearAttachments: _clearActiveAttachments,
         trustedCommandFolders: _commandTrustedFolders,
         onRevokeCommandTrust: _revokeCommandTrust,
       );
@@ -2406,18 +2385,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (!_settings) const SizedBox(height: 10),
-          // Honest capability notice. It appears only when there is something to warn about,
-          // and it never blocks or clears anything: the text and the staged files stay exactly
-          // as the user left them, because silently dropping input is worse than saying so.
-          if (!_settings && _pendingAttachments.isNotEmpty && !_harness.imageInputSupported)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                '当前模型看不到图片，图片内容无法解析。'
-                '想让我处理它，可以先把文件路径或描述发给我，我用工具去做。',
-                style: const TextStyle(fontSize: 11, color: Color(0xFFB26500)),
-              ),
-            ),
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.

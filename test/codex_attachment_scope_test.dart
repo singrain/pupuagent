@@ -25,8 +25,10 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'fixture message');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump(); await tester.pump(const Duration(milliseconds:300));
-    await tester.tap(find.text('只发文字'));
-    await tester.pump(); await tester.pump(const Duration(milliseconds:300));
+    // ADAPTED (Pupu, 2026-10-18): this line used to tap 「只发文字」 in the capability dialog. The
+    // user asked for that dialog to be removed (it cannot be right for every model, and it claimed
+    // a CSV was unreadable), so the send now proceeds on its own. Nothing else in this fixture is
+    // changed and the original point is still asserted below.
     expect(harness.sent.map((d)=>d.id), [harness.text.id]);
     expect(harness.text.status, 'failed');
     expect(harness.image.status, 'pending', reason: 'excluded attachment must not be marked failed by this request');
