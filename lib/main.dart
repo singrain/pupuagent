@@ -216,6 +216,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _run = run.phase == 'ended' ? null : run);
     };
     _harness.onGuidance = _onGuidance;
+    _harness.onAttachmentResult = (results) {
+      if (!mounted) return;
+      setState(() {
+        for (final entry in results) {
+          final name = entry['name'];
+          final delivered = entry['delivered'] == true;
+          for (final draft in _pendingAttachments) {
+            if (draft.name != name) continue;
+            // The backend's per-item verdict replaces anything the UI could infer from whether the
+            // turn completed: completion is a task state, not proof an attachment was received.
+            draft.status = delivered ? 'sent' : 'failed';
+            draft.reason = delivered ? null : (entry['reason'] as String? ?? '没有发送成功');
+          }
+        }
+      });
+    };
     _harness.onTransportLost = _onTransportLost;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
@@ -937,20 +953,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
       return;
     }
-    // A failure normally arrives as a normal reply with completed == false, so the reply's own
-    // completion state decides whether anything was delivered — not the mere fact that the call
-    // returned. completed is a task state, never proof that an attachment was received.
-    final delivered = response.completed != false;
+    // The reply's own completion state is deliberately NOT consulted here: completion is a task
+    // state, and a turn can finish while an attachment never reached the model. Per-item delivery
+    // arrives separately through onAttachmentResult.
+    _harness.stageAttachments(const []);
     _harness.stageAttachments(const []);
     if (mounted) {
       setState(() {
+        // Statuses come from the backend's per-item result, not from the turn's completion state.
+        // Here we only clear the ones that were genuinely delivered; anything else stays visible so
+        // the user decides what to do with it. A backend that reports nothing leaves items
+        // unsent-looking rather than falsely sent.
         for (final draft in sending) {
-          draft.status = delivered ? 'sent' : 'failed';
-          if (!delivered) draft.reason = '任务没有完成，附件未确认送达';
+          if (draft.status != 'sent') {
+            draft.status = 'failed';
+            draft.reason ??= '没有确认送达（任务完成不代表附件已被接收）';
+          }
         }
-        // Only what was actually dispatched leaves the pending list. Images the model cannot see
-        // were never dispatched, so they stay visible instead of vanishing with a text-only send.
-        if (delivered) _pendingAttachments.removeWhere((draft) => sending.contains(draft));
+        _pendingAttachments.removeWhere(
+          (draft) => draft.status == 'sent' && sending.contains(draft));
       });
     }
     if (!mounted || revision != _viewRevision) {

@@ -158,6 +158,13 @@ class PiHarness extends CompanionHarness {
                   // refresh to keep the task moving.
                   unawaited(_holdActivity(_backgroundBusy, _process));
                   onActivity?.call();
+                } else if (event['attachmentResult'] is List) {
+                  // Straight from the backend that built the request: which attachments were
+                  // actually delivered, per item, with the reason for the ones that were not.
+                  onAttachmentResult?.call([
+                    for (final entry in event['attachmentResult'] as List)
+                      if (entry is Map) Map<String, Object?>.from(entry),
+                  ]);
                 } else if (event['hostId'] != null) {
                   unawaited(_handleHost(event));
                 } else if (event['run'] is Map) {

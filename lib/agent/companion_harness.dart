@@ -150,6 +150,12 @@ abstract class CompanionHarness {
   String get label => '本地互动预览';
   bool get sensitiveInput => false;
 
+  /// Per-item delivery of the attachments of the last send, as decided by the backend that
+  /// actually built the request: `name`, `delivered`, and a `reason` when it was not. The UI must
+  /// read this instead of inferring delivery from the turn's completion — a turn can finish
+  /// cleanly while an attachment never reached the model.
+  void Function(List<Map<String, Object?>> results)? onAttachmentResult;
+
   /// Whether the running model actually accepts images, as declared by the runtime's own
   /// model metadata (the single capability computation the backend already owns). False
   /// whenever that is unknown, so the UI can never claim to have seen an image.
