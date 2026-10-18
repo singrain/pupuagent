@@ -30,7 +30,144 @@ const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, p
 export function attachmentId(item) {
   return typeof item?.id === 'string' && item.id ? item.id : `name:${item?.name ?? 'unknown'}`;
 }
-const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+const TEXT_MIMES = new Set([
+  'text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'text/html',
+  'text/xml', 'text/yaml', 'text/javascript', 'application/json', 'application/xml',
+  'application/x-yaml', 'application/javascript',
+]);
+
+/** Text that is only reachable through a filename: the mime type on those is unreliable. */
+const TEXT_EXTENSIONS = /(\.txt|\.md|\.markdown|\.csv|\.tsv|\.json|\.jsonl|\.xml|\.yaml|\.yml|\.log|\.ini|\.toml|\.conf|\.srt|\.vtt|\.tex|\.py|\.js|\.mjs|\.ts|\.tsx|\.swift|\.dart|\.java|\.kt|\.c|\.h|\.cpp|\.cs|\.go|\.rs|\.rb|\.php|\.sh|\.sql|\.css|\.html?)$/i;
+
+/**
+ * Byte ceiling for inlining a file as text. It used to be 64KB, which the user rightly called far
+ * too small: a report CSV or a source file blows straight through it. 256KB keeps a single
+ * attachment from swamping the context while covering the everyday cases.
+ */
+const MAX_INLINE_BYTES = 256 * 1024;
+
+/**
+ * Decodes bytes that are *text* but not necessarily UTF-8. UTF-16 with a BOM is recognised because
+ * spreadsheet exports produce it routinely; anything that still does not decode as text is left
+ * alone rather than guessed at.
+ */
+function decodeTextBytes(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.subarray(2).toString('utf16le');
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const swapped = Buffer.from(bytes.subarray(2));
+    if (swapped.length % 2 === 1) return null;
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  const text = bytes.toString('utf8');
+  return text.includes('\uFFFD') ? null : text;
+}
+
+/** Escapes used inside a PDF string literal. */
+function pdfLiteral(raw) {
+  const body = raw.slice(1, -1);
+  let out = '';
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (ch !== '\\') { out += ch; continue; }
+    const next = body[i + 1];
+    if (next === 'n') { out += '\n'; i += 1; }
+    else if (next === 'r') { out += '\r'; i += 1; }
+    else if (next === 't') { out += '\t'; i += 1; }
+    else if (next === '(' || next === ')' || next === '\\') { out += next; i += 1; }
+    else if (next >= '0' && next <= '7') {
+      const octal = body.slice(i + 1).match(/^[0-7]{1,3}/)[0];
+      out += String.fromCharCode(parseInt(octal, 8));
+      i += octal.length;
+    } else { out += next; i += 1; }
+  }
+  return out;
+}
+
+/**
+ * Text out of a digital PDF, using only what Node already ships (zlib). It walks the content
+ * streams, inflates them, and reads the text-showing operators inside BT/ET blocks.
+ *
+ * It is deliberately honest about its limits: PDFs that store text as CID/embedded-font glyph ids
+ * (common for CJK) or that are scans of paper yield either nothing or mojibake, so the result is
+ * checked for being mostly printable text and otherwise thrown away. A caller that gets null must
+ * report that the file could not be read here — never claim its contents.
+ */
+function pdfText(bytes) {
+  try {
+    const raw = bytes.toString('latin1');
+    const chunks = [];
+    const streams = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+    let match;
+    while ((match = streams.exec(raw)) !== null) {
+      const body = Buffer.from(match[1], 'latin1');
+      let text = null;
+      try { text = inflateSync(body).toString('latin1'); }
+      catch { text = body.toString('latin1'); }
+      if (/\bBT\b/.test(text) && /(Tj|TJ)/.test(text)) chunks.push(text);
+    }
+    if (!chunks.length) return null;
+    const lines = [];
+    for (const chunk of chunks) {
+      for (const block of chunk.match(/BT[\s\S]*?ET/g) || []) {
+        const literals = block.match(/\((?:\\.|[^\\()])*\)/g) || [];
+        const line = literals.map(pdfLiteral).join('').replace(/\s+/g, ' ').trim();
+        if (line) lines.push(line);
+      }
+    }
+    const text = lines.join('\n').trim();
+    if (text.length < 2) return null;
+    // Mostly printable, not a wall of control characters: proves the guess produced real text.
+    const printable = (text.match(/[\t\n\r\x20-~\u00a0-\uffff]/g) || []).length;
+    if (printable / text.length < 0.85) return null;
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One decision point for "can this file be turned into text, and what is the text". Both the
+ * inlining path and the refusal report call it, so the two can never disagree: a file is either
+ * delivered or explained, never both.
+ */
+export function inlinableText(item) {
+  if (!item || typeof item.mime !== 'string' || typeof item.bytesBase64 !== 'string') return null;
+  const mime = item.mime.split(';')[0].trim().toLowerCase();
+  const name = typeof item.name === 'string' ? item.name : '文本文件';
+  const bytes = Buffer.from(item.bytesBase64, 'base64');
+  if (!bytes.length) return null;
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
+    const text = pdfText(bytes);
+    if (text === null) return null;
+    return { id: attachmentId(item), text: `--- ${name}（PDF 提取的文字） ---\n${text}` };
+  }
+  if (!TEXT_MIMES.has(mime) && !mime.startsWith('text/') && !TEXT_EXTENSIONS.test(name)) return null;
+  if (bytes.length > MAX_INLINE_BYTES) return null;
+  const text = decodeTextBytes(bytes);
+  if (text === null) return null;
+  return { id: attachmentId(item), text: `--- ${name} ---\n${text}` };
+}
+
+/** Why a file could not be turned into text. Mirrors inlinableText exactly, so every refusal is
+ * specific: "too big" and "could not read the text out" are different problems for the user. */
+function textRefusalReason(item) {
+  const mime = typeof item?.mime === 'string' ? item.mime.split(';')[0].trim().toLowerCase() : '';
+  const name = typeof item?.name === 'string' ? item.name : '未命名文件';
+  const bytes = typeof item?.bytesBase64 === 'string' ? Buffer.from(item.bytesBase64, 'base64') : Buffer.alloc(0);
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
+    return '这个 PDF 的文字没能读出来（可能是扫描件，或用了在这里读不了的内嵌字体）';
+  }
+  if (!TEXT_MIMES.has(mime) && !mime.startsWith('text/') && !TEXT_EXTENSIONS.test(name)) {
+    return `暂不支持这种类型（${mime || '未知类型'}）`;
+  }
+  if (bytes.length > MAX_INLINE_BYTES) {
+    return `文件太大（${Math.round(bytes.length / 1024)}KB，上限 ${MAX_INLINE_BYTES / 1024}KB）`;
+  }
+  return '这不是能直接当文字读的文件（编码无法识别）';
+}
 
 /**
  * Pixel dimensions read straight from the header, so a decompression bomb is refused before
@@ -119,14 +256,8 @@ export function inlineTextAttachments(attachments) {
   const items = Array.isArray(attachments) ? attachments : [];
   const parts = [];
   for (const item of items) {
-    if (!item || typeof item.mime !== 'string' || typeof item.bytesBase64 !== 'string') continue;
-    if (!TEXT_MIMES.has(item.mime.split(';')[0].trim())) continue;
-    const bytes = Buffer.from(item.bytesBase64, 'base64');
-    if (!bytes.length || bytes.length > 64 * 1024) continue;   // too big to inline: reported, not truncated
-    const text = bytes.toString('utf8');
-    if (text.includes('\uFFFD')) continue;                     // not valid UTF-8: not text, after all
-    const name = typeof item.name === 'string' ? item.name : '文本文件';
-    parts.push({ id: attachmentId(item), text: `--- ${name} ---\n${text}` });
+    const part = inlinableText(item);
+    if (part) parts.push(part);
   }
   return parts;
 }
@@ -141,12 +272,18 @@ export function undeliverableAttachments(attachments, imagesSupported) {
     const mime = item && typeof item.mime === 'string' ? item.mime : '';
     const hasBytes = !!(item && typeof item.bytesBase64 === 'string' && item.bytesBase64.length);
     if (!hasBytes) rejected.push({ name, reason: '内容为空或读取失败' });
-    else if (!mime.startsWith('image/')) rejected.push({ name, reason: `暂不支持这种类型（${mime || '未知类型'}）` });
+    else if (!mime.startsWith('image/')) {
+      // Text-like files and PDFs are inlined by inlineTextAttachments using the same decision, so
+      // they must not be refused here. Only what really cannot be delivered is reported.
+      if (inlinableText(item)) continue;
+      rejected.push({ name, reason: textRefusalReason(item) });
+    }
     else if (!imagesSupported) rejected.push({ name, reason: '当前模型看不到图片' });
   }
   return rejected;
 }
 import { readJson, writeJson } from './store.mjs';
+import { inflateSync } from 'node:zlib';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';

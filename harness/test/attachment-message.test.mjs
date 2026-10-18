@@ -39,7 +39,7 @@ test('malformed entries are ignored rather than guessed at', () => {
 test('nothing is dropped in silence: every undeliverable file gets a reason', () => {
   const rejected = undeliverableAttachments([PDF, PNG], true);
   assert.deepEqual(rejected, [
-    { name: 'doc.pdf', reason: '暂不支持这种类型（application/pdf）' },
+    { name: 'doc.pdf', reason: '这个 PDF 的文字没能读出来（可能是扫描件，或用了在这里读不了的内嵌字体）' },
   ], 'the pdf is named and explained, not quietly ignored');
 
   const noVision = undeliverableAttachments([PNG], false);
@@ -86,10 +86,40 @@ test('small text files are inlined as text instead of being called undeliverable
   assert.ok(parts[0].text.includes('notes.txt'), 'the file is named');
   assert.ok(parts[0].text.includes('第一行'), 'and its text is carried');
 
-  // Not text after all: repeated replacement characters mean it must not be pasted in as if it were.
-  const binary = { name: 'blob.txt', mime: 'text/plain', bytesBase64: Buffer.from([0xff, 0xfe, 0x00, 0x01]).toString('base64') };
-  assert.deepEqual(inlineTextAttachments([binary]), [], 'invalid UTF-8 is never smuggled in as text');
+  // Real binary, with no BOM to justify a decoding: replacement characters mean it must not be
+  // pasted in as if it were text.
+  const binary = { name: 'blob.txt', mime: 'text/plain', bytesBase64: Buffer.from([0x00, 0x01, 0x02, 0xff, 0x00, 0x10]).toString('base64') };
+  assert.deepEqual(inlineTextAttachments([binary]), [], 'bytes that are not text are never smuggled in');
 
-  const huge = { name: 'huge.txt', mime: 'text/plain', bytesBase64: Buffer.alloc(70 * 1024, 0x61).toString('base64') };
-  assert.deepEqual(inlineTextAttachments([huge]), [], 'too large is not truncated, it is reported');
+  // UTF-16 with a BOM is a real spreadsheet export, so it is text and must be readable now that
+  // 64KB is no longer the ceiling on what counts as a usable attachment.
+  const utf16 = { name: 'export.csv', mime: 'text/csv', bytesBase64: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('列A,列B\n1,2', 'utf16le')]).toString('base64') };
+  const utf16Parts = inlineTextAttachments([utf16]);
+  assert.equal(utf16Parts.length, 1, 'a UTF-16 export is text');
+  assert.ok(utf16Parts[0].text.includes('列A'), 'and its characters survive');
+
+  // A digital PDF: the text is pulled out of its content stream instead of the file being refused
+  // outright, which is what "PDF 都没支持" was about.
+  const pdfBody = [
+    '%PDF-1.4',
+    '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+    '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+    '3 0 obj<</Type/Page/Parent 2 0 R/Contents 4 0 R>>endobj',
+    '4 0 obj<</Length 44>>stream',
+    'BT /F1 12 Tf 72 720 Td (Hello PDF) Tj ET',
+    'endstream endobj',
+    'trailer<</Root 1 0 R>>',
+  ].join('\n');
+  const pdf = { name: 'report.pdf', mime: 'application/pdf', bytesBase64: Buffer.from(pdfBody, 'latin1').toString('base64') };
+  const pdfParts = inlineTextAttachments([pdf]);
+  assert.equal(pdfParts.length, 1, 'a digital PDF is read, not refused');
+  assert.ok(pdfParts[0].text.includes('Hello PDF'), 'its text is carried');
+  assert.ok(pdfParts[0].text.includes('report.pdf'), 'and it is named, so the model knows the source');
+
+  // Larger than the old 64KB ceiling but within the new one: this is the size complaint itself.
+  const large = { name: 'large.txt', mime: 'text/plain', bytesBase64: Buffer.alloc(200 * 1024, 0x61).toString('base64') };
+  assert.equal(inlineTextAttachments([large]).length, 1, '200KB of text is no longer refused');
+
+  const huge = { name: 'huge.txt', mime: 'text/plain', bytesBase64: Buffer.alloc(300 * 1024, 0x61).toString('base64') };
+  assert.deepEqual(inlineTextAttachments([huge]), [], 'beyond the ceiling is still reported, not truncated');
 });
