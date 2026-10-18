@@ -9,10 +9,11 @@ import 'package:pupu/main.dart';
 // so these check the submitted content rather than merely that a button was tapped.
 
 class _AttachHarness extends CompanionHarness {
-  _AttachHarness({this.images = false, this.fail = false});
+  _AttachHarness({this.images = false, this.fail = false, this.clipboard = false});
 
   final bool images;
   final bool fail;
+  final bool clipboard;
   final staged = <List<CompanionAttachmentDraft>>[];
   final sent = <String>[];
 
@@ -27,6 +28,11 @@ class _AttachHarness extends CompanionHarness {
 
   @override
   void stageAttachments(List<CompanionAttachmentDraft> drafts) => staged.add(drafts);
+
+  @override
+  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async => clipboard
+      ? [CompanionAttachmentDraft(name: 'clip.png', mime: 'image/png', bytesBase64: 'CCC')]
+      : const [];
 
   @override
   Future<CompanionReply> respond(String message) async {
@@ -65,6 +71,38 @@ Future<void> openChat(WidgetTester tester, CompanionHarness harness) async {
 }
 
 void main() {
+  testWidgets('⌘V attaches what the pasteboard holds and still pastes text', (tester) async {
+    final harness = _AttachHarness(clipboard: true);
+    await openChat(tester, harness);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+
+    // Text on the same pasteboard must not be lost: the handler intercepts the key before the field
+    // sees it, so it pastes the text itself. Losing ordinary paste would be a regression dressed up
+    // as a feature.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => call.method == 'Clipboard.getData'
+          ? <String, dynamic>{'text': '粘贴的文字'}
+          : null,
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.meta, platform: 'macos');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV, platform: 'macos');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.meta, platform: 'macos');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('clip.png'), findsOneWidget,
+        reason: 'the file on the pasteboard is staged for sending');
+    expect(find.text('粘贴的文字'), findsOneWidget,
+        reason: 'and the text still lands in the box, exactly as a plain paste would');
+  });
+
   testWidgets('staged files stay put even when the model cannot use images', (tester) async {
     final harness = _AttachHarness(images: false);
     await openChat(tester, harness);
