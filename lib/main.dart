@@ -859,6 +859,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = title;
     }
+    // The user's decision comes BEFORE anything is committed: previously this ran after
+    // _input.clear() and _busy = true, so cancelling threw the draft away and left the composer
+    // stuck in the sending state. Cancelling now touches nothing at all.
+    final hasUnsendableImages = _pendingAttachments.any(
+      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'));
+    if (hasUnsendableImages && !_harness.imageInputSupported) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('当前模型看不到图片'),
+          content: const Text('这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('只发文字')),
+          ],
+        ),
+      ) ?? false;
+      if (!proceed || !mounted) return;
+    }
+    // Remembered so a failed turn can put the text back: it is cleared just below on the
+    // assumption that the turn will be sent.
+    final draftText = text;
     _moodTimer?.cancel();
     if (_notice != null) _dismissNotice();
     // A queued message was typed earlier, so clearing here would wipe a draft the
@@ -880,24 +902,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // the deliberate case, unlike a streamed segment that arrives while the
       // reader is looking further up.
       _jumpCompactToEnd();
-    }
-    // The model cannot see images. Ask instead of quietly degrading: sending text only is the
-    // user's decision, and the pictures stay in the composer until it is made.
-    final hasUnsendableImages = _pendingAttachments.any(
-      (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'));
-    if (hasUnsendableImages && !_harness.imageInputSupported) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('当前模型看不到图片'),
-          content: const Text('这些图片不会被发送，也不会被解析。你可以只把文字发出去，或者先去设置里换成看得懂图片的模型。'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('只发文字')),
-          ],
-        ),
-      ) ?? false;
-      if (!proceed || !mounted) return;
     }
     // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
     // a failure can leave the exact bytes available for the user to retry deliberately.
@@ -927,6 +931,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // true, so the composer stayed stuck in the sending state and further input was lost.
           _busy = false;
         });
+        // Put the text back too — it was cleared on the assumption that the turn would be sent.
+        // Only when the box is still empty, so anything typed since is never overwritten.
+        if (!fromQueue && _input.text.trim().isEmpty) _input.text = draftText;
       }
       return;
     }

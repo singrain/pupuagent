@@ -134,6 +134,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('cancelling the image question loses nothing and does not stick in busy', (tester) async {
+    final harness = _AttachHarness(images: false);
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    const draft = '这段文字不应丢失';
+    await tester.enterText(find.byType(TextField).first, draft);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // The reviewer's repro: the question used to be asked after the draft was already committed,
+    // so cancelling emptied the box and left the composer busy (nothing could be typed again).
+    expect(harness.sent, isEmpty, reason: 'cancelling must not send anything');
+    expect(find.text(draft), findsOneWidget, reason: 'and the text the user typed must still be there');
+
+    // Not stuck: a normal send still works afterwards.
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('只发文字'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(harness.sent, [draft], reason: 'the composer recovered and nothing was lost');
+  });
+
   testWidgets('an unsupported image asks first instead of silently degrading', (tester) async {
     final harness = _AttachHarness(images: false);
     await openChat(tester, harness);
