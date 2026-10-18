@@ -59,13 +59,18 @@ function makePng(size = 2) {
 
 const PNG_BASE64 = makePng().toString('base64');
 
-async function fakeProvider(onRequest) {
+async function fakeProvider(onRequest, status = 200) {
   const seen = [];
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     seen.push(raw);
     await onRequest?.(raw);
+    if (status !== 200) {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'fixture unauthorized' } }));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(`data: ${JSON.stringify({ id: 'r', object: 'chat.completion.chunk', created: 1, model: 'fixture',
       choices: [{ index: 0, delta: { role: 'assistant', content: 'seen' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
@@ -112,6 +117,63 @@ test('an image attachment really reaches the provider payload', async t => {
   assert.equal(sent.length, 1, 'exactly one image block in the user message');
   assert.ok(sent[0].image_url?.url?.includes(PNG_BASE64),
     'and it carries the actual image data, not a placeholder');
+});
+
+test('a text-only model cannot have its image marked delivered', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-attach-novision-'));
+  const provider = await fakeProvider();
+  t.after(async () => { provider.close(); await rm(root, { recursive: true, force: true }); });
+
+  const { engine, config } = await engineFor(root, provider.baseUrl);
+  engine.supportsImages = () => false;          // a text-only model, the case that was reported
+  let results = [];
+  await engine.run(config, 'test-only', '看图', () => {}, false, {
+    attachments: [{ id: 'att-1', name: 'fixture.png', mime: 'image/png', bytesBase64: PNG_BASE64 }],
+    onAttachmentResult: value => { results = value; },
+  });
+
+  const request = JSON.parse(provider.seen[0]);
+  const imageBlocks = request.messages
+    .flatMap(message => Array.isArray(message.content) ? message.content : [])
+    .filter(block => block?.type === 'image_url');
+  assert.equal(imageBlocks.length, 0, 'a text-only model receives no image at all');
+  assert.equal(results[0].delivered, false,
+    'and the attachment must not be reported as delivered — no image in the request, no delivery');
+});
+
+test('an unsupported file type is reported, not delivered', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-attach-pdf-'));
+  const provider = await fakeProvider();
+  t.after(async () => { provider.close(); await rm(root, { recursive: true, force: true }); });
+
+  const { engine, config } = await engineFor(root, provider.baseUrl);
+  let results = [];
+  await engine.run(config, 'test-only', '读一下', () => {}, false, {
+    attachments: [{ id: 'att-2', name: 'fixture.pdf', mime: 'application/pdf',
+      bytesBase64: Buffer.from('%PDF-fixture').toString('base64') }],
+    onAttachmentResult: value => { results = value; },
+  });
+
+  assert.equal(results[0].delivered, false,
+    'a PDF is neither inlined nor attached, so it cannot be delivered');
+  assert.ok(results[0].reason, 'and the reason is stated rather than left implicit');
+});
+
+test('a provider error can never confirm delivery', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-attach-401-'));
+  // This provider always answers 401, so the request fails after our payload was built.
+  const provider = await fakeProvider(() => {}, 401);
+  t.after(async () => { provider.close(); await rm(root, { recursive: true, force: true }); });
+
+  const { engine, config } = await engineFor(root, provider.baseUrl);
+  let results = [];
+  await assert.rejects(engine.run(config, 'test-only', '发一下', () => {}, false, {
+    attachments: [{ id: 'att-3', name: 'fixture.txt', mime: 'text/plain',
+      bytesBase64: Buffer.from('fixture body').toString('base64') }],
+    onAttachmentResult: value => { results = value; },
+  }));
+  assert.ok(!results.some(entry => entry.delivered === true),
+    'a refused request must not report any attachment as delivered');
 });
 
 test('a refused attachment never reaches the provider', async t => {

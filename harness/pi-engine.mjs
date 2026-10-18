@@ -479,9 +479,6 @@ export class PiEngine {
       // keeps persistence, extensions and compaction on their normal path.
       options?.onAttachmentResult?.(resultsFor(false));
       await session.prompt(prompt, images.length ? { images } : {});
-      // Only now, with the request actually accepted, may anything be called delivered. A failure
-      // (401, disconnect) leaves the UI on "prepared", which it must treat as not delivered.
-      options?.onAttachmentResult?.(resultsFor(true));
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
       if (continuation?.haltReason) {
@@ -505,6 +502,11 @@ export class PiEngine {
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
+      // Delivery is reported only once the turn actually reached its end successfully. Reporting it
+      // right after prompt() returned was too early: a 401 arrives from the stream *after* the call
+      // resolves, so the attachments were already marked delivered while the request had failed.
+      // On any failure the UI stays on "prepared", which it must treat as not delivered.
+      options?.onAttachmentResult?.(resultsFor(true));
       return text;
     } catch (error) {
       if (continuation?.haltReason) {
