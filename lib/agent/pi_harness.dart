@@ -388,7 +388,17 @@ class PiHarness extends CompanionHarness {
       final mime = item['mime'];
       final bytes = item['bytesBase64'];
       if (mime is! String || bytes is! String) continue;
-      drafts.add(CompanionAttachmentDraft(name: name, mime: mime, bytesBase64: bytes));
+      // A PDF arrives with the system parser's verdict attached (the text, or why there is none).
+      // Carrying it here is what lets the engine read a PDF honestly instead of guessing locally.
+      final pdfText = item['pdfText'];
+      final pdfTextError = item['pdfTextError'];
+      drafts.add(CompanionAttachmentDraft(
+        name: name,
+        mime: mime,
+        bytesBase64: bytes,
+        pdfText: pdfText is String ? pdfText : null,
+        pdfTextError: pdfTextError is String ? pdfTextError : null,
+      ));
     }
     return drafts;
   }

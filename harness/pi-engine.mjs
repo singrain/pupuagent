@@ -47,6 +47,14 @@ const TEXT_EXTENSIONS = /(\.txt|\.md|\.markdown|\.csv|\.tsv|\.json|\.jsonl|\.xml
 const MAX_INLINE_BYTES = 256 * 1024;
 
 /**
+ * Ceiling for everything inlined as text in one request. The per-file cap alone is not enough: the
+ * PDF path could inflate each of its streams under a bound of its own and still hand back a dozen
+ * megabytes of text in total, which then went straight into the context. Checked before
+ * accumulating, and an item that would cross it is refused with a reason — never trimmed.
+ */
+const MAX_TOTAL_INLINE_BYTES = 8 * 1024 * 1024;
+
+/**
  * Decodes bytes that are *text* but not necessarily UTF-8. UTF-16 with a BOM is recognised because
  * spreadsheet exports produce it routinely; anything that still does not decode as text is left
  * alone rather than guessed at.
@@ -65,70 +73,14 @@ function decodeTextBytes(bytes) {
   return text.includes('\uFFFD') ? null : text;
 }
 
-/** Escapes used inside a PDF string literal. */
-function pdfLiteral(raw) {
-  const body = raw.slice(1, -1);
-  let out = '';
-  for (let i = 0; i < body.length; i += 1) {
-    const ch = body[i];
-    if (ch !== '\\') { out += ch; continue; }
-    const next = body[i + 1];
-    if (next === 'n') { out += '\n'; i += 1; }
-    else if (next === 'r') { out += '\r'; i += 1; }
-    else if (next === 't') { out += '\t'; i += 1; }
-    else if (next === '(' || next === ')' || next === '\\') { out += next; i += 1; }
-    else if (next >= '0' && next <= '7') {
-      const octal = body.slice(i + 1).match(/^[0-7]{1,3}/)[0];
-      out += String.fromCharCode(parseInt(octal, 8));
-      i += octal.length;
-    } else { out += next; i += 1; }
-  }
-  return out;
-}
-
 /**
- * Text out of a digital PDF, using only what Node already ships (zlib). It walks the content
- * streams, inflates them, and reads the text-showing operators inside BT/ET blocks.
- *
- * It is deliberately honest about its limits: PDFs that store text as CID/embedded-font glyph ids
- * (common for CJK) or that are scans of paper yield either nothing or mojibake, so the result is
- * checked for being mostly printable text and otherwise thrown away. A caller that gets null must
- * report that the file could not be read here — never claim its contents.
+ * PDFs are deliberately not parsed here any more. A hand-rolled reader over the content streams
+ * could only ever prove that it had found *some* text, never that it had found all of it: a body
+ * stored as a hex string, or glyphs mapped through an embedded font, came back as a convincing
+ * fragment — worse than an honest failure, because it was accepted as a complete reading. The
+ * desktop app extracts PDF text with the system PDFKit and passes the result along as pdfText;
+ * this side only carries it, and refuses the file when there is no extraction to carry.
  */
-function pdfText(bytes) {
-  try {
-    const raw = bytes.toString('latin1');
-    const chunks = [];
-    const streams = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-    let match;
-    while ((match = streams.exec(raw)) !== null) {
-      const body = Buffer.from(match[1], 'latin1');
-      let text = null;
-      // A bound on the inflated size: a PDF can declare a tiny compressed stream that expands to
-      // gigabytes, and that must fail rather than exhaust memory.
-      try { text = inflateSync(body, { maxOutputLength: 8 * 1024 * 1024 }).toString('latin1'); }
-      catch { text = body.toString('latin1'); }
-      if (/\bBT\b/.test(text) && /(Tj|TJ)/.test(text)) chunks.push(text);
-    }
-    if (!chunks.length) return null;
-    const lines = [];
-    for (const chunk of chunks) {
-      for (const block of chunk.match(/BT[\s\S]*?ET/g) || []) {
-        const literals = block.match(/\((?:\\.|[^\\()])*\)/g) || [];
-        const line = literals.map(pdfLiteral).join('').replace(/\s+/g, ' ').trim();
-        if (line) lines.push(line);
-      }
-    }
-    const text = lines.join('\n').trim();
-    if (text.length < 2) return null;
-    // Mostly printable, not a wall of control characters: proves the guess produced real text.
-    const printable = (text.match(/[\t\n\r\x20-~\u00a0-\uffff]/g) || []).length;
-    if (printable / text.length < 0.85) return null;
-    return text;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * One decision point for "can this file be turned into text, and what is the text". Both the
@@ -142,8 +94,10 @@ export function inlinableText(item) {
   const bytes = Buffer.from(item.bytesBase64, 'base64');
   if (!bytes.length) return null;
   if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
-    const text = pdfText(bytes);
-    if (text === null) return null;
+    // Only what the system PDF parser produced. There is no local fallback, on purpose: a partial
+    // reading that still looks complete is the exact failure this replaced.
+    const text = typeof item.pdfText === 'string' ? item.pdfText : '';
+    if (!text.trim()) return null;
     return { id: attachmentId(item), text: `--- ${name}（PDF 提取的文字） ---\n${text}` };
   }
   if (!TEXT_MIMES.has(mime) && !mime.startsWith('text/') && !TEXT_EXTENSIONS.test(name)) return null;
@@ -160,7 +114,10 @@ function textRefusalReason(item) {
   const name = typeof item?.name === 'string' ? item.name : '未命名文件';
   const bytes = typeof item?.bytesBase64 === 'string' ? Buffer.from(item.bytesBase64, 'base64') : Buffer.alloc(0);
   if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
-    return '这个 PDF 的文字没能读出来（可能是扫描件，或用了在这里读不了的内嵌字体）';
+    const why = typeof item?.pdfTextError === 'string' ? item.pdfTextError.trim() : '';
+    return why
+      ? `这个 PDF 的文字没能完整读出来（${why}）`
+      : '这个 PDF 的文字没能读出来（本机没有给出解析结果，不猜内容）';
   }
   if (!TEXT_MIMES.has(mime) && !mime.startsWith('text/') && !TEXT_EXTENSIONS.test(name)) {
     return `暂不支持这种类型（${mime || '未知类型'}）`;
@@ -250,24 +207,47 @@ export function partitionAttachments(attachments) {
 }
 
 /**
+ * Decides, once per request, which attachments become text and which are refused — per file and in
+ * aggregate. inlineTextAttachments and undeliverableAttachments both read this one plan, so a file
+ * can never be reported as delivered and refused at the same time, and the budget is applied to
+ * what actually goes in rather than to each file in isolation.
+ */
+export function planTextDelivery(attachments) {
+  const items = Array.isArray(attachments) ? attachments : [];
+  const inline = [];
+  const refused = [];
+  let total = 0;
+  for (const item of items) {
+    const part = inlinableText(item);
+    if (!part) continue;
+    const size = Buffer.byteLength(part.text, 'utf8');
+    if (total + size > MAX_TOTAL_INLINE_BYTES) {
+      refused.push({
+        id: part.id,
+        reason: `本次请求里可内联的文字合计上限 ${MAX_TOTAL_INLINE_BYTES / (1024 * 1024)}MB，这个没有再内联（内容不会被截断）`,
+      });
+      continue;
+    }
+    total += size;
+    inline.push(part);
+  }
+  return { inline, refused };
+}
+
+/**
  * Small text files are inlined into the prompt as text, which is what makes .txt usable at all:
  * they used to be announced as undeliverable binaries. Anything that is not decodable text stays
  * out and is reported through undeliverableAttachments instead of being guessed at.
  */
 export function inlineTextAttachments(attachments) {
-  const items = Array.isArray(attachments) ? attachments : [];
-  const parts = [];
-  for (const item of items) {
-    const part = inlinableText(item);
-    if (part) parts.push(part);
-  }
-  return parts;
+  return planTextDelivery(attachments).inline;
 }
 
 /// Classifies what cannot actually be delivered, so nothing is dropped in silence. Pure for
 /// the same reason as above: the honest-report rule is easier to keep than to remember.
 export function undeliverableAttachments(attachments, imagesSupported) {
   const items = Array.isArray(attachments) ? attachments : [];
+  const overBudget = new Map(planTextDelivery(items).refused.map((entry) => [entry.id, entry.reason]));
   const rejected = [];
   for (const item of items) {
     const name = item && typeof item.name === 'string' ? item.name : '未命名文件';
@@ -276,8 +256,13 @@ export function undeliverableAttachments(attachments, imagesSupported) {
     if (!hasBytes) rejected.push({ name, reason: '内容为空或读取失败' });
     else if (!mime.startsWith('image/')) {
       // Text-like files and PDFs are inlined by inlineTextAttachments using the same decision, so
-      // they must not be refused here. Only what really cannot be delivered is reported.
-      if (inlinableText(item)) continue;
+      // they must not be refused here. Only what really cannot be delivered is reported — including
+      // an item the aggregate budget kept out, which would otherwise look delivered.
+      if (inlinableText(item)) {
+        const reason = overBudget.get(attachmentId(item));
+        if (reason) rejected.push({ name, reason });
+        continue;
+      }
       rejected.push({ name, reason: textRefusalReason(item) });
     }
     else if (!imagesSupported) rejected.push({ name, reason: '当前模型看不到图片' });
@@ -285,7 +270,6 @@ export function undeliverableAttachments(attachments, imagesSupported) {
   return rejected;
 }
 import { readJson, writeJson } from './store.mjs';
-import { inflateSync } from 'node:zlib';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';

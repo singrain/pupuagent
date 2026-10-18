@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import PDFKit
 import Security
 import Speech
 import AVFoundation
@@ -167,6 +168,52 @@ final class PupuFileAccess {
     }
   }
   deinit { for url in urls { url.stopAccessingSecurityScopedResource() } }
+}
+
+/// Attachment limits and the system PDF reader, in one place so the file picker and the pasteboard
+/// cannot drift apart — pasting must never be a way around a limit the panel enforces.
+enum PupuAttachmentLimits {
+  static let maxFiles = 5
+  static let maxFileBytes = 10 * 1024 * 1024
+  static let maxTotalBytes = 20 * 1024 * 1024
+  static let maxPdfTextBytes = 8 * 1024 * 1024
+  static let tooMany = "一次最多 5 个文件"
+
+  /// Everything that can be judged from the size alone, before a byte of the file is read.
+  static func refusal(size: Int, total: Int) -> String? {
+    if size > maxFileBytes { return "单个文件超过 10MB（实际 \(size / 1024 / 1024)MB）" }
+    if total + size > maxTotalBytes { return "这一次总共超过 20MB" }
+    return nil
+  }
+
+  static func mime(forExtension ext: String) -> String {
+    switch ext.lowercased() {
+    case "png": return "image/png"
+    case "jpg", "jpeg": return "image/jpeg"
+    case "gif": return "image/gif"
+    case "pdf": return "application/pdf"
+    case "txt", "md", "json", "csv": return "text/plain"
+    default: return "application/octet-stream"
+    }
+  }
+
+  /// PDF text from the system parser (PDFKit — the engine Preview itself uses). No reader is
+  /// written here on purpose: a hand-rolled one could only ever prove it had found *some* text, and
+  /// a fragment that still looks complete is worse than a refusal. So the outcome is either the
+  /// system's text or an explanation of why there is none — never a partial reading passed off as
+  /// the whole file. Scanned pages carry no text to extract; that stays out of scope.
+  static func pdfExtraction(_ data: Data) -> [String: Any] {
+    guard let document = PDFDocument(data: data) else {
+      return ["pdfTextError": "本机解析不了这个 PDF（可能已损坏或受保护）"]
+    }
+    guard let text = document.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      return ["pdfTextError": "里面没有可提取的文字（可能是扫描件）"]
+    }
+    guard text.utf8.count <= maxPdfTextBytes else {
+      return ["pdfTextError": "这个 PDF 的文字太长（超过 8MB），没有内联"]
+    }
+    return ["pdfText": text]
+  }
 }
 
 enum PupuIslandGeometry {
@@ -363,43 +410,38 @@ class MainFlutterWindow: NSWindow {
           seen += 1
           let name = url.lastPathComponent
           // Every refusal is named and explained; nothing is skipped in silence.
-          if seen > 5 {
-            chosen.append(["name": name, "reason": "一次最多选 5 个文件"])
+          if seen > PupuAttachmentLimits.maxFiles {
+            chosen.append(["name": name, "reason": PupuAttachmentLimits.tooMany])
             continue
           }
           let scoped = url.startAccessingSecurityScopedResource()
           defer { if scoped { url.stopAccessingSecurityScopedResource() } }
           // Size is checked BEFORE the file is read: reading a huge file to discover it is huge
-          // is exactly the memory blow-up this is meant to prevent.
+          // is exactly the memory blow-up this is meant to prevent. The thresholds themselves live
+          // in PupuAttachmentLimits, shared with the pasteboard path.
           guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else {
             chosen.append(["name": name, "reason": "读不了这个文件"])
             continue
           }
-          if size > 10 * 1024 * 1024 {
-            chosen.append(["name": name, "reason": "单个文件超过 10MB（实际 \(size / 1024 / 1024)MB）"])
+          if let refusal = PupuAttachmentLimits.refusal(size: size, total: total) {
+            chosen.append(["name": name, "reason": refusal])
             continue
           }
-          if total + size > 20 * 1024 * 1024 {
-            chosen.append(["name": name, "reason": "这一次总共超过 20MB"])
-            continue
-          }
-          guard let data = try? Data(contentsOf: url), data.count <= 10 * 1024 * 1024, data.count == size else {
+          guard let data = try? Data(contentsOf: url), data.count == size else {
             chosen.append(["name": name, "reason": "读取失败或内容大小异常"])
             continue
           }
-          total += data.count
-          let ext = url.pathExtension.lowercased()
-          let mime = ext == "png" ? "image/png"
-            : (ext == "jpg" || ext == "jpeg") ? "image/jpeg"
-            : ext == "gif" ? "image/gif"
-            : ext == "pdf" ? "application/pdf"
-            : ext == "txt" || ext == "md" || ext == "json" || ext == "csv" ? "text/plain"
-            : "application/octet-stream"
-          chosen.append([
+          let mime = PupuAttachmentLimits.mime(forExtension: url.pathExtension)
+          var entry: [String: Any] = [
             "name": name,
             "mime": mime,
             "bytesBase64": data.base64EncodedString(),
-          ])
+          ]
+          if mime == "application/pdf" {
+            entry.merge(PupuAttachmentLimits.pdfExtraction(data)) { _, new in new }
+          }
+          total += data.count
+          chosen.append(entry)
         }
         result(chosen)
       case "clipboardAttachments":
@@ -410,45 +452,57 @@ class MainFlutterWindow: NSWindow {
         var chosen: [[String: Any]] = []
         var total = 0
         var seen = 0
-        func attach(name: String, mime: String, data: Data) {
-          seen += 1
-          if seen > 5 {
-            chosen.append(["name": name, "reason": "一次最多 5 个文件"])
-            return
-          }
-          if data.count > 10 * 1024 * 1024 {
-            chosen.append(["name": name, "reason": "单个文件超过 10MB（实际 \(data.count / 1024 / 1024)MB）"])
-            return
-          }
-          if total + data.count > 20 * 1024 * 1024 {
-            chosen.append(["name": name, "reason": "这一次总共超过 20MB"])
-            return
-          }
-          total += data.count
-          chosen.append(["name": name, "mime": mime, "bytesBase64": data.base64EncodedString()])
-        }
-        func mime(for ext: String) -> String {
-          switch ext {
-          case "png": return "image/png"
-          case "jpg", "jpeg": return "image/jpeg"
-          case "gif": return "image/gif"
-          case "pdf": return "application/pdf"
-          case "txt", "md", "json", "csv": return "text/plain"
-          default: return "application/octet-stream"
-          }
-        }
         let fileURLs = (board.readObjects(forClasses: [NSURL.self],
                                           options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         for url in fileURLs {
-          guard let data = try? Data(contentsOf: url) else {
-            chosen.append(["name": url.lastPathComponent, "reason": "读取失败或内容大小异常"])
+          seen += 1
+          let name = url.lastPathComponent
+          if seen > PupuAttachmentLimits.maxFiles {
+            chosen.append(["name": name, "reason": PupuAttachmentLimits.tooMany])
             continue
           }
-          attach(name: url.lastPathComponent, mime: mime(for: url.pathExtension.lowercased()), data: data)
+          let scoped = url.startAccessingSecurityScopedResource()
+          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+          // Measured BEFORE reading, exactly like the picker: a copied URL pointing at a huge file
+          // must be refused without first pulling the whole thing into memory. Reading first and
+          // judging afterwards is the bug this replaces.
+          guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else {
+            chosen.append(["name": name, "reason": "读不了这个文件"])
+            continue
+          }
+          if let refusal = PupuAttachmentLimits.refusal(size: size, total: total) {
+            chosen.append(["name": name, "reason": refusal])
+            continue
+          }
+          guard let data = try? Data(contentsOf: url), data.count == size else {
+            chosen.append(["name": name, "reason": "读取失败或内容大小异常"])
+            continue
+          }
+          let mime = PupuAttachmentLimits.mime(forExtension: url.pathExtension)
+          var entry: [String: Any] = [
+            "name": name,
+            "mime": mime,
+            "bytesBase64": data.base64EncodedString(),
+          ]
+          if mime == "application/pdf" {
+            entry.merge(PupuAttachmentLimits.pdfExtraction(data)) { _, new in new }
+          }
+          total += data.count
+          chosen.append(entry)
         }
         if fileURLs.isEmpty, let image = NSImage(pasteboard: board), let tiff = image.tiffRepresentation,
            let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
-          attach(name: "剪贴板图片.png", mime: "image/png", data: png)
+          // An image on the pasteboard is already in memory — the pasteboard hands it over — so
+          // there is nothing to measure beforehand, and the same limits are applied to it here.
+          seen += 1
+          if seen > PupuAttachmentLimits.maxFiles {
+            chosen.append(["name": "剪贴板图片.png", "reason": PupuAttachmentLimits.tooMany])
+          } else if let refusal = PupuAttachmentLimits.refusal(size: png.count, total: total) {
+            chosen.append(["name": "剪贴板图片.png", "reason": refusal])
+          } else {
+            total += png.count
+            chosen.append(["name": "剪贴板图片.png", "mime": "image/png", "bytesBase64": png.base64EncodedString()])
+          }
         }
         result(chosen)
       case "runActivity":

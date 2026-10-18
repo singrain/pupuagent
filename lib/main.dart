@@ -798,14 +798,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// ordinary text-only clipboard behaves just like the default paste.
   Future<void> _pasteIntoComposer() async {
     if (_viewingTask || _previewSession != null || _settings) return;
-    final attachments = await _harness.clipboardAttachments();
+    // In a credential field the clipboard text must still reach it — that is what ⌘V means there —
+    // but nothing may be read or staged from the pasteboard as an attachment. Intercepting the key
+    // and then dropping the text left the field empty, which is worse than not intercepting at all.
+    final sensitive = _harness.sensitiveInput;
+    final attachments = sensitive
+        ? const <CompanionAttachmentDraft>[]
+        : await _harness.clipboardAttachments();
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (!mounted) return;
     if (attachments.isNotEmpty) {
       setState(() => _pendingAttachments.addAll(attachments));
       _toast('已把剪贴板里的 ${attachments.length} 个文件放到待发送。');
     }
-    if (text.isEmpty || _harness.sensitiveInput) return;
+    if (text.isEmpty) return;
     final value = _input.value;
     final selection = value.selection;
     final start = selection.isValid ? selection.start : value.text.length;

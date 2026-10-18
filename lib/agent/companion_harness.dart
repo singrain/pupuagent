@@ -125,6 +125,8 @@ class CompanionAttachmentDraft {
     required this.mime,
     required this.bytesBase64,
     String? id,
+    this.pdfText,
+    this.pdfTextError,
   }) : id = id ?? 'att-${_nextDraftId()}';
 
   /// Stable identity for this attachment. Names are not identities: two files can share one, and a
@@ -139,6 +141,13 @@ class CompanionAttachmentDraft {
   final String mime;
   final String bytesBase64;
 
+  /// What the system PDF reader made of this file, when it is a PDF: either the text, or the reason
+  /// there is none. It travels with the draft so the engine carries that reading instead of
+  /// attempting one of its own — a local partial parse that still looks complete is exactly the bug
+  /// this replaced.
+  final String? pdfText;
+  final String? pdfTextError;
+
   /// pending → sending → sent, or failed together with a real [reason].
   String status = 'pending';
   String? reason;
@@ -151,6 +160,8 @@ class CompanionAttachmentDraft {
         'name': name,
         'mime': mime,
         'bytesBase64': bytesBase64,
+        if (pdfText != null) 'pdfText': pdfText,
+        if (pdfTextError != null) 'pdfTextError': pdfTextError,
       };
 }
 

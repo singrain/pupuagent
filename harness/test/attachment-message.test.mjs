@@ -39,7 +39,7 @@ test('malformed entries are ignored rather than guessed at', () => {
 test('nothing is dropped in silence: every undeliverable file gets a reason', () => {
   const rejected = undeliverableAttachments([PDF, PNG], true);
   assert.deepEqual(rejected, [
-    { name: 'doc.pdf', reason: '这个 PDF 的文字没能读出来（可能是扫描件，或用了在这里读不了的内嵌字体）' },
+    { name: 'doc.pdf', reason: '这个 PDF 的文字没能读出来（本机没有给出解析结果，不猜内容）' },
   ], 'the pdf is named and explained, not quietly ignored');
 
   const noVision = undeliverableAttachments([PNG], false);
@@ -98,8 +98,8 @@ test('small text files are inlined as text instead of being called undeliverable
   assert.equal(utf16Parts.length, 1, 'a UTF-16 export is text');
   assert.ok(utf16Parts[0].text.includes('列A'), 'and its characters survive');
 
-  // A digital PDF: the text is pulled out of its content stream instead of the file being refused
-  // outright, which is what "PDF 都没支持" was about.
+  // PDFs: the text comes from the desktop app's system parser and is carried as pdfText. Without
+  // it the file is refused here on purpose — a partial decode that looked complete was the bug.
   const pdfBody = [
     '%PDF-1.4',
     '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
@@ -111,8 +111,13 @@ test('small text files are inlined as text instead of being called undeliverable
     'trailer<</Root 1 0 R>>',
   ].join('\n');
   const pdf = { name: 'report.pdf', mime: 'application/pdf', bytesBase64: Buffer.from(pdfBody, 'latin1').toString('base64') };
-  const pdfParts = inlineTextAttachments([pdf]);
-  assert.equal(pdfParts.length, 1, 'a digital PDF is read, not refused');
+  // A raw PDF is refused here: this side has no trustworthy reader of its own, so it carries the
+  // system parser's result and nothing else.
+  assert.deepEqual(inlineTextAttachments([pdf]), [], 'a PDF without a system extraction is refused');
+  assert.equal(undeliverableAttachments([pdf], true).length, 1, 'and it is explained, not dropped');
+  const parsed = { ...pdf, pdfText: 'Hello PDF' };
+  const pdfParts = inlineTextAttachments([parsed]);
+  assert.equal(pdfParts.length, 1, 'a PDF the system parser read is carried');
   assert.ok(pdfParts[0].text.includes('Hello PDF'), 'its text is carried');
   assert.ok(pdfParts[0].text.includes('report.pdf'), 'and it is named, so the model knows the source');
 
