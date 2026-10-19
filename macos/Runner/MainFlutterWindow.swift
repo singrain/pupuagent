@@ -257,6 +257,92 @@ struct PupuHoldShortcut {
   }
 }
 
+// Only WindowServer metadata is used here: never capture pixels or read window contents.
+enum PupuWindowIdentity {
+  static func metadata(_ records: [[String: Any]], pid: Int, windowId: Int) -> (String, CGRect, Bool)? {
+    guard let record = records.first(where: {
+      ($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == pid &&
+      ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == windowId &&
+      ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+    }), let raw = record[kCGWindowBounds as String] as? NSDictionary,
+       let bounds = CGRect(dictionaryRepresentation: raw),
+       bounds.width.isFinite, bounds.height.isFinite, bounds.minX.isFinite, bounds.minY.isFinite,
+       bounds.width > 0, bounds.height > 0 else { return nil }
+    return ((record[kCGWindowName as String] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            bounds, (record[kCGWindowIsOnscreen as String] as? Bool) == true)
+  }
+  static func frame(_ bounds: CGRect, primaryTop: CGFloat) -> NSRect {
+    NSRect(x: bounds.minX, y: primaryTop - bounds.maxY, width: bounds.width, height: bounds.height)
+  }
+}
+
+private final class PupuWindowOutline: NSView {
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.systemBlue.setStroke()
+    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 3), xRadius: 10, yRadius: 10)
+    path.lineWidth = 6; path.stroke()
+  }
+}
+
+private final class PupuWindowChoice: NSObject {
+  let view = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 100))
+  private let picker = NSPopUpButton(frame: NSRect(x: 0, y: 64, width: 460, height: 28))
+  private let note = NSTextField(wrappingLabelWithString: "")
+  private let pid: Int
+  private let windows: [[String: Any]]
+  private var outline: NSPanel?
+  private var timer: Timer?
+  private(set) var approvedWindowId: Int?
+  init(pid: Int, windows: [[String: Any]]) {
+    self.pid = pid; self.windows = windows
+    super.init()
+    for (index, window) in windows.enumerated() {
+      let title = (window["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      picker.addItem(withTitle: "\(index + 1). \(title.isEmpty ? "未提供标题的窗口" : String(title.prefix(240)))")
+    }
+    note.frame = NSRect(x: 0, y: 0, width: 460, height: 58)
+    note.font = .systemFont(ofSize: 12); note.textColor = .secondaryLabelColor
+    picker.target = self; picker.action = #selector(changed)
+    view.addSubview(picker); view.addSubview(note)
+    refresh()
+    timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh() }
+  }
+  @objc private func changed() { refresh() }
+  func refresh() {
+    approvedWindowId = nil
+    guard windows.indices.contains(picker.indexOfSelectedItem),
+          let id = windows[picker.indexOfSelectedItem]["windowId"] as? Int,
+          let raw = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]],
+          let (nativeTitle, bounds, onScreen) = PupuWindowIdentity.metadata(raw, pid: pid, windowId: id) else {
+      note.stringValue = "窗口已关闭或无法定位，请取消后重新选择。"; hideOutline(); return
+    }
+    let driverTitle = (windows[picker.indexOfSelectedItem]["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let title = nativeTitle.isEmpty ? driverTitle : nativeTitle
+    picker.selectedItem?.title = "\(picker.indexOfSelectedItem + 1). \(title.isEmpty ? "无标题窗口（请核对蓝色边框）" : String(title.prefix(240)))"
+    if onScreen {
+      let frame = PupuWindowIdentity.frame(bounds, primaryTop: NSScreen.screens.first?.frame.maxY ?? 0)
+      if outline == nil {
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
+        panel.ignoresMouseEvents = true; panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.contentView = PupuWindowOutline(frame: NSRect(origin: .zero, size: frame.size))
+        outline = panel
+      }
+      outline?.setFrame(frame, display: true); outline?.orderFrontRegardless()
+      note.stringValue = "\(title.isEmpty ? "系统未提供标题；请核对屏幕上的蓝色边框。" : "对应窗口已用蓝色边框标出。")\n位置 (\(Int(bounds.minX)), \(Int(bounds.minY)))，大小 \(Int(bounds.width)) × \(Int(bounds.height))；不截图、不读取正文。"
+      approvedWindowId = id
+    } else {
+      hideOutline()
+      note.stringValue = title.isEmpty ? "窗口不在当前屏幕且无标题，无法辨认；请先显示目标窗口再重试。" : "窗口不在当前屏幕，可能已隐藏、最小化或位于其他桌面；请按标题核对。"
+      if !title.isEmpty { approvedWindowId = id }
+    }
+  }
+  private func hideOutline() { outline?.orderOut(nil); outline = nil }
+  func close() { timer?.invalidate(); timer = nil; hideOutline() }
+  deinit { close() }
+}
+
 class MainFlutterWindow: NSWindow {
   private var channel: FlutterMethodChannel?
   private var dataChannel: FlutterMethodChannel?
@@ -439,6 +525,40 @@ class MainFlutterWindow: NSWindow {
             return ["name": app.localizedName ?? id, "bundleId": id]
           })
         }
+      case "desktopOpenApplication":
+        guard let args = call.arguments as? [String: Any], let bundle = args["bundleId"] as? String,
+              bundle.range(of: "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$", options: .regularExpression) != nil,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+              Bundle(url: url)?.bundleIdentifier == bundle else {
+          result(FlutterError(code: "desktop_target", message: "没有找到这个已安装应用，请核对应用名称。", details: nil)); return
+        }
+        let name = FileManager.default.displayName(atPath: url.path)
+        let alert = NSAlert()
+        alert.messageText = "允许 Pupu 打开「\(name)」？"
+        alert.informativeText = "应用标识：\(bundle)\n系统将打开或切换到此应用。\(bundle == "com.apple.finder" ? "访达将显示你的主文件夹。" : "")不会执行脚本，也不会因此授权读取或操作窗口；后续仍需单独选择窗口。"
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "打开应用")
+        self.showDesktopAlert(alert, args: args) { response in
+          guard response == .alertSecondButtonReturn,
+                NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) == url,
+                Bundle(url: url)?.bundleIdentifier == bundle else {
+            result(FlutterError(code: "desktop_denied", message: "本次未获批准或应用已变化，不会打开。", details: nil)); return
+          }
+          let config = NSWorkspace.OpenConfiguration()
+          config.activates = true
+          let completed: (NSRunningApplication?, Error?) -> Void = { app, error in
+            DispatchQueue.main.async {
+              guard error == nil, let app = app, app.bundleIdentifier == bundle else {
+                result(FlutterError(code: "desktop_open", message: "系统未能确认应用已打开，不会自动重试。", details: nil)); return
+              }
+              result(["opened": true])
+            }
+          }
+          if bundle == "com.apple.finder" {
+            NSWorkspace.shared.open([FileManager.default.homeDirectoryForCurrentUser], withApplicationAt: url, configuration: config, completionHandler: completed)
+          } else {
+            NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: completed)
+          }
+        }
       case "desktopAuthorize":
         guard let args = call.arguments as? [String: Any], let bundle = args["bundleId"] as? String,
               let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
@@ -475,21 +595,19 @@ class MainFlutterWindow: NSWindow {
         alert.messageText = control ? "选择本次允许操作的窗口" : "选择本次允许读取的窗口"
         alert.informativeText = "应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只读取下方选定窗口的文字，发送给 \(provider) 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。"
         if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，每一步需你确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。" }
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 460, height: 28), pullsDown: false)
-        for (index, window) in windows.enumerated() {
-          let title = String((window["title"] as? String ?? "未命名窗口").prefix(240))
-          picker.addItem(withTitle: "\(index + 1). \(title) · #\(window["windowId"] as! Int)")
-        }
-        alert.accessoryView = picker
+        let choice = PupuWindowChoice(pid: rawPid, windows: windows)
+        alert.accessoryView = choice.view
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: control ? "允许操作选定窗口" : "允许读取选定窗口")
         self.showDesktopAlert(alert, args: args) { response in
-          let index = picker.indexOfSelectedItem
-          guard response == .alertSecondButtonReturn, windows.indices.contains(index), !app.isTerminated,
+          choice.refresh()
+          let chosenId = choice.approvedWindowId
+          choice.close()
+          guard response == .alertSecondButtonReturn, let chosenId = chosenId, !app.isTerminated,
                 self.desktopReadApprovals[pid_t(rawPid)] == bundle else {
             result(FlutterError(code: "desktop_denied", message: "你取消了本次窗口读取。", details: nil)); return
           }
-          if control { self.desktopControlWindows[pid_t(rawPid)] = windows[index]["windowId"] as? Int }
-          result(["windowId": windows[index]["windowId"] as! Int])
+          if control { self.desktopControlWindows[pid_t(rawPid)] = chosenId }
+          result(["windowId": chosenId])
         }
       case "desktopConfirmAction":
         guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
@@ -497,11 +615,11 @@ class MainFlutterWindow: NSWindow {
               let windowId = args["windowId"] as? Int, self.desktopControlWindows[pid_t(rawPid)] == windowId,
               self.desktopReadApprovals[pid_t(rawPid)] == bundle,
               let app = NSRunningApplication(processIdentifier: pid_t(rawPid)), !app.isTerminated, app.bundleIdentifier == bundle,
-              let action = args["action"] as? String, ["click", "type_text", "press_key", "scroll"].contains(action),
+              let action = args["action"] as? String, ["click", "open", "type_text", "press_key", "scroll"].contains(action),
               let element = args["element"] as? String, element.count <= 500 else {
           result(FlutterError(code: "desktop_target", message: "原窗口控制已结束或目标不正确，本次不会执行。", details: nil)); return
         }
-        let names = ["click": "点击", "type_text": "输入文字", "press_key": "按键", "scroll": "滚动"]
+        let names = ["click": "点击", "open": "打开文件或文件夹", "type_text": "输入文字", "press_key": "按键", "scroll": "滚动"]
         let alert = NSAlert()
         alert.messageText = "允许 Pupu 执行这一步？"
         alert.informativeText = "应用：\(app.localizedName ?? bundle) · 窗口 #\(windowId)\n操作：\(names[action] ?? action)\n请核对下方目标及内容，确认后立即执行；不会自动重复执行。不想继续可点取消，本次窗口控制会结束。"

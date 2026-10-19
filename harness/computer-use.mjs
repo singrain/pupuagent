@@ -35,12 +35,13 @@ export function controlArguments(name, args, pid, windowId) {
   if (!['click', 'type_text', 'press_key', 'scroll'].includes(name)) throw new Error('DESKTOP_ARGUMENT_DENIED');
   if (!Number.isSafeInteger(windowId) || args?.pid !== pid || args?.window_id !== windowId ||
       !/^s[0-9a-f]{8}:[0-9]+$/.test(args.element_token || '')) throw new Error('DESKTOP_TARGET_MISMATCH');
-  const keys = ['pid', 'window_id', 'element_token', ...(name === 'type_text' ? ['text'] : name === 'press_key' ? ['key'] : name === 'scroll' ? ['direction', 'amount'] : [])];
+  const keys = ['pid', 'window_id', 'element_token', ...(name === 'click' ? ['action'] : name === 'type_text' ? ['text'] : name === 'press_key' ? ['key'] : name === 'scroll' ? ['direction', 'amount'] : [])];
   if (Object.keys(args).some(k => !keys.includes(k))) throw new Error('DESKTOP_ARGUMENT_DENIED');
+  if (name === 'click' && args.action !== undefined && !['press', 'open'].includes(args.action)) throw new Error('DESKTOP_ARGUMENT_DENIED');
   if (name === 'type_text' && (typeof args.text !== 'string' || args.text.length < 1 || args.text.length > 4000)) throw new Error('DESKTOP_ARGUMENT_DENIED');
   if (name === 'press_key' && !['return', 'tab', 'escape', 'up', 'down', 'left', 'right', 'space', 'delete', 'home', 'end', 'pageup', 'pagedown'].includes(args.key)) throw new Error('DESKTOP_ARGUMENT_DENIED');
   if (name === 'scroll' && (!['up', 'down', 'left', 'right'].includes(args.direction) || !Number.isSafeInteger(args.amount) || args.amount < 1 || args.amount > 10)) throw new Error('DESKTOP_ARGUMENT_DENIED');
-  return { ...args, delivery_mode: 'background', ...(name === 'click' ? { button: 'left', action: 'press' } : {}), ...(name === 'scroll' ? { by: 'line' } : {}) };
+  return { ...args, delivery_mode: 'background', ...(name === 'click' ? { button: 'left', action: args.action ?? 'press' } : {}), ...(name === 'scroll' ? { by: 'line' } : {}) };
 }
 
 export function driverEnvironment(root) {
@@ -266,7 +267,7 @@ export class DesktopAccess {
             throw new Error('DESKTOP_WINDOW_AMBIGUOUS');
           }
           const selected = await this.ask('desktopSelectWindow', { pid: target.pid, bundleId, provider,
-            windows: records.map(w => ({ windowId: w.window_id, title: String(w.title?.trim() || '此应用唯一窗口（组件未提供标题）').slice(0, 240) })) }, signal);
+            windows: records.map(w => ({ windowId: w.window_id, title: String(w.title?.trim() || '').slice(0, 240) })) }, signal);
           if (!records.some(w => w.window_id === selected?.windowId)) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');
           windowId = selected.windowId;
           await this.host('desktopValidateTarget', { pid: target.pid, bundleId });
