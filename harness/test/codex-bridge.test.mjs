@@ -76,6 +76,40 @@ test('pending-only recheck repairs a missed idle event without delivering into a
  assert.equal(bridge.recheckTimer,null);assert.equal(bridge.hasPending,false);
  bridge.wake();await bridge.task;assert.equal(ipc.calls.length,1);assert.equal(timers.length,2);
 });
+for(const runtimeType of ['systemError','notLoaded'])test(`a quota-ended ${runtimeType} session receives the queued callback without a user turn`,async t=>{
+ const {c,put,cleanup}=await fixture(t);await put();const ipc=fake(),logs=[];
+ ipc.threadId=c.threadId;ipc.ownerId='owner';ipc.revision=null;ipc.runtime=null;
+ ipc.ready=async()=>false; // It never becomes idle, even after quota has recovered.
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:value=>logs.push(value),setTimer:()=>({}),clearTimer:()=>{}});
+ cleanup.push(()=>bridge.close());bridge.wake();await bridge.task;assert.equal(ipc.calls.length,0);
+ ipc.revision=10;ipc.runtime={type:runtimeType};
+ ipc.emit('broadcast',{method:'thread-stream-state-changed',version:11,sourceClientId:'owner',params:{hostId:'local',conversationId:c.threadId}});
+ await bridge.task;
+ assert.equal(ipc.calls.length,1);assert.ok(logs.some(v=>v.status==='retrying-terminal-session'&&v.runtimeType===runtimeType));
+ bridge.wake();await bridge.task;assert.equal(ipc.calls.length,1);
+});
+test('recovery never trusts unknown, active, wrong-owner or unversioned terminal state',async t=>{
+ const {c,put,cleanup}=await fixture(t);await put();const ipc=fake();ipc.ready=async()=>false;
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{},setTimer:()=>({}),clearTimer:()=>{}});
+ cleanup.push(()=>bridge.close());
+ for(const patch of [
+  {threadId:c.threadId,ownerId:'owner',revision:1,runtime:{type:'active'}},
+  {runtime:{type:'unexpected'}}, {runtime:null},
+  {runtime:{type:'systemError'},revision:null},
+  {revision:2,ownerId:'wrong-owner'}, {ownerId:'owner',threadId:'other-thread'},
+ ]){Object.assign(ipc,patch);bridge.wake();await bridge.task;assert.equal(ipc.calls.length,0);}
+});
+test('terminal runtime with an in-progress desktop turn still waits for exact pre-injection rejection',async t=>{
+ const {c,put,cleanup}=await fixture(t);await put();const ipc=fake();
+ ipc.threadId=c.threadId;ipc.ownerId='owner';ipc.revision=1;ipc.runtime={type:'systemError'};ipc.ready=async()=>false;
+ ipc.follow=()=>{};let attempts=0;
+ ipc.deliver=async()=>{if(++attempts===1)throw Error('IPC_DELIVERY_REJECTED:App context must wait until the current turn finishes');return {turnId:'recovered-turn'}};
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{},setTimer:()=>({}),clearTimer:()=>{}});
+ cleanup.push(()=>bridge.close());bridge.wake();await bridge.task;
+ await assert.rejects(readFile(join(c.stateRoot,'delivery-one.json')),/ENOENT/);
+ bridge.wake();await bridge.task;assert.equal(attempts,2);
+ assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'delivered');
+});
 test('offline pre-dispatch recovery is pending-only and unknown readiness is not called busy',async t=>{
  const {c,put,cleanup}=await fixture(t);await put();const ipc=fake(),timers=[],logs=[];
  let online=false,known=false;ipc.ready=async()=>known;

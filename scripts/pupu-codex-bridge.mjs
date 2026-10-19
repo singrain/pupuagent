@@ -114,11 +114,28 @@ export class CallbackBridge {
         this.ipc = await this.connect();
         this.ipc.on('disconnect', () => { this.ipc = null; });
         this.ipc.on('idle', () => this.wake());
-        this.ipc.on('broadcast', message => { if (['thread-stream-following-changed', 'thread-stream-following-status-requested', 'thread-unarchived', 'client-status-changed'].includes(message.method)) this.wake(); });
+        this.ipc.on('broadcast', message => {
+          if (['thread-stream-following-changed', 'thread-stream-following-status-requested', 'thread-unarchived', 'client-status-changed'].includes(message.method)) this.wake();
+          // The IPC adapter emits idle only for idle, but a previous quota/error
+          // can leave a terminal systemError/notLoaded snapshot. Wake on that
+          // validated snapshot too; never require a user message to turn it idle.
+          if (message.method === 'thread-stream-state-changed' && message.version === 11
+            && message.sourceClientId === this.ipc?.ownerId && message.params?.hostId === 'local'
+            && message.params?.conversationId === c.threadId
+            && ['systemError', 'notLoaded'].includes(this.ipc?.runtime?.type)) this.wake();
+        });
       }
       // Discovery is read-only. Failures here leave queued receipts retryable on the next event.
       const owner = await this.ipc.owner(c.threadId);
-      if (!await this.ipc.ready(c.threadId, owner)) {
+      const idle = await this.ipc.ready(c.threadId, owner);
+      const runtimeType = this.ipc.runtime?.type;
+      const recoverable = this.ipc.threadId === c.threadId && this.ipc.ownerId === owner && this.ipc.revision != null
+        && ['systemError', 'notLoaded'].includes(runtimeType);
+      // These are known terminal/unloaded states, not active work or unknown
+      // state. The desktop start-turn implementation still checks both runtime
+      // and latest-turn inProgress BEFORE injecting context. Its exact busy
+      // rejection below leaves the receipt safely queued, without interrupting.
+      if (!idle && !recoverable) {
         const type = this.ipc.runtime?.type;
         const runtimeType = typeof type === 'string' && /^[a-zA-Z_-]{1,40}$/.test(type) ? type : 'unknown';
         if (this.waiting.get(id) !== runtimeType) {
@@ -128,6 +145,7 @@ export class CallbackBridge {
         return;
       }
       this.waiting.delete(id);
+      if (recoverable) this.log({ id, status: 'retrying-terminal-session', runtimeType, at: new Date().toISOString() });
       const state = { id, sender: 'Pupu', threadId: c.threadId, sessionId: c.sessionId, status: 'dispatching', at: new Date().toISOString() };
       // Persist BEFORE IPC mutation. Crash/lost reply is never automatically replayed.
       await writeFile(statePath, JSON.stringify(state), { flag: 'wx', mode: 0o600 });
