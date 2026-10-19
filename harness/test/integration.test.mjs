@@ -599,3 +599,57 @@ test('due scheduled action and another chat can notify the same Codex destinatio
   assert.equal(receipt.sessionId,bound.id);assert.equal(receipt.sourceSessionId,active.id);assert.equal(chatCalls,2);
   assert.equal((await history.list()).activeId,active.id);
 });
+
+test('scheduled command keeps the same native permission path and retries a successor model request after progress text', async t => {
+  const { engine, root } = await fixture(t);
+  const { FileAccess } = await import('../files.mjs');
+  const { CommandAccess } = await import('../commands.mjs');
+  const { mkdir } = await import('node:fs/promises');
+  const workspace = join(root, 'public-workspace'); await mkdir(workspace);
+  engine.files = new FileAccess(join(root, 'private')); await engine.files.setRoots([workspace]);
+  let approvals = 0, calls = 0;
+  const checkpoints = [];
+  engine.commands = new CommandAccess(engine.files, async (name, args) => {
+    assert.equal(name, 'runCommand'); assert.equal(args.cwd, workspace); approvals++;
+    return { exitCode: 0, output: 'PUBLIC_COMMAND_DONE' };
+  });
+  const server = createServer(async (req, res) => {
+    let raw=''; for await (const chunk of req) raw+=chunk; const body=JSON.parse(raw);
+    if (completionCheck(body,res)) return;
+    calls++;
+    assert.ok(body.tools.some(t=>t.function.name==='run_command'));
+    assert.ok(!body.tools.some(t=>t.function.name==='schedule_task'));
+    if (calls===1) stream(res,{role:'assistant',content:'我先核对公开测试项目。',tool_calls:[{index:0,id:'once',type:'function',function:{name:'run_command',arguments:JSON.stringify({command:'git status --short',cwd:workspace,reason:'public fixture only'})}}]},'tool_calls');
+    else if(calls===2){res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'temporarily unavailable'}}));}
+    else {assert.ok(body.messages.some(m=>m.role==='tool'&&JSON.stringify(m.content).includes('PUBLIC_COMMAND_DONE')));stream(res,{role:'assistant',content:'任务已核对完成。'});}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const answer=await engine.run({provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`},'fixture-only','核对公开项目',()=>{},false,{taskId:'scheduled-command-fixture',onTaskCheckpoint:async point=>{checkpoints.push(point);}});
+  assert.equal(answer,'任务已核对完成。');assert.equal(calls,3);assert.equal(approvals,1);
+  assert.deepEqual(checkpoints.map(p=>p.sideEffectStarted),[false,true]);
+  assert.equal(checkpoints[0].sessionId,checkpoints[1].sessionId);
+  assert.equal(engine.lastRunCompleted,true);
+  assert.ok(JSON.parse(await readFile(join(root,'task-session-scheduled-command-fixture.json'),'utf8')).path);
+});
+
+test('failed scheduled model runs mark whole-task retry safe only before any side-effect tool starts', async t => {
+  for(const sideEffect of [false,true]) {
+    const {engine,root}=await fixture(t);let calls=0,writes=0;
+    const {Type}=await import('@earendil-works/pi-ai');
+    engine.commands={tools:()=>[{name:'run_command',description:'fixture only',parameters:Type.Object({}),execute:async()=>{writes++;return{content:[{type:'text',text:'DONE_ONCE'}],details:{}};}}]};
+    const server=createServer(async(req,res)=>{
+      let raw='';for await(const c of req)raw+=c;
+      if(completionCheck(JSON.parse(raw),res))return;
+      calls++;
+      if(sideEffect&&calls===1)stream(res,{role:'assistant',tool_calls:[{index:0,id:'effect',type:'function',function:{name:'run_command',arguments:'{}'}}]},'tool_calls');
+      else {res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'Connection error.'}}));}
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>{server.closeAllConnections();server.close();});
+    let failure;
+    try{await engine.run({provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`},'fixture-only','public task',()=>{},false,{taskId:'scheduled-safety-fixture'});}catch(error){failure=error;}
+    assert.ok(failure);assert.equal(failure.retrySafe,!sideEffect);assert.equal(writes,sideEffect?1:0);
+    assert.ok(JSON.parse(await readFile(join(root,'task-session-scheduled-safety-fixture.json'),'utf8')).path);
+  }
+});

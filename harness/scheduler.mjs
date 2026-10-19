@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
 import { readJson, writeJson } from './store.mjs';
@@ -17,8 +17,8 @@ export const NOTICE_MAX_AGE_DAYS = 30;
 const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
 
 export class Scheduler {
-  constructor(root, { now = () => Date.now(), execute, notify, onActivity } = {}) {
-    this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity;
+  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus } = {}) {
+    this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus;
     this.tasks = []; this.events = []; this.running = false;
   }
   async init() {
@@ -26,7 +26,10 @@ export class Scheduler {
     this.tasks = saved.tasks; this.events = saved.events;
     // Never repeat a potentially side-effecting action interrupted by termination.
     for (const task of this.tasks.filter(t => t.status === 'running')) {
-      if (task.kind === 'reminder') { task.status = 'pending'; continue; }
+      if (['reminder', 'codex_notify'].includes(task.kind)) { task.status = 'pending'; continue; }
+      if (task.kind === 'action' && task.checkpoint?.sideEffectStarted === false && (task.attempts || 0) < 4) {
+        task.status = 'pending'; task.nextAttemptAt = new Date(this.now() + 30000).toISOString(); task.lastRunStatus = 'retrying'; continue;
+      }
       task.status = 'failed'; task.result = '上次执行被中断，未自动重做。你可以重新安排。';
       this.events.push(this.event(task, task.result));
     }
@@ -71,8 +74,8 @@ export class Scheduler {
     return saving;
   }
   event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, completed: task.status === 'completed', title: task.title, text, createdAt: new Date(this.now()).toISOString() }; }
-  async create({ kind, title, text, dueAt, repeatMinutes }) {
-    if (!['reminder', 'action'].includes(kind)) throw new Error('任务类型必须是 reminder 或 action。');
+  async create({ kind, title, text, dueAt, repeatMinutes }, context = {}) {
+    if (!['reminder', 'action', 'codex_notify'].includes(kind)) throw new Error('任务类型必须是 reminder、action 或 codex_notify。');
     if (typeof title !== 'string' || !title.trim()) throw new Error('任务标题不能为空。');
     if (title.length > 100) throw new Error('任务标题不能超过100字。');
     if (typeof text !== 'string' || !text.trim()) throw new Error('任务内容不能为空。');
@@ -84,6 +87,10 @@ export class Scheduler {
     if (repeatMinutes != null && (!Number.isInteger(repeatMinutes) || repeatMinutes < 1 || repeatMinutes > 525600)) throw new Error('重复间隔必须是1至525600之间的整数分钟。');
     const task = { id: randomUUID(), kind, title: title.trim(), text: text.trim(), dueAt: new Date(due).toISOString(),
       repeatMinutes: repeatMinutes || null, status: 'pending', createdAt: new Date(this.now()).toISOString() };
+    if (kind === 'codex_notify') {
+      if (!this.prepareDelivery || !this.deliver) throw new Error('尚未绑定可靠的 Codex 通知通道。');
+      task.deliveryRoute = await this.prepareDelivery(context);
+    }
     this.tasks.push(task); await this.save(); return task;
   }
   async cancel(id) {
@@ -91,7 +98,7 @@ export class Scheduler {
     if (!task || task.status !== 'pending') throw new Error('没有找到待执行任务；正在执行的任务请用停止按钮中止。');
     task.status = 'cancelled'; await this.save(); return task;
   }
-  list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result })); }
+  list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, nextAttemptAt, lastError, delivery }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, nextAttemptAt, lastError, delivery })); }
   // Browsing the archive: counts first, then the most recently archived tasks. The
   // archive is lossless, so there is nothing retired to report.
   async listForAgent({ includeArchived = false, limit = 50 } = {}) {
@@ -107,39 +114,89 @@ export class Scheduler {
           .map(({ id, kind, title, dueAt, status, result }) => ({ id, kind, title, dueAt, status, result })) } };
   }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
-  async runDue() {
-    if (this.running) return;
-    const task = this.tasks.filter(t => t.status === 'pending' && Date.parse(t.dueAt) <= this.now()).sort((a,b) => Date.parse(a.dueAt)-Date.parse(b.dueAt))[0];
+  async runDue(options = {}) {
+    const lane = options.directOnly ? 'directTick' : 'ticking';
+    if (this[lane]) return;
+    this[lane] = true;
+    try { return await this.runDueOnce(options); } finally { this[lane] = false; }
+  }
+  async runDueOnce({ directOnly = false, actionOnly = false } = {}) {
+    if (this.running && !directOnly) return;
+    await this.reconcileDeliveries();
+    const task = this.tasks.filter(t => t.status === 'pending' && (!directOnly || t.kind !== 'action') && (!actionOnly || t.kind === 'action') && Date.parse(t.nextAttemptAt || t.dueAt) <= this.now()).sort((a,b) => Date.parse(a.dueAt)-Date.parse(b.dueAt))[0];
     if (!task) return;
-    this.running = true; task.status = 'running'; this.onActivity?.(true);
+    const isAction = task.kind === 'action';
+    task.status = 'running'; task.attempts = (task.attempts || 0) + 1; delete task.nextAttemptAt;
+    if (isAction) { this.running = true; this.onActivity?.(true); }
     try {
       await this.save();
       try {
-        task.result = task.kind === 'reminder' ? `到时间啦：${task.text}` : `「${task.title}」已完成：\n${await this.execute(task)}`;
+        if (task.kind === 'codex_notify') {
+          const id = 'scheduled-' + createHash('sha256').update(`${task.id}:${task.dueAt}`).digest('hex').slice(0, 48);
+          const receipt = await this.deliver(task, id);
+          if (!receipt || !['queued', 'received'].includes(receipt.status) || receipt.id !== id) throw new Error('INVALID_DELIVERY_RECEIPT');
+          task.delivery = { requestId: id, status: receipt.status };
+          task.result = receipt.status === 'received' ? 'Codex 已收到这条通知；收到不代表验收通过。' : '通知已进入持久队列，等待 Codex 接收；尚不代表已收到。';
+        } else task.result = task.kind === 'reminder' ? `到时间啦：${task.text}` : `「${task.title}」已完成：\n${await this.execute(task)}`;
         task.status = 'completed';
-      } catch { task.status = 'failed'; task.result = `「${task.title}」没能完成。可能是连接、文件授权或执行过程出了问题；没有标记为成功。`; }
+      } catch (error) {
+        task.lastError = taskFailure(error);
+        const retryable = task.kind === 'codex_notify'
+          ? !/ROUTE|INVALID_|CONFLICT|NOT_BOUND|ENOENT|EACCES|EPERM|ABORT|STOP|AUTH/.test(String(error.code || error.message))
+          : error.retrySafe === true && task.lastError.code === 'CONNECTION';
+        if (retryable && task.attempts < 4) {
+          task.status = 'pending'; task.lastRunStatus = 'retrying';
+          task.nextAttemptAt = new Date(this.now() + [30000, 120000, 600000][task.attempts - 1]).toISOString();
+          task.result = `这次连接未完成，将在 ${task.nextAttemptAt} 重试（第${task.attempts + 1}/4次）；不会重复已执行的任务动作。`;
+          await this.save(); return;
+        }
+        task.status = 'failed'; task.result = `「${task.title}」没能完成：${task.lastError.message}。已执行的操作不会自动重做。`;
+      }
       const event = this.event(task, task.result);
       this.events.push(event);
       task.lastRunStatus = task.status;
       if (task.repeatMinutes) {
         const step = task.repeatMinutes * 60000, previous = Date.parse(task.dueAt);
         task.dueAt = new Date(previous + (Math.floor((this.now() - previous) / step) + 1) * step).toISOString();
-        task.status = 'pending';
+        task.status = 'pending'; task.attempts = 0; delete task.nextAttemptAt;
       }
       await this.save();
       this.notify?.(event);
-    } finally { this.running = false; this.onActivity?.(false); }
+    } finally { if (isAction) { this.running = false; this.onActivity?.(false); } }
   }
-  tools() {
+  async reconcileDeliveries() {
+    if (!this.deliveryStatus) return;
+    let changed = false;
+    for (const task of this.tasks.filter(t => t.delivery?.status === 'queued')) {
+      try {
+        if (await this.deliveryStatus(task) === 'received') {
+          task.delivery.status = 'received'; task.result = 'Codex 已收到这条通知；收到不代表验收通过。'; changed = true;
+        }
+      } catch { /* Keep queued evidence; never invent receipt or resend IPC. */ }
+    }
+    if (changed) await this.save();
+  }
+  tools(context = {}) {
     const content = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: {} });
     return [
       { name: 'current_time', label: '查询当前时间', description: '查询真实当前时间，创建定时任务或计算相对时间前先调用；返回 UTC 和用户时区的时间。',
         parameters: Type.Object({}), execute: async () => content({ now: new Date(this.now()).toISOString(), timeZone: this.timeZone || 'Asia/Shanghai', local: new Date(this.now()).toLocaleString('sv-SE', { timeZone: this.timeZone || 'Asia/Shanghai' }) }) },
-      { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；action 到点调用 PI 执行，完成或失败弹结果。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
-        parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()) }),
-        execute: async (_id, args) => content(await this.create(args)) },
+      { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；固定内容通知Codex必须用codex_notify：text直接保存通知正文，到点不调用模型，按创建时绑定路由持久投递并防重试重复；不要把Git核对等前置步骤写进通知。action用于需要模型执行的任务，沿用已授权目录、命令确认，连接故障仅在安全时重试。完成或最终失败弹结果。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
+        parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action'), Type.Literal('codex_notify')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()) }),
+        execute: async (_id, args) => content(await this.create(args, context)) },
       { name: 'list_tasks', label: '查看任务', description: '查看应用内保存的定时任务和状态。includeArchived 为 true 时额外返回归档总条数与最近的归档任务；归档是无损的，不淘汰历史。', parameters: Type.Object({ includeArchived: Type.Optional(Type.Boolean()), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }), execute: async (_id, args) => content(await this.listForAgent(args)) },
       { name: 'cancel_task', label: '取消任务', description: '取消用户指定的待执行任务。先查询真实任务 ID，不要猜测。', parameters: Type.Object({ id: Type.String() }), execute: async (_id, { id }) => content(await this.cancel(id)) },
     ];
   }
+}
+
+// Store a stable, non-secret diagnostic rather than provider bodies or API credentials.
+export function taskFailure(error) {
+  const value = String(error?.code || error?.message || '');
+  if (/401|403|AUTH|API.?KEY|MODEL_NOT_CONFIGURED/i.test(value)) return { code: 'AUTH', message: '模型未配置或认证失败，请检查模型设置' };
+  if (/ROUTE|NOT_BOUND|REQUEST_ID_CONFLICT/.test(value)) return { code: 'ROUTE', message: '通知绑定已变化或回执冲突，请检查协作绑定' };
+  if (/ABORT|STOP|取消|停止|denied/i.test(value)) return { code: 'STOPPED', message: '已停止或未获授权' };
+  if (/CONNECTION|ECONN|ETIMEDOUT|EAI_AGAIN|network|fetch failed|timeout|429|50[234]/i.test(value)) return { code: 'CONNECTION', message: '网络或模型服务连接失败' };
+  if (/TASK_TOOL_FAILED|权限|授权|EACCES|EPERM/.test(value)) return { code: 'TOOL', message: '工具执行失败或权限不足，请查看任务会话' };
+  return { code: 'EXECUTION', message: '执行未完成，请查看任务会话与工具结果' };
 }

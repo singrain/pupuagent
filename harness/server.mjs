@@ -8,6 +8,7 @@ import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { DesktopControl } from './desktop-control.mjs';
 import { Scheduler } from './scheduler.mjs';
+import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
 const root = process.argv[2];
@@ -72,9 +73,10 @@ engine.files = new FileAccess(root, requestHost);
 engine.commands = new CommandAccess(engine.files, requestHost);
 engine.desktop = new DesktopControl(root, requestHost);
 const scheduler = new Scheduler(root, {
+  ...scheduledCodexDelivery(new CodexOutbox(root)),
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
-    return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id });
+    return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } });
   }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
 });
 await scheduler.init(); engine.scheduler = scheduler;
@@ -283,8 +285,11 @@ input.on('line', line => {
   });
 });
 const timer = setInterval(() => {
-  if (!ready || tickQueued) return;
+  if (!ready) return;
+  // Pure reminders and fixed callback deliveries never wait behind a long model turn.
+  void scheduler.runDue({ directOnly: true }).catch(() => {});
+  if (tickQueued) return;
   tickQueued = true;
-  queue = queue.then(async () => { await scheduler.runDue(); await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
+  queue = queue.then(async () => { await scheduler.runDue({ actionOnly: true }); await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
 }, 1000);
 input.on('close', async () => { clearInterval(timer); clearInterval(heartbeat); await engine.abort(); process.exit(0); });

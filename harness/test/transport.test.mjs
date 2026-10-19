@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { AppStore } from '../store.mjs';
 import { SessionHistory } from '../history.mjs';
 
-test('history and heartbeat remain responsive while a model turn is waiting', async t => {
+test('history, heartbeat and fixed Codex delivery remain responsive while a model turn is waiting', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-transport-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   let entered; const requested = new Promise(resolve => { entered = resolve; });
@@ -24,7 +24,14 @@ test('history and heartbeat remain responsive while a model turn is waiting', as
   t.after(() => { release(); server.closeAllConnections(); server.close(); });
   const store = new AppStore(root); await store.init();
   await store.saveConfig({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
-  await new SessionHistory(root).create();
+  const bound = await new SessionHistory(root).create();
+  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { Scheduler } = await import('../scheduler.mjs');
+  const { scheduledCodexDelivery } = await import('../scheduled-delivery.mjs');
+  const outbox = new CodexOutbox(root), thread = '91678bf0-d97c-56e0-82aa-e399cd62e4fa';
+  await outbox.bind(thread, bound.id);
+  const scheduler = new Scheduler(root, scheduledCodexDelivery(outbox)); await scheduler.init();
+  await scheduler.create({ kind: 'codex_notify', title: 'Public scheduled relay', text: 'PUBLIC_TRANSPORT_NOTIFICATION', dueAt: new Date(Date.now() + 2000).toISOString() }, { sessionId: bound.id });
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), root], { stdio: ['pipe', 'pipe', 'pipe'] });
   t.after(() => child.kill()); child.stderr.resume();
   const readers = createInterface({ input: child.stdout });
@@ -49,6 +56,9 @@ test('history and heartbeat remain responsive while a model turn is waiting', as
   child.stdin.write(JSON.stringify({ id: 4, method: 'open_session', sessionId: history.result.items[0].id, activate: false }) + '\n');
   assert.ok((await receive(4)).result.messages.some(message => message.text === 'long fixture request'));
   await receive('heartbeat');
+  const receipts = await outbox.pending(thread);
+  assert.equal(receipts.length, 1); assert.match(receipts[0].message, /PUBLIC_TRANSPORT_NOTIFICATION/);
+  assert.ok(messages.some(message => message.notice?.kind === 'codex_notify'));
   assert.ok(!messages.some(message => message.id === 2 && message.result));
   const { CallbackInbox } = await import('../callbacks.mjs');
   const inbox = new CallbackInbox(root, { resolveSession: id => new SessionHistory(root).target(id) });
