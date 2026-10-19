@@ -1604,13 +1604,32 @@ class MainFlutterWindow: NSWindow {
     channel?.invokeMethod("openSettings", arguments: nil)
   }
 
+  /// The menu title has to follow the window no matter which entrance brought it back:
+  /// 找 pupu 聊聊 / 设置 / 带回角落 all make it visible too, and a stale 「显示 pupu」 would
+  /// then hide a window the user is looking at.
+  private func syncVisibilityMenu() {
+    statusItem?.menu?.items
+      .first { $0.action == #selector(toggleVisible) }?.title = isVisible ? "隐藏 pupu" : "显示 pupu"
+  }
+
+  @objc private func openChat() {
+    orderFrontRegardless()
+    syncVisibilityMenu()
+    channel?.invokeMethod("setPaused", arguments: false)
+    channel?.invokeMethod("openChat", arguments: nil)
+  }
+
+  @objc private func openSettings() {
+    orderFrontRegardless()
+    syncVisibilityMenu()
+    channel?.invokeMethod("openSettings", arguments: nil)
+  }
+
   @objc private func toggleVisible() {
     // Hide/show only. This used to also call setPaused, which stopped the companion's clock
     // and made the app look as if it had been shut down rather than tucked away.
-    let showing = !isVisible
-    if showing { orderFrontRegardless() } else { speechInput.cancel(); orderOut(nil) }
-    statusItem?.menu?.items
-      .first { $0.action == #selector(toggleVisible) }?.title = showing ? "隐藏 pupu" : "显示 pupu"
+    if isVisible { speechInput.cancel(); orderOut(nil) } else { orderFrontRegardless() }
+    syncVisibilityMenu()
   }
 
   @objc private func returnHome() {
@@ -1618,7 +1637,12 @@ class MainFlutterWindow: NSWindow {
       setExpandedMode(false)
       channel?.invokeMethod("setExpanded", arguments: false)
     }
-    if displayMode == "island" { placeIsland(); orderFrontRegardless(); return }
+    if displayMode == "island" {
+      placeIsland()
+      orderFrontRegardless()
+      syncVisibilityMenu()
+      return
+    }
     dockedOrigin = nil
     dockScreen = nil
     chatReturnOrigin = nil
@@ -1627,6 +1651,7 @@ class MainFlutterWindow: NSWindow {
       setFrameOrigin(NSPoint(x: visible.maxX - 390, y: visible.minY + 20))
     }
     orderFrontRegardless()
+    syncVisibilityMenu()
     channel?.invokeMethod("setPaused", arguments: false)
   }
 
