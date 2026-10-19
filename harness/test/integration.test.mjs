@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 import { Companion } from '../companion.mjs';
+import { SessionHistory } from '../history.mjs';
 
 async function fixture(t, engineOptions) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-pi-test-'));
@@ -398,10 +399,88 @@ test('completed command result survives a failed model follow-up without rerunni
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const answer = await engine.run({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-secret', 'run safe test');
-  assert.ok(answer.includes('COMMAND_ALREADY_DONE')); assert.ok(answer.includes('不要因回复失败重复执行'));
+  assert.ok(answer.includes('命令结果都保留着')); assert.ok(!answer.includes('COMMAND_ALREADY_DONE'));
   assert.equal(commands, 1); assert.equal(calls, 2);
-  assert.ok(JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8')).path);
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const log = await readFile(pointer.path, 'utf8');
+  assert.ok(log.includes('COMMAND_ALREADY_DONE')); // Raw result remains in PI, not the UI fallback.
+  const records = log.trim().split('\n').map(line => JSON.parse(line));
+  const status = records.find(e => e.customType === 'pupu-run-interrupted');
+  assert.equal(status.data.code, 'MODEL_ERROR'); assert.equal(status.data.commandCount, 1);
+  assert.ok(!JSON.stringify(status).includes('follow-up unavailable'));
+  const history = new SessionHistory(root);
+  const opened = await history.open((await history.list()).activeId);
+  assert.equal(opened.messages.at(-1).text, answer);
+  assert.ok(!JSON.stringify(opened.messages).includes('COMMAND_ALREADY_DONE'));
+  assert.equal((await new SessionHistory(root).open(opened.id)).messages.at(-1).text, answer);
 });
+
+test('an earlier spoken progress message does not disable retry after a completed command', async t => {
+  const { engine, root } = await fixture(t);
+  const { Type } = await import('@earendil-works/pi-ai');
+  let commands = 0, calls = 0;
+  engine.commands = { tools: () => [{ name: 'run_command', label: 'fixture', description: 'fixture', parameters: Type.Object({}),
+    execute: async () => { commands++; return { content: [{ type: 'text', text: 'COMPLETED_ONCE' }], details: {} }; } }] };
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return; calls++;
+    if (calls === 1) stream(res, { role: 'assistant', content: '我先检查一下。', tool_calls: [{ index: 0, id: 'only-once', type: 'function',
+      function: { name: 'run_command', arguments: '{}' } }] }, 'tool_calls');
+    else if (calls === 2) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'service temporarily unavailable' } })); }
+    else {
+      assert.ok(body.messages.some(m => m.role === 'tool' && String(m.content).includes('COMPLETED_ONCE')));
+      stream(res, { role: 'assistant', content: '检查好了，结果正常。' });
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const spoken = [];
+  const result = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` },
+    'test-only', '检查并报告', () => {}, false, { onMessage: text => spoken.push(text) });
+  assert.equal(result, '检查好了，结果正常。');
+  assert.equal(commands, 1); assert.equal(calls, 3);
+  assert.deepEqual(spoken, ['我先检查一下。', '检查好了，结果正常。']);
+  assert.ok(!(await allText(root)).includes('pupu-run-interrupted'));
+});
+
+for (const scenario of ['retry-exhausted', 'partial-answer', 'cancelled']) {
+  test(`command follow-up ${scenario} preserves results and never restarts the command`, async t => {
+    const { engine, root } = await fixture(t);
+    const { Type } = await import('@earendil-works/pi-ai');
+    let commands = 0, calls = 0;
+    engine.commands = { tools: () => [{ name: 'run_command', label: 'fixture', description: 'fixture', parameters: Type.Object({}),
+      execute: async () => { commands++; return { content: [{ type: 'text', text: 'PRIVATE_RESULT_FIXTURE' }], details: {} }; } }] };
+    const server = createServer(async (req, res) => {
+      let raw = ''; for await (const part of req) raw += part;
+      const body = JSON.parse(raw); if (completionCheck(body, res)) return; calls++;
+      if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'once', type: 'function',
+        function: { name: 'run_command', arguments: '{}' } }] }, 'tool_calls');
+      else if (scenario === 'cancelled') {
+        await engine.abort(); res.end();
+      } else if (scenario === 'partial-answer') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ id: 'partial', object: 'chat.completion.chunk', created: 1,
+          model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: '部分回答' }, finish_reason: null }] })}\n\n`);
+        setTimeout(() => res.destroy(), 30);
+      } else {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: '503 service unavailable' } }));
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const answer = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` },
+      'test-only', 'fixture');
+    assert.equal(commands, 1); assert.equal(calls, scenario === 'retry-exhausted' ? 4 : 2);
+    assert.equal(engine.lastRunCompleted, false);
+    assert.ok(!answer.includes('PRIVATE_RESULT_FIXTURE'));
+    const history = new SessionHistory(root);
+    const opened = await history.open((await history.list()).activeId);
+    assert.equal(opened.messages.at(-1).text, answer);
+    if (scenario === 'cancelled') assert.ok(answer.includes('先停下'));
+    else assert.ok(answer.includes('还没做完'));
+  });
+}
 
 test('assistant intermediate messages stream before the multi-step turn finishes', async t => {
   const { engine } = await fixture(t);
@@ -449,6 +528,34 @@ test('targeted collaboration keeps write tools in its exact session and preserve
   await assert.rejects(engine.run(config, 'test-key', 'no fallback', () => {}, false,
     { existingSession: { ...target, id: 'wrong' }, notification: true }), /SESSION_NOT_FOUND/);
   assert.equal(requests.length, 1);
+});
+
+test('an interrupted command in a collaboration stays in that session without changing the active chat', async t => {
+  const { engine, root } = await fixture(t);
+  const { Type } = await import('@earendil-works/pi-ai');
+  const history = new SessionHistory(root), original = await history.create();
+  const target = await history.target(original.id), active = await history.create();
+  const pointer = await readFile(join(root, 'active-session.json'), 'utf8');
+  let commands = 0, calls = 0;
+  engine.commands = { tools: () => [{ name: 'run_command', label: 'fixture', description: 'fixture', parameters: Type.Object({}),
+    execute: async () => { commands++; return { content: [{ type: 'text', text: 'SAVED_PRIVATE_RESULT' }], details: {} }; } }] };
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    if (completionCheck(JSON.parse(raw), res)) return; calls++;
+    if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'once', type: 'function',
+      function: { name: 'run_command', arguments: '{}' } }] }, 'tool_calls');
+    else { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: '401 unauthorized' } })); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const answer = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` },
+    'test-only', 'fixture notification', () => {}, false, { notification: true, existingSession: target });
+  assert.equal(commands, 1); assert.equal(calls, 2);
+  assert.ok(answer.includes('身份验证'));
+  assert.equal(await readFile(join(root, 'active-session.json'), 'utf8'), pointer);
+  assert.equal((await history.list()).activeId, active.id);
+  assert.equal((await history.open(original.id)).messages.at(-1).text, answer);
+  assert.equal((await history.open(active.id)).messages.length, 0);
 });
 
 test('a bound original session can reply to Codex through the real PI tool path', async t => {

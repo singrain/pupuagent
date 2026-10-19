@@ -1,5 +1,6 @@
 import { capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from './capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
+import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
@@ -583,6 +584,12 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // instead of a block-scoped name (which threw ReferenceError and broke every attachment run).
     let confirmDelivery = null;
     const unsubscribe = session.subscribe(event => {
+      // A text fragment only makes replay of THAT assistant attempt unsafe. A later
+      // request after completed tools starts with no visible partial text of its own.
+      // Let PI retry that request from persisted tool results, never the user prompt.
+      if (event.type === 'message_start' && event.message.role === 'assistant') {
+        session.setAutoRetryEnabled(!probe && !this._stopped && !timedOut);
+      }
       if (event.type === 'tool_execution_end' && event.isError) taskToolFailed = true;
       if (event.type === 'compaction_start') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'compaction_end') { armTimeout(this.responseTimeoutMs); }
@@ -754,9 +761,10 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         throw new Error('EMPTY_RESPONSE');
       }
       if (!probe && !options.taskId && commandResults.length) {
-        await writeJson(activePath, { path: manager.getSessionFile() });
-        const results = commandResults.map(result => result.content.filter(b => b.type === 'text').map(b => b.text).join('')).join('\n');
-        return `命令工具已返回结果，但模型后续回复未完成。请先核对下面的退出码和输出，不要因回复失败重复执行。\n\n\`\`\`\`text\n${results}\n\`\`\`\``;
+        const status = interruptionStatus(error, { stopped: this._stopped, timedOut, commandCount: commandResults.length });
+        manager.appendCustomEntry(interruptionType, status);
+        if (!targeted) await writeJson(activePath, { path: manager.getSessionFile() });
+        return status.text;
       }
       if (options.taskId) error.retrySafe = !taskSideEffectStarted && !this._stopped;
       throw error;

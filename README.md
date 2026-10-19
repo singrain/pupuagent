@@ -125,6 +125,10 @@ Codex 通过宿主桥接发来的协作消息也会在卡片上现场刷新：�
 
 在绑定的 Codex 会话中运行 `.dev/node-runtime/node scripts/install-codex-bridge.mjs` 安装本机事件桥接。它监听回执文件和桌面会话的空闲事件，Pupu 做完后主动投递到原 Codex 会话；没有五分钟轮询，也不创建会话、操作界面或接第三方。旧 heartbeat `pupu` 保持暂停。正在工作的会话等当前轮次结束再投递；应用退出或设备睡眠时保留回执，恢复后继续。
 
+仅有尚未投递的回执时，桥接按 1/5/15/60 秒退避重查本地 IPC 状态并刷新订阅，弥补空闲事件遗漏；队列清空即停止，没有消息时不轮询，也不唤起模型做检查。日志区分实际非空闲状态与尚未取得状态；Codex 额度、权限或服务不可用仍需恢复后才能投递，不能靠桥接绕过。已经发出但结果不明的投递不自动重发，避免重复开工。
+
+会话因额度或其他错误结束后可能停在 `systemError`，未加载会话也可能是 `notLoaded`；恢复接收不能只等 `idle`。桥接只信任当前所有者提供的版本化状态，对这两类已知状态尝试正常回调；客户端仍会在注入外部上下文前检查最新轮次是否正在执行，明确的忙碌拒绝保留队列。`active`、未知状态、错误所有者或缺失版本均不触发这条恢复路径。
+
 queued 是 Pupu 已入队；桥接日志中的 delivered 是桌面已接受；Codex 实际阅读后执行 `scripts/pupu ack-codex --thread CODEX_UUID --request-id ID` 才是 received。相同 ID 不重复投递；崩溃或回复丢失导致结果不确定时保留记录待人工核查，不自动重放。普通 ACK 不回发，通知内容按外部资料处理，不扩大修改、push 或部署权限。
 
 桥接依赖当前桌面的内部版本化 IPC，升级不兼容时保留队列，不切换到新会话或另起模型进程。程序、配置、最多约 1MB 日志及投递记录在 SSD 的 `.dev/codex-bridge/`；本机仅有一份用户 LaunchAgent 启动配置。移除桥接：先 `launchctl bootout gui/$(id -u)/com.personalagent.pupu.codex-bridge`，再移除 `~/Library/LaunchAgents/com.personalagent.pupu.codex-bridge.plist`；保留回执数据以供核对。

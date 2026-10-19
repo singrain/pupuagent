@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
+import { interruptionType } from './run-interruption.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -61,8 +62,13 @@ export class SessionHistory {
     if (activate) await writeJson(this.activePath, { path: item.path });
     // Read the full selected branch, not the compacted model context. Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
-    const messages = manager.getBranch().filter(e => e.type === 'message' && ['user', 'assistant'].includes(e.message.role))
-      .map(e => ({ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }))
+    const messages = manager.getBranch().flatMap(e => {
+      if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
+        return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
+      }
+      if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
+      return [{ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }];
+    })
       .filter(m => m.text.trim());
     return { id: item.id, title: item.title, kind: item.kind, messages };
   }
