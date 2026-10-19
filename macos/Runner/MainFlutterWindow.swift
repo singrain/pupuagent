@@ -325,6 +325,7 @@ class MainFlutterWindow: NSWindow {
   private let speechInput = PupuSpeechInput()
   private var expandedMode = false
   private var displayMode = "desktop"
+  private var desktopControlWindows: [pid_t: Int] = [:]
   private var desktopReadApprovals: [pid_t: String] = [:]
   private var desktopFrame: NSRect?
   private var screenObserver: NSObjectProtocol?
@@ -445,9 +446,11 @@ class MainFlutterWindow: NSWindow {
           result(FlutterError(code: "desktop_target", message: "该应用尚未运行，请先自行打开。", details: nil)); return
         }
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
+        let control = args["control"] as? Bool == true
         let alert = NSAlert()
-        alert.messageText = "允许 Pupu 查看「\(app.localizedName ?? bundle)」的窗口列表？"
+        alert.messageText = control ? "选择让 Pupu 操作的窗口" : "允许 Pupu 查看「\(app.localizedName ?? bundle)」的窗口列表？"
         alert.informativeText = "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
+        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n先列出「\(app.localizedName ?? bundle)」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；每一步仍需你确认，可随时停止。不截图，不运行脚本。窗口文字会发送给 \(provider) 并保存在本机对话中。" }
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "选择窗口")
         self.showDesktopAlert(alert, args: args) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated else {
@@ -467,23 +470,56 @@ class MainFlutterWindow: NSWindow {
           result(FlutterError(code: "desktop_target", message: "原应用或窗口已变化，请重新发起查看。", details: nil)); return
         }
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
+        let control = args["control"] as? Bool == true
         let alert = NSAlert()
-        alert.messageText = "选择本次允许读取的窗口"
+        alert.messageText = control ? "选择本次允许操作的窗口" : "选择本次允许读取的窗口"
         alert.informativeText = "应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只读取下方选定窗口的文字，发送给 \(provider) 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。"
+        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，每一步需你确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合，停止或结束即释放。" }
         let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 460, height: 28), pullsDown: false)
         for (index, window) in windows.enumerated() {
           let title = String((window["title"] as? String ?? "未命名窗口").prefix(240))
           picker.addItem(withTitle: "\(index + 1). \(title) · #\(window["windowId"] as! Int)")
         }
         alert.accessoryView = picker
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许读取选定窗口")
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: control ? "允许操作选定窗口" : "允许读取选定窗口")
         self.showDesktopAlert(alert, args: args) { response in
           let index = picker.indexOfSelectedItem
           guard response == .alertSecondButtonReturn, windows.indices.contains(index), !app.isTerminated,
                 self.desktopReadApprovals[pid_t(rawPid)] == bundle else {
             result(FlutterError(code: "desktop_denied", message: "你取消了本次窗口读取。", details: nil)); return
           }
+          if control { self.desktopControlWindows[pid_t(rawPid)] = windows[index]["windowId"] as? Int }
           result(["windowId": windows[index]["windowId"] as! Int])
+        }
+      case "desktopConfirmAction":
+        guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
+              rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String,
+              let windowId = args["windowId"] as? Int, self.desktopControlWindows[pid_t(rawPid)] == windowId,
+              self.desktopReadApprovals[pid_t(rawPid)] == bundle,
+              let app = NSRunningApplication(processIdentifier: pid_t(rawPid)), !app.isTerminated, app.bundleIdentifier == bundle,
+              let action = args["action"] as? String, ["click", "type_text", "press_key", "scroll"].contains(action),
+              let element = args["element"] as? String, element.count <= 500 else {
+          result(FlutterError(code: "desktop_target", message: "原窗口控制已结束或目标不正确，本次不会执行。", details: nil)); return
+        }
+        let names = ["click": "点击", "type_text": "输入文字", "press_key": "按键", "scroll": "滚动"]
+        let alert = NSAlert()
+        alert.messageText = "允许 Pupu 执行这一步？"
+        alert.informativeText = "应用：\(app.localizedName ?? bundle) · 窗口 #\(windowId)\n操作：\(names[action] ?? action)\n请核对下方目标及内容，确认后立即执行；不会自动重复执行。不想继续可点取消，本次窗口控制会结束。"
+        let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 145))
+        preview.isEditable = false
+        preview.font = NSFont.systemFont(ofSize: 13)
+        let extra = action == "type_text" ? "\n输入内容：\n\(String((args["text"] as? String ?? "").prefix(4000)))" : action == "press_key" ? "\n按键：\(args["key"] as? String ?? "")" : action == "scroll" ? "\n方向：\(args["direction"] as? String ?? "")，步数：\(args["amount"] as? Int ?? 3)" : ""
+        preview.string = "目标元素：\(element)\(extra)"
+        let scroll = NSScrollView(frame: preview.frame)
+        scroll.hasVerticalScroller = true; scroll.documentView = preview
+        alert.accessoryView = scroll
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "执行这一步")
+        self.showDesktopAlert(alert, args: args) { response in
+          guard response == .alertSecondButtonReturn, !app.isTerminated,
+                self.desktopControlWindows[pid_t(rawPid)] == windowId else {
+            result(FlutterError(code: "desktop_denied", message: "这一步已取消，本次窗口控制已结束，不会执行。", details: nil)); return
+          }
+          result(true)
         }
       case "desktopValidateTarget", "desktopReleaseTarget":
         guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
@@ -491,7 +527,7 @@ class MainFlutterWindow: NSWindow {
           result(FlutterError(code: "desktop_target", message: "桌面读取目标无效。", details: nil)); return
         }
         let pid = pid_t(rawPid)
-        if call.method == "desktopReleaseTarget" { self.desktopReadApprovals.removeValue(forKey: pid); result(true); return }
+        if call.method == "desktopReleaseTarget" { self.desktopReadApprovals.removeValue(forKey: pid); self.desktopControlWindows.removeValue(forKey: pid); result(true); return }
         guard self.desktopReadApprovals[pid] == bundle, let app = NSRunningApplication(processIdentifier: pid),
               !app.isTerminated, app.bundleIdentifier == bundle else {
           result(FlutterError(code: "desktop_target", message: "原应用已退出或本次授权已失效，请重新确认。", details: nil)); return

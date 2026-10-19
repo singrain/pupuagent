@@ -31,6 +31,18 @@ export function readOnlyArguments(name, args, pid) {
     timeout_ms: 1500, tree_format: 'markdown' };
 }
 
+export function controlArguments(name, args, pid, windowId) {
+  if (!['click', 'type_text', 'press_key', 'scroll'].includes(name)) throw new Error('DESKTOP_ARGUMENT_DENIED');
+  if (!Number.isSafeInteger(windowId) || args?.pid !== pid || args?.window_id !== windowId ||
+      !/^s[0-9a-f]{8}:[0-9]+$/.test(args.element_token || '')) throw new Error('DESKTOP_TARGET_MISMATCH');
+  const keys = ['pid', 'window_id', 'element_token', ...(name === 'type_text' ? ['text'] : name === 'press_key' ? ['key'] : name === 'scroll' ? ['direction', 'amount'] : [])];
+  if (Object.keys(args).some(k => !keys.includes(k))) throw new Error('DESKTOP_ARGUMENT_DENIED');
+  if (name === 'type_text' && (typeof args.text !== 'string' || args.text.length < 1 || args.text.length > 4000)) throw new Error('DESKTOP_ARGUMENT_DENIED');
+  if (name === 'press_key' && !['return', 'tab', 'escape', 'up', 'down', 'left', 'right', 'space', 'delete', 'home', 'end', 'pageup', 'pagedown'].includes(args.key)) throw new Error('DESKTOP_ARGUMENT_DENIED');
+  if (name === 'scroll' && (!['up', 'down', 'left', 'right'].includes(args.direction) || !Number.isSafeInteger(args.amount) || args.amount < 1 || args.amount > 10)) throw new Error('DESKTOP_ARGUMENT_DENIED');
+  return { ...args, delivery_mode: 'background', ...(name === 'click' ? { button: 'left', action: 'press' } : {}), ...(name === 'scroll' ? { by: 'line' } : {}) };
+}
+
 export function driverEnvironment(root) {
   return { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: root, TMPDIR: tmpdir(),
     CUA_DRIVER_RS_HOME: root, DO_NOT_TRACK: '1', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false',
@@ -59,11 +71,11 @@ export async function verifyDriver(app, lock) {
   return lock;
 }
 
-export function boundedManifest(pid, windowId = null) {
+export function boundedManifest(pid, windowId = null, control = false) {
   // v3 separates the immutable launch mode from the capability document itself.
   return { version: 3, expires_after: '10m', idle_timeout: '2m',
     resources: { desktop: { applications: [pid], windows: Number.isSafeInteger(windowId) ? [{ pid, window_id: windowId }] : [] } },
-    allow: { tools: [...allowed] } };
+    allow: { tools: [...allowed, ...(control && Number.isSafeInteger(windowId) ? ['click', 'type_text', 'press_key', 'scroll'] : [])] } };
 }
 
 // Public MCP protocol, using the exact runtime distributed with pi-computer-use. The extension's
@@ -83,7 +95,7 @@ export class ReadOnlyDriver {
     this.dir = await mkdtemp('/private/tmp/pupu-cua-');
     this.socket = join(this.dir, 'driver.sock');
     const manifest = join(this.dir, 'read-only.json');
-    await writeFile(manifest, JSON.stringify(boundedManifest(this.pid, this.windowId)), { mode: 0o600 });
+    await writeFile(manifest, JSON.stringify(boundedManifest(this.pid, this.windowId, this.control === true)), { mode: 0o600 });
     this.env = { ...driverEnvironment(this.dir), CUA_DRIVER_PERMISSION_MODE: 'bounded',
       CUA_DRIVER_CAPABILITY_MANIFEST_FILE: manifest, CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: '1' };
     this.lease = spawn('/bin/sh', ['-c',
@@ -115,7 +127,8 @@ export class ReadOnlyDriver {
     await this.client.connect(this.transport, { signal, timeout: 10000 });
   }
   async call(name, args, signal) {
-    const clean = readOnlyArguments(name, args, this.pid);
+    const clean = this.control === true && !allowed.has(name)
+      ? controlArguments(name, args, this.pid, this.windowId) : readOnlyArguments(name, args, this.pid);
     if (name === 'get_window_state' && args.window_id !== this.windowId) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');
     signal?.throwIfAborted();
     if (!this.client) throw new Error('DESKTOP_NOT_CONNECTED');

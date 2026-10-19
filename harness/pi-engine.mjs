@@ -698,6 +698,7 @@ export class PiEngine {
       // late wake nor a queued timer callback can re-arm this run or touch the next one.
       this._runGeneration = (this._runGeneration || 0) + 1;
       this.pauseTimers = null; this.resumeTimers = null;
+      await this.desktop?.closeControl?.();
     }
   }
   /// Process-level sleep state: set by the narrow lifecycle path so a run that starts
@@ -716,7 +717,7 @@ export class PiEngine {
     // block cannot re-arm timers or probe a run the user already stopped.
     this._stopped = true;
     this.continuation?.stop();
-    await this.session?.abort();
+    try { await this.desktop?.closeControl?.(); } finally { await this.session?.abort(); }
   }
   /// Queues literal user guidance into the running turn. Returns an explicit reason
   /// when there is nothing to steer, so a caller never silently downgrades to a send.

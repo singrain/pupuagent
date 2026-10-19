@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DesktopControl, snapshotElements } from '../desktop-control.mjs';
+import { boundedManifest, controlArguments } from '../computer-use.mjs';
+
+test('control manifest grants only exact window actions; metadata and readonly manifests stay readonly', () => {
+  assert.ok(!boundedManifest(42, null, true).allow.tools.includes('click'));
+  assert.ok(!boundedManifest(42, 7).allow.tools.includes('click'));
+  assert.deepEqual(boundedManifest(42, 7, true).resources.desktop.windows, [{ pid: 42, window_id: 7 }]);
+  assert.ok(boundedManifest(42, 7, true).allow.tools.includes('type_text'));
+  for (const tool of ['run_script', 'hotkey', 'launch_app', 'screenshot', 'kill_app', 'set_value'])
+    assert.ok(!boundedManifest(42, 7, true).allow.tools.includes(tool));
+});
+test('action boundary rejects coordinates, modifiers, another target, unknown tokens and excessive inputs', () => {
+  const args = { pid: 42, window_id: 7, element_token: 's00000001:1' };
+  for (const extra of [{ x: 1, y: 2 }, { modifiers: ['cmd'] }, { scope: 'desktop' }, { delivery_mode: 'foreground' }, { pid: 43 }, { window_id: 8 }, { element_token: 'other:1' }])
+    assert.throws(() => controlArguments('click', { ...args, ...extra }, 42, 7));
+  assert.throws(() => controlArguments('type_text', { ...args, text: 'x'.repeat(4001) }, 42, 7));
+  assert.throws(() => controlArguments('press_key', { ...args, key: 'cmd+q' }, 42, 7));
+  assert.throws(() => controlArguments('scroll', { ...args, direction: 'down', amount: 11 }, 42, 7));
+  assert.equal(controlArguments('click', args, 42, 7).delivery_mode, 'background');
+});
+function view(snapshot = 's00000001', text = 'empty') {
+  return { content: [{ type: 'text', text: `[0] AXWindow fixture\n[1] AXTextField input value=${text}\n[2] AXButton confirm\n[3] AXSecureTextField password\n[4] AXMenuBarItem Apple` }], structuredContent: { snapshot_id: snapshot } };
+}
+async function fixture(t, { deny = false, falseApproval = false, failAction = false, failReadback = false } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-control-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const events = []; let text = 'empty', generation = 0, acted = false;
+  const host = async (name, args) => {
+    events.push({ name, args });
+    if (name === 'desktopAuthorize') return { pid: 42 };
+    if (name === 'desktopSelectWindow') return { windowId: 7 };
+    if (name === 'desktopConfirmAction') {
+      if (deny) throw new Error('fixture user denied');
+      return !falseApproval;
+    }
+    return true;
+  };
+  const driver = { start: async () => events.push({ name: 'start' }), close: async () => events.push({ name: 'close' }),
+    selectWindow: async () => { assert.equal(driver.control, true); events.push({ name: 'select' }); },
+    call: async (name, args) => {
+      events.push({ name, args });
+      if (name === 'check_permissions') return { structuredContent: { accessibility: true } };
+      if (name === 'list_windows') return { structuredContent: { windows: [{ pid: 42, window_id: 7, title: 'public fixture' }] } };
+      if (name === 'get_window_state') {
+        if (acted && failReadback) throw new Error('fixture readback failed');
+        return view(`s${(++generation).toString(16).padStart(8, '0')}`, text);
+      }
+      acted = true;
+      if (name === 'type_text') text = args.text;
+      if (failAction) throw new Error('fixture action connection lost');
+      return { content: [{ type: 'text', text: 'requested' }] };
+    } };
+  const access = new DesktopControl(root, host, () => driver);
+  t.after(() => access.closeControl());
+  const begin = access.tools().find(x => x.name === 'desktop_begin_control');
+  const step = access.tools().find(x => x.name === 'desktop_control_step');
+  const result = await begin.execute('begin', { bundleId: 'test.fixture', goal: 'public fixture only' });
+  return { access, events, step, id: result.details.controlId };
+}
+test('approved typing is followed by fresh observation; stale tokens and password fields are refused', async t => {
+  const f = await fixture(t);
+  const result = await f.step.execute('type-once', { controlId: f.id, action: 'type_text', elementToken: 's00000001:1', text: 'PUBLIC_TYPED_FIXTURE' });
+  assert.match(result.content[0].text, /PUBLIC_TYPED_FIXTURE/);
+  assert.equal(f.events.filter(e => e.name === 'type_text').length, 1);
+  assert.ok(f.events.findIndex(e => e.name === 'desktopConfirmAction') < f.events.findIndex(e => e.name === 'type_text'));
+  await assert.rejects(f.step.execute('stale', { controlId: f.id, action: 'click', elementToken: 's00000001:2' }), /最新快照/);
+  assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+  assert.equal(f.access.active, null);
+  const p = await fixture(t);
+  await assert.rejects(p.step.execute('secret', { controlId: p.id, action: 'type_text', elementToken: 's00000001:3', text: 'not-a-password' }), /密码/);
+  assert.equal(p.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
+});
+test('denied or non-affirmative action never dispatches and ends the control lease', async t => {
+  for (const options of [{ deny: true }, { falseApproval: true }]) {
+    const f = await fixture(t, options);
+    await assert.rejects(f.step.execute('denied', { controlId: f.id, action: 'click', elementToken: 's00000001:2' }));
+    assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+    assert.equal(f.access.active, null); assert.equal(f.access.busy, false);
+    assert.ok(f.events.some(e => e.name === 'desktopReleaseTarget'));
+  }
+});
+test('the same tool call cannot execute twice and another session cannot borrow its lease', async t => {
+  const f = await fixture(t);
+  const args = { controlId: f.id, action: 'click', elementToken: 's00000001:2' };
+  await f.step.execute('once', args); await f.step.execute('once', args);
+  assert.equal(f.events.filter(e => e.name === 'click').length, 1);
+  await assert.rejects(f.step.execute('other', { ...args, controlId: 'foreign' }), /已结束/);
+  await assert.rejects(f.step.execute('once', { ...args, action: 'read', elementToken: undefined }), /不正确|不一致/);
+});
+test('action uncertainty or failed observation closes the lease without any replay', async t => {
+  for (const options of [{ failAction: true }, { failReadback: true }]) {
+    const f = await fixture(t, options);
+    await assert.rejects(f.step.execute('uncertain', { controlId: f.id, action: 'click', elementToken: 's00000001:2' }), /动作可能已发生/);
+    assert.equal(f.events.filter(e => e.name === 'click').length, 1);
+    assert.equal(f.access.active, null);
+  }
+});
+test('stop closes the lease and prevents all successor actions', async t => {
+  const f = await fixture(t);
+  await f.access.closeControl();
+  await assert.rejects(f.step.execute('after-stop', { controlId: f.id, action: 'click', elementToken: 's00000001:2' }), /已结束/);
+  assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+  assert.equal(f.access.busy, false);
+});
+test('snapshot tokens must be backed by the returned snapshot rather than model supplied IDs', () => {
+  assert.throws(() => snapshotElements({ content: [{ type: 'text', text: '[1] fake' }] }), /可验证/);
+  assert.ok(snapshotElements(view()).elements.has('s00000001:2'));
+});
+
+
+test('a window lease cannot operate the Apple menu exposed in its accessibility snapshot', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.step.execute('menu', { controlId: f.id, action: 'click', elementToken: 's00000001:4' }), /系统菜单/);
+  assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+  assert.equal(f.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
+  assert.equal(f.access.active, null);
+});

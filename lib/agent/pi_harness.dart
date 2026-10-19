@@ -307,6 +307,7 @@ class PiHarness extends CompanionHarness {
           'desktopApplications',
           'desktopAuthorize',
           'desktopSelectWindow',
+          'desktopConfirmAction',
           'desktopPermissionHelp',
         ].contains(event['method'])
         ? (args?['requestId'] as String?)
@@ -321,6 +322,7 @@ class PiHarness extends CompanionHarness {
         'desktopApplications',
         'desktopAuthorize',
         'desktopSelectWindow',
+        'desktopConfirmAction',
         'desktopCancel',
         'desktopValidateTarget',
         'desktopReleaseTarget',
