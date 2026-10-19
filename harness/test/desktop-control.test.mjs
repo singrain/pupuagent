@@ -24,7 +24,7 @@ test('action boundary rejects coordinates, modifiers, another target, unknown to
   assert.equal(controlArguments('click', args, 42, 7).delivery_mode, 'background');
 });
 function view(snapshot = 's00000001', text = 'empty') {
-  return { content: [{ type: 'text', text: `[0] AXWindow fixture\n[1] AXTextField input value=${text}\n[2] AXButton confirm [actions=[press]]\n[3] AXSecureTextField password\n[4] AXMenuBarItem Apple` }], structuredContent: { snapshot_id: snapshot } };
+  return { content: [{ type: 'text', text: `[0] AXWindow fixture\n[1] AXTextField input value=${text}\n[2] AXButton confirm [actions=[press]]\n[3] AXSecureTextField password\n[4] AXMenuBarItem Apple\n[5] AXTextField PUBLIC_FOLDER [actions=[open,confirm]]` }], structuredContent: { snapshot_id: snapshot } };
 }
 async function fixture(t, { deny = false, falseApproval = false, failAction = false, failReadback = false, confirmAction, validateTarget, readWindow } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-control-'));
@@ -171,4 +171,51 @@ test('a closed window cannot be refreshed or redirected to another window', asyn
   assert.equal(f.access.active, null);
   assert.equal(f.events.filter(e => ['click', 'type_text', 'press_key', 'scroll'].includes(e.name)).length, 0);
   assert.equal(f.events.filter(e => e.name === 'list_windows').length, 1, 'does not select a replacement window');
+});
+
+
+test('Finder-style open is explicit, confirmed and dispatched once as the advertised AX open action', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.step.execute('not-press', { controlId: f.id, action: 'click', elementToken: 's00000001:5' }), /press/);
+  assert.equal(f.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
+  await f.step.execute('open-folder', { controlId: f.id, action: 'open', elementToken: 's00000001:5' });
+  const approval = f.events.find(e => e.name === 'desktopConfirmAction');
+  assert.equal(approval.args.action, 'open');
+  const actions = f.events.filter(e => e.name === 'click');
+  assert.equal(actions.length, 1); assert.equal(actions[0].args.action, 'open');
+  assert.equal(controlArguments('click', actions[0].args, 42, 7).action, 'open');
+  assert.throws(() => controlArguments('click', { ...actions[0].args, action: 'show_menu' }, 42, 7));
+});
+
+test('open cannot be substituted for press or bypass user denial', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.step.execute('not-open', { controlId: f.id, action: 'open', elementToken: 's00000001:2' }), /未提供open/);
+  assert.equal(f.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
+  const d = await fixture(t, { falseApproval: true });
+  await assert.rejects(d.step.execute('deny-open', { controlId: d.id, action: 'open', elementToken: 's00000001:5' }));
+  assert.equal(d.events.filter(e => e.name === 'click').length, 0);
+  assert.equal(d.access.active, null);
+});
+
+test('opening an application uses only the confirmed native host and grants no window control', async () => {
+  const calls = [];
+  const access = new DesktopControl('/isolated', async (name, args) => { calls.push({ name, args }); return { opened: true }; }, () => { throw new Error('NO_DRIVER_BEFORE_WINDOW_GRANT'); });
+  const tool = access.tools().find(x => x.name === 'desktop_open_app');
+  await tool.execute('open-app', { bundleId: 'com.apple.finder' });
+  assert.equal(calls.length, 1); assert.equal(calls[0].name, 'desktopOpenApplication');
+  assert.equal(calls[0].args.bundleId, 'com.apple.finder');
+  assert.equal(access.active, null);
+  await assert.rejects(tool.execute('path', { bundleId: 'com.apple.finder', path: '/private' }));
+  await assert.rejects(tool.execute('invalid', { bundleId: '/Applications/App.app' }));
+  assert.equal(calls.length, 1);
+});
+
+test('denied application launch is not retried and cancellation never starts a host request', async () => {
+  let requests = 0;
+  const access = new DesktopControl('/isolated', async () => { requests++; throw new Error('user denied'); });
+  const tool = access.tools().find(x => x.name === 'desktop_open_app');
+  await assert.rejects(tool.execute('deny', { bundleId: 'com.apple.finder' }));
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(tool.execute('stopped', { bundleId: 'com.apple.finder' }, controller.signal));
+  assert.equal(requests, 1); assert.equal(access.active, null);
 });

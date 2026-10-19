@@ -306,6 +306,7 @@ class PiHarness extends CompanionHarness {
         [
           'desktopApplications',
           'desktopAuthorize',
+          'desktopOpenApplication',
           'desktopSelectWindow',
           'desktopConfirmAction',
           'desktopPermissionHelp',
@@ -321,6 +322,7 @@ class PiHarness extends CompanionHarness {
         'cancelCommand',
         'desktopApplications',
         'desktopAuthorize',
+        'desktopOpenApplication',
         'desktopSelectWindow',
         'desktopConfirmAction',
         'desktopCancel',
