@@ -276,6 +276,51 @@ enum PupuWindowIdentity {
   }
 }
 
+enum PupuComputerTargets {
+  static func requested(_ value: Any) -> [(Int?, Int?)] {
+    if let nodes = value as? [Any] { return nodes.flatMap { requested($0) } }
+    guard let node = value as? [String: Any] else { return [] }
+    let pid = (node["pid"] as? NSNumber)?.intValue
+    let window = (node["window_id"] as? NSNumber)?.intValue ?? (node["windowId"] as? NSNumber)?.intValue
+    return (pid != nil || window != nil ? [(pid, window)] : []) + node.values.flatMap { requested($0) }
+  }
+  static func capture(_ parameters: [String: Any]) throws -> [[String: Any]] {
+    var results = [[String: Any]](); var seen = Set<String>()
+    for (rawPid, window) in requested(parameters) {
+      var pid = rawPid
+      if let window = window {
+        guard window >= 0, window <= Int(UInt32.max),
+              let records = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window)) as? [[String: Any]],
+              let record = records.first(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == window }),
+              let owner = (record[kCGWindowOwnerPID as String] as? NSNumber)?.intValue,
+              rawPid == nil || rawPid == owner else { throw CocoaError(.fileNoSuchFile) }
+        pid = owner
+      }
+      guard let pid = pid, pid > 0, pid <= Int(Int32.max), let app = NSRunningApplication(processIdentifier: pid_t(pid)),
+            !app.isTerminated else { throw CocoaError(.fileNoSuchFile) }
+      let key = "\(pid):\(window ?? -1)"; if !seen.insert(key).inserted { continue }
+      var target: [String: Any] = ["pid": pid, "bundleId": app.bundleIdentifier ?? "", "name": app.localizedName ?? "应用", "launchDate": app.launchDate?.timeIntervalSince1970 ?? 0]
+      if let window = window { target["windowId"] = window }
+      results.append(target)
+    }
+    return results
+  }
+  static func valid(_ targets: [[String: Any]]) -> Bool {
+    targets.allSatisfy { target in
+      guard let pid = target["pid"] as? Int, pid > 0, pid <= Int(Int32.max),
+            let app = NSRunningApplication(processIdentifier: pid_t(pid)), !app.isTerminated,
+            (app.bundleIdentifier ?? "") == (target["bundleId"] as? String),
+            (app.launchDate?.timeIntervalSince1970 ?? 0) == (target["launchDate"] as? Double) else { return false }
+      if let id = target["windowId"] as? Int {
+        guard id >= 0, id <= Int(UInt32.max),
+              let records = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]],
+              PupuWindowIdentity.metadata(records, pid: pid, windowId: id) != nil else { return false }
+      }
+      return true
+    }
+  }
+}
+
 private final class PupuWindowOutline: NSView {
   override func draw(_ dirtyRect: NSRect) {
     NSColor.systemBlue.setStroke()
@@ -609,6 +654,61 @@ class MainFlutterWindow: NSWindow {
           if control { self.desktopControlWindows[pid_t(rawPid)] = chosenId }
           result(["windowId": chosenId])
         }
+      case "desktopConfirmTool":
+        guard let args = call.arguments as? [String: Any], let name = args["name"] as? String,
+              let goal = args["goal"] as? String, !goal.isEmpty, goal.count <= 500,
+              let parameters = args["arguments"] as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: parameters, options: [.prettyPrinted, .sortedKeys]),
+              data.count <= 100000, let json = String(data: data, encoding: .utf8) else {
+          result(FlutterError(code: "desktop_parameters", message: "电脑操作参数不正确，本次不会执行。", details: nil)); return
+        }
+        let targets: [[String: Any]]
+        do {
+          let known = args["knownTargets"] as? [[String: Any]] ?? []
+          guard PupuComputerTargets.valid(known) else { throw CocoaError(.fileNoSuchFile) }
+          targets = try PupuComputerTargets.capture(parameters) + known
+        }
+        catch { result(FlutterError(code: "desktop_target", message: "目标应用或窗口已变化，请重新读取并核对。", details: nil)); return }
+        let labels = ["list_apps":"查看应用列表", "list_windows":"查看窗口列表", "launch_app":"打开应用或指定目标",
+          "kill_app":"结束应用", "bring_to_front":"切换到目标窗口", "set_window_frame":"移动或调整窗口", "invoke_menu":"操作应用菜单",
+          "click":"点击", "double_click":"双击", "right_click":"右键", "drag":"拖动", "type_text":"输入文字", "press_key":"按键", "hotkey":"按组合键", "set_value":"设置控件值", "scroll":"滚动",
+          "clipboard_read":"读取剪贴板", "clipboard_write":"写入剪贴板", "get_desktop_state":"截图整个桌面", "get_window_state":"读取窗口状态", "verify_state":"检查操作效果", "zoom":"查看窗口截图局部",
+          "get_browser_state":"读取浏览器页面", "browser_prepare":"连接或准备浏览器", "browser_navigate":"打开网页", "browser_click":"点击网页元素", "browser_type":"输入网页内容", "browser_dialog":"处理网页弹窗", "browser_set_input_files":"向网页选择本地文件", "browser_download":"下载文件", "browser_pointer":"操作网页指针", "page":"执行浏览器兼容操作",
+          "run_steps":"执行这一批量步骤", "run_script":"执行下方整段电脑操作脚本", "start_recording":"开始录制操作", "stop_recording":"结束录制", "replay_trajectory":"重放已保存的操作轨迹", "install_extension":"预览或安装指定组件", "install_ffmpeg":"安装 FFmpeg 录制组件", "check_permissions":"检查或请求系统权限"]
+        let label = name == "click" && parameters["action"] as? String == "open" ? "打开指定项目" : labels[name] ?? "执行电脑工具操作"
+        let scope = targets.map { target in
+          "\(target["name"] as? String ?? "应用")（\(target["bundleId"] as? String ?? "")）\((target["windowId"] as? Int).map { " · 窗口 #\($0)" } ?? "")"
+        }.joined(separator: "\n")
+        let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
+        let alert = NSAlert()
+        alert.messageText = "允许 Pupu \(label)？"
+        alert.informativeText = "目的：\(goal)\n\(scope.isEmpty ? "范围见下方完整参数；可能涉及桌面、剪贴板或组件状态。" : scope)\n\(String((args["knownContext"] as? String ?? "").prefix(2000)))\n工具：\(name)。请核对完整目标与内容；批准后执行一次，不会因结果未知自动重跑。读取结果会发送给 \(provider) 并保存在本机对话中。\(args["imagesSupported"] as? Bool == true ? "截图可发送给当前视觉模型。" : "当前模型不支持图像，截图不会作为图像发送给它。")\n本轮最长10分钟，空闲2分钟结束，最多60次工具调用；脚本可能包含多步，批准脚本将执行整段。停止后释放连接。"
+        let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 220))
+        preview.isEditable = false; preview.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        preview.string = json + ((parameters["script"] as? String).map { "\n\n即将执行的整段脚本：\n" + $0 } ?? "") + ((args["componentPlan"] as? String).map { "\n\n此前组件预览（来源与许可）：\n" + $0 } ?? "")
+        let scroll = NSScrollView(frame: preview.frame); scroll.hasVerticalScroller = true; scroll.documentView = preview
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 220))
+        holder.addSubview(scroll)
+        var choice: PupuWindowChoice?
+        if targets.count == 1, let pid = targets[0]["pid"] as? Int, let id = targets[0]["windowId"] as? Int {
+          let selected = PupuWindowChoice(pid: pid, windows: [["windowId": id, "title": ""]])
+          choice = selected; holder.setFrameSize(NSSize(width: 500, height: 325))
+          selected.view.setFrameOrigin(NSPoint(x: 0, y: 225)); holder.addSubview(selected.view)
+        }
+        alert.accessoryView = holder
+        alert.addButton(withTitle: "取消并停止"); alert.addButton(withTitle: name == "run_script" ? "批准整段脚本" : "允许这次操作")
+        self.showDesktopAlert(alert, args: args) { response in
+          choice?.close()
+          guard response == .alertSecondButtonReturn, PupuComputerTargets.valid(targets) else {
+            result(FlutterError(code: "desktop_denied", message: "操作已取消或目标变化，本轮电脑控制已停止。", details: nil)); return
+          }
+          result(["approved": true, "targets": targets])
+        }
+      case "desktopValidateTool":
+        guard let args = call.arguments as? [String: Any], let targets = args["targets"] as? [[String: Any]], PupuComputerTargets.valid(targets) else {
+          result(FlutterError(code: "desktop_target", message: "电脑操作目标已变化，未继续执行。", details: nil)); return
+        }
+        result(true)
       case "desktopConfirmAction":
         guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
               rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String,

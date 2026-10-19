@@ -481,10 +481,11 @@ export class PiEngine {
     }
     // Desktop reads require a foreground user's per-call confirmation. Never expose this new
     // capability to scheduled/collaboration/probe runs, even though file tools stay unchanged.
+    if (!probe && !options.taskId && !options.notification && !options.repairWorkspace) this.desktop?.beginRun?.();
     const desktopTools = !probe && !options.taskId && !options.notification && !options.repairWorkspace
-      ? (this.desktop?.tools(config.provider) || []).map(tool => ({ ...tool,
+      ? (this.desktop?.tools(config.provider, { files, imagesSupported: this.supportsImages(config) }) || []).map(tool => ({ ...tool,
         execute: async (...args) => {
-          armTimeout(305000);
+          armTimeout(tool.name === 'desktop_call' ? 485000 : 305000);
           try { return await tool.execute(...args); } finally { armTimeout(this.responseTimeoutMs); }
         },
       })) : [];

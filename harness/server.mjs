@@ -6,7 +6,7 @@ import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
-import { DesktopControl } from './desktop-control.mjs';
+import { FullComputerUse } from './computer-full.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
@@ -62,7 +62,7 @@ function requestHost(method, args) {
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : ['desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();
@@ -71,7 +71,7 @@ function requestHost(method, args) {
 }
 engine.files = new FileAccess(root, requestHost);
 engine.commands = new CommandAccess(engine.files, requestHost);
-engine.desktop = new DesktopControl(root, requestHost);
+engine.desktop = new FullComputerUse(root, requestHost);
 const scheduler = new Scheduler(root, {
   ...scheduledCodexDelivery(new CodexOutbox(root)),
   execute: async task => {

@@ -672,3 +672,38 @@ test('an old task tool failure cannot poison a later run of the same persisted t
   assert.equal(await engine.run(config,'test-only','current task',()=>{},false,{taskId:'retained-tool-error'}),'new occurrence completed');
   assert.equal(JSON.parse(await readFile(join(root,'task-session-retained-tool-error.json'),'utf8')).path,first);
 });
+
+test('finish work, verify saved result, then deliver that frozen result at a fixed time without the provider', async t => {
+  const {engine,root}=await fixture(t);
+  const {FileAccess}=await import('../files.mjs');const {Scheduler}=await import('../scheduler.mjs');
+  const {CodexOutbox}=await import('../codex-outbox.mjs');const {scheduledCodexDelivery}=await import('../scheduled-delivery.mjs');
+  const {SessionHistory}=await import('../history.mjs');const {mkdir}=await import('node:fs/promises');
+  const workspace=join(root,'public-workspace');await mkdir(workspace);
+  engine.files=new FileAccess(join(root,'private'));await engine.files.setRoots([workspace]);
+  let writes=0;const originalTools=engine.files.tools.bind(engine.files);
+  engine.files.tools=()=>originalTools().map(tool=>tool.name==='file_write'?{...tool,execute:async(...args)=>{writes++;return tool.execute(...args);}}:tool);
+  const bound=await new SessionHistory(root).create();const outbox=new CodexOutbox(root),thread='91678bf0-d97c-56e0-82aa-e399cd62e4fa';await outbox.bind(thread,bound.id);
+  let now=Date.now(),calls=0;
+  const options={now:()=>now,...scheduledCodexDelivery(outbox),execute:()=>{throw Error('model must not execute for the fixed relay');}};
+  const scheduler=new Scheduler(root,options);await scheduler.init();engine.scheduler=scheduler;
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);if(completionCheck(body,res))return;calls++;
+    let name,args;
+    if(calls===1){name='file_write';args={path:join(workspace,'public-result.txt'),content:'PUBLIC_VERIFIED_RESULT'};}
+    else if(calls===2){name='file_read';args={path:join(workspace,'public-result.txt')};}
+    else if(calls===3){
+      assert.ok(body.messages.some(m=>m.role==='tool'&&JSON.stringify(m.content).includes('PUBLIC_VERIFIED_RESULT')));
+      name='schedule_task';args={kind:'codex_notify',title:'Public work ready',text:'Work verified: PUBLIC_VERIFIED_RESULT',dueAt:new Date(now+60000).toISOString()};
+    }else {stream(res,{role:'assistant',content:'公开测试工作已完成，结果已保存，并已安排稍后通知。'});return;}
+    stream(res,{role:'assistant',tool_calls:[{index:0,id:'step-'+calls,type:'function',function:{name,arguments:JSON.stringify(args)}}]},'tool_calls');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();if(server.listening)server.close();});
+  await engine.run({provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`},'fixture-only','完成公开测试文件并验证，然后在固定时间把结果通知Codex');
+  assert.equal(writes,1);assert.equal(calls,4);assert.equal((await outbox.pending(thread)).length,0);
+  assert.equal(scheduler.tasks[0].deliveryRoute.sourceSessionId,bound.id);
+  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  const restarted=new Scheduler(root,options);await restarted.init();now+=60001;await restarted.runDue({directOnly:true});
+  const receipts=await outbox.pending(thread);assert.equal(receipts.length,1);assert.match(receipts[0].message,/PUBLIC_VERIFIED_RESULT/);
+  assert.equal(writes,1);assert.equal(calls,4);assert.equal(await readFile(join(workspace,'public-result.txt'),'utf8'),'PUBLIC_VERIFIED_RESULT');
+  await outbox.ack(thread,receipts[0].id);await restarted.runDue({directOnly:true});assert.equal(restarted.tasks[0].delivery.status,'received');
+});
