@@ -708,6 +708,16 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async {
+    await initialize();
+    final result = await _request('list_tasks', {
+      'offset': offset,
+      'limit': limit,
+    });
+    return CompanionTaskPage.fromJson(result);
+  }
+
+  @override
   Future<List<CompanionMessage>> openSession(
     String id, {
     bool activate = false,

@@ -17,8 +17,30 @@ class _ComposerHarness extends CompanionHarness {
   /// When set, leaveDetail waits here — the real one is awaited before the composer clears.
   Completer<void>? leaving;
 
+  /// The chip row is driven by these, so a test can ask for the task entry by name.
+  List<String> suggestionList = const ['休息一下'];
+
+  /// Canned answers for the read-only task list. [taskUnsupported] makes this harness behave
+  /// like a backend that has no such interface at all.
+  List<CompanionTask> tasks = const [];
+  int taskTotal = 0;
+  int? taskNextOffset;
+  bool taskUnsupported = false;
+  final List<int> taskOffsets = [];
+
   @override
-  List<String> get suggestions => const ['休息一下'];
+  List<String> get suggestions => suggestionList;
+
+  @override
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async {
+    taskOffsets.add(offset);
+    if (taskUnsupported) throw UnimplementedError('list_tasks');
+    return CompanionTaskPage(
+      tasks: tasks,
+      total: taskTotal == 0 ? tasks.length : taskTotal,
+      nextOffset: taskNextOffset,
+    );
+  }
 
   @override
   Future<CompanionHistory> listSessions() async => CompanionHistory(const [
@@ -68,12 +90,15 @@ class _ComposerHarness extends CompanionHarness {
 Future<_ComposerHarness> _openCard(
   WidgetTester tester, {
   List<CompanionMessage> messages = const [],
+  List<String> suggestions = const ['休息一下'],
 }) async {
   tester.view.physicalSize = const Size(380, 524);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final harness = _ComposerHarness()..messages = List.of(messages);
+  final harness = _ComposerHarness()
+    ..messages = List.of(messages)
+    ..suggestionList = suggestions;
   // Same route the rename/meta test takes into the large window: the native side answers
   // setExpanded and the test drives the view size from that call.
   const desktop = MethodChannel('pupu/desktop');
@@ -289,6 +314,115 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the task entry reads the structured list instead of asking the model', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.tasks = [
+      CompanionTask(
+        id: 'a',
+        kind: 'reminder',
+        title: '喝水',
+        status: 'running',
+        dueAt: DateTime.now().add(const Duration(minutes: 10)),
+      ),
+      CompanionTask(
+        id: 'b',
+        kind: 'action',
+        title: '收拾房间',
+        status: 'pending',
+        attempts: 2,
+      ),
+      CompanionTask(
+        id: 'c',
+        title: '旧任务',
+        status: 'failed',
+        result: '连接失败',
+        resultTruncated: true,
+      ),
+    ];
+    harness.taskTotal = 3;
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    // The whole point of the structured entry: the model is never asked to describe the list.
+    expect(harness.sent, isEmpty);
+    expect(harness.taskOffsets, [0]);
+    expect(find.text('运行中 · 1'), findsOneWidget);
+    expect(find.text('待执行 · 1'), findsOneWidget);
+    expect(find.text('其他 · 1'), findsOneWidget);
+    expect(find.text('喝水'), findsOneWidget);
+    expect(find.textContaining('尝试 2 次'), findsOneWidget);
+    expect(find.text('连接失败…（已截断）'), findsOneWidget);
+    expect(find.text('共 3 条'), findsOneWidget);
+  });
+
+  testWidgets('an unknown status and a missing attempt count are not invented', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.tasks = [
+      const CompanionTask(id: 'x', title: '奇怪的任务', status: 'pausedSoon'),
+    ];
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('未知：pausedSoon'), findsOneWidget);
+    expect(find.textContaining('尝试'), findsNothing);
+  });
+
+  testWidgets('opening the task page keeps the draft and starts no turn', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    await tester.enterText(find.byType(TextField), '还没发出去的草稿');
+    await tester.pump();
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_draft(tester), '还没发出去的草稿');
+    expect(harness.sent, isEmpty);
+    expect(harness.leaving, isNull);
+  });
+
+  testWidgets('a backend without the interface says so instead of showing an empty list', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.taskUnsupported = true;
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('还没接通'), findsOneWidget);
+    expect(find.textContaining('当前没有定时任务'), findsNothing);
+  });
+
+  testWidgets('loading more merges overlapping pages by id', (tester) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.tasks = [
+      const CompanionTask(id: 'a', title: '第一页任务', status: 'pending'),
+    ];
+    harness.taskTotal = 3;
+    harness.taskNextOffset = 1;
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.taskOffsets, [0]);
+    // The live set shifted between pages: 'a' comes back on page two and must not be doubled.
+    harness.tasks = [
+      const CompanionTask(id: 'a', title: '第一页任务', status: 'pending'),
+      const CompanionTask(id: 'b', title: '第二页任务', status: 'pending'),
+    ];
+    harness.taskTotal = 2;
+    harness.taskNextOffset = null;
+    await tester.tap(find.text('加载更多'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.taskOffsets, [0, 1]);
+    expect(find.text('第一页任务'), findsOneWidget);
+    expect(find.text('第二页任务'), findsOneWidget);
   });
 
   testWidgets('every sidebar row uses one hover tint', (tester) async {
