@@ -2743,12 +2743,24 @@ class _MessageMetaState extends State<_MessageMeta> {
 
   static String _two(int value) => value.toString().padLeft(2, '0');
 
+  Timer? _reset;
+
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.message.text));
     if (!mounted) return;
     setState(() => _copied = true);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (mounted) setState(() => _copied = false);
+    // A cancellable timer, not a bare Future.delayed: the confirmation mark must not
+    // outlive this widget (or the test tree) when the row scrolls away or is rebuilt.
+    _reset?.cancel();
+    _reset = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
   }
 
   @override
