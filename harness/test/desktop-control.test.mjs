@@ -26,7 +26,7 @@ test('action boundary rejects coordinates, modifiers, another target, unknown to
 function view(snapshot = 's00000001', text = 'empty') {
   return { content: [{ type: 'text', text: `[0] AXWindow fixture\n[1] AXTextField input value=${text}\n[2] AXButton confirm [actions=[press]]\n[3] AXSecureTextField password\n[4] AXMenuBarItem Apple` }], structuredContent: { snapshot_id: snapshot } };
 }
-async function fixture(t, { deny = false, falseApproval = false, failAction = false, failReadback = false } = {}) {
+async function fixture(t, { deny = false, falseApproval = false, failAction = false, failReadback = false, confirmAction, validateTarget, readWindow } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-control-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const events = []; let text = 'empty', generation = 0, acted = false;
@@ -34,7 +34,9 @@ async function fixture(t, { deny = false, falseApproval = false, failAction = fa
     events.push({ name, args });
     if (name === 'desktopAuthorize') return { pid: 42 };
     if (name === 'desktopSelectWindow') return { windowId: 7 };
+    if (name === 'desktopValidateTarget' && validateTarget) return validateTarget();
     if (name === 'desktopConfirmAction') {
+      if (confirmAction) return confirmAction();
       if (deny) throw new Error('fixture user denied');
       return !falseApproval;
     }
@@ -47,6 +49,7 @@ async function fixture(t, { deny = false, falseApproval = false, failAction = fa
       if (name === 'check_permissions') return { structuredContent: { accessibility: true } };
       if (name === 'list_windows') return { structuredContent: { windows: [{ pid: 42, window_id: 7, title: 'public fixture' }] } };
       if (name === 'get_window_state') {
+        if (readWindow) readWindow();
         if (acted && failReadback) throw new Error('fixture readback failed');
         return view(`s${(++generation).toString(16).padStart(8, '0')}`, text);
       }
@@ -131,4 +134,41 @@ test('clicking an input-only field is rejected before dispatch and correct typin
   const result = await f.step.execute('correct-input', { controlId: f.id, action: 'type_text', elementToken: 's00000001:1', text: 'CORRECTED_PUBLIC_INPUT' });
   assert.match(result.content[0].text, /CORRECTED_PUBLIC_INPUT/);
   assert.equal(f.events.filter(e => e.name === 'type_text').length, 1);
+});
+
+
+test('stop during a pending confirmation prevents a late approval from dispatching', async t => {
+  let approve, entered;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const f = await fixture(t, { confirmAction: () => { entered(); return new Promise(resolve => { approve = resolve; }); } });
+  const pending = f.step.execute('pending-stop', { controlId: f.id, action: 'click', elementToken: 's00000001:2' });
+  const rejected = assert.rejects(pending);
+  await waiting;
+  await f.access.closeControl();
+  approve(true);
+  await rejected;
+  assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+  assert.equal(f.access.active, null);
+});
+
+test('target exit after approval prevents dispatch and releases the lease', async t => {
+  let closed = false;
+  const f = await fixture(t, {
+    confirmAction: async () => { closed = true; return true; },
+    validateTarget: async () => { if (closed) throw new Error('fixture target exited'); return true; },
+  });
+  await assert.rejects(f.step.execute('closed-target', { controlId: f.id, action: 'click', elementToken: 's00000001:2' }));
+  assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+  assert.equal(f.access.active, null);
+  assert.ok(f.events.some(e => e.name === 'desktopReleaseTarget'));
+});
+
+test('a closed window cannot be refreshed or redirected to another window', async t => {
+  let closed = false;
+  const f = await fixture(t, { readWindow: () => { if (closed) throw new Error('fixture window missing'); } });
+  closed = true;
+  await assert.rejects(f.step.execute('closed-window', { controlId: f.id, action: 'read' }));
+  assert.equal(f.access.active, null);
+  assert.equal(f.events.filter(e => ['click', 'type_text', 'press_key', 'scroll'].includes(e.name)).length, 0);
+  assert.equal(f.events.filter(e => e.name === 'list_windows').length, 1, 'does not select a replacement window');
 });

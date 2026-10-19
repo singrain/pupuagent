@@ -450,7 +450,7 @@ class MainFlutterWindow: NSWindow {
         let alert = NSAlert()
         alert.messageText = control ? "选择让 Pupu 操作的窗口" : "允许 Pupu 查看「\(app.localizedName ?? bundle)」的窗口列表？"
         alert.informativeText = "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
-        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n先列出「\(app.localizedName ?? bundle)」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；每一步仍需你确认，可随时停止。不截图，不运行脚本。窗口文字会发送给 \(provider) 并保存在本机对话中。" }
+        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n先列出「\(app.localizedName ?? bundle)」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；每一步仍需你确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 \(provider) 并保存在本机对话中。" }
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "选择窗口")
         self.showDesktopAlert(alert, args: args) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated else {
@@ -474,7 +474,7 @@ class MainFlutterWindow: NSWindow {
         let alert = NSAlert()
         alert.messageText = control ? "选择本次允许操作的窗口" : "选择本次允许读取的窗口"
         alert.informativeText = "应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只读取下方选定窗口的文字，发送给 \(provider) 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。"
-        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，每一步需你确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合，停止或结束即释放。" }
+        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，每一步需你确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。" }
         let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 460, height: 28), pullsDown: false)
         for (index, window) in windows.enumerated() {
           let title = String((window["title"] as? String ?? "未命名窗口").prefix(240))
