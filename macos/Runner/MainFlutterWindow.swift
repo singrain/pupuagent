@@ -654,6 +654,62 @@ class MainFlutterWindow: NSWindow {
           if control { self.desktopControlWindows[pid_t(rawPid)] = chosenId }
           result(["windowId": chosenId])
         }
+      case "codexLocate":
+        var found: String?
+        for bundle in ["com.openai.codex", "com.openai.chat"] {
+          if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            for relative in ["Contents/Resources/codex", "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"] {
+              let candidate = app.appendingPathComponent(relative).path
+              if FileManager.default.isExecutableFile(atPath: candidate) { found = candidate; break }
+            }
+          }
+          if found != nil { break }
+        }
+        result(found.map { ["executable": $0] } ?? [:])
+      case "codexPresentThread":
+        guard let args = call.arguments as? [String: Any], let id = args["threadId"] as? String,
+              id.range(of: "^[A-Za-z0-9_-]{1,120}$", options: .regularExpression) != nil,
+              let url = URL(string: "codex://threads/\(id)"), NSWorkspace.shared.open(url) else {
+          result(FlutterError(code: "codex_open", message: "无法在客户端打开，Codex对话ID已保留。", details: nil)); return
+        }
+        result(true)
+      case "codexAuthorize":
+        guard let args = call.arguments as? [String: Any], let kind = args["kind"] as? String,
+              ["task", "approval", "configure"].contains(kind),
+              JSONSerialization.isValidJSONObject(args),
+              let data = try? JSONSerialization.data(withJSONObject: args, options: [.prettyPrinted, .sortedKeys]), data.count <= 150000,
+              let details = String(data: data, encoding: .utf8) else {
+          result(FlutterError(code: "codex_request", message: "Codex请求不正确。", details: nil)); return
+        }
+        if kind == "task" || kind == "approval" {
+          guard let cwd = args["cwd"] as? String,
+                (try? PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: PupuStorage.support.path, writing: true)) != nil else {
+            result(FlutterError(code: "codex_project", message: "请先授权Codex要使用的项目文件夹。", details: nil)); return
+          }
+        }
+        let alert = NSAlert()
+        alert.messageText = kind == "configure" ? "连接这个 Codex 程序？" : kind == "approval" ? "Codex 请求进一步操作" : "把这个任务交给 Codex？"
+        alert.informativeText = "请核对下方目标、项目与完整内容。任务和结果会交给本机已登录的 Codex，并保存于两个应用的本地记录。后台任务使用项目写入沙箱，额外权限仍需确认；客户端原对话沿用它自己的权限与审批。恢复 CLI 对话前请先停止其他终端中的同一对话。\(args["desktopNew"] as? Bool == true ? "新对话先在后台执行，完成后在客户端打开，避免两个实例同时接管。" : "")\n取消不会派发；结果未知不自动重发。"
+        let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 240))
+        preview.isEditable = false; preview.font = .systemFont(ofSize: 13)
+        if kind == "task" {
+          preview.string = "项目：\(args["cwd"] as? String ?? "")\n运行方式：\(args["backend"] as? String == "desktop" ? "Codex 客户端" : "Codex 后台")\n对话：\(args["threadId"] as? String ?? "新建")\n\n任务：\n\(args["message"] as? String ?? "")"
+        } else if kind == "configure" {
+          preview.string = "使用这个已安装的 Codex 程序：\n\(args["binary"] as? String ?? "")"
+        } else {
+          preview.string = "Codex 请求的具体操作与修改：\n" + details
+        }
+        let scroll = NSScrollView(frame: preview.frame); scroll.hasVerticalScroller = true; scroll.documentView = preview
+        alert.accessoryView = scroll
+        let resumeCLI = kind == "task" && args["backend"] as? String == "cli" && args["target"] as? String == "existing"
+        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: resumeCLI ? "原 CLI 已停止，继续" : "允许这次")
+        self.showDesktopAlert(alert, args: args) { response in
+          if kind != "configure", let cwd = args["cwd"] as? String,
+             (try? PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: PupuStorage.support.path, writing: true)) == nil {
+            result(["approved": false]); return
+          }
+          result(["approved": response == .alertSecondButtonReturn, "cliStopped": resumeCLI && response == .alertSecondButtonReturn])
+        }
       case "desktopConfirmTool":
         guard let args = call.arguments as? [String: Any], let name = args["name"] as? String,
               let goal = args["goal"] as? String, !goal.isEmpty, goal.count <= 500,
