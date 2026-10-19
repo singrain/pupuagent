@@ -590,7 +590,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _settingsAction(String text) {
-    if (_busy || _harness.backgroundBusy) {
+    if (_working) {
       _toast('请等当前任务完成后再设置。');
       return;
     }
@@ -988,6 +988,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _send([String? preset, bool fromQueue = false]) async {
+    // A stale shortcut callback must not open a detail page or replace a live
+    // collaboration/background turn. Typed messages retain their queue path.
+    if (preset != null && !fromQueue && _working) return;
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
     // A quick action carries its own text. It must not consume what the user is still composing
@@ -2055,7 +2058,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               session.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w400),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w400,
+              ),
             ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2386,52 +2392,56 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           final user = message.role == 'user';
           return Padding(
             padding: const EdgeInsets.only(bottom: 26),
-            child: _MessageMeta(
-              message: message,
-              child: Column(
-                crossAxisAlignment: user
-                    ? CrossAxisAlignment.end
-                    : CrossAxisAlignment.start,
-                children: [
-                Text(
-                  user ? '你' : 'Pupu',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: user
-                        ? const Color(0xFF999999)
-                        : const Color(0xFF777777),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                if (user)
-                  Container(
-                    constraints: const BoxConstraints(maxWidth: 600),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF4F4F4),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: SelectableText(
-                      message.text,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Color(0xFF292929),
-                        height: 1.7,
+            child: Align(
+              alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+              child: _MessageMeta(
+                message: message,
+                rightAligned: user,
+                child: Column(
+                  crossAxisAlignment: user
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user ? '你' : 'Pupu',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: user
+                            ? const Color(0xFF999999)
+                            : const Color(0xFF777777),
                       ),
                     ),
-                  )
-                else if (thinking && index == 0)
-                  ThinkingIndicator(verifying: _harness.sensitiveInput)
-                else
-                  MessageMarkdown(
-                    data: message.text,
-                    onOpenLink: (url) => _native('openExternalLink', url),
-                  ),
-                ],
+                    const SizedBox(height: 5),
+                    if (user)
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: 600),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF4F4F4),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: SelectableText(
+                          message.text,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF292929),
+                            height: 1.7,
+                          ),
+                        ),
+                      )
+                    else if (thinking && index == 0)
+                      ThinkingIndicator(verifying: _harness.sensitiveInput)
+                    else
+                      MessageMarkdown(
+                        data: message.text,
+                        onOpenLink: (url) => _native('openExternalLink', url),
+                      ),
+                  ],
+                ),
               ),
             ),
           );
@@ -2625,10 +2635,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     fontWeight: FontWeight.w400,
                                   ),
                                 ),
-                                onPressed: _notice != null
-                                    ? _dismissNotice
-                                    : _busy
+                                onPressed: _working
                                     ? null
+                                    : _notice != null
+                                    ? _dismissNotice
                                     : () => _send(text),
                                 backgroundColor: _expanded
                                     ? const Color(0xFFF6F6F6)
@@ -2848,18 +2858,25 @@ String companionTimeLabel(DateTime at, {DateTime? now}) {
   final local = at.toLocal();
   final clock = '${two(local.hour)}:${two(local.minute)}';
   final current = (now ?? DateTime.now()).toLocal();
-  final days = DateTime.utc(current.year, current.month, current.day)
-      .difference(DateTime.utc(local.year, local.month, local.day))
-      .inDays;
+  final days = DateTime.utc(
+    current.year,
+    current.month,
+    current.day,
+  ).difference(DateTime.utc(local.year, local.month, local.day)).inDays;
   if (days == 0) return clock;
   if (days == 1) return '昨天 $clock';
   return '${local.month}/${local.day} $clock';
 }
 
 class _MessageMeta extends StatefulWidget {
-  const _MessageMeta({required this.message, required this.child});
+  const _MessageMeta({
+    required this.message,
+    required this.child,
+    this.rightAligned = false,
+  });
   final CompanionMessage message;
   final Widget child;
+  final bool rightAligned;
   @override
   State<_MessageMeta> createState() => _MessageMetaState();
 }
@@ -2902,7 +2919,9 @@ class _MessageMetaState extends State<_MessageMeta> {
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: widget.rightAligned
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           widget.child,
           // A fixed-height slot reserved by every message. Hovering only switches the

@@ -24,8 +24,8 @@ String _resolveNode() {
   } catch (_) {
     /* fall through */
   }
-  for (final candidate in const [
-    '/path/to/pupu/.dev/node-runtime/node',
+  for (final candidate in [
+    '${Directory.current.path}/.dev/node-runtime/node',
     '/usr/local/bin/node',
     '/opt/homebrew/bin/node',
   ]) {
