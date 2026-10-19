@@ -47,8 +47,16 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('island-completed')), findsOneWidget);
     expect(find.byKey(const ValueKey('pupu-working')), findsNothing);
-    await tester.pump(const Duration(seconds: 4));
+    // The mark waits for the user now: time passing must not clear it, and looking away
+    // after a task finished used to leave no trace at all.
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.byKey(const ValueKey('island-completed')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('island-header')));
+    await tester.pump();
     expect(find.byKey(const ValueKey('island-completed')), findsNothing);
+    // That same tap also toggles the card, so reopen it before typing the next message.
+    await tester.tap(find.byKey(const ValueKey('island-header')));
+    await tester.pump();
     harness.pending = Completer<CompanionReply>();
     await tester.enterText(find.byType(TextField), 'failed test');
     await tester.tap(find.byTooltip('发送'));

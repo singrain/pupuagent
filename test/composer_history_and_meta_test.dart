@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pupu/agent/companion_harness.dart';
+import 'package:pupu/main.dart';
+
+/// A minimal conversation harness: real replies, a controllable message list and one
+/// quick action, so the composer and the meta row can be driven exactly as the user does.
+class _ComposerHarness extends CompanionHarness {
+  List<CompanionMessage> messages = [];
+  final List<String> sent = [];
+
+  @override
+  List<String> get suggestions => const ['休息一下'];
+
+  @override
+  Future<CompanionHistory> listSessions() async => CompanionHistory(const [
+    CompanionSession(id: 'two', title: '当前会话', isDefault: true),
+  ], 'two');
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async => messages;
+
+  @override
+  Future<CompanionReply> respond(String message) async {
+    sent.add(message);
+    // Keep what was sent, the way a real session does: the view re-reads the conversation
+    // after a turn, so a harness that forgot it would make the history look empty even
+    // though the message really went out.
+    messages = [
+      ...messages,
+      CompanionMessage('user', message),
+      CompanionMessage('assistant', '好的', at: DateTime.now()),
+    ];
+    return const CompanionReply('好的', PupuMood.idle);
+  }
+}
+
+Future<_ComposerHarness> _openCard(
+  WidgetTester tester, {
+  List<CompanionMessage> messages = const [],
+}) async {
+  tester.view.physicalSize = const Size(380, 524);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final harness = _ComposerHarness()..messages = List.of(messages);
+  // Same route the rename/meta test takes into the large window: the native side answers
+  // setExpanded and the test drives the view size from that call.
+  const desktop = MethodChannel('pupu/desktop');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(desktop, (call) async {
+        if (call.method == 'setExpanded') {
+          tester.view.physicalSize = call.arguments == true
+              ? const Size(1000, 720)
+              : const Size(380, 524);
+        }
+        return null;
+      });
+  addTearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, null),
+  );
+  await tester.pumpWidget(PupuApp(harness: harness));
+  await tester.tapAt(const Offset(190, 464));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 240));
+  await tester.tap(find.byTooltip('展开窗口'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 240));
+  return harness;
+}
+
+String _two(int value) => value.toString().padLeft(2, '0');
+
+String _clock(DateTime at) => '${_two(at.hour)}:${_two(at.minute)}';
+
+String _draft(WidgetTester tester) =>
+    tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+void main() {
+  testWidgets('message times say which day they belong to', (tester) async {
+    final now = DateTime.now();
+    final today = now.subtract(const Duration(minutes: 5));
+    final yesterday = now.subtract(const Duration(days: 1));
+    // Three days back crosses a possible month boundary, so compute the label the same
+    // way a reader would: month/day plus the clock.
+    final older = now.subtract(const Duration(days: 3));
+    await _openCard(
+      tester,
+      messages: [
+        CompanionMessage('assistant', '今天的', at: today),
+        CompanionMessage('assistant', '昨天的', at: yesterday),
+        CompanionMessage('assistant', '更早的', at: older),
+      ],
+    );
+
+    expect(find.text(_clock(today)), findsOneWidget);
+    expect(find.text('昨天 ${_clock(yesterday)}'), findsOneWidget);
+    expect(
+      find.text('${older.month}/${older.day} ${_clock(older)}'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('up and down recall recently sent messages', (tester) async {
+    final harness = await _openCard(tester);
+    for (final text in ['第一条', '第二条']) {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(harness.sent, ['第一条', '第二条']);
+
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(_draft(tester), '第二条');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(_draft(tester), '第一条');
+    // Past the oldest entry the composer goes back to what was there before browsing.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(_draft(tester), '第一条');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(_draft(tester), '第二条');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(_draft(tester), '');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a quick action does not wipe an unsent draft', (tester) async {
+    final harness = await _openCard(tester);
+    await tester.enterText(find.byType(TextField), '还没写完的话');
+    await tester.pump();
+    await tester.tap(find.text('休息一下'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.sent, contains('休息一下'));
+    expect(_draft(tester), '还没写完的话');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+}

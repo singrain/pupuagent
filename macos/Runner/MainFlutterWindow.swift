@@ -1581,7 +1581,7 @@ class MainFlutterWindow: NSWindow {
     statusItem?.button?.title = "pupu"
     statusItem?.button?.toolTip = "你的桌面小伙伴"
     let menu = NSMenu()
-    for (title, action) in [("找 pupu 聊聊", #selector(openChat)), ("设置", #selector(openSettings)), ("显示 / 隐藏 pupu", #selector(toggleVisible)), ("把 pupu 带回角落", #selector(returnHome))] {
+    for (title, action) in [("找 pupu 聊聊", #selector(openChat)), ("设置", #selector(openSettings)), ("隐藏 pupu", #selector(toggleVisible)), ("把 pupu 带回角落", #selector(returnHome))] {
       let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
       item.target = self
       menu.addItem(item)
@@ -1605,8 +1605,12 @@ class MainFlutterWindow: NSWindow {
   }
 
   @objc private func toggleVisible() {
-    if isVisible { speechInput.cancel(); orderOut(nil) } else { orderFrontRegardless() }
-    channel?.invokeMethod("setPaused", arguments: !isVisible)
+    // Hide/show only. This used to also call setPaused, which stopped the companion's clock
+    // and made the app look as if it had been shut down rather than tucked away.
+    let showing = !isVisible
+    if showing { orderFrontRegardless() } else { speechInput.cancel(); orderOut(nil) }
+    statusItem?.menu?.items
+      .first { $0.action == #selector(toggleVisible) }?.title = showing ? "隐藏 pupu" : "显示 pupu"
   }
 
   @objc private func returnHome() {

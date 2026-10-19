@@ -102,13 +102,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _busy = false;
   bool get _working => _busy || _collaborationBusy || _harness.backgroundBusy;
   bool _showCompleted = false;
-  Timer? _completionTimer;
+  // The completion mark now waits for the user. It used to fade after four seconds, so a
+  // finished task looked the same as an idle one if the user happened to look away.
   void _completed() {
-    _completionTimer?.cancel();
     setState(() => _showCompleted = true);
-    _completionTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _showCompleted = false);
-    });
+  }
+
+  void _acknowledgeCompleted() {
+    if (_showCompleted) setState(() => _showCompleted = false);
   }
 
   String _partial = '';
@@ -701,6 +702,68 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  // Recently sent messages, recalled with ↑/↓ in the composer. Only the tail is kept —
+  // this is a convenience, not a scrollable log.
+  List<String> _historyFeed = const [];
+  int _historyIndex = -1;
+  String _historyDraft = '';
+  bool _applyingHistory = false;
+  static const int _historyLimit = 10;
+
+  /// The generic companion word is decoration, not status, so it is dropped from the header;
+  /// a real state reported by the harness still shows.
+  String get _headerLabel => _harness.label == '陪着你' ? '' : _harness.label;
+
+  List<String> _recentSent() {
+    final sent = <String>[];
+    for (final message in _thread) {
+      if (message.role != 'user') continue;
+      final text = message.text.trim();
+      if (text.isNotEmpty) sent.add(text);
+    }
+    return sent.length <= _historyLimit
+        ? sent
+        : sent.sublist(sent.length - _historyLimit);
+  }
+
+  /// Starts browsing only from an empty composer, so moving the caret inside a real draft
+  /// still works; once browsing, ↑/↓ step through the entries until the user types.
+  bool _recallHistory(bool up) {
+    if (_historyIndex < 0) {
+      if (!up || _input.text.trim().isNotEmpty) return false;
+      final selection = _input.selection;
+      final atStart =
+          !selection.isValid ||
+          (selection.isCollapsed && selection.baseOffset == 0);
+      if (!atStart) return false;
+      final sent = _recentSent();
+      if (sent.isEmpty) return false;
+      _historyFeed = sent;
+      _historyDraft = _input.text;
+      _historyIndex = sent.length - 1;
+    } else {
+      final next = up ? _historyIndex - 1 : _historyIndex + 1;
+      if (next < 0) return true;
+      if (next >= _historyFeed.length) {
+        _historyIndex = -1;
+        _applyHistory(_historyDraft);
+        return true;
+      }
+      _historyIndex = next;
+    }
+    _applyHistory(_historyFeed[_historyIndex]);
+    return true;
+  }
+
+  void _applyHistory(String text) {
+    _applyingHistory = true;
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _applyingHistory = false;
+  }
+
   KeyEventResult _handleInputKey(FocusNode node, KeyEvent event) {
     // ⌘V: the pasteboard is checked for files and images, which the field's own paste cannot
     // deliver — Finder puts a file URL there, not text. Text is still pasted by hand below, so an
@@ -712,6 +775,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         !HardwareKeyboard.instance.isAltPressed) {
       unawaited(_pasteIntoComposer());
       return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+            event.logicalKey == LogicalKeyboardKey.arrowDown)) {
+      if (_recallHistory(event.logicalKey == LogicalKeyboardKey.arrowUp)) {
+        return KeyEventResult.handled;
+      }
     }
     if (event.logicalKey != LogicalKeyboardKey.enter &&
         event.logicalKey != LogicalKeyboardKey.numpadEnter) {
@@ -902,6 +972,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('没能清除：$error')));
     }
+  }
+
+  /// A quick action sends its own text; whatever is already half-written stays put.
+  void _sendQuick(String text) {
+    final draft = _input.value;
+    _send(text);
+    if (draft.text.trim().isNotEmpty) _input.value = draft;
   }
 
   Future<void> _send([String? preset, bool fromQueue = false]) async {
@@ -1378,7 +1455,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   @override
   void dispose() {
     _renameController.dispose();
-    _completionTimer?.cancel();
     _moodTimer?.cancel();
     unawaited(_native('cancelSpeechInput'));
     _desktop.setMethodCallHandler(null);
@@ -1539,6 +1615,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 behavior: HitTestBehavior.opaque,
                 onTapDown: (_) => _petVoiceHeld = false,
                 onTapUp: (_) {
+                  // Tapping the island acknowledges a finished task.
+                  _acknowledgeCompleted();
                   if (!_petVoiceHeld) unawaited(_setChat(!_chat));
                 },
                 child: SizedBox(
@@ -1904,7 +1982,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Widget _sessionHistoryTile(CompanionSession session) => Padding(
+  Widget _sessionHistoryTile(CompanionSession session) {
+    final row = _sessionHistoryRow(session);
+    if (session.kind != 'task') return row;
+    // Task records are read-only history: giving them their own card separates them from
+    // the chat list, where they used to read as grey log lines.
+    return Padding(
+      padding: const EdgeInsets.only(left: 6, right: 6, bottom: 6),
+      // Material, not DecoratedBox: ListTile paints its background and ink splashes on the
+      // nearest Material ancestor, so a plain coloured box would hide them.
+      child: Material(
+        color: const Color(0xFFF4F6F8),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: Color(0xFFE7EBEF)),
+        ),
+        child: row,
+      ),
+    );
+  }
+
+  Widget _sessionHistoryRow(CompanionSession session) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
     child: ListTile(
       dense: true,
@@ -2125,13 +2224,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
                   title: const Text('设置', style: TextStyle(fontSize: 12)),
                   onTap: _openSettings,
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  '你的个人伙伴',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF999999)),
                 ),
               ),
             ],
@@ -2436,7 +2528,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 ? (_busy || _harness.backgroundBusy
                                       ? '任务记录 · 仍在进行'
                                       : '任务记录')
-                                : _harness.label))
+                                : _headerLabel))
                       : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
                   style: const TextStyle(
                     fontSize: 11,
@@ -2523,7 +2615,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     ? _dismissNotice
                                     : _busy
                                     ? null
-                                    : () => _send(text),
+                                    : () => _sendQuick(text),
                                 backgroundColor: _expanded
                                     ? const Color(0xFFF6F6F6)
                                     : const Color(0xFFEAF4FB),
@@ -2671,6 +2763,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         counterText: '',
                       ),
                       onChanged: (_) {
+                        // Any real edit ends history browsing without clearing the text.
+                        if (!_applyingHistory) _historyIndex = -1;
                         if (_voiceSession != null) unawaited(_cancelVoice());
                       },
                       onSubmitted: (_) => _send(),
@@ -2743,6 +2837,19 @@ class _MessageMetaState extends State<_MessageMeta> {
 
   static String _two(int value) => value.toString().padLeft(2, '0');
 
+  /// Same-day messages only need a clock; older ones need a date, otherwise yesterday's
+  /// reply is indistinguishable from one sent minutes ago.
+  static String _timeLabel(DateTime at) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(at.year, at.month, at.day);
+    final clock = '${_two(at.hour)}:${_two(at.minute)}';
+    final days = today.difference(day).inDays;
+    if (days == 0) return clock;
+    if (days == 1) return '昨天 $clock';
+    return '${at.month}/${at.day} $clock';
+  }
+
   Timer? _reset;
 
   Future<void> _copy() async {
@@ -2766,7 +2873,7 @@ class _MessageMetaState extends State<_MessageMeta> {
   @override
   Widget build(BuildContext context) {
     final at = widget.message.at;
-    final time = at == null ? '' : '${_two(at.hour)}:${_two(at.minute)}';
+    final time = at == null ? '' : _timeLabel(at);
     const muted = Color(0xFF9A9A9A);
     return MouseRegion(
       onEnter: (_) {
