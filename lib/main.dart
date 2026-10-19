@@ -1996,28 +1996,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Widget _sessionHistoryTile(CompanionSession session) {
-    final row = _sessionHistoryRow(session);
-    if (session.kind != 'task') return row;
-    // Task records are read-only history: giving them their own card separates them from
-    // the chat list, where they used to read as grey log lines.
-    return Padding(
-      padding: const EdgeInsets.only(left: 6, right: 6, bottom: 6),
-      // Material, not DecoratedBox: ListTile paints its background and ink splashes on the
-      // nearest Material ancestor, so a plain coloured box would hide them.
-      child: Material(
-        color: const Color(0xFFF4F6F8),
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: Color(0xFFE7EBEF)),
-        ),
-        child: row,
-      ),
-    );
-  }
-
-  Widget _sessionHistoryRow(CompanionSession session) => Padding(
+  Widget _sessionHistoryTile(CompanionSession session) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
     child: ListTile(
       dense: true,
