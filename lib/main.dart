@@ -2837,6 +2837,25 @@ class _DesktopClipper extends CustomClipper<Rect> {
 /// Hover-only affordance for one message in the large window: a secondary copy icon
 /// plus the recorded send time, pinned to the bottom-left of that message. Nothing is
 /// drawn at rest, so the layout never shifts and the message itself never turns grey.
+/// The stamp under a message: the clock alone for today, 「昨天」 for yesterday, then the date.
+///
+/// Day counting goes through UTC date numbers because local midnights are not 24 hours apart
+/// across a daylight-saving change: on a spring-forward day they are 23 hours apart and
+/// `difference().inDays` truncates that to 0, which would label yesterday as today. Public and
+/// injectable so that case can be tested with a fixed clock instead of waiting for March.
+String companionTimeLabel(DateTime at, {DateTime? now}) {
+  String two(int value) => value < 10 ? '0$value' : '$value';
+  final local = at.toLocal();
+  final clock = '${two(local.hour)}:${two(local.minute)}';
+  final current = (now ?? DateTime.now()).toLocal();
+  final days = DateTime.utc(current.year, current.month, current.day)
+      .difference(DateTime.utc(local.year, local.month, local.day))
+      .inDays;
+  if (days == 0) return clock;
+  if (days == 1) return '昨天 $clock';
+  return '${local.month}/${local.day} $clock';
+}
+
 class _MessageMeta extends StatefulWidget {
   const _MessageMeta({required this.message, required this.child});
   final CompanionMessage message;
@@ -2848,21 +2867,6 @@ class _MessageMeta extends StatefulWidget {
 class _MessageMetaState extends State<_MessageMeta> {
   bool _hover = false;
   bool _copied = false;
-
-  static String _two(int value) => value.toString().padLeft(2, '0');
-
-  /// Same-day messages only need a clock; older ones need a date, otherwise yesterday's
-  /// reply is indistinguishable from one sent minutes ago.
-  static String _timeLabel(DateTime at) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final day = DateTime(at.year, at.month, at.day);
-    final clock = '${_two(at.hour)}:${_two(at.minute)}';
-    final days = today.difference(day).inDays;
-    if (days == 0) return clock;
-    if (days == 1) return '昨天 $clock';
-    return '${at.month}/${at.day} $clock';
-  }
 
   Timer? _reset;
 
@@ -2887,7 +2891,7 @@ class _MessageMetaState extends State<_MessageMeta> {
   @override
   Widget build(BuildContext context) {
     final at = widget.message.at;
-    final time = at == null ? '' : _timeLabel(at);
+    final time = at == null ? '' : companionTimeLabel(at);
     const muted = Color(0xFF9A9A9A);
     return MouseRegion(
       onEnter: (_) {

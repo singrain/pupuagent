@@ -290,4 +290,23 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('the day label counts calendar days, not 24-hour blocks', () {
+    // Run under TZ=America/New_York: 2026-03-09 is the spring-forward day, so those two local
+    // midnights are 23 hours apart and difference().inDays truncates them to 0 days.
+    final spring = DateTime(2026, 3, 9, 12);
+    expect(companionTimeLabel(DateTime(2026, 3, 9, 9), now: spring), '09:00');
+    expect(companionTimeLabel(DateTime(2026, 3, 8, 22), now: spring), '昨天 22:00');
+    expect(companionTimeLabel(DateTime(2026, 3, 7, 22), now: spring), '3/7 22:00');
+    // Fall-back day is 25 hours, where the same truncation also lands one day out.
+    final fall = DateTime(2026, 11, 2, 12);
+    expect(companionTimeLabel(DateTime(2026, 11, 1, 23), now: fall), '昨天 23:00');
+    // A UTC timestamp still shows the local clock and the local day; asserting against the same
+    // instant converted locally keeps the check independent of the machine's zone.
+    final utc = DateTime.utc(2026, 3, 9, 2, 5);
+    expect(
+      companionTimeLabel(utc, now: spring),
+      companionTimeLabel(utc.toLocal(), now: spring),
+    );
+  });
 }
