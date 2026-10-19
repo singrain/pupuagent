@@ -1,3 +1,4 @@
+import { capabilityText } from './capabilities.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
 
 const providers = [
@@ -61,8 +62,8 @@ export class Companion {
       if (!this.stage && text === '跳一下') return this.view('嘿，看我的小弹跳！', { mood: 'happy' });
       if (!this.stage && text === '休息一下') return this.view('好，我眯一会儿。需要我时点点我就好。', { mood: 'sleep' });
       if (!this.stage && capabilityQuestion.test(text)) {
-        const info = this.engine.runtimeInfo(this.store.config);
-        return this.view(`我是 Pupu，使用 ${info.harness} ${info.version}。\n当前配置模型：${info.model || '还未设置'}${info.provider ? `（${info.provider}）` : ''}。这是服务配置标识。\n我可以聊天、保存记忆${info.scheduler ? '、安排提醒和定时执行任务' : ''}，也能联网查天气、搜索新闻和读取公开网页。\n${info.authorizedFolders.length ? `文件访问范围：${info.authorizedFolders.join('、')}；支持读取、搜索、创建、修改和移动文件；也能按你的授权设置运行项目命令、测试和 Git 操作（包括你要求的 push）。` : '还没授权文件夹，点击「授权文件夹」后我才能操作里面的文件。'}\n定时任务需要 Pupu 保持运行；重启或唤醒后检查过期任务。`);
+        const info = this.engine.capabilityInfo ? await this.engine.capabilityInfo(this.store.config) : this.engine.runtimeInfo(this.store.config);
+        return this.view(`我是 Pupu，使用 ${info.harness} ${info.version}。\n当前配置模型：${info.model || '还未设置'}${info.provider ? `（${info.provider}）` : ''}。这是服务配置标识。\n${capabilityText(info)}`);
       }
       if (/^(?:查看任务|我的任务|有哪些定时任务)[？?。]*$/.test(text) && this.engine.scheduler) {
         const tasks = this.engine.scheduler.list();

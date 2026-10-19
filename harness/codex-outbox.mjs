@@ -24,10 +24,11 @@ export class CodexOutbox {
     if (!validThread(route.threadId) || !validId(route.sessionId)) throw new Error('INVALID_ROUTE');
     return route;
   }
-  async enqueue(sourceSessionId, { request_id: id, message }, { taskId } = {}) {
+  async enqueue(sourceSessionId, { request_id: id, message }, { taskId, expectedRoute } = {}) {
     this.path(id);
     if (typeof message !== 'string' || !message.trim() || message.length > 8000) throw new Error('INVALID_CALLBACK');
     const route = await this.route();
+    if (expectedRoute && (route.threadId !== expectedRoute.threadId || route.sessionId !== expectedRoute.sessionId)) throw new Error('CALLBACK_ROUTE_CHANGED');
     if (!validId(sourceSessionId) || (taskId !== undefined && !validId(taskId))) throw new Error('INVALID_SOURCE');
     const directory = join(this.directory, 'requests');
     await mkdir(directory, { recursive: true, mode: 0o700 });

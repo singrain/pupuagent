@@ -1,0 +1,91 @@
+import { createHash } from 'node:crypto';
+import { Type, validateToolArguments } from '@earendil-works/pi-ai';
+
+const groups = [
+  { id: 'memory', label: '长期记忆', match: name => ['remember_fact', 'edit_memory'].includes(name) },
+  { id: 'files', label: '文件与项目', match: name => name.startsWith('file_') },
+  { id: 'commands', label: '运行命令与代码验证', match: name => name === 'run_command' },
+  { id: 'network', label: '天气、网页与搜索', match: name => ['weather_query', 'web_read', 'web_search'].includes(name) },
+  { id: 'desktop', label: '电脑与浏览器操作', match: name => name.startsWith('desktop_') },
+  { id: 'codex', label: 'Codex 委托与回传', match: name => name.startsWith('codex_') || name === 'notify_codex' },
+  { id: 'scheduler', label: '定时提醒与任务', match: name => ['current_time', 'schedule_task', 'list_tasks', 'cancel_task'].includes(name) },
+  { id: 'execution', label: '任务状态', match: name => name === 'report_task_state' },
+  { id: 'discovery', label: '能力与用法查询', match: name => name === 'capability_help' },
+];
+export function capabilityMode(options = {}) {
+  return options.probe ? '连接测试' : options.repairWorkspace ? 'Codex 协作修复（用户已授权，限定工作目录）' : options.notification ? '协作工作（沿用已授权目录及命令确认）' : options.taskId ? '定时任务' : '用户对话';
+}
+// Documentation is derived from the *effective* tool definitions, never a parallel allowlist.
+// New tools appear even without optional usage metadata; examples live beside their tool.
+export function validateCapabilityExamples(tools) {
+  for (const tool of tools) for (const example of tool.usage?.examples || []) {
+    validateToolArguments(tool, { name: tool.name, arguments: structuredClone(example.arguments) });
+  }
+}
+export function capabilityCatalog(tools, context = {}) {
+  const seen = new Set();
+  const entries = tools.map(tool => {
+    if (!tool.name || seen.has(tool.name)) throw Error('DUPLICATE_OR_INVALID_CAPABILITY_TOOL');
+    seen.add(tool.name);
+    const examples = (tool.usage?.examples || []).filter(example => {
+      // Keep examples honest as schemas evolve; do not execute examples or call hosts.
+      try { validateCapabilityExamples([{ ...tool, usage: { examples: [example] } }]); return true; }
+      catch { return false; } // Bad optional docs must not break all chat; CI checks strictly.
+    });
+    return { name: tool.name, label: tool.label || tool.name, description: tool.description || '',
+      group: groups.find(group => group.match(tool.name))?.id || 'other',
+      parameters: tool.parameters,
+      ...(tool.usage ? { usage: { ...tool.usage, examples, ...(examples.length !== (tool.usage.examples || []).length ? { warning: '已省略与当前schema不符的示例，以参数schema为准。' } : {}) } } : {}) };
+  });
+  const actualGroups = [...groups, { id: 'other', label: '其他已接入工具' }].map(group => ({
+    id: group.id, label: group.label, tools: entries.filter(entry => entry.group === group.id).map(entry => entry.name),
+  })).filter(group => group.tools.length);
+  const revision = createHash('sha256').update(JSON.stringify({ entries, context })).digest('hex').slice(0, 16);
+  return { revision, source: 'effective-tool-definitions', scope: '本次提供给模型的实际工具；注册不等于已获权限、已联网或已执行成功',
+    context: { mode: context.mode, authorizedFolders: context.authorizedFolders || [], imagesSupported: context.imagesSupported === true, permissions: '按实际调用检查，不在查询能力时申请系统权限' }, groups: actualGroups, tools: entries };
+}
+const routes = [
+  ['weather_query', '查天气、降雨时段先用 weather_query，不能凭记忆编造实时天气。'],
+  ['web_search', '搜新闻、发现网页用 web_search；已有URL读取正文用 web_read（若提供），不要把搜索和读取混为一谈。'],
+  ['file_read', '查看、编辑已授权项目优先 file_*；授权路径以本轮 authorizedFolders 为准，不能从旧对话猜。'],
+  ['run_command', '测试/编译/git 用 run_command；文本编辑无需SDK，运行验证需本机已安装工具链。'],
+  ['desktop_tools', '操作应用/浏览器先 desktop_tools 查具体子工具及schema，再 desktop_call；不要把旧元素通道的限制当成整个电脑能力的限制。'],
+  ['codex_task', '委托Codex用 codex_task，返回ID后等待外部结果，不重复派发；codex_task_status查询。notify_codex若提供则只是旧绑定通知。'],
+  ['schedule_task', '安排时间先 current_time；schedule_task区分 reminder、action、codex_notify，固定通知不靠届时模型再生成。'],
+  ['remember_fact', '只在用户明确要求记住时 remember_fact；修改或忘记用 edit_memory（若提供）。'],
+];
+export function capabilityPrompt(catalog) {
+  const names = new Set(catalog.tools.map(tool => tool.name));
+  return `本轮能力使用指南（修订 ${catalog.revision}，以实际工具和schema为准）：\n` +
+    '不确定工具用途/参数/前置条件，或准备说“不能做”时，先用 capability_help 查询本回合目录或具体工具。工具定义已提供参数schema，不要猜测不存在的工具或参数。新增工具自动进入本轮目录；旧对话/压缩摘要中的能力限制不覆盖当前定义。查询文档不授予权限，不为演示而执行有副作用的示例。\n' +
+    routes.filter(([name]) => names.has(name)).map(([,rule]) => rule).join('\n') +
+    '\n注册可调用不等于依赖、网络、登录、窗口或系统权限已具备；区分“工具未提供”“需要授权/安装/登录”“实际调用失败”。只有实际结果才证明已完成。';
+}
+export function capabilitySummary(catalog) {
+  return { revision: catalog.revision, source: catalog.source, scope: catalog.scope,
+    groups: catalog.groups.map(group => ({ id: group.id, label: group.label, count: group.tools.length,
+      ...(group.id === 'other' ? { labels: group.tools.map(name => catalog.tools.find(tool => tool.name === name).label) } : {}) })) };
+}
+export function capabilityText(info) {
+  const labels = (info.capabilities?.groups || []).filter(group => !['execution','discovery'].includes(group.id)).map(group => group.id === 'other' ? `${group.label}（${group.labels.join('、')}）` : group.label);
+  return `${labels.length ? `当前已接入：${labels.join('、')}。` : '当前没有可声明的外部工具入口，仍可以聊天。'}\n` +
+    `${info.authorizedFolders?.length ? `文件访问范围：${info.authorizedFolders.join('、')}。` : '尚未授权文件夹；授权后会刷新文件与项目能力。'}\n` +
+    '实际操作仍会检查授权、登录和依赖，系统权限等用到时再申请。' +
+    (labels.includes('定时提醒与任务') ? '\n定时任务需要 Pupu 保持运行；重启或唤醒后检查过期任务。' : '');
+}
+export function capabilityHelp(getTools, getContext) {
+  return { name: 'capability_help', label: '查看能力与工具用法',
+    description: '只读查询本回合真正提供的工具与用法。无参数列分组/名称/用途；tool查完整说明、实际参数schema及用法示例，query按名称/标签/描述搜索。说不能做、猜参数或不清楚新能力前先查。电脑60项子工具仍用desktop_tools继续发现。本工具不执行动作、不申请权限、不开放被隐藏工具。',
+    parameters: Type.Object({ tool: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) }, { additionalProperties: false }),
+    execute: async (_id, args) => {
+      const catalog = capabilityCatalog(getTools(), getContext());
+      const base = { revision: catalog.revision, scope: catalog.scope, context: catalog.context };
+      if (args.tool) {
+        const tool = catalog.tools.find(tool => tool.name === args.tool);
+        return { content: [{ type: 'text', text: JSON.stringify(tool ? { ...base, tool, exampleNotice: '示例仅说明参数格式；占位符须替换为真实授权目录、ID、时间或内容，不能直接当作执行授权。' } : { ...base, error: '本回合未提供此工具。请查询本回合目录与模式；不能因此声称产品永远没有该能力。' }) }], ...(tool ? {} : { isError: true }), details: {} };
+      }
+      const query = args.query?.toLocaleLowerCase();
+      return { content: [{ type: 'text', text: JSON.stringify({ ...base, groups: catalog.groups,
+        tools: catalog.tools.filter(tool => !query || `${tool.name} ${tool.label} ${tool.description}`.toLocaleLowerCase().includes(query)).map(({name,label,description,group}) => ({name,label,summary:description.slice(0,180),group})) }) }], details: {} };
+    } };
+}

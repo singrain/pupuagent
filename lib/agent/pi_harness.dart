@@ -20,8 +20,10 @@ class PiHarness extends CompanionHarness {
   bool _sleeping = false;
   final _commandIds = <String>{};
   final _desktopIds = <String>{};
-  void _cancelDesktopPrompts() {
-    for (final id in _desktopIds.toList()) {
+  final _codexIds = <String>{};
+  bool _codexBusy = false;
+  void _cancelDesktopPrompts({bool includeCodex = false}) {
+    for (final id in {..._desktopIds, if (includeCodex) ..._codexIds}) {
       unawaited(
         _data
             .invokeMethod<void>('desktopCancel', {'requestId': id})
@@ -41,11 +43,12 @@ class PiHarness extends CompanionHarness {
             .catchError((_) {}),
       );
     }
-    _cancelDesktopPrompts();
+    _cancelDesktopPrompts(includeCodex: true);
     running.kill();
     _process = null;
     _initializing = null;
     _backgroundBusy = false;
+    _codexBusy = false;
     // Release the suppressor with the process: a dead transport must not keep the app
     // marked as busy, and a later run acquires its own token again.
     unawaited(_holdActivity(false, running));
@@ -164,14 +167,21 @@ class PiHarness extends CompanionHarness {
                 _healthProbe?.cancel();
                 _watchdog?.touch();
                 if (event['heartbeat'] == true) return;
-                if (event.containsKey('activity')) {
+                if (event.containsKey('codexActivity')) {
+                  _codexBusy = event['codexActivity'] == true;
+                  unawaited(
+                    _holdActivity(_backgroundBusy || _codexBusy, _process),
+                  );
+                } else if (event.containsKey('activity')) {
                   _backgroundBusy = event['activity'] == true;
                   // Hold an App Nap suppressor for as long as the backend reports real
                   // work. This is the task lifecycle: ordinary turns, collaboration
                   // deliveries and scheduled runs all surface here, so one token per
                   // backend process covers every one of them without the UI having to
                   // refresh to keep the task moving.
-                  unawaited(_holdActivity(_backgroundBusy, _process));
+                  unawaited(
+                    _holdActivity(_backgroundBusy || _codexBusy, _process),
+                  );
                   onActivity?.call();
                 } else if (event['attachmentResult'] is List) {
                   // Straight from the backend that built the request: which attachments were
@@ -302,6 +312,10 @@ class PiHarness extends CompanionHarness {
         ? (args?['commandId'] as String?)
         : null;
     if (commandId != null) _commandIds.add(commandId);
+    final codexId = event['method'] == 'codexAuthorize'
+        ? (args?['requestId'] as String?)
+        : null;
+    if (codexId != null) _codexIds.add(codexId);
     final desktopId =
         [
           'desktopApplications',
@@ -309,6 +323,7 @@ class PiHarness extends CompanionHarness {
           'desktopOpenApplication',
           'desktopSelectWindow',
           'desktopConfirmAction',
+          'desktopConfirmTool',
           'desktopPermissionHelp',
         ].contains(event['method'])
         ? (args?['requestId'] as String?)
@@ -317,6 +332,9 @@ class PiHarness extends CompanionHarness {
     final response = <String, dynamic>{'hostId': event['hostId']};
     try {
       if (![
+        'codexAuthorize',
+        'codexLocate',
+        'codexPresentThread',
         'fileOp',
         'runCommand',
         'cancelCommand',
@@ -325,8 +343,10 @@ class PiHarness extends CompanionHarness {
         'desktopOpenApplication',
         'desktopSelectWindow',
         'desktopConfirmAction',
+        'desktopConfirmTool',
         'desktopCancel',
         'desktopValidateTarget',
+        'desktopValidateTool',
         'desktopReleaseTarget',
         'desktopPermissionHelp',
       ].contains(event['method'])) {
@@ -343,6 +363,7 @@ class PiHarness extends CompanionHarness {
       response['error'] = '文件操作失败。';
     }
     if (commandId != null) _commandIds.remove(commandId);
+    if (codexId != null) _codexIds.remove(codexId);
     if (desktopId != null) _desktopIds.remove(desktopId);
     if (!_disposed && identical(running, _process)) {
       try {
@@ -749,7 +770,7 @@ class PiHarness extends CompanionHarness {
   @override
   void dispose() {
     _disposed = true;
-    _cancelDesktopPrompts();
+    _cancelDesktopPrompts(includeCodex: true);
     _watchdog?.dispose();
     _healthProbe?.cancel();
     onAssistantMessage = null;

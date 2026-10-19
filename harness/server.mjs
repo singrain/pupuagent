@@ -6,8 +6,10 @@ import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { FileAccess } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
-import { DesktopControl } from './desktop-control.mjs';
+import { FullComputerUse } from './computer-full.mjs';
+import { CodexTasks } from './codex-tasks.mjs';
 import { Scheduler } from './scheduler.mjs';
+import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
 const root = process.argv[2];
@@ -55,13 +57,13 @@ function requestHost(method, args) {
     const wait = createPausableDeadline({
       onFire: () => {
         hosts.delete(hostId); hostWaits.delete(wait);
-        if (method.startsWith('desktop') && args?.requestId) output({ hostId: ++hostSequence, method: 'desktopCancel', args: { requestId: args.requestId } });
+        if ((method.startsWith('desktop') || method === 'codexAuthorize') && args?.requestId) output({ hostId: ++hostSequence, method: 'desktopCancel', args: { requestId: args.requestId } });
         reject(new Error(method.startsWith('desktop') ? '本次桌面查看确认已超时，不会自动重试。' : '文件操作响应超时。'));
       },
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : ['desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();
@@ -70,11 +72,15 @@ function requestHost(method, args) {
 }
 engine.files = new FileAccess(root, requestHost);
 engine.commands = new CommandAccess(engine.files, requestHost);
-engine.desktop = new DesktopControl(root, requestHost);
+engine.desktop = new FullComputerUse(root, requestHost);
+const codexTasks = new CodexTasks(root, { host: requestHost, files: engine.files, inbox: callbacks, resolveSession: id => history.target(id), onActivity: busy => output({ codexActivity: busy }) });
+engine.codexTasks = codexTasks;
+await codexTasks.recover();
 const scheduler = new Scheduler(root, {
+  ...scheduledCodexDelivery(new CodexOutbox(root)),
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
-    return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id });
+    return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } });
   }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
 });
 await scheduler.init(); engine.scheduler = scheduler;
@@ -284,8 +290,21 @@ input.on('line', line => {
   });
 });
 const timer = setInterval(() => {
-  if (!ready || tickQueued) return;
+  if (!ready) return;
+  codexTasks.pump();
+  // Pure reminders and fixed callback deliveries never wait behind a long model turn.
+  void scheduler.runDue({ directOnly: true }).catch(() => {});
+  if (tickQueued) return;
   tickQueued = true;
-  queue = queue.then(async () => { await scheduler.runDue(); await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
+  queue = queue.then(async () => { await scheduler.runDue({ actionOnly: true }); await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
 }, 1000);
-input.on('close', async () => { clearInterval(timer); clearInterval(heartbeat); await engine.abort(); process.exit(0); });
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return; shuttingDown = true;
+  clearInterval(timer); clearInterval(heartbeat);
+  const force = setTimeout(() => process.exit(0), 5000); force.unref();
+  await codexTasks.close(); await engine.abort(); process.exit(0);
+}
+input.on('close', shutdown);
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);

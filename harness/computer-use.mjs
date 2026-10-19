@@ -96,9 +96,9 @@ export class ReadOnlyDriver {
     this.dir = await mkdtemp('/private/tmp/pupu-cua-');
     this.socket = join(this.dir, 'driver.sock');
     const manifest = join(this.dir, 'read-only.json');
-    await writeFile(manifest, JSON.stringify(boundedManifest(this.pid, this.windowId, this.control === true)), { mode: 0o600 });
-    this.env = { ...driverEnvironment(this.dir), CUA_DRIVER_PERMISSION_MODE: 'bounded',
-      CUA_DRIVER_CAPABILITY_MANIFEST_FILE: manifest, CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: '1' };
+    if (!this.catalogMode) await writeFile(manifest, JSON.stringify(boundedManifest(this.pid, this.windowId, this.control === true)), { mode: 0o600 });
+    this.env = { ...driverEnvironment(this.runtimeHome || this.dir), CUA_DRIVER_PERMISSION_MODE: this.catalogMode ? 'standard' : 'bounded',
+      ...(!this.catalogMode ? { CUA_DRIVER_CAPABILITY_MANIFEST_FILE: manifest, CUA_DRIVER_CAPABILITY_MANIFEST_APPROVED: '1' } : {}) };
     this.lease = spawn('/bin/sh', ['-c',
       'if IFS= read -r _; then exit 0; fi; i=0; while [ "$i" -lt 100 ]; do if [ -S "$2" ]; then "$1" stop --socket "$2" >/dev/null 2>&1; exit; fi; i=$((i+1)); sleep 0.1; done',
       'pupu-cua-lease', this.layout.binaryPath, this.socket], { env: this.env, stdio: ['pipe', 'ignore', 'ignore'] });
@@ -110,8 +110,9 @@ export class ReadOnlyDriver {
     // Skip the upstream *setup dialog*, not TCC. Missing AX authorization must remain a refusal;
     // this stage never requests Screen Recording, launches a target, or displays an overlay.
     await exec('/usr/bin/open', ['-n', '-g', ...envArgs, this.layout.appPath, '--args', 'serve',
-      '--socket', this.socket, '--no-overlay', '--no-permissions-gate', '--permission-mode', 'bounded',
-      '--capability-manifest', manifest, '--approve-capability-manifest'], { signal, timeout: 10000 });
+      '--socket', this.socket, ...(!this.catalogMode ? ['--no-overlay'] : []), '--no-permissions-gate', '--permission-mode', this.catalogMode ? 'standard' : 'bounded',
+      ...(!this.catalogMode ? ['--capability-manifest', manifest, '--approve-capability-manifest'] : []),
+      ...(this.catalogMode && this.existingProfile ? ['--grant', 'existing-profile'] : [])], { signal, timeout: 10000 });
     const until = Date.now() + 10000;
     for (;;) {
       signal?.throwIfAborted();
@@ -124,7 +125,7 @@ export class ReadOnlyDriver {
     this.transport = new StdioClientTransport({ command: this.layout.binaryPath,
       args: ['mcp', '--socket', this.socket], env: this.env, stderr: 'pipe' });
     this.transport.stderr?.on('data', () => {}); // Never forward captured app content to logs.
-    this.client = new Client({ name: 'pupu-read-only', version: '1' }, { capabilities: {} });
+    this.client = new Client({ name: 'pupu-read-only', version: '1' }, { capabilities: {}, ...(this.jsonSchemaValidator ? { jsonSchemaValidator: this.jsonSchemaValidator } : {}) });
     await this.client.connect(this.transport, { signal, timeout: 10000 });
   }
   async call(name, args, signal) {
