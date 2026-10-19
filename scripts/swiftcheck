@@ -1,0 +1,61 @@
+#!/bin/bash
+# Semantic checks for the AppKit side that `swiftc -parse` cannot give.
+#
+# Why this exists: a commit added two openChat/openSettings definitions next to the existing
+# ones. `-parse` only builds a syntax tree, so it passed; the duplicate broke the real build and
+# a reviewer found it. This script fails on duplicate declarations anywhere in the file and
+# typechecks the menu cluster's real bodies inside a stub fixture (see swiftcheck-fixture.swift).
+set -u
+root="$(cd "$(dirname "$0")/.." && pwd)"
+src="$root/macos/Runner/MainFlutterWindow.swift"
+work="$root/.dev/swiftcheck"
+mkdir -p "$work"
+export TMPDIR="$root/.dev/tmp/"
+mkdir -p "$TMPDIR"
+fail=0
+
+echo "== duplicate declarations =="
+# Same declaration text twice at the same indent. Overloads and same-named members of different
+# types are legitimate (frame/close appear in several scopes), so compare whole lines, not names.
+dupes="$(grep -E '^  (.*[[:space:]])?func [A-Za-z_]' "$src" | sed -E 's/[[:space:]]+\{$//' | sort | uniq -d)"
+if [ -n "$dupes" ]; then
+  echo "FAIL duplicate declaration:"
+  echo "$dupes"
+  fail=1
+else
+  echo "ok: no duplicate declarations"
+fi
+
+echo "== syntax =="
+parse="$(xcrun swiftc -parse "$src" "$root/macos/Runner/AppDelegate.swift" 2>&1)"
+if [ -n "$parse" ]; then
+  echo "FAIL $parse"
+  fail=1
+else
+  echo "ok: parses"
+fi
+
+echo "== typecheck of the menu cluster =="
+awk '/^  private func syncVisibilityMenu\(/{on=1} /^  @objc private func returnHome\(/{on=0} on' "$src" > "$work/menu.swift"
+count="$(grep -cE '^  (@objc private |private )func ' "$work/menu.swift")"
+echo "extracted: $(grep -oE 'func [A-Za-z_]+' "$work/menu.swift" | awk '{print $2}' | tr '\n' ' ')"
+if [ "$count" -lt 4 ]; then
+  echo "FAIL extraction found $count declarations (did the markers move?)"
+  fail=1
+fi
+sed '$d' "$root/scripts/swiftcheck-fixture.swift" > "$work/check.swift"
+cat "$work/menu.swift" >> "$work/check.swift"
+echo "}" >> "$work/check.swift"
+typed="$(xcrun swiftc -typecheck "$work/check.swift" 2>&1)"
+if [ -n "$typed" ]; then
+  echo "FAIL $typed"
+  fail=1
+else
+  echo "ok: typechecks"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "swiftcheck: FAILED"
+  exit 1
+fi
+echo "swiftcheck: passed"

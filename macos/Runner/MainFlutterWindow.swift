@@ -1593,17 +1593,6 @@ class MainFlutterWindow: NSWindow {
     statusItem?.menu = menu
   }
 
-  @objc private func openChat() {
-    orderFrontRegardless()
-    channel?.invokeMethod("setPaused", arguments: false)
-    channel?.invokeMethod("openChat", arguments: nil)
-  }
-
-  @objc private func openSettings() {
-    orderFrontRegardless()
-    channel?.invokeMethod("openSettings", arguments: nil)
-  }
-
   /// The menu title has to follow the window no matter which entrance brought it back:
   /// 找 pupu 聊聊 / 设置 / 带回角落 all make it visible too, and a stale 「显示 pupu」 would
   /// then hide a window the user is looking at.
