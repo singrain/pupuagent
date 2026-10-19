@@ -288,12 +288,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         if (event['id'] != _voiceSession) return;
         if (event['text'] case final String text) {
           final value = '$_voicePrefix$text$_voiceSuffix';
-          _input.value = TextEditingValue(
-            text: value,
-            selection: TextSelection.collapsed(
-              offset: _voicePrefix.length + text.length,
-            ),
-          );
+          _writeComposer(value, caret: _voicePrefix.length + text.length);
         }
         if (event['recording'] case final bool recording) {
           setState(() => _voiceListening = recording);
@@ -755,7 +750,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return true;
   }
 
+  /// Ends history browsing. Every programmatic change to the composer goes through
+  /// _writeComposer/_clearComposer, because onChanged only fires for real typing: after a send
+  /// or a session switch nothing else would notice, and up/down would read another session's
+  /// messages. One place to get right beats a reset scattered over every call site.
+  void _endHistoryBrowsing() {
+    _historyIndex = -1;
+    _historyFeed = const [];
+    _historyDraft = '';
+  }
+
+  void _writeComposer(String text, {int? caret}) {
+    _endHistoryBrowsing();
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: caret ?? text.length),
+    );
+  }
+
+  void _clearComposer() {
+    _endHistoryBrowsing();
+    _input.clear();
+  }
+
   void _applyHistory(String text) {
+    // Deliberately not routed through _writeComposer: this IS the browsing state.
     _applyingHistory = true;
     _input.value = TextEditingValue(
       text: text,
@@ -820,10 +839,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       );
       if (text.characters.length <= 4096) {
         unawaited(_cancelVoice());
-        _input.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: selection.start + 1),
-        );
+        _writeComposer(text, caret: selection.start + 1);
       }
     }
     return KeyEventResult.handled;
@@ -870,14 +886,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _partial = '';
       _busy = false;
       _mood = PupuMood.idle;
-      _input.clear();
+      _clearComposer();
     });
     // Restored after the snapshot clear above, otherwise the draft and the queued text
     // would be wiped by the very state update that returns to the chat.
-    if (restoreText.isNotEmpty) {
-      _input.text = restoreText;
-      _input.selection = TextSelection.collapsed(offset: restoreText.length);
-    }
+    if (restoreText.isNotEmpty) _writeComposer(restoreText);
     if (!_settings) unawaited(_focusInput());
   }
 
@@ -908,9 +921,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final selection = value.selection;
     final start = selection.isValid ? selection.start : value.text.length;
     final end = selection.isValid ? selection.end : value.text.length;
-    _input.value = TextEditingValue(
-      text: value.text.replaceRange(start, end, text),
-      selection: TextSelection.collapsed(offset: start + text.length),
+    _writeComposer(
+      value.text.replaceRange(start, end, text),
+      caret: start + text.length,
     );
   }
 
@@ -974,21 +987,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// A quick action sends its own text; whatever is already half-written stays put.
-  void _sendQuick(String text) {
-    final draft = _input.value;
-    _send(text);
-    if (draft.text.trim().isNotEmpty) _input.value = draft;
-  }
-
   Future<void> _send([String? preset, bool fromQueue = false]) async {
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
+    // A quick action carries its own text. It must not consume what the user is still composing
+    // around their own message — not the text, not the caret, and not the staged attachments.
+    final fromComposer = preset == null;
     // Attachments alone are a valid send: text is not the only thing a turn can carry, and the
     // engine hands an image-only prompt to the SDK, which supplies its own placeholder block.
-    final hasSendableAttachment = _pendingAttachments.any(
-      (draft) => draft.status == 'pending',
-    );
+    final hasSendableAttachment =
+        fromComposer &&
+        _pendingAttachments.any((draft) => draft.status == 'pending');
     if ((text.isEmpty && !hasSendableAttachment) ||
         _historyLoading ||
         _viewingTask ||
@@ -998,7 +1007,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_busy) {
       // A message that arrives mid-turn is queued, not dropped: the user can keep
       // typing, and the queue is sent in order when this turn ends.
-      if (preset == null) _input.clear();
+      if (fromComposer) _clearComposer();
       setState(() {
         _queued.add(text);
         if (!_harness.sensitiveInput) {
@@ -1052,8 +1061,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _moodTimer?.cancel();
     if (_notice != null) _dismissNotice();
     // A queued message was typed earlier, so clearing here would wipe a draft the
-    // user has already started for the message after it.
-    if (!fromQueue) _input.clear();
+    // user has already started for the message after it. The clear belongs here, at the real
+    // send point and keyed on where the text came from — not restored afterwards by the caller,
+    // which loses the race against the awaited leaveDetail above.
+    if (fromComposer && !fromQueue) _clearComposer();
     setState(() {
       _busy = true;
       _showCompleted = false;
@@ -1073,12 +1084,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
     // a failure can leave the exact bytes available for the user to retry deliberately.
-    final sending = _pendingAttachments
-        .where(
-          (draft) =>
-              !draft.mime.startsWith('image/') || _harness.imageInputSupported,
-        )
-        .toList();
+    final sending = fromComposer
+        ? _pendingAttachments
+              .where(
+                (draft) =>
+                    !draft.mime.startsWith('image/') ||
+                    _harness.imageInputSupported,
+              )
+              .toList()
+        : <CompanionAttachmentDraft>[];
     for (final draft in sending) {
       draft.status = 'sending';
       draft.reason = null;
@@ -1112,7 +1126,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         });
         // Put the text back too — it was cleared on the assumption that the turn would be sent.
         // Only when the box is still empty, so anything typed since is never overwritten.
-        if (!fromQueue && _input.text.trim().isEmpty) _input.text = draftText;
+        if (fromComposer && !fromQueue && _input.text.trim().isEmpty) {
+          _writeComposer(draftText);
+        }
       }
       return;
     }
@@ -1212,8 +1228,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final pending = [..._queued];
     _queued.clear();
     final existing = _input.text.trim();
-    _input.text = [if (existing.isNotEmpty) existing, ...pending].join('\n');
-    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _writeComposer([if (existing.isNotEmpty) existing, ...pending].join('\n'));
     if (mounted) setState(() {});
   }
 
@@ -1360,15 +1375,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     // Only consume the box if it still holds exactly what was steered: a draft typed
     // while the ACK was in flight must survive.
-    if (_input.text.trim() == text) _input.clear();
+    if (_input.text.trim() == text) _clearComposer();
     setState(() => _steerRefusal = null);
   }
 
   /// Appends text to whatever is in the box, keeping the caret at the end.
   void _appendToInput(String text) {
     final existing = _input.text.trim();
-    _input.text = [if (existing.isNotEmpty) existing, text].join('\n');
-    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _writeComposer([if (existing.isNotEmpty) existing, text].join('\n'));
   }
 
   /// Resolves which chat this card is showing. The compact card may never open the
@@ -1902,7 +1916,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
             '新对话开始啦，想聊什么？';
-        _input.text = _sessionDrafts[selected.id] ?? '';
+        _writeComposer(_sessionDrafts[selected.id] ?? '');
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
@@ -1932,7 +1946,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _viewingTask = false;
         _conversation = null;
         _detailTitle = null;
-        _input.clear();
+        _clearComposer();
       }
       await _loadHistory();
       if (!mounted) return;
@@ -2615,7 +2629,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     ? _dismissNotice
                                     : _busy
                                     ? null
-                                    : () => _sendQuick(text),
+                                    : () => _send(text),
                                 backgroundColor: _expanded
                                     ? const Color(0xFFF6F6F6)
                                     : const Color(0xFFEAF4FB),

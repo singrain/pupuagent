@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,13 +10,19 @@ import 'package:pupu/main.dart';
 /// quick action, so the composer and the meta row can be driven exactly as the user does.
 class _ComposerHarness extends CompanionHarness {
   List<CompanionMessage> messages = [];
+  /// The other conversation, so browsing history can be checked for cross-session leaks.
+  List<CompanionMessage> otherMessages = [];
   final List<String> sent = [];
+  final List<List<CompanionAttachmentDraft>> staged = [];
+  /// When set, leaveDetail waits here — the real one is awaited before the composer clears.
+  Completer<void>? leaving;
 
   @override
   List<String> get suggestions => const ['休息一下'];
 
   @override
   Future<CompanionHistory> listSessions() async => CompanionHistory(const [
+    CompanionSession(id: 'one', title: '会话 A'),
     CompanionSession(id: 'two', title: '当前会话', isDefault: true),
   ], 'two');
 
@@ -22,7 +30,25 @@ class _ComposerHarness extends CompanionHarness {
   Future<List<CompanionMessage>> openSession(
     String id, {
     bool activate = false,
-  }) async => messages;
+  }) async => id == 'one' ? otherMessages : messages;
+
+  @override
+  Future<void> leaveDetail() async {
+    final gate = leaving;
+    if (gate != null) await gate.future;
+  }
+
+  @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => [
+    CompanionAttachmentDraft(
+      name: '样张.txt',
+      mime: 'text/plain',
+      bytesBase64: 'AAA',
+    ),
+  ];
+
+  @override
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) => staged.add(drafts);
 
   @override
   Future<CompanionReply> respond(String message) async {
@@ -148,6 +174,119 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(harness.sent, contains('休息一下'));
     expect(_draft(tester), '还没写完的话');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('history browsing does not leak across sessions', (tester) async {
+    final harness = await _openCard(
+      tester,
+      messages: [
+        CompanionMessage('user', '当前会话里发过的话', at: DateTime.now()),
+      ],
+    );
+    harness.otherMessages = [
+      CompanionMessage('user', '另一个会话里的话', at: DateTime.now()),
+    ];
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(_draft(tester), '当前会话里发过的话');
+
+    // Switching away is a programmatic write to the composer, so browsing has to end here.
+    await tester.tap(find.text('会话 A'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(_draft(tester), '另一个会话里的话');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sending while browsing restarts from the newest message', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester);
+    for (final text in ['第一条', '第二条']) {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.showKeyboard(find.byType(TextField));
+    // Walk to the oldest entry, then send it: the stale index would otherwise look like the
+    // oldest entry is still current, and the next ↑ would do nothing at all.
+    for (var i = 0; i < 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+    }
+    expect(_draft(tester), '第一条');
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.sent.last, '第一条');
+    expect(_draft(tester), '');
+
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(_draft(tester), '第一条');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a quick action keeps the draft and the staged file while a detail page closes', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester);
+    // Entering a detail page is the path that awaits leaveDetail before touching the composer.
+    await tester.enterText(find.byType(TextField), '我的能力');
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.sent, contains('我的能力'));
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    expect(find.text('样张.txt'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '还没写完的话');
+    final controller = tester
+        .widget<TextField>(find.byType(TextField))
+        .controller!;
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    await tester.pump();
+
+    // Hold the detail page open, then fire the quick action into that window.
+    harness.leaving = Completer<void>();
+    harness.staged.clear();
+    await tester.tap(find.text('休息一下'));
+    await tester.pump();
+    expect(
+      harness.sent,
+      isNot(contains('休息一下')),
+      reason: 'the detail page has not closed yet',
+    );
+
+    harness.leaving!.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(harness.sent, contains('休息一下'));
+    expect(controller.text, '还没写完的话');
+    expect(controller.selection, const TextSelection.collapsed(offset: 2));
+    expect(
+      find.text('样张.txt'),
+      findsOneWidget,
+      reason: 'the staged file belongs to the draft, not to the quick action',
+    );
+    expect(
+      harness.staged.every((drafts) => drafts.isEmpty),
+      isTrue,
+      reason: 'a quick action must not carry the draft attachments',
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
