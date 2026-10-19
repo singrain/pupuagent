@@ -291,6 +291,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('every sidebar row uses one hover tint', (tester) async {
+    await _openCard(tester);
+    ListTile tileWith(String text) => tester.widget<ListTile>(
+      find.ancestor(of: find.text(text), matching: find.byType(ListTile)),
+    );
+    // A session row and the settings row are enough to pin the shared value: they were the two
+    // that fell back to the 4% ThemeData default while the buttons beside them used 8%.
+    final tints = {
+      tileWith('默认会话').hoverColor,
+      tileWith('设置').hoverColor,
+    };
+    expect(tints, {const Color(0x14000000)});
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('the day label counts calendar days, not 24-hour blocks', () {
     // Run under TZ=America/New_York: 2026-03-09 is the spring-forward day, so those two local
     // midnights are 23 hours apart and difference().inDays truncates them to 0 days.

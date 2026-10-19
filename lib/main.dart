@@ -35,6 +35,14 @@ class PupuApp extends StatelessWidget {
   );
 }
 
+/// One hover tint for the sidebar rows.
+///
+/// Material paints button overlays at 8% of the on-surface colour (see icon_button.dart and
+/// text_button.dart), but a bare ListTile InkWell falls back to ThemeData.hoverColor, which is
+/// 4% black. Rows and the buttons next to them therefore lit up differently for the same
+/// gesture; the sidebar uses the button value everywhere now.
+const Color _sidebarHoverTint = Color(0x14000000);
+
 class CompanionDesktop extends StatefulWidget {
   const CompanionDesktop({super.key, this.harness});
   final CompanionHarness? harness;
@@ -2008,6 +2016,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       minLeadingWidth: 16,
       horizontalTitleGap: 10,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      hoverColor: _sidebarHoverTint,
       selected: session.id == (_previewSession?.id ?? _selectedSession),
       enabled: !_historyLoading,
       selectedTileColor: const Color(0xFFE9E9E9),
@@ -2220,6 +2229,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: ListTile(
                   dense: true,
+                  hoverColor: _sidebarHoverTint,
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
                   title: const Text('设置', style: TextStyle(fontSize: 12)),
                   onTap: _openSettings,
