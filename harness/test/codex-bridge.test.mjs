@@ -5,16 +5,18 @@ import { join } from 'node:path';
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { CallbackBridge, prepareTurn, validateReceipt } from '../../scripts/pupu-codex-bridge.mjs';
+import { writeJson } from '../store.mjs';
 import { DesktopIPC } from '../../scripts/codex-desktop-ipc.mjs';
 const threadId='91678bf0-d97c-56e0-82aa-e399cd62e4fa';
 async function fixture(t) {
- const root=await mkdtemp('/private/tmp/pupu-bridge-');t.after(()=>rm(root,{recursive:true,force:true}));
+ const root=await mkdtemp('/private/tmp/pupu-bridge-');const cleanup=[];t.after(async()=>{for(const close of cleanup)await close();await rm(root,{recursive:true,force:true})});
  const c={threadId,sessionId:'original-pupu',cwd:root,dataRoot:join(root,'data'),stateRoot:join(root,'state'),socketPath:join(root,'ipc/ipc.sock')};
  await mkdir(join(c.dataRoot,'codex-callback/requests'),{recursive:true}); await mkdir(c.stateRoot);await mkdir(join(root,'ipc'),{mode:0o700});
  await writeFile(join(c.dataRoot,'codex-callback/route.json'),JSON.stringify(c));
  const receipt={id:'delivery-one',sender:'Pupu',threadId,sessionId:c.sessionId,status:'queued',message:'我是 Pupu。\ntest only'};
- const put=()=>writeFile(join(c.dataRoot,'codex-callback/requests/delivery-one.json'),JSON.stringify(receipt));
- return {c,receipt,put};
+ // Match production's atomic receipt publication: a watch must never see half-written JSON.
+ const put=()=>writeJson(join(c.dataRoot,'codex-callback/requests/delivery-one.json'),receipt);
+ return {c,receipt,put,cleanup};
 }
 function fake() { const ipc=new EventEmitter();ipc.owner=async()=> 'owner';ipc.ready=async()=>true;ipc.calls=[];ipc.deliver=async(...args)=>{ipc.calls.push(args);return {turnId:'turn-1',admissionOutcome:'queued'}};ipc.close=()=>{};return ipc; }
 test('strict callback identity, pinned sessions, deterministic message ID, no permissions/model override',async t=>{
@@ -48,9 +50,9 @@ test('route drift never sends; old dispatching journal never replays',async t=>{
  await assert.rejects(bridge.drain(),/BOUND_ROUTE_CHANGED/);
 });
 test('filesystem event wakes the bridge; no interval or heartbeat needed',async t=>{
- const {c,put}=await fixture(t);const ipc=fake();let delivered;
+ const {c,put,cleanup}=await fixture(t);const ipc=fake();let delivered;
  const done=new Promise(resolve=>delivered=resolve);
- const bridge=await new CallbackBridge(c,{connect:async()=>ipc,log:message=>{if(message.status==='delivered')delivered()}}).start();t.after(()=>bridge.close());
+ const bridge=await new CallbackBridge(c,{connect:async()=>ipc,log:message=>{if(message.status==='delivered')delivered()}}).start();cleanup.push(()=>bridge.close());
  await bridge.task;await put();
  await Promise.race([done,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('event not delivered')),3000);timer.unref()})]);
  assert.equal(ipc.calls.length,1);
