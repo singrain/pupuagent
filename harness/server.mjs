@@ -221,6 +221,7 @@ input.on('line', line => {
         result = await history.clearAttachments(request.sessionId, { busy: activeRun !== null });
       }
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
+      else if (request.method === 'rename_session') result = await history.rename(request.sessionId, request.title);
       else if (request.method === 'new_session') result = await history.create();
       else {
         // Only a real foreground user turn may be steered. Setup and probe turns go

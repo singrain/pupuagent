@@ -35,6 +35,35 @@ test('history creates, resumes and switches PI sessions without erasing memories
 });
 
 
+test('a manual session title is stored, wins over derived names, and task rows stay read-only', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-history-rename-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const history = new SessionHistory(root);
+  const chat = await history.create();
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const manager = SessionManager.open(pointer.path, join(root, 'sessions'), root);
+  manager.appendMessage({ role: 'user', content: '这是第一句话，会被当成标题', timestamp: Date.now() });
+  const renamed = await history.rename(chat.id, '  广告素材  讨论  ');
+  assert.deepEqual(renamed, { id: chat.id, title: '广告素材 讨论' });
+  // The override survives a restart and applies to both list and open.
+  assert.equal((await new SessionHistory(root).list()).items.find(s => s.id === chat.id).title, '广告素材 讨论');
+  const reopened = await history.open(chat.id);
+  assert.equal(reopened.title, '广告素材 讨论');
+  // A rename never touches the messages themselves.
+  assert.deepEqual(reopened.messages.map(m => m.text), ['这是第一句话，会被当成标题']);
+  await assert.rejects(history.rename(chat.id, '   '), /SESSION_TITLE_REQUIRED/);
+  await assert.rejects(history.rename('../../memory.json', 'x'), /SESSION_NOT_FOUND/);
+  // Deleting only hides, so the chosen name comes back with the session.
+  const second = await history.create();
+  await history.rename(second.id, '第二次对话');
+  await history.remove(second.id);
+  await history.restore(second.id);
+  assert.equal((await history.list()).items.find(s => s.id === second.id).title, '第二次对话');
+  // Task rows belong to their task, not to the user.
+  await writeJson(join(root, 'task-session-sample.json'), pointer);
+  await assert.rejects(history.rename(chat.id, '改名任务'), /SESSION_RENAME_READ_ONLY/);
+});
+
 test('session deletion protects the first chat, restores safely and keeps memories and task pointers', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-history-delete-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));

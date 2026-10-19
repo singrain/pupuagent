@@ -38,7 +38,7 @@ export class SessionHistory {
     visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
     return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
-        title: taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || '新对话',
+        title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || '新对话',
         kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount })) };
   }
@@ -65,6 +65,22 @@ export class SessionHistory {
       .map(e => ({ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }))
       .filter(m => m.text.trim());
     return { id: item.id, title: item.title, kind: item.kind, messages };
+  }
+  // A user-chosen name wins over every derived title (task name / session name / first
+  // message). It lives in the same index that already holds the default and hidden ids,
+  // so it survives restarts; deleting a session only hides it, so the name comes back
+  // with the session. Task sessions stay read-only: their title belongs to the task.
+  async rename(id, title) {
+    const clean = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!clean) throw new Error('SESSION_TITLE_REQUIRED');
+    const { items } = await this.inventory();
+    const item = items.find(entry => entry.id === id);
+    if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    if (item.kind !== 'chat') throw new Error('SESSION_RENAME_READ_ONLY');
+    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
+    index.titles = { ...(index.titles || {}), [id]: clean };
+    await writeJson(this.indexPath, index);
+    return { id, title: clean };
   }
   async remove(id) {
     const { items, activeId, defaultId } = await this.inventory();

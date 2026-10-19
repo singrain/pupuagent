@@ -88,6 +88,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   List<CompanionMessage> _previewMessages = [];
   final _sessionDrafts = <String, String>{};
   List<CompanionSession> _sessions = [];
+  // Inline rename: one row at a time, and only in this (large-window) list. No extra
+  // affordance is added on purpose — a double-click on the title is the whole gesture.
+  String? _renamingSession;
+  final TextEditingController _renameController = TextEditingController();
+  // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
+  // single tap wait for the double-tap timeout, which delays ordinary row selection.
+  ({DateTime at, String id})? _lastRowTap;
   List<CompanionMessage> _thread = [];
   final _threadScroll = ScrollController();
   final _compactScroll = ScrollController();
@@ -1370,6 +1377,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   @override
   void dispose() {
+    _renameController.dispose();
     _completionTimer?.cancel();
     _moodTimer?.cancel();
     unawaited(_native('cancelSpeechInput'));
@@ -1662,6 +1670,54 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  void _tapSession(CompanionSession session) {
+    final now = DateTime.now();
+    final previous = _lastRowTap;
+    // A rename needs the row to be the one already being viewed: the first click
+    // selects, the second click on that same selected row opens the inline editor.
+    // That keeps plain single clicks (and click-to-select) on their normal path.
+    final selected = _previewSession?.id ?? _selectedSession;
+    _lastRowTap = (at: now, id: session.id);
+    if (previous != null &&
+        previous.id == session.id &&
+        selected == session.id &&
+        now.difference(previous.at) < const Duration(milliseconds: 400) &&
+        session.kind != 'task') {
+      _lastRowTap = null;
+      _beginRename(session);
+      return;
+    }
+    _selectSession(session);
+  }
+
+  void _beginRename(CompanionSession session) {
+    // Task rows are read-only records; their title belongs to the task itself.
+    if (_historyLoading || _busy || session.kind == 'task') return;
+    setState(() {
+      _renamingSession = session.id;
+      _renameController.text = session.title;
+      _renameController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: session.title.length,
+      );
+    });
+  }
+
+  Future<void> _commitRename(CompanionSession session) async {
+    if (_renamingSession != session.id) return;
+    final title = _renameController.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    setState(() => _renamingSession = null);
+    if (title.isEmpty || title == session.title) return;
+    try {
+      await _harness.renameSession(session.id, title);
+      if (!mounted) return;
+      await _loadHistory(loadMessages: false);
+    } catch (_) {
+      if (!mounted) return;
+      _toast('这个名字没改成，请重试。');
+    }
+  }
+
   Future<void> _loadHistory({bool loadMessages = true}) async {
     // A newer load wins over any identity query that is still in flight.
     ++_sessionRevision;
@@ -1867,12 +1923,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         size: 15,
         color: const Color(0xFF7A7A7A),
       ),
-      title: Text(
-        session.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w400),
-      ),
+      title: _renamingSession == session.id
+          ? TextField(
+              controller: _renameController,
+              autofocus: true,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w400,
+              ),
+              decoration: const InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+              ),
+              onSubmitted: (_) => _commitRename(session),
+              onTapOutside: (_) => _commitRename(session),
+            )
+          : Text(
+              session.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w400),
+            ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1908,7 +1979,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               style: TextStyle(fontSize: 10, color: Color(0xFF999999)),
             )
           : null,
-      onTap: () => _selectSession(session),
+      onTap: () => _tapSession(session),
     ),
   );
 
@@ -2209,11 +2280,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           final user = message.role == 'user';
           return Padding(
             padding: const EdgeInsets.only(bottom: 26),
-            child: Column(
-              crossAxisAlignment: user
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
-              children: [
+            child: _MessageMeta(
+              message: message,
+              child: Column(
+                crossAxisAlignment: user
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
                 Text(
                   user ? '你' : 'Pupu',
                   style: TextStyle(
@@ -2252,7 +2325,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     data: message.text,
                     onOpenLink: (url) => _native('openExternalLink', url),
                   ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -2650,4 +2724,87 @@ class _DesktopClipper extends CustomClipper<Rect> {
   @override
   bool shouldReclip(covariant _DesktopClipper oldClipper) =>
       desktop != oldClipper.desktop;
+}
+
+/// Hover-only affordance for one message in the large window: a secondary copy icon
+/// plus the recorded send time, pinned to the bottom-left of that message. Nothing is
+/// drawn at rest, so the layout never shifts and the message itself never turns grey.
+class _MessageMeta extends StatefulWidget {
+  const _MessageMeta({required this.message, required this.child});
+  final CompanionMessage message;
+  final Widget child;
+  @override
+  State<_MessageMeta> createState() => _MessageMetaState();
+}
+
+class _MessageMetaState extends State<_MessageMeta> {
+  bool _hover = false;
+  bool _copied = false;
+
+  static String _two(int value) => value.toString().padLeft(2, '0');
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.message.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (mounted) setState(() => _copied = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final at = widget.message.at;
+    final time = at == null ? '' : '${_two(at.hour)}:${_two(at.minute)}';
+    const muted = Color(0xFF9A9A9A);
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hover) setState(() => _hover = true);
+      },
+      onExit: (_) {
+        if (_hover) setState(() => _hover = false);
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          widget.child,
+          if (_hover)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    button: true,
+                    label: '复制这条消息',
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: _copy,
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            _copied ? Icons.check_rounded : Icons.copy_rounded,
+                            size: 13,
+                            color: muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (time.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      time,
+                      style: const TextStyle(fontSize: 10.5, color: muted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

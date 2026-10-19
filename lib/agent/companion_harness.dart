@@ -106,8 +106,12 @@ class CompanionSession {
 }
 
 class CompanionMessage {
-  const CompanionMessage(this.role, this.text);
+  const CompanionMessage(this.role, this.text, {this.at});
   final String role, text;
+
+  /// When the backend recorded this message. Null for a reply that is still streaming
+  /// or for a turn built locally — we never invent a time we do not actually have.
+  final DateTime? at;
 }
 
 class CompanionHistory {
@@ -250,6 +254,7 @@ abstract class CompanionHarness {
   }) async => [];
   Future<CompanionSession?> newSession() async => null;
   Future<void> deleteSession(String id) async {}
+  Future<void> renameSession(String id, String title) async {}
   Future<void> restoreSession(String id) async {}
   void dispose() {}
 }

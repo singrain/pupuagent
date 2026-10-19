@@ -695,8 +695,11 @@ class PiHarness extends CompanionHarness {
     });
     return (result['messages'] as List)
         .map(
-          (item) =>
-              CompanionMessage(item['role'] as String, item['text'] as String),
+          (item) => CompanionMessage(
+            item['role'] as String,
+            item['text'] as String,
+            at: DateTime.tryParse('${item['createdAt'] ?? ''}')?.toLocal(),
+          ),
         )
         .toList();
   }
@@ -715,6 +718,11 @@ class PiHarness extends CompanionHarness {
   @override
   Future<void> restoreSession(String id) async {
     await _request('restore_session', {'sessionId': id});
+  }
+
+  @override
+  Future<void> renameSession(String id, String title) async {
+    await _request('rename_session', {'sessionId': id, 'title': title});
   }
 
   @override
