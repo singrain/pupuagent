@@ -653,3 +653,22 @@ test('failed scheduled model runs mark whole-task retry safe only before any sid
     assert.ok(JSON.parse(await readFile(join(root,'task-session-scheduled-safety-fixture.json'),'utf8')).path);
   }
 });
+
+test('an old task tool failure cannot poison a later run of the same persisted task session', async t => {
+  const {engine,root}=await fixture(t);const {Type}=await import('@earendil-works/pi-ai');let phase=0,calls=0;
+  engine.files={roots:[],tools:()=>[{name:'file_read',description:'public test fixture',parameters:Type.Object({}),execute:async()=>({content:[{type:'text',text:'fixture read unavailable'}],details:{},isError:true})}]};
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);
+    if(completionCheck(body,res))return;
+    calls++;
+    if(phase===0&&calls===1)stream(res,{role:'assistant',tool_calls:[{index:0,id:'old-failure',type:'function',function:{name:'file_read',arguments:'{}'}}]},'tool_calls');
+    else stream(res,{role:'assistant',content:phase===0?'earlier attempt failed':'new occurrence completed'});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();server.close();});
+  const config={provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`};
+  await assert.rejects(engine.run(config,'test-only','first task',()=>{},false,{taskId:'retained-tool-error'}),/TASK_TOOL_FAILED/);
+  const first=JSON.parse(await readFile(join(root,'task-session-retained-tool-error.json'),'utf8')).path;
+  phase=1;
+  assert.equal(await engine.run(config,'test-only','current task',()=>{},false,{taskId:'retained-tool-error'}),'new occurrence completed');
+  assert.equal(JSON.parse(await readFile(join(root,'task-session-retained-tool-error.json'),'utf8')).path,first);
+});

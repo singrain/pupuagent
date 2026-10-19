@@ -494,6 +494,7 @@ export class PiEngine {
     // A retry of an action may resume this exact session only while no side-effecting
     // tool has even started. Never replay the original action after an uncertain write.
     let taskSideEffectStarted = false;
+    let taskToolFailed = false;
     const safeTaskReads = new Set(['file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state']);
     if (options.taskId) for (const tool of customTools) {
       const execute = tool.execute;
@@ -537,6 +538,7 @@ export class PiEngine {
     // instead of a block-scoped name (which threw ReferenceError and broke every attachment run).
     let confirmDelivery = null;
     const unsubscribe = session.subscribe(event => {
+      if (event.type === 'tool_execution_end' && event.isError) taskToolFailed = true;
       if (event.type === 'compaction_start') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'compaction_end') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'message_end' && event.message.role === 'assistant') {
@@ -581,7 +583,6 @@ export class PiEngine {
         onDelta(event.assistantMessageEvent.delta);
       }
     });
-    const taskMessageStart = session.messages.length;
     this._stopped = false;   // before the first arm: a fresh run starts unstopped
     armTimeout(probe ? 25000 : this.responseTimeoutMs);
     try {
@@ -686,7 +687,7 @@ export class PiEngine {
       }
       if (recoveryFailed && last?.stopReason !== 'stop') throw new Error('CONTEXT_RECOVERY_FAILED');
       if (last?.stopReason === 'length') throw new Error('RESPONSE_TRUNCATED');
-      if (options.taskId && session.messages.slice(taskMessageStart).some(m => m.role === 'toolResult' && m.isError)) throw new Error('TASK_TOOL_FAILED');
+      if (options.taskId && taskToolFailed) throw new Error('TASK_TOOL_FAILED');
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
