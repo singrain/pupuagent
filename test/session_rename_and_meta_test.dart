@@ -71,7 +71,10 @@ class _SingleMessageHarness extends _ChatHarness {
 /// Opens the compact card and expands it into the large window, exactly the way the
 /// existing expanded-window tests do: the native side answers `setExpanded` and the
 /// test drives the view size from that call.
-Future<void> _openExpanded(WidgetTester tester, CompanionHarness harness) async {
+Future<void> _openExpanded(
+  WidgetTester tester,
+  CompanionHarness harness,
+) async {
   tester.view.physicalSize = const Size(380, 524);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -100,6 +103,25 @@ Future<void> _openExpanded(WidgetTester tester, CompanionHarness harness) async 
 }
 
 void main() {
+  testWidgets(
+    'expanded user bubbles stay right aligned beside left aligned replies',
+    (tester) async {
+      await _openExpanded(tester, _ChatHarness());
+      final user = find.text('第一段话题');
+      final reply = find.text('第一段回复', findRichText: true);
+      final list = find.ancestor(of: user, matching: find.byType(ListView));
+      final before = tester.getRect(user);
+      expect(before.right, closeTo(tester.getRect(list).right - 14, 1));
+      expect(tester.getTopLeft(reply).dx, lessThan(before.left - 100));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(user));
+      await tester.pump();
+      expect(tester.getRect(user), before);
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('a second click on the open session edits its title in place', (
     tester,
   ) async {
@@ -187,9 +209,7 @@ void main() {
 
 double _affordanceOpacity(WidgetTester tester, Finder icon) {
   final opacity = tester.widget<Opacity>(
-    find
-        .ancestor(of: icon, matching: find.byType(Opacity))
-        .first,
+    find.ancestor(of: icon, matching: find.byType(Opacity)).first,
   );
   return opacity.opacity;
 }

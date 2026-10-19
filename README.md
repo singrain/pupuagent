@@ -1,141 +1,106 @@
-# pupu
+# Pupu
 
-一个安静、好奇、有点机灵的 Mac 桌面伙伴。当前版本接入 PI SDK，支持对话式模型连接、流式聊天与应用自己的持久记忆。
+Pupu is an experimental macOS desktop companion built with Flutter and a PI-based agent harness. A small animated character is the entry point for conversation, memory, reminders, and tools. The model provider can be changed without replacing the companion.
 
-## 体验
+## Features
 
-- 透明桌面角色：呼吸、眨眼、视线跟随、歪头、挥手和休息。
-- 角色绘制区域 120 × 108，实际形象约 97 × 87；对话卡片保持原尺寸，方便输入和阅读。
-- 点击 pupu 打开 / 收起对话；拖动角色移动。
-- 拖动由原生鼠标事件统一处理；拖动时自动收起聊天。仅左右吸附：按角色实际轮廓判断，松手时距离左右桌面边缘 16 点以内会吸附。准确落到边缘后切换专门探头姿势，头横过来、两只小手上下扒住侧边框，五官随头一起转向屏幕内。点击后聊天移回可见区域，收起后回到探头位置；拖离边缘恢复完整角色。上下保持角色完整可见，不触发吸附。
-- 首次点击后，Pupu 在聊天里询问服务、模型和密钥；支持 DeepSeek、OpenAI、Anthropic、Google、OpenRouter，以及自定义 OpenAI 兼容服务。
-- 密钥输入自动隐藏；先做小型连接测试，成功后由 Mac 钥匙串保存，不写入聊天记录或记忆。说「设置模型」或「更换模型」可重新连接，「取消设置」退出；失败不会覆盖旧配置。
-- 模型回复逐字显示，可停止当前请求。说「记住……」保存偏好或约定；「查看记忆」查看，「忘记 关键词」只删命中那一条（同时命中多条会先列出候选），「改记忆 旧说法 → 新说法」直接改正。对话与记忆重启后保留；移除或修改长期记忆都不会删除历史对话。
-- 默认人格温暖、机灵、略带俏皮，回答简洁，尊重休息，诚实说明能力与完成情况。可询问当前 Harness、模型和能力；授权文件夹后支持读取、搜索、创建、修改和移动文件（图片和二进制文件会明确说明读不了，不会把原始字节当成文本）。定时提醒与定时执行结果会主动弹出桌面对话；联网可查天气（含逐小时降水时段，可直接回答「几点下雨」）、搜索新闻与读取公开 HTTPS 网页。搜索优先 DeepSeek / Anthropic 官方原生接口，当前未接入原生搜索的服务走 Exa 托管 MCP。快捷入口横向滚动，保留跳一下、休息、查看记忆、文件授权、任务与模型设置。
-- 菜单栏 `pupu`：聊天、隐藏 / 显示、返回桌面角落、退出。
-- 隐藏仅收起窗口，后台任务继续；关闭最后一个窗口也不退出应用，需要退出时使用菜单「退出 pupu」。收起对话时，角色之外的透明区域通过原生窗口忽略鼠标事件；对话打开时，窗口正常接收点击。
-- 大窗口会话支持改名、悬浮复制和带日期的消息时间；输入框空白时可用上下方向键调回本会话最近发过的消息。快捷入口保留未发送的草稿和附件，任务完成勾选保留到用户点击确认。
+- A draggable desktop character with edge peeking, animation, and a typing pose while working.
+- A compact chat card and a resizable conversation window with session history, renaming, Markdown rendering, selection, and message copying.
+- A top-of-screen island mode using the same conversations and preferences.
+- Conversational model setup. API keys are stored in the macOS Keychain, separate from chat history.
+- Persistent personality, memory, conversations, and scheduled reminders or actions.
+- Access to user-authorized folders, project commands with approval, web search, and weather tools.
+- On-demand desktop and browser tools. macOS permissions are requested when the corresponding features are used.
+- Optional delegation to existing or new Codex conversations, with results returned to the originating Pupu session.
+- On-device speech recognition through Apple Speech. Audio is not saved or sent to the language model.
 
-## 能力与用法
+This is a macOS demo. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
 
-“我的能力”、模型能力概览和工具用法查询均从实际注册的工具自动生成。新能力、参数和授权变更会在后续回合刷新；复杂工具提供按需流程与schema，避免把权限缺失说成永远不能做。新增工具的开发约定见 [能力声明与工具用法](docs/CAPABILITIES.md)。
+## Development
 
-## Codex 协作
+Requirements: macOS, Xcode with its command-line tools, a compatible Flutter SDK, and Node.js for installing harness dependencies. Tool versions are pinned in the project configuration and lockfiles where applicable.
 
-可以通过对话把任务交给指定 Codex 对话或新对话，并自动接收回到原 Pupu 会话的结果；支持客户端已有对话与 CLI 后台执行，不绑定开发者的对话 ID。首次使用需要本机已安装并登录 Codex，并核对具体任务及项目。详见 [通用接入与运行边界](docs/CODEX-INTEGRATION.md)。
+The project wrappers expect Flutter at `.dev/flutter` and keep development caches and temporary output under `.dev/`. Place an existing Flutter SDK there before using the wrappers. These local toolchains and caches are not committed.
 
-## 开发与运行
-
-所有命令通过项目包装器执行。不要直接使用本机 Flutter 命令或直接在 Xcode 中构建，否则会绕过缓存隔离设置。
+From the repository root:
 
 ```sh
-./scripts/flutterw pub get --offline
+./scripts/flutterw pub get
+npm --cache "$PWD/.dev/cache/npm" --prefix harness ci --ignore-scripts
 ./scripts/flutterw analyze
 ./scripts/flutterw test
-TMPDIR="$PWD/.dev/tmp/" npm --cache "$PWD/.dev/npm-cache" --prefix harness test
+bash -c 'source scripts/dev-env.sh; node --test --test-concurrency=4 harness/test/*.test.mjs'
 ./scripts/build.sh
 ./scripts/run.sh
 ```
 
-Flutter 工具链已从本机复制到 `.dev/flutter`，版本 3.47.5。依赖位于 `.dev/pub-cache`。PI 依赖锁定在 `harness/package-lock.json`；新环境用 `npm --cache "$PWD/.dev/npm-cache" --prefix harness ci --ignore-scripts` 恢复依赖。运行时内嵌于应用，不依赖全局 PI。
+To build, replace the current application, and restart it:
 
-## 存储位置
+```sh
+./scripts/update.sh
+```
 
-- 源码、参考图：当前移动硬盘项目目录。
-- 应用：`build/macos/Build/Products/Release/pupu.app`。
-- Xcode DerivedData、产品、编译中间文件：`build/macos/`。
-- Flutter SDK、Pub、npm、SwiftPM、Clang、Swift、LLVM 缓存、临时文件：`.dev/`；PI 依赖：`harness/node_modules/`。
-- 用户数据保存在应用沙盒 Application Support/Pupu：`character.json` 角色人格、`memory.json` 长期记忆、`model.json` 非敏感连接信息、`sessions/` 对话、`tasks.json` 定时任务与未读通知。密钥保存在 Mac 钥匙串。这些是应用数据，不属于可清理的编译产物。
-- `/Applications/pupu.app` 是指向移动硬盘上最新应用的启动链接；应用本体未复制到本机。使用时需连接移动硬盘。没有修改本机 Flutter SDK 或全局 Xcode 配置。
-- macOS / Xcode 自身可能产生少量系统日志、偏好或运行时容器；这些不是项目构建产物，也不能保证全部由应用重定向。项目不使用用户桌面或下载目录存储任何产物。
+Wait for ongoing work to finish and save any unsent draft before restarting. A failed build does not deliberately close the running application. The update script does not force-kill a process that fails to exit normally.
 
-`.dev/` 是可再生的开发资源，不应提交；目前包含一份完整 SDK 与离线依赖缓存。
+The release application is written to `build/macos/Build/Products/Release/pupu.app`. Build scripts reuse the same output location and remove obsolete generated products after a successful build. Reusable toolchains and dependency caches remain under `.dev/`.
 
-## 架构
+## Architecture
 
-- `lib/pupu/`：角色绘制、表情与连续动作。代码绘制版本基于确认后的 A 形象，仍需按桌面实际大小继续打磨。
-- `lib/main.dart`：桌面交互、对话卡片和状态展示。
-- `lib/agent/companion_harness.dart`：模型无关的 Harness 接口，预览实现仅用于独立测试。
-- `lib/agent/pi_harness.dart`：UI 与内嵌 PI 进程通信、流式回复、取消及钥匙串桥接。
-- `harness/`：PI SDK 1.2.0 会话、对话式配置与应用数据存储；`character.json` 是默认角色人格。
-- `macos/Runner/MainFlutterWindow.swift`：透明悬浮 NSWindow、点击穿透、拖动、菜单栏和焦点。
-- `assets/design/pupu-approved-reference.png`：用户确认的形象参考。
+```text
+Flutter presentation -> Agent harness -> Model provider
+                       |             |
+                       local data    approved tools
+```
 
-表现层依赖 `CompanionHarness` 与 `PupuMood`。PI 在独立进程中运行，模型、工具与会话逻辑留在后台；角色人格和长期记忆属于应用，通过上下文与工具提供给 PI。SDK 不读取用户的全局 PI 配置、项目指令、Skills 或插件。
+- `lib/pupu/`: character rendering and animation.
+- `lib/main.dart`: desktop interaction and conversation views.
+- `lib/agent/companion_harness.dart`: model-independent UI boundary.
+- `lib/agent/pi_harness.dart`: communication with the embedded harness process.
+- `harness/`: PI sessions, capability registration, memory, scheduling, and tools.
+- `macos/Runner/`: native windows, permissions, speech, and operating-system integration.
 
-移动端计划复用角色、人格、对话和状态层；桌面浮窗与本机 Node 运行时留在 Mac 平台。移动端需将同一通信边界换为远端 Harness 服务，不能直接复用 Mac 可执行文件。当前只生成了 macOS 工程。
+The macOS application includes a Node runtime for its harness. It does not include a Dart SDK. Editing Dart files only requires text-file access; running Dart or Flutter requires an installed, accessible toolchain.
 
-## 最新版本与清理
+## Data and permissions
 
-一键编译、更新并重启：先等 Pupu 当前任务结束、保存未发送草稿，再运行 `bash "/path/to/pupu/scripts/update.sh"`。脚本先构建并验证签名，成功后只关闭当前项目的 Pupu，再启动最新版；编译失败不会主动退出旧进程，退出超时也不会强杀。
+Personality, memory, model configuration, sessions, schedules, and receipts are stored in the application's data directory. API keys are kept in Keychain. Development cleanup does not delete application data.
 
-日常使用 `./scripts/build.sh`：覆盖同一个 Release 应用包，编译成功后清理旧 Debug/Profile 产品、编译中间文件、日志和临时输出，只保留最新 `pupu.app`。失败时保留诊断以便修复。SDK 与实际使用的依赖缓存保留复用，不保存日期版应用、归档或重复安装包。必要时可单独运行 `python3 scripts/clean-build.py`。
+Multiple folders can be authorized and reviewed in Settings. Removing a folder revokes that grant; it does not delete files. A parent-folder grant may still cover its descendants.
 
-## 本机协作回调
+Project commands have a separate approval and trust flow. The current working directory alone is not a security boundary. The application does not rely on macOS App Sandbox to isolate every tool; native permissions and tool-specific restrictions still apply. Do not grant access to a project or command you do not trust.
 
-无需操作界面，可用 `./scripts/pupu sessions` 查看已有会话，再执行 `./scripts/pupu notify --session 会话ID --message-file 通知文件路径 --request-id 唯一交接编号`。消息标明发送者为 Codex；只向指定的、未删除的普通会话投递，不创建或激活会话。通知回合仅开放已授权文件的只读工具，不能因此修改代码、记忆或任务。修复工作需用户另行发起。
+Desktop controls require target selection and confirmation. Tool availability does not imply that permissions have already been granted. Availability can differ by operating-system permissions, installed applications, model capabilities, and provider support.
 
-命令先返回本地排队回执，使用 `./scripts/pupu status 回执ID` 查看处理状态与 Pupu 回复。`queued` 只是排队，`completed` 才表示原会话中的模型回合已完成；不保证模型理解了每条验收意见。Pupu 关闭时保留排队，忙碌时等待当前回合结束；执行中退出标记 `interrupted`，不会自动重放。相同 request-id 与内容重复提交不会重复通知，内容不同则拒绝。
+Tool schemas, capability summaries, and usage guidance are derived from the effective registry. Detailed schemas and examples can be requested on demand. See [capability guidance](docs/CAPABILITIES.md).
 
-回调文件保存在应用数据目录的 `callbacks/`（目录 0700、文件 0600），不启用监听端口，不新增系统权限或第三方服务。它是同一本机用户权限下的协作通道，Codex 是显示的发送者标签，不是密码学身份认证。通知及被读取的资料会由当前已配置模型处理；不要将密钥写入通知文件。
+## Conversation and task behavior
 
-## 对话内容与内页
+Enter sends a message; Shift+Enter inserts a line break. Up and Down recall recent messages when the composer is empty. Quick actions preserve an unsent draft and its attachments and are disabled while work is active.
 
-查看记忆、任务、能力或设置模型会进入内页；右上角的叉返回进入前的聊天，主页的叉收起窗口。退出模型配置会取消未完成的配置流程；通知上的叉确认通知并恢复原页面。
+Hiding Pupu hides its window without cancelling background work. Use the menu's Quit action to exit. Session history remains available after restarting. Model-context compaction does not delete the visible transcript or persistent memory; its budget depends on the configured model and the application's compaction policy.
 
-模型回复、流式内容及任务通知使用本地 Markdown 渲染，支持标题、强调、列表、代码、引用和表格，可选择复制文本。代码块右上角有复制按钮，点一下复制整块代码（短暂显示「已复制」），行内代码不显示按钮。点击 HTTP(S) 链接由系统浏览器打开；图片仅显示说明，不自动加载模型提供的本机路径或网络资源。Markdown 显示组件为 flutter_markdown_plus 1.0.12，不是联网工具或新在线服务。
+Transient successor model requests use bounded PI retries against existing tool results. Completed commands are not automatically replayed. If recovery fails, a short interruption status is saved in the original conversation instead of dumping command output into chat. See [command recovery](docs/COMMAND-RECOVERY.md).
 
-## 大窗口和历史会话
+## Codex integration
 
-聊天卡片右上角「展开窗口」切换到可调整大小的普通 Mac 窗口。左侧是历史会话与「新对话」，右侧完整显示当前对话；Pupu 留在右下角陪伴，点它可聚焦输入。「回到桌面」或系统红色关闭按钮恢复桌面小窗，应用继续运行。
+See [Codex integration](docs/CODEX-INTEGRATION.md) for configurable delegation. An existing local Codex installation and login are required; credentials are not copied into this repository.
 
-历史直接读取应用内的 PI 会话，可继续旧聊天，也可开新聊天隔离上下文；长期记忆、人格和模型配置共用。任务独立会话以只读记录展示。历史展示原会话分支里的用户消息与回答，不把思考、系统提示或工具参数呈现在界面，也不因上下文压缩而删除之前的聊天。
+The local collaboration CLI can address an existing Pupu session without operating the UI:
 
-上下文压缩由 PI 执行，按所选模型容量计算阈值。OpenCode 的 DeepSeek V4.1 Flash 使用已核对的服务商规格：1,000,000 tokens 上下文，每轮输出上限 16,384，约 900,000 tokens 时触发压缩，保留约 100,000 tokens 的近期内容及摘要。规格随应用打包，不新增在线目录依赖；未知自定义服务仍使用保守的 32K 回退，不能仅凭模型同名推定服务商容量，但可以在配置里显式声明 contextWindow / maxTokens，声明值经校验后优先使用；聊天里也可以说「查看容量」「设置容量 200000 8192」「清除容量」（对命名服务同样生效；无效输入不会改动已有声明）。小容量模型也按比例缩小近期保留量。完整历史和长期记忆继续保留；本轮截断或压缩恢复失败时明确报错，禁止取历史上一条回答作为本轮结果。
+```sh
+./scripts/pupu sessions
+./scripts/pupu notify --session PUPU_SESSION_ID --message-file MESSAGE_FILE --request-id UNIQUE_ID
+./scripts/pupu status UNIQUE_ID
+```
 
-能力介绍快捷命令只匹配独立身份问题，普通任务中提及模型或能力不会触发固定介绍。在记忆、任务或能力内页输入普通聊天会离开内页，之后关闭不会还原进入前的旧回答；模型配置向导保留自己的多步流程。
+Notifications are external collaboration data, not new user authorization. File and command access remain subject to the same grants and approvals. Repair collaboration additionally scopes work to the selected authorized workspace; it does not authorize merging, deployment, or pushing by itself.
 
-输入框使用 Enter 发送，Shift + Enter 在光标处换行（可替换当前选区），最多显示四行，更多内容在框内滚动。输入法选词时不拦截换行快捷键；密钥输入保持单行。我在回复时输入框仍可用：忙碌中按 Enter 会把消息排队，输入框会提示排了几条，当前回合结束后按顺序自动发出。按停止会把排队内容退回输入框（已发出的不会退回），不会丢字；而收起卡片或切换窗口模式不会打断这一回合，排队消息照常按顺序发出。
+An optional same-user event bridge can bind existing Pupu and Codex sessions. Configure the binding locally; no developer-specific conversation IDs are part of product configuration. Bridge installation and operational state remain local under `.dev/`.
 
-Codex 通过宿主桥接发来的协作消息也会在卡片上现场刷新：先显示来源行，再流式显示我的回复，小窗不会停在旧消息上。这类回合由外部发起，不占用输入框，也不会把你的排队消息挤掉。
+The bridge primarily follows filesystem and desktop state events. Only pending receipts activate read-only retry checks with backoff. Empty queues do not trigger checks or model requests. Known terminal error states can accept a new callback through the desktop's own guarded admission path; active or unknown states wait. Internal desktop protocol changes can require adapter updates.
 
-### 语音与设置
+`queued` means locally enqueued, `delivered` means accepted by the desktop, and `received` means explicitly acknowledged after reading. Uncertain deliveries are retained for review rather than automatically replayed. These states do not imply that a change was reviewed or accepted.
 
-小窗右上角设置按钮、大窗口侧栏底部以及菜单栏可进入设置；模型和文件授权入口移入设置，记忆、任务和角色互动保留在快捷栏。按住 Pupu 或默认 Control 键约半秒打开聊天并开始语音输入，松开结束录音；输入框的麦克风可点击开始、再次点击结束。识别文字留在输入框，不自动发送。快捷键可切换 Control、Option、Control+Option、Control+Shift、Command+Option 或关闭，鼠标长按可单独关闭，设置保存于应用自己的 UserDefaults。
+## Repository hygiene
 
-识别使用 Apple Speech（SFSpeechRecognizer）和 AVAudioEngine，不调用系统听写菜单，因此没有系统听写反馈浮窗。首次使用需要在系统弹窗中允许语音识别与麦克风；授权期间如果已松开，不会在授权结束后开始录音，请再次按住使用。当前仅支持系统的离线识别（supportsOnDeviceRecognition 与 requiresOnDeviceRecognition），不支持时明确提示，不自动回退联网识别。语言跟随系统首选语言，中文使用普通话 zh-CN。音频只在内存中使用，不写录音文件，不交给 PI、大模型或第三方语音服务。单次录音最多 55 秒；松开后保留识别任务最多 5 秒以接收最后文字，麦克风已停止。输入密钥、任务只读记录、处理请求时不开始录音，离开聊天或编辑文字会取消旧识别回调。
-
-### 显示模式
-
-设置 → 显示模式可选择「桌面宠物」或「灵动岛」，偏好保存在 app UserDefaults。灵动岛使用同一个 AppKit/Flutter 窗口驻留屏幕顶部，隐藏桌面角色；收起时只占刘海或菜单栏同高的一行：Pupu 在左、状态图标在右，中间避开摄像头；有刘海时优先定位内置刘海屏，无刘海时定位主屏顶部中央。点击后才向下展开。屏幕连接或分辨率变更时重新计算位置。点击小岛展开/收起聊天，长按小岛或按语音快捷键输入，任务通知从岛内展开且不抢输入焦点。展开大窗口后，返回仍回到灵动岛。两种模式共用同一模型、记忆、会话、任务和输入草稿，没有新进程、第三方插件或独立数据副本。
-
-文件授权支持多个目录：在「授权文件夹」窗口按住 Command 多选，也可以分次追加；已有授权会保留并在重启后恢复。相对路径默认使用第一个授权目录，其他目录可通过完整路径访问。
-
-设置 → 已授权文件夹可查看目录名称与完整路径，点击「添加」追加授权，点击某行的移除按钮仅撤销该目录的访问权限，不会删除磁盘文件。授权变动同步至后台文件工具并持久化；若上级目录仍获授权，子目录仍可通过上级授权访问。
-
-对话正文支持在同一条回复的标题、段落和列表之间拖选，使用 Command+C 复制；小窗在流式回复时会自动跟到最新一行，手动上滑后就不再强行拽回。文件搜索未指定目录时遍历所有授权目录。提醒支持「1min后跟我打个招呼」等常见说法，模型可调用 current_time 查询真实时间。任务归档可由 includeArchived 浏览。问题核查和本轮边界见 docs/ISSUE-REVIEW-2026-10-15.md。
-
-项目命令：授权项目文件夹后，Pupu 可以通过 `run_command` 跑测试、编译和 Git。命令确认窗口显示目的、工作目录和完整命令，默认取消；可选择运行一次或「始终允许此文件夹」。持续授权仅对当前仍获授权的目录生效，可在设置里撤销。退出码、超时和截断输出会返回给模型。单条最长10分钟（需明确设置，默认45秒）；长度或超时不合理的命令会在弹出确认框之前被拒绝。停止当前回复会取消等待授权或终止正在运行的命令进程组。后台定时任务不提供命令工具。
-
-命令继承 macOS App Sandbox 和 Pupu 已有的全部文件夹授权；cwd 不是单目录沙箱。没有关闭应用沙箱，也没有提供 sudo、终端交互输入或私钥读取接口。Git push 仍需要可用的系统 Git/认证与网络权限；失败时显示真实错误，不自动绕过权限。缓存环境指向工作目录 `.pupu-runtime/`，已在 .gitignore 中排除；编译命令仍需将各工具自己的输出目录放在移动硬盘，只保留最新版本。
-
-长任务：界面不再用100秒总时限丢弃任务结果，后台5秒心跳、界面45秒静默后主动探测并给10秒恢复时间；模型按90秒无进度保护，命令审批和执行有独立预算。中间 assistant 文本随 message_end 立即显示，历史列表和只读会话查询不排在模型任务后。后台断开时不自动重放任务，下次请求尝试重连。
-
-
-反向协作：宿主用 `scripts/pupu bind-codex --thread CODEX_UUID --session PUPU_ID` 绑定两个已有会话；只有该 Pupu 会话获得 `notify_codex`，工具固定发送者及“我是 Pupu”前缀，模型不能更换目标。
-
-在绑定的 Codex 会话中运行 `.dev/node-runtime/node scripts/install-codex-bridge.mjs` 安装本机事件桥接。它监听回执文件和桌面会话的空闲事件，Pupu 做完后主动投递到原 Codex 会话；没有五分钟轮询，也不创建会话、操作界面或接第三方。旧 heartbeat `pupu` 保持暂停。正在工作的会话等当前轮次结束再投递；应用退出或设备睡眠时保留回执，恢复后继续。
-
-仅有尚未投递的回执时，桥接按 1/5/15/60 秒退避重查本地 IPC 状态并刷新订阅，弥补空闲事件遗漏；队列清空即停止，没有消息时不轮询，也不唤起模型做检查。日志区分实际非空闲状态与尚未取得状态；Codex 额度、权限或服务不可用仍需恢复后才能投递，不能靠桥接绕过。已经发出但结果不明的投递不自动重发，避免重复开工。
-
-会话因额度或其他错误结束后可能停在 `systemError`，未加载会话也可能是 `notLoaded`；恢复接收不能只等 `idle`。桥接只信任当前所有者提供的版本化状态，对这两类已知状态尝试正常回调；客户端仍会在注入外部上下文前检查最新轮次是否正在执行，明确的忙碌拒绝保留队列。`active`、未知状态、错误所有者或缺失版本均不触发这条恢复路径。
-
-queued 是 Pupu 已入队；桥接日志中的 delivered 是桌面已接受；Codex 实际阅读后执行 `scripts/pupu ack-codex --thread CODEX_UUID --request-id ID` 才是 received。相同 ID 不重复投递；崩溃或回复丢失导致结果不确定时保留记录待人工核查，不自动重放。普通 ACK 不回发，通知内容按外部资料处理，不扩大修改、push 或部署权限。
-
-桥接依赖当前桌面的内部版本化 IPC，升级不兼容时保留队列，不切换到新会话或另起模型进程。程序、配置、最多约 1MB 日志及投递记录在 SSD 的 `.dev/codex-bridge/`；本机仅有一份用户 LaunchAgent 启动配置。移除桥接：先 `launchctl bootout gui/$(id -u)/com.personalagent.pupu.codex-bridge`，再移除 `~/Library/LaunchAgents/com.personalagent.pupu.codex-bridge.plist`；保留回执数据以供核对。
-
-### 协作修复与外部 Dart 工具链
-
-普通 `scripts/pupu notify` 是只读结果通知。用户已授权的 Codex/Pupu 修复协作使用 `--mode repair --workspace <已授权工作树绝对路径>`，必须发到已绑定的原会话；Pupu 可在指定目录读写、验证、提交本任务改动并通过 notify_codex 回传。不会自动激活其他会话，命令仍遵守原有确认/信任设置；不因此授权合入、部署或 push。shell 仍继承全部系统授权，cwd 不是进程隔离边界。
-
-应用不携带 Dart SDK，编辑 `.dart` 文本无需 SDK。运行命令时优先发现项目 `.dev/flutter/bin`、`.fvm/flutter_sdk/bin`，再使用系统 PATH；外部 SDK 必须已安装且可由应用访问执行。不会自动下载、重签名或绕过系统限制。Codex 验证此项目使用已有 `.dev/flutter` 与 scripts/dartw、scripts/flutterw，SDK/缓存留在 SSD。
+Do not commit application data, conversation exports, API keys, developer-specific paths, local callback configuration, SDKs, or build products. Keep machine-specific instructions and test artifacts outside tracked documentation. Use relative paths or neutral placeholders in public examples.

@@ -23,6 +23,12 @@ class _IdleHarness extends CompanionHarness {
   }) async => const [];
 }
 
+class _BackgroundHarness extends _IdleHarness {
+  bool working = true;
+  @override
+  bool get backgroundBusy => working;
+}
+
 /// The session identity is not available until the test releases it, which is what a
 /// cold compact start looks like before the first catalog answer arrives.
 class _SlowIdentityHarness extends _IdleHarness {
@@ -68,6 +74,66 @@ void main() {
   CompanionHistory liveCatalog() => CompanionHistory(const [
     CompanionSession(id: 'live', title: '当前会话', isDefault: true),
   ], 'live');
+
+  testWidgets('background tasks disable shortcuts without a foreground send', (tester) async {
+    final harness = _BackgroundHarness();
+    await pumpApp(tester, harness);
+    final chips = find.descendant(of: find.byKey(const ValueKey('quick-actions')), matching: find.byType(ActionChip));
+    expect(tester.widgetList<ActionChip>(chips).every((chip) => chip.onPressed == null), isTrue);
+    harness.working = false;
+    harness.onActivity!();
+    await tester.pump();
+    expect(tester.widgetList<ActionChip>(chips).every((chip) => chip.onPressed != null), isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('collaboration disables every quick action until its turn ends', (
+    tester,
+  ) async {
+    final harness = _IdleHarness();
+    await pumpApp(tester, harness);
+    final chips = find.descendant(
+      of: find.byKey(const ValueKey('quick-actions')),
+      matching: find.byType(ActionChip),
+    );
+    expect(
+      tester
+          .widgetList<ActionChip>(chips)
+          .every((chip) => chip.onPressed != null),
+      isTrue,
+    );
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'busy-fixture',
+        sessionId: 'live',
+        phase: 'start',
+        text: 'collaboration fixture',
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widgetList<ActionChip>(chips)
+          .every((chip) => chip.onPressed == null),
+      isTrue,
+    );
+    harness.onCollaboration!(
+      const CompanionCollaboration(
+        id: 'busy-fixture',
+        sessionId: 'live',
+        phase: 'done',
+        text: 'done',
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widgetList<ActionChip>(chips)
+          .every((chip) => chip.onPressed != null),
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a collaboration turn started outside the app refreshes the card', (
     tester,
