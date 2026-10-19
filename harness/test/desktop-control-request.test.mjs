@@ -21,9 +21,11 @@ test('a text-only model drives an approved fixture and the run releases its cont
     const call = (name, args, index = 0) => ({ index, id: `fixture-${phase}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } });
     if (phase === 0) delta = { role: 'assistant', tool_calls: [call('desktop_begin_control', { bundleId: 'test.fixture', goal: 'type public fixture data' })] };
     else if (phase === 1) {
+      delta = { role: 'assistant', tool_calls: [call('desktop_control_step', { controlId: id, action: 'click', elementToken: 's00000001:1' })] };
+    } else if (phase === 2) {
       assert.ok(id);
       delta = { role: 'assistant', tool_calls: [call('desktop_control_step', { controlId: id, action: 'type_text', elementToken: 's00000001:1', text: 'PUBLIC_TEXT_MODEL_FIXTURE' })] };
-    } else if (phase === 2) {
+    } else if (phase === 3) {
       assert.match(previous, /PUBLIC_TEXT_MODEL_FIXTURE/);
       delta = { role: 'assistant', tool_calls: [call('report_task_state', { state: 'completed', reason: 'typed value is visible in fresh fixture observation' })] };
     } else { delta = { role: 'assistant', content: '已在公开测试窗口输入并核对。' }; stop = 'stop'; }
@@ -49,7 +51,7 @@ test('a text-only model drives an approved fixture and the run releases its cont
   }));
   const result = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', 'type public data in the approved fixture only', () => {}, false, {});
   assert.equal(result, '已在公开测试窗口输入并核对。');
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5, 'one safe validation rejection is corrected without restarting the control lease');
   assert.ok(requests[0].tools.some(tool => tool.function.name === 'desktop_begin_control'));
   assert.equal(events.filter(e => e === 'typed').length, 1);
   assert.ok(events.indexOf('desktopConfirmAction') < events.indexOf('typed'));

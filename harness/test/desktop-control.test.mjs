@@ -24,7 +24,7 @@ test('action boundary rejects coordinates, modifiers, another target, unknown to
   assert.equal(controlArguments('click', args, 42, 7).delivery_mode, 'background');
 });
 function view(snapshot = 's00000001', text = 'empty') {
-  return { content: [{ type: 'text', text: `[0] AXWindow fixture\n[1] AXTextField input value=${text}\n[2] AXButton confirm\n[3] AXSecureTextField password\n[4] AXMenuBarItem Apple` }], structuredContent: { snapshot_id: snapshot } };
+  return { content: [{ type: 'text', text: `[0] AXWindow fixture\n[1] AXTextField input value=${text}\n[2] AXButton confirm [actions=[press]]\n[3] AXSecureTextField password\n[4] AXMenuBarItem Apple` }], structuredContent: { snapshot_id: snapshot } };
 }
 async function fixture(t, { deny = false, falseApproval = false, failAction = false, failReadback = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-control-'));
@@ -70,7 +70,7 @@ test('approved typing is followed by fresh observation; stale tokens and passwor
   assert.ok(f.events.findIndex(e => e.name === 'desktopConfirmAction') < f.events.findIndex(e => e.name === 'type_text'));
   await assert.rejects(f.step.execute('stale', { controlId: f.id, action: 'click', elementToken: 's00000001:2' }), /最新快照/);
   assert.equal(f.events.filter(e => e.name === 'click').length, 0);
-  assert.equal(f.access.active, null);
+  assert.ok(f.access.active, 'a stale token performs no action and can be corrected by read');
   const p = await fixture(t);
   await assert.rejects(p.step.execute('secret', { controlId: p.id, action: 'type_text', elementToken: 's00000001:3', text: 'not-a-password' }), /密码/);
   assert.equal(p.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
@@ -119,4 +119,16 @@ test('a window lease cannot operate the Apple menu exposed in its accessibility 
   assert.equal(f.events.filter(e => e.name === 'click').length, 0);
   assert.equal(f.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
   assert.equal(f.access.active, null);
+});
+
+
+test('clicking an input-only field is rejected before dispatch and correct typing can continue', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.step.execute('unsupported-click', { controlId: f.id, action: 'click', elementToken: 's00000001:1' }), /没有执行点击/);
+  assert.equal(f.events.filter(e => e.name === 'desktopConfirmAction').length, 0);
+  assert.equal(f.events.filter(e => e.name === 'click').length, 0);
+  assert.ok(f.access.active);
+  const result = await f.step.execute('correct-input', { controlId: f.id, action: 'type_text', elementToken: 's00000001:1', text: 'CORRECTED_PUBLIC_INPUT' });
+  assert.match(result.content[0].text, /CORRECTED_PUBLIC_INPUT/);
+  assert.equal(f.events.filter(e => e.name === 'type_text').length, 1);
 });
