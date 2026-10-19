@@ -2780,41 +2780,55 @@ class _MessageMetaState extends State<_MessageMeta> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           widget.child,
-          if (_hover)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    button: true,
-                    label: '复制这条消息',
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: _copy,
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(
-                            _copied ? Icons.check_rounded : Icons.copy_rounded,
-                            size: 13,
-                            color: muted,
+          // A fixed-height slot reserved by every message. Hovering only switches the
+          // opacity of the affordance, so the item never changes height and the
+          // neighbouring messages never shift. Hidden content is not hit-testable and
+          // is excluded from semantics, so it can never eat a selection or a click.
+          SizedBox(
+            height: 20,
+            child: ExcludeSemantics(
+              excluding: !_hover,
+              child: IgnorePointer(
+                ignoring: !_hover,
+                child: Opacity(
+                  opacity: _hover ? 1 : 0,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: '复制这条消息',
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: _copy,
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                _copied
+                                    ? Icons.check_rounded
+                                    : Icons.copy_rounded,
+                                size: 13,
+                                color: muted,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                      if (time.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          time,
+                          style: const TextStyle(fontSize: 10.5, color: muted),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (time.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      time,
-                      style: const TextStyle(fontSize: 10.5, color: muted),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
+          ),
         ],
       ),
     );

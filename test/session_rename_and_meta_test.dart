@@ -16,6 +16,11 @@ class _ChatHarness extends CompanionHarness {
   String active = 'two';
   final renames = <String, String>{};
 
+  List<CompanionMessage> messagesFor(String id) => [
+    CompanionMessage('user', '第一段话题', at: DateTime(2026, 10, 19, 9, 5)),
+    CompanionMessage('assistant', '第一段回复', at: DateTime(2026, 10, 19, 9, 6)),
+  ];
+
   @override
   Future<CompanionHistory> listSessions() async =>
       CompanionHistory(sessions, active);
@@ -26,10 +31,7 @@ class _ChatHarness extends CompanionHarness {
     bool activate = false,
   }) async {
     if (activate) active = id;
-    return [
-      CompanionMessage('user', '第一段话题', at: DateTime(2026, 10, 19, 9, 5)),
-      CompanionMessage('assistant', '第一段回复', at: DateTime(2026, 10, 19, 9, 6)),
-    ];
+    return messagesFor(id);
   }
 
   @override
@@ -56,6 +58,14 @@ class _ChatHarness extends CompanionHarness {
   @override
   Future<CompanionReply> respond(String message) async =>
       throw UnimplementedError();
+}
+
+/// One assistant message only, so the hover assertions cannot pick the wrong row.
+class _SingleMessageHarness extends _ChatHarness {
+  @override
+  List<CompanionMessage> messagesFor(String id) => [
+    CompanionMessage('assistant', '第一段回复', at: DateTime(2026, 10, 19, 9, 6)),
+  ];
 }
 
 /// Opens the compact card and expands it into the large window, exactly the way the
@@ -117,7 +127,7 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
   });
 
-  testWidgets('hovering a message reveals a copy icon and its send time', (
+  testWidgets('hover reveals the copy affordance and never shifts the layout', (
     tester,
   ) async {
     String? copied;
@@ -133,26 +143,34 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
 
-    final harness = _ChatHarness();
+    final harness = _SingleMessageHarness();
     await _openExpanded(tester, harness);
-    expect(find.byIcon(Icons.copy_rounded), findsNothing);
+
+    final body = find.text('第一段回复', findRichText: true);
+    final icon = find.byIcon(Icons.copy_rounded);
+    // The slot is always reserved, so the icon exists from the start but stays
+    // fully transparent and non-interactive until the pointer rests on the message.
+    expect(icon, findsOneWidget);
+    expect(_affordanceOpacity(tester, icon), 0);
+
+    final bodyTopBefore = tester.getTopLeft(body);
+    final bodySizeBefore = tester.getSize(body);
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
-    await mouse.moveTo(
-      tester.getCenter(find.text('第一段回复', findRichText: true)),
-    );
     // The avatar keeps a slow idle animation, so pumpAndSettle never settles here.
+    await mouse.moveTo(tester.getCenter(body));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
+    expect(_affordanceOpacity(tester, icon), 1);
     expect(find.text('09:06'), findsOneWidget);
-    // The message body itself never greys out, only the affordance appears.
-    expect(find.text('第一段回复', findRichText: true), findsOneWidget);
+    // Hovering must not change the message's own geometry or its place on screen.
+    expect(tester.getTopLeft(body), bodyTopBefore);
+    expect(tester.getSize(body), bodySizeBefore);
 
-    await tester.tap(find.byIcon(Icons.copy_rounded));
+    await tester.tap(icon);
     await tester.pump();
     expect(copied, '第一段回复');
     // Let the copy confirmation timer finish so it cannot leak past the test.
@@ -161,7 +179,17 @@ void main() {
     await mouse.moveTo(const Offset(5, 5));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byIcon(Icons.copy_rounded), findsNothing);
-    expect(find.text('09:06'), findsNothing);
+    expect(_affordanceOpacity(tester, icon), 0);
+    expect(tester.getTopLeft(body), bodyTopBefore);
+    expect(tester.getSize(body), bodySizeBefore);
   });
+}
+
+double _affordanceOpacity(WidgetTester tester, Finder icon) {
+  final opacity = tester.widget<Opacity>(
+    find
+        .ancestor(of: icon, matching: find.byType(Opacity))
+        .first,
+  );
+  return opacity.opacity;
 }
