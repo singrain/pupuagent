@@ -35,10 +35,13 @@ export function prepareTurn(receipt, config) {
   };
 }
 export class CallbackBridge {
-  constructor(config, { connect = async () => new DesktopIPC(config.socketPath).connect(), log = value => console.log(JSON.stringify(value)) } = {}) {
+  constructor(config, { connect = async () => new DesktopIPC(config.socketPath).connect(), log = value => console.log(JSON.stringify(value)),
+    setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
     if (!uuid(config.threadId) || !validId(config.sessionId) || !config.cwd || !config.dataRoot || !config.stateRoot || !config.socketPath) throw Error('INVALID_BRIDGE_CONFIG');
     this.requests = join(config.dataRoot, 'codex-callback/requests');
-    this.waiting = new Set();
+    this.waiting = new Map();
+    this.setTimer = setTimer; this.clearTimer = clearTimer;
+    this.recheckAttempt = 0; this.hasPending = false;
     this.config = config; this.connect = connect; this.log = log; this.watchers = [];
   }
   async start() {
@@ -46,7 +49,8 @@ export class CallbackBridge {
     this.requests = join(c.dataRoot, 'codex-callback/requests');
     await mkdir(this.requests, { recursive: true, mode: 0o700 });
     await mkdir(c.stateRoot, { recursive: true, mode: 0o700 });
-    // Kernel events only: no interval, no heartbeat, no model wakeup while idle.
+    // Kernel events are primary. A pending-only one-shot backoff repairs a lost
+    // idle event/subscription; no interval, automation or model wakeup while idle.
     this.watchers.push(watch(this.requests, () => this.wake()));
     this.watchers.push(watch(dirname(this.requests), () => this.wake()));
     this.watchers.push(watch(dirname(c.socketPath), () => this.wake()));
@@ -59,9 +63,32 @@ export class CallbackBridge {
     this.task = (async () => {
       while (this.again && !this.closed) {
         this.again = false;
-        try { await this.drain(); } catch (error) { this.report(error.message); }
+        try { await this.drain(); } catch (error) {
+          if (error.message === 'BOUND_ROUTE_CHANGED_BRIDGE_STOPPED') this.hasPending = false;
+          this.report(error.message);
+        }
       }
-    })().finally(() => { this.running = false; });
+    })().finally(() => {
+      this.running = false;
+      if (this.again && !this.closed) { this.wake(); return; }
+      if (this.hasPending && !this.closed) this.scheduleRecheck();
+      else { this.clearTimer(this.recheckTimer); this.recheckTimer = null; this.recheckAttempt = 0; }
+    });
+  }
+  scheduleRecheck() {
+    if (this.recheckTimer != null || this.closed) return;
+    const delay = [1000, 5000, 15000, 60000][Math.min(this.recheckAttempt++, 3)];
+    this.recheckTimer = this.setTimer(() => {
+      this.recheckTimer = null;
+      if (this.closed) return;
+      // Refresh stale readiness through the existing owner's read-only subscription.
+      // Never inject into a busy/unknown thread, nor replay a dispatch journal.
+      try {
+        if (this.ipc?.threadId === this.config.threadId && this.ipc?.ownerId) this.ipc.follow(this.config.threadId, this.ipc.ownerId);
+      } catch { this.ipc?.close(); this.ipc = null; }
+      this.wake();
+    }, delay);
+    this.recheckTimer?.unref?.();
   }
   report(error, id) {
     const key = `${id ?? ''}:${error}`;
@@ -69,6 +96,7 @@ export class CallbackBridge {
     this.lastError = key; this.log({ at: new Date().toISOString(), id, error });
   }
   async drain() {
+    this.hasPending = false;
     const c = this.config, route = await json(join(c.dataRoot, 'codex-callback/route.json'));
     if (route.threadId !== c.threadId || route.sessionId !== c.sessionId) throw Error('BOUND_ROUTE_CHANGED_BRIDGE_STOPPED');
     for (const name of (await readdir(this.requests)).sort()) {
@@ -81,6 +109,7 @@ export class CallbackBridge {
       if (receipt.status !== 'queued') continue;
       const statePath = join(c.stateRoot, `${id}.json`);
       try { await json(statePath); continue; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      this.hasPending = true;
       if (!this.ipc) {
         this.ipc = await this.connect();
         this.ipc.on('disconnect', () => { this.ipc = null; });
@@ -90,7 +119,12 @@ export class CallbackBridge {
       // Discovery is read-only. Failures here leave queued receipts retryable on the next event.
       const owner = await this.ipc.owner(c.threadId);
       if (!await this.ipc.ready(c.threadId, owner)) {
-        if (!this.waiting.has(id)) { this.waiting.add(id); this.log({ id, status: 'waiting-current-turn', at: new Date().toISOString() }); }
+        const type = this.ipc.runtime?.type;
+        const runtimeType = typeof type === 'string' && /^[a-zA-Z_-]{1,40}$/.test(type) ? type : 'unknown';
+        if (this.waiting.get(id) !== runtimeType) {
+          this.waiting.set(id, runtimeType);
+          this.log({ id, status: runtimeType === 'unknown' ? 'waiting-desktop-state' : 'waiting-current-turn', runtimeType, recheck: 'pending-only', at: new Date().toISOString() });
+        }
         return;
       }
       this.waiting.delete(id);
@@ -110,8 +144,9 @@ export class CallbackBridge {
         this.report(error.message, id);
       }
     }
+    this.hasPending = false;
   }
-  async close() { this.closed = true; this.watchers.forEach(w => w.close()); this.ipc?.close(); await this.task; }
+  async close() { this.closed = true; this.clearTimer(this.recheckTimer); this.recheckTimer = null; this.watchers.forEach(w => w.close()); this.ipc?.close(); await this.task; }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {

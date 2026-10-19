@@ -57,6 +57,46 @@ test('filesystem event wakes the bridge; no interval or heartbeat needed',async 
  await Promise.race([done,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('event not delivered')),3000);timer.unref()})]);
  assert.equal(ipc.calls.length,1);
 });
+test('pending-only recheck repairs a missed idle event without delivering into a busy thread',async t=>{
+ const {c,put,cleanup}=await fixture(t);await put();const ipc=fake(),timers=[],logs=[];
+ let idle=false,refreshes=0;
+ ipc.threadId=c.threadId;ipc.ownerId='owner';ipc.runtime={type:'active'};
+ ipc.ready=async()=>idle;ipc.follow=(thread,owner)=>{assert.equal(thread,c.threadId);assert.equal(owner,'owner');refreshes++};
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:value=>logs.push(value),
+  setTimer:(fn,delay)=>{const timer={fn,delay};timers.push(timer);return timer},clearTimer:timer=>{if(timer)timer.cleared=true}});
+ cleanup.push(()=>bridge.close());
+ bridge.wake();await bridge.task;
+ assert.equal(ipc.calls.length,0);assert.equal(timers[0].delay,1000);
+ assert.equal(logs[0].status,'waiting-current-turn');assert.equal(logs[0].runtimeType,'active');
+ timers[0].fn();await bridge.task;
+ assert.equal(ipc.calls.length,0);assert.equal(timers[1].delay,5000);
+ // Readiness changes but the desktop never emits idle. Only read-only recheck recovers it.
+ idle=true;ipc.runtime={type:'idle'};timers[1].fn();await bridge.task;
+ assert.equal(ipc.calls.length,1);assert.equal(refreshes,2);
+ assert.equal(bridge.recheckTimer,null);assert.equal(bridge.hasPending,false);
+ bridge.wake();await bridge.task;assert.equal(ipc.calls.length,1);assert.equal(timers.length,2);
+});
+test('offline pre-dispatch recovery is pending-only and unknown readiness is not called busy',async t=>{
+ const {c,put,cleanup}=await fixture(t);await put();const ipc=fake(),timers=[],logs=[];
+ let online=false,known=false;ipc.ready=async()=>known;
+ const bridge=new CallbackBridge(c,{connect:async()=>{if(!online)throw Error('offline');return ipc},log:value=>logs.push(value),
+  setTimer:(fn,delay)=>{const timer={fn,delay};timers.push(timer);return timer},clearTimer:()=>{}});
+ cleanup.push(()=>bridge.close());bridge.wake();await bridge.task;
+ assert.equal(timers.length,1);assert.equal(ipc.calls.length,0);
+ online=true;timers[0].fn();await bridge.task;
+ assert.ok(logs.some(v=>v.status==='waiting-desktop-state'&&v.runtimeType==='unknown'));
+ known=true;timers[1].fn();await bridge.task;assert.equal(ipc.calls.length,1);
+});
+test('no queued receipts or an ambiguous dispatch never arms background delivery retries',async t=>{
+ const {c,put,cleanup}=await fixture(t);const ipc=fake();let armed=0;
+ const bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{},setTimer:()=>{armed++;return {}},clearTimer:()=>{}});
+ cleanup.push(()=>bridge.close());bridge.wake();await bridge.task;assert.equal(armed,0);
+ await put();ipc.deliver=async()=>{throw Error('lost response')};
+ bridge.wake();await bridge.task;assert.equal(armed,0);
+ assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'needs-review');
+ ipc.deliver=async()=>assert.fail('ambiguous dispatch must never replay');
+ bridge.wake();await bridge.task;assert.equal(armed,0);
+});
 test('real socket framing: fragmented replies, existing-owner targeting and guarded request, no thread creation',async t=>{
  const {c,receipt}=await fixture(t);let socket;const methods=[];
  const server=net.createServer(client=>{socket=client;let buffer=Buffer.alloc(0);client.on('data',data=>{
