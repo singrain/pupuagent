@@ -444,7 +444,7 @@ test('targeted collaboration keeps write tools in its exact session and preserve
   assert.ok((await history.open(one.id)).messages.some(m => m.text === 'Codex notification received'));
   assert.equal((await history.open(two.id)).messages.length, 0);
   assert.ok(requests[0].tools.length > 0);
-  assert.ok(requests[0].tools.every(t => ['file_read','file_ls','file_search','file_write','file_edit','file_move','report_task_state'].includes(t.function.name)));
+  assert.ok(requests[0].tools.every(t => ['file_read','file_ls','file_search','file_write','file_edit','file_move','report_task_state','capability_help'].includes(t.function.name)));
   assert.ok(requests[0].messages[0].content.includes('本机协作消息'));
   await assert.rejects(engine.run(config, 'test-key', 'no fallback', () => {}, false,
     { existingSession: { ...target, id: 'wrong' }, notification: true }), /SESSION_NOT_FOUND/);
@@ -464,7 +464,7 @@ test('a bound original session can reply to Codex through the real PI tool path'
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw); if (completionCheck(body, res)) return; calls++;
     assert.ok(body.tools.some(t => t.function.name === 'notify_codex'));
-    assert.ok(body.tools.every(t => ['file_read','file_ls','file_search','file_write','file_edit','file_move','run_command','report_task_state','notify_codex'].includes(t.function.name)));
+    assert.ok(body.tools.every(t => ['file_read','file_ls','file_search','file_write','file_edit','file_move','run_command','report_task_state','notify_codex','capability_help'].includes(t.function.name)));
     if (calls === 1) stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'callback', type: 'function', function: { name: 'notify_codex', arguments: JSON.stringify({ request_id: 'test-reverse', message: 'Review read; waiting for user.' }) } }] }, 'tool_calls');
     else stream(res, { role: 'assistant', content: 'Pupu: callback queued' });
   });

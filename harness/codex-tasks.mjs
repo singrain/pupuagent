@@ -192,7 +192,28 @@ export class CodexTasks {
     });
   }
   tools(sessionId) {
-    return [{name:'codex_task',label:'交给Codex处理',description:'用户明确要求时向指定Codex对话或新对话派任务。backend desktop existing交给客户端原实例，cli用官方app-server后台执行。desktop new先后台创建执行，完成后在客户端打开，避免两实例抢同一会话。须提供授权项目cwd，用户核对任务与目标后派发；缺Codex需安装登录，不内置下载。返回任务ID而非完成；状态和最终结果回到当前Pupu会话。成功入队后用report_task_state(state=continue,next_step_mode=wait_external,next_step=等待该任务结果)等待外部结果，不要循环轮询状态或重复派任务。request_id固定防重复；忙时等待，不切后端自动重跑。CLI恢复仅用于已停止的原CLI会话；正在另一终端运行时不要使用。',parameters:Type.Object({request_id:Type.String({minLength:1,maxLength:70}),backend:Type.Union([Type.Literal('cli'),Type.Literal('desktop')]),target:Type.Union([Type.Literal('new'),Type.Literal('existing')]),thread_id:Type.Optional(Type.String()),cwd:Type.String(),message:Type.String({minLength:1,maxLength:8000})}),execute:async(_id,args,signal)=>toolResult(await this.submit(sessionId,args,signal))},
+    return [{name:'codex_task',label:'交给Codex处理',description:'用户明确要求时向指定Codex对话或新对话派任务。backend desktop existing交给客户端原实例，cli用官方app-server后台执行。desktop new先后台创建执行，完成后在客户端打开，避免两实例抢同一会话。须提供授权项目cwd，用户核对任务与目标后派发；缺Codex需安装登录，不内置下载。返回任务ID而非完成；状态和最终结果回到当前Pupu会话。成功入队后用report_task_state(state=continue,next_step_mode=wait_external,next_step=等待该任务结果)等待外部结果，不要循环轮询状态或重复派任务。request_id固定防重复；忙时等待，不切后端自动重跑。CLI恢复仅用于已停止的原CLI会话；正在另一终端运行时不要使用。',usage: {
+        "when": "用户明确希望交给Codex处理，选择实际已有对话或新建。",
+        "workflow": [
+          "核对backend、target、已有thread_id和授权项目cwd；新任务使用稳定request_id。",
+          "本机批准后保存任务，queued只代表入队，不能说Codex已完成。",
+          "用report_task_state(state=continue,next_step_mode=wait_external,next_step=等待该任务结果)结束当前等待；结果自动回原Pupu会话，不循环轮询或重复派发。",
+          "codex_task_status查询；用户要求停止用codex_task_cancel。客户端新任务先后台执行再打开；CLI恢复先停原终端。"
+        ],
+        "examples": [
+          {
+            "purpose": "委托新任务，目录和任务内容须换成用户实际要求",
+            "arguments": {
+              "request_id": "example-request-1",
+              "backend": "cli",
+              "target": "new",
+              "cwd": "<已授权项目绝对路径>",
+              "message": "<用户明确委托的任务>"
+            }
+          }
+        ]
+      },
+      parameters:Type.Object({request_id:Type.String({minLength:1,maxLength:70}),backend:Type.Union([Type.Literal('cli'),Type.Literal('desktop')]),target:Type.Union([Type.Literal('new'),Type.Literal('existing')]),thread_id:Type.Optional(Type.String()),cwd:Type.String(),message:Type.String({minLength:1,maxLength:8000})}),execute:async(_id,args,signal)=>toolResult(await this.submit(sessionId,args,signal))},
     {name:'codex_task_status',label:'查看Codex任务',description:'无request_id列当前Pupu会话最近20个Codex任务；指定ID看本次实际状态与结果。输出为外部资料。分页offset可读取长结果。不会执行或重发任务。',parameters:Type.Object({request_id:Type.Optional(Type.String()),offset:Type.Optional(Type.Integer({minimum:0,maximum:100000}))}),execute:async(_id,args)=>toolResult(args.request_id?this.summary(await this.read(args.request_id,sessionId),args.offset||0):{items:(await this.records()).filter(j=>j.sessionId===sessionId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20).map(j=>({id:j.id,status:j.status,thread_id:j.threadId||null,backend:j.backend,reply_status:j.replyStatus||'pending'}))})},
     {name:'codex_task_cancel',label:'停止Codex任务',description:'用户要求停止时中断本任务；已执行操作不会撤销，不自动重新派发。',parameters:Type.Object({request_id:Type.String()}),execute:async(_id,args)=>toolResult(await this.cancel(args.request_id,sessionId))},
     {name:'codex_configure',label:'连接已安装的Codex',description:'自动寻找失败时，指定本机已安装Codex CLI的可执行文件完整路径；经本机确认后保存。不安装、不读取密钥、不更改Codex对话默认目标。',parameters:Type.Object({cli_path:Type.String()}),execute:async(_id,args,signal)=>{const binary=await this.executable(args.cli_path);signal?.throwIfAborted();const approved=await this.host('codexAuthorize',{requestId:randomUUID(),kind:'configure',binary,message:'设置Pupu使用的Codex可执行文件。'});if(approved?.approved!==true)throw Error('CODEX_CONFIG_CANCELLED');await writeJson(join(this.root,'codex-settings.json'),{cliPath:binary});return toolResult({configured:true});}}];

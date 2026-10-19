@@ -182,6 +182,14 @@ export class Scheduler {
       { name: 'current_time', label: '查询当前时间', description: '查询真实当前时间，创建定时任务或计算相对时间前先调用；返回 UTC 和用户时区的时间。',
         parameters: Type.Object({}), execute: async () => content({ now: new Date(this.now()).toISOString(), timeZone: this.timeZone || 'Asia/Shanghai', local: new Date(this.now()).toLocaleString('sv-SE', { timeZone: this.timeZone || 'Asia/Shanghai' }) }) },
       { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；固定内容通知Codex必须用codex_notify：text直接保存通知正文，到点不调用模型，按创建时绑定路由持久投递并防重试重复；不要把Git核对等前置步骤写进通知。action用于需要模型执行的任务，沿用已授权目录、命令确认，连接故障仅在安全时重试。完成或最终失败弹结果。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
+        usage: {
+          "when": "用户要求未来提醒、执行任务或在固定时间发送已有Codex通知正文。",
+          "workflow": [
+            "先current_time获取真实时区时间，再计算明确dueAt。",
+            "reminder直接提醒；action需要模型届时执行；codex_notify冻结已核实正文，需要宿主已有Codex绑定，不把Git检查等工作塞入通知正文。",
+            "只有创建成功才说安排好了；后续用list_tasks取真实ID，cancel_task取消。Pupu退出或睡眠时不保证准时。"
+          ]
+        },
         parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action'), Type.Literal('codex_notify')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()) }),
         execute: async (_id, args) => content(await this.create(args, context)) },
       { name: 'list_tasks', label: '查看任务', description: '查看应用内保存的定时任务和状态。includeArchived 为 true 时额外返回归档总条数与最近的归档任务；归档是无损的，不淘汰历史。', parameters: Type.Object({ includeArchived: Type.Optional(Type.Boolean()), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }), execute: async (_id, args) => content(await this.listForAgent(args)) },

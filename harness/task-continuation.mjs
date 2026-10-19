@@ -88,6 +88,25 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
   const tool = {
     name: 'report_task_state', label: '任务进度',
     description: '声明本轮任务状态。未完成且可继续时报告 continue 和具体 next_step，然后继续执行。不会执行动作或授予权限；completed 仍须以验证结果为依据。',
+    usage: {
+      "when": "声明已验证完成、明确受阻、等待用户，或仍有已授权步骤；不是执行工具。",
+      "workflow": [
+        "continue须同时给next_step和next_step_mode。",
+        "已创建的外部任务仍在运行时用wait_external，不直接传不存在的state=waiting_external。",
+        "completed必须有实际证据；其他状态不带next_step或next_step_mode。"
+      ],
+      "examples": [
+        {
+          "purpose": "已派发外部任务，等其回传",
+          "arguments": {
+            "state": "continue",
+            "reason": "外部任务已真实创建，结果会回传",
+            "next_step": "等待已创建的任务结果",
+            "next_step_mode": "wait_external"
+          }
+        }
+      ]
+    },
     parameters: Type.Object({
       state: Type.Union(['continue', 'completed', 'awaiting_user', 'blocked'].map(s => Type.Literal(s))),
       reason: Type.String({ minLength: 1, maxLength: 512 }),
@@ -204,7 +223,7 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
   return {
     tool, attach, pauseTimers, resumeTimers,
     recordTool(event) {
-      if (!['report_task_state', 'notify_codex', 'current_time'].includes(event.toolName) && !event.isError) progress++;
+      if (!['report_task_state', 'notify_codex', 'current_time', 'capability_help'].includes(event.toolName) && !event.isError) progress++;
     },
     stop() { stopped = true; claim = null; pendingStep = null; },
     get wasStopped() { return stopped; },

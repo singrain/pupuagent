@@ -62,6 +62,7 @@ test('status churn does not count as work; extra provider requests are capped be
   const other = fixture(); t.after(() => other.controller.dispose());
   await report(other.controller); await other.session.agent.finishTurn(end());
   other.controller.recordTool({ toolName: 'report_task_state' });
+  other.controller.recordTool({ toolName: 'capability_help' }); // Documentation lookup is not execution progress.
   await report(other.controller);
   assert.equal(await other.session.agent.finishTurn(end()), undefined);
   assert.equal(other.controller.haltReason, 'no_progress');
