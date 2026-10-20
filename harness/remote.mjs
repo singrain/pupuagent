@@ -179,8 +179,14 @@ export class RemoteBridge {
     }
     if (url.pathname === '/api/query') {
       if (!['list_sessions', 'open_session'].includes(body.method) || (body.method === 'open_session' && typeof body.sessionId !== 'string')) throw failure('METHOD_NOT_ALLOWED');
+      if (body.before !== undefined && (!Number.isSafeInteger(body.before) || body.before < 0)) throw failure('INVALID_HISTORY_CURSOR');
       const value = await this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false }, true);
-      this.json(res, 200, value); return;
+      if (body.method === 'open_session') {
+        const end = body.before === undefined ? value.messages.length : Math.min(body.before, value.messages.length);
+        const start = Math.max(0, end - 60);
+        this.json(res, 200, { ...value, messages: value.messages.slice(start, end), nextBefore: start > 0 ? start : null });
+      } else this.json(res, 200, value);
+      return;
     }
     if (url.pathname === '/api/send' || url.pathname === '/api/folder') {
       if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) throw failure('INVALID_REQUEST_ID');

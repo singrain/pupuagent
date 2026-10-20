@@ -274,7 +274,7 @@ function handleRequest(request) {
           if (request.method === 'remote_send' && (!ready || companion.pending || !store.config || !companion.key)) throw new Error('REMOTE_UNAVAILABLE');
           const remoteSession = request.method === 'remote_send' ? await history.target(request.sessionId) : null;
           const send = remoteSession
-            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, existingSession: remoteSession }))
+            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }))
             : companion.send.bind(companion);
           result = await send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),

@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
+let earlierBefore = null;
 let csrf = '', cursor = 0, runId = null, current = null, streaming = null, refreshNeeded = false, polling = false;
 function error(message) { $('error').textContent = message; }
 const errors = { PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
@@ -27,13 +28,22 @@ function render(el, text) {
   }
 }
 function bubble(role, text) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else el.textContent = text; $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
-async function history() {
-  if (!current) return;
+async function history(older = false) {
+  if (!current || runId) return;
   const selected = current;
-  const data = await api('query', { method: 'open_session', sessionId: selected });
+  const data = await api('query', { method: 'open_session', sessionId: selected, ...(older ? { before: earlierBefore } : {}) });
   if (selected !== current || runId) return;
-  $('messages').replaceChildren(); for (const m of data.messages) bubble(m.role, m.text);
-  $('messages').scrollTop = $('messages').scrollHeight;
+  const pane = $('messages'), previousHeight = pane.scrollHeight, previousTop = pane.scrollTop;
+  pane.querySelector('.load-earlier')?.remove();
+  const previous = older ? [...pane.childNodes] : [];
+  pane.replaceChildren(); earlierBefore = data.nextBefore ?? null;
+  if (earlierBefore !== null) {
+    const button = document.createElement('button'); button.className = 'load-earlier'; button.textContent = '加载更早的消息';
+    button.onclick = async () => { button.disabled = true; try { await history(true); } catch(e) { error(e.message); button.disabled = false; } }; pane.append(button);
+  }
+  for (const m of data.messages) bubble(m.role, m.text);
+  pane.append(...previous);
+  pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
 }
 async function sessions() {
   const list = await api('query', { method: 'list_sessions' });
@@ -85,7 +95,7 @@ async function poll() {
     if (stick) $('messages').scrollTop = $('messages').scrollHeight;
     cursor = state.cursor;
     if (wasPaired) await sessions();
-    else if ((refreshNeeded || state.gap) && !runId) { refreshNeeded = false; await history(); }
+    else if ((refreshNeeded || state.gap) && !runId && stick) { refreshNeeded = false; await history(); }
   } catch(e) { $('connection').textContent = '等待重新连接'; if (!$('chat').hidden) error('暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。'); }
   finally { polling = false; }
 }

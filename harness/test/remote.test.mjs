@@ -145,3 +145,15 @@ test('expiry rejects codes, devices and late approvals', async t => {
   f.bridge.cancelActive(); assert.deepEqual(await pending, { approved: false });
   now += 86400001; assert.equal((await f.request('/api/state')).response.status, 401);
 });
+
+test('mobile history serves recent messages first and loads earlier pages without changing the active session', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  const messages = Array.from({ length: 150 }, (_, i) => ({ id: String(i), role: 'assistant', text: `fixture ${i}` }));
+  let reads = 0;
+  f.bridge.dispatch = (request, query) => { assert.equal(query, true); assert.equal(request.activate, false); reads++; return { id: 'fixture-session', messages }; };
+  const query = before => f.request('/api/query', { method: 'open_session', sessionId: 'fixture-session', ...(before === undefined ? {} : { before }) });
+  const first = (await query()).value; assert.equal(first.messages.length, 60); assert.equal(first.messages[0].id, '90'); assert.equal(first.nextBefore, 90);
+  const second = (await query(first.nextBefore)).value; assert.equal(second.messages[0].id, '30'); assert.equal(second.nextBefore, 30);
+  const third = (await query(second.nextBefore)).value; assert.equal(third.messages.length, 30); assert.equal(third.nextBefore, null);
+  assert.equal((await query(-1)).response.status, 400); assert.equal(reads, 3);
+});

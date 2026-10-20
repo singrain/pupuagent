@@ -103,7 +103,7 @@ The bridge primarily follows filesystem and desktop state events. Only pending r
 
 ## Phone access (preview)
 
-Pupu can serve a mobile-friendly web chat from the **same Mac harness process**. It shares existing conversation history, model configuration, file grants and tool restrictions. Remote chat does not create a second agent or a second writer for the session files.
+Pupu can serve a mobile-friendly web chat from the **same Mac harness process**. It shares existing conversation history, model configuration, file grants and tool restrictions. Remote chat does not create a second agent or a second writer for the session files. Mobile history loads the latest 60 messages first; earlier messages remain available in pages. The effective capability catalog identifies the paired web transport and native approval bridge, so remote confirmation is not confused with untrusted web content.
 
 1. On the Mac, open **Settings → Phone remote access** and enable web access.
 2. Select **Generate temporary phone link**, then open that HTTPS address on your phone.

@@ -16,7 +16,13 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const provider = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw); requests++;
+    const system = body.messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
     const audit = body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state';
+    if (!audit) {
+      assert.match(system, /"transport":"paired-web"/);
+      assert.match(system, /native-host-via-paired-web/);
+      assert.match(system, /不能说网页确认不算授权/);
+    }
     const hasCommand = body.messages.some(m => m.role === 'tool');
     const delta = audit ? { role: 'assistant', tool_calls: [{ index: 0, id: 'completion', type: 'function', function: { name: 'report_task_state', arguments: JSON.stringify({ state: 'completed', reason: 'fixture finished' }) } }] }
       : hasCommand ? { role: 'assistant', content: 'Remote fixture complete.' }
