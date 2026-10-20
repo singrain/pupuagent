@@ -3084,15 +3084,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             ? PupuSymbol.stop
                             : PupuSymbol.send,
                         size: 18,
-                        color: _expanded ? Colors.white : PupuColors.accent,
+                        color: Colors.white,
                       ),
-                      style: _expanded
-                          ? IconButton.styleFrom(
-                              backgroundColor: PupuColors.text,
-                              shape: const CircleBorder(),
-                              minimumSize: const Size(32, 32),
-                            )
-                          : null,
+                      style: IconButton.styleFrom(
+                        backgroundColor: PupuColors.text,
+                        shape: const CircleBorder(),
+                        minimumSize: const Size(32, 32),
+                      ),
                     ),
                   ],
                 ),
