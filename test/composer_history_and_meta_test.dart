@@ -139,6 +139,31 @@ Future<_ComposerHarness> _openCard(
   return harness;
 }
 
+/// Opens the card and stays in the small window: the quick actions render in both window
+/// modes, so this is a real path to the task page.
+Future<_ComposerHarness> _openSmall(
+  WidgetTester tester, {
+  List<String> suggestions = const ['休息一下'],
+}) async {
+  tester.view.physicalSize = const Size(380, 524);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final harness = _ComposerHarness()..suggestionList = suggestions;
+  const desktop = MethodChannel('pupu/desktop');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(desktop, (call) async => null);
+  addTearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, null),
+  );
+  await tester.pumpWidget(PupuApp(harness: harness));
+  await tester.tapAt(const Offset(190, 464));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 240));
+  return harness;
+}
+
 String _two(int value) => value.toString().padLeft(2, '0');
 
 String _clock(DateTime at) => '${_two(at.hour)}:${_two(at.minute)}';
@@ -522,17 +547,13 @@ void main() {
   testWidgets('the collapsed task page closes with the same x as the other pages', (
     tester,
   ) async {
-    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    final harness = await _openSmall(tester, suggestions: const ['查看任务']);
     harness.tasks = [
       const CompanionTask(id: 'a', title: '一条任务', status: 'pending'),
     ];
     await tester.tap(find.text('查看任务'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    // The user reaches this state by opening the list large and folding back down.
-    await tester.tap(find.byTooltip('回到桌面'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
     final close = tester.widget<IconButton>(
       find.ancestor(
         of: find.byTooltip('返回聊天'),
