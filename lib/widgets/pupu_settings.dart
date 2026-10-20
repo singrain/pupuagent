@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'pupu_icon.dart';
+import '../ui/pupu_ui.dart';
 
 class PupuSettings extends StatelessWidget {
   const PupuSettings({
@@ -63,10 +64,7 @@ class PupuSettings extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                '设置',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
+              const Text('设置', style: PupuType.title),
               const SizedBox(height: 20),
               _section([
                 ListTile(
@@ -79,10 +77,7 @@ class PupuSettings extends StatelessWidget {
                 ),
               ]),
               _section([
-                const Text(
-                  '显示模式',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
+                const Text('显示模式', style: PupuType.section),
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
                   segments: const [
@@ -98,24 +93,14 @@ class PupuSettings extends StatelessWidget {
                   onSelectionChanged: (value) => onDisplayMode(value.first),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  '灵动岛常驻屏幕顶部，点击展开聊天。',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
-                ),
+                const Text('灵动岛常驻屏幕顶部，点击展开聊天。', style: PupuType.hint),
               ]),
               _section([
-                const Text(
-                  '语音输入',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
+                const Text('语音输入', style: PupuType.section),
                 const SizedBox(height: 8),
                 const Text(
                   '按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.6,
-                    color: Color(0xFF888888),
-                  ),
+                  style: PupuType.hint,
                 ),
                 const SizedBox(height: 10),
                 const Text('长按快捷键', style: TextStyle(fontSize: 12)),
@@ -123,10 +108,7 @@ class PupuSettings extends StatelessWidget {
                   isExpanded: true,
                   icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
                   value: shortcut,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF333333),
-                  ),
+                  style: const TextStyle(fontSize: 12, color: PupuColors.text),
                   items: shortcuts.entries
                       .map(
                         (e) => DropdownMenuItem(
@@ -177,14 +159,7 @@ class PupuSettings extends StatelessWidget {
                     ),
                   ],
                 ),
-                const Text(
-                  '移除只取消访问权限，不会删除文件。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.6,
-                    color: Color(0xFF888888),
-                  ),
-                ),
+                const Text('移除只取消访问权限，不会删除文件。', style: PupuType.hint),
                 if (foldersBusy)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -193,10 +168,7 @@ class PupuSettings extends StatelessWidget {
                 if (!foldersBusy && folders.isEmpty && foldersError == null)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Text(
-                      '还没有授权文件夹',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
-                    ),
+                    child: Text('还没有授权文件夹', style: PupuType.hint),
                   ),
                 for (final path in folders)
                   Padding(
@@ -216,10 +188,7 @@ class PupuSettings extends StatelessWidget {
                                         .where((part) => part.isNotEmpty)
                                         .lastOrNull ??
                                     path,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                                style: PupuType.label,
                               ),
                               const SizedBox(height: 3),
                               Text(
@@ -227,7 +196,7 @@ class PupuSettings extends StatelessWidget {
                                 style: const TextStyle(
                                   fontSize: 11,
                                   height: 1.4,
-                                  color: Color(0xFF888888),
+                                  color: PupuColors.muted,
                                 ),
                               ),
                             ],
@@ -244,45 +213,23 @@ class PupuSettings extends StatelessWidget {
                     ),
                   ),
                 if (foldersError != null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          foldersError!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFFAA5145),
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: foldersBusy ? null : onReloadFolders,
-                        child: const Text('重试'),
-                      ),
-                    ],
+                  PupuHint(
+                    foldersError!,
+                    tone: PupuTone.error,
+                    onRetry: foldersBusy ? null : onReloadFolders,
                   ),
               ]),
               _section([
-                const Text(
-                  '命令执行',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
+                const Text('命令执行', style: PupuType.section),
                 const SizedBox(height: 8),
                 const Text(
                   '运行命令时可选择「始终允许此文件夹」。仅对已授权目录生效，随时可在这里恢复逐次确认；系统权限仍由 macOS 管理。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.6,
-                    color: Color(0xFF888888),
-                  ),
+                  style: PupuType.hint,
                 ),
                 if (trustedCommandFolders.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 10),
-                    child: Text(
-                      '所有命令均需确认',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
-                    ),
+                    child: Text('所有命令均需确认', style: PupuType.hint),
                   ),
                 for (final path in trustedCommandFolders)
                   ListTile(
@@ -302,19 +249,12 @@ class PupuSettings extends StatelessWidget {
                   ),
               ]),
               _section([
-                const Text(
-                  '附件',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
+                const Text('附件', style: PupuType.section),
                 const SizedBox(height: 8),
                 const Text(
                   '会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，'
                   '图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.6,
-                    color: Color(0xFF888888),
-                  ),
+                  style: PupuType.hint,
                 ),
                 const SizedBox(height: 6),
                 if (onClearAttachments != null)
@@ -333,22 +273,11 @@ class PupuSettings extends StatelessWidget {
     ),
   );
 
-  Widget _section(List<Widget> children) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Material(
-      color: const Color(0xFFF8FAFC),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE8EDF1)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: children,
-        ),
-      ),
+  Widget _section(List<Widget> children) => PupuPanel(
+    margin: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
     ),
   );
 }

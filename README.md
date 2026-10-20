@@ -123,3 +123,7 @@ A task admission is saved before it is dispatched. Repeated request IDs return t
 ## Repository hygiene
 
 Do not commit application data, conversation exports, API keys, developer-specific paths, local callback configuration, SDKs, or build products. Keep machine-specific instructions and test artifacts outside tracked documentation. Use relative paths or neutral placeholders in public examples.
+
+## UI development
+
+Read the [UI system](docs/ui-system.md) before changing interface styles. Shared tokens, theme and reusable panels, hints, badges, input surfaces and quick actions live in `lib/ui/pupu_ui.dart`. Reuse them in feature widgets; add exceptions to the specification instead of introducing another local palette or interaction style. `test/ui_system_test.dart` exercises hover, disabled controls and multiline focus, and renders compact/expanded component previews. The phone web stylesheet uses the corresponding semantic color variables with larger touch targets.

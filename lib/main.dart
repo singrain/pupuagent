@@ -13,6 +13,7 @@ import 'widgets/pupu_icon.dart';
 import 'widgets/pupu_settings.dart';
 import 'widgets/remote_settings.dart';
 import 'widgets/thinking_indicator.dart';
+import 'ui/pupu_ui.dart';
 
 void main() => runApp(const PupuApp());
 
@@ -23,15 +24,7 @@ class PupuApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'pupu',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF77BFE8)),
-      fontFamily: '.AppleSystemUIFont',
-      fontFamilyFallback: const ['PingFang SC', 'Helvetica Neue', 'Arial'],
-      iconTheme: const IconThemeData(color: Color(0xFF686868)),
-      textTheme: const TextTheme(
-        bodyMedium: TextStyle(color: Color(0xFF292929)),
-      ),
-    ),
+    theme: PupuTheme.light(),
     home: CompanionDesktop(harness: harness),
   );
 }
@@ -42,7 +35,7 @@ class PupuApp extends StatelessWidget {
 /// text_button.dart), but a bare ListTile InkWell falls back to ThemeData.hoverColor, which is
 /// 4% black. Rows and the buttons next to them therefore lit up differently for the same
 /// gesture; the sidebar uses the button value everywhere now.
-const Color _sidebarHoverTint = Color(0x14000000);
+const Color _sidebarHoverTint = PupuColors.hover;
 
 class CompanionDesktop extends StatefulWidget {
   const CompanionDesktop({super.key, this.harness});
@@ -1734,7 +1727,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     height: 12,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 1.5,
-                                      color: Color(0xFF77BFE8),
+                                      color: PupuColors.focus,
                                     ),
                                   )
                                 : _showCompleted
@@ -1754,7 +1747,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                         : PupuSymbol.chat,
                                     size: 14,
                                     color: _voiceListening || _notice != null
-                                        ? const Color(0xFF77BFE8)
+                                        ? PupuColors.focus
                                         : const Color(0xFFB7B7B7),
                                   ),
                           ),
@@ -2068,16 +2061,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       leading: PupuIcon(
         session.kind == 'task' ? PupuSymbol.clock : PupuSymbol.chat,
         size: 15,
-        color: const Color(0xFF7A7A7A),
+        color: PupuColors.secondary,
       ),
       title: _renamingSession == session.id
           ? TextField(
               controller: _renameController,
               autofocus: true,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w400,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
               decoration: const InputDecoration(
                 isCollapsed: true,
                 border: InputBorder.none,
@@ -2089,10 +2079,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               session.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w400,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
             ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2106,7 +2093,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               icon: const PupuIcon(
                 PupuSymbol.trash,
                 size: 14,
-                color: Color(0xFF999999),
+                color: PupuColors.muted,
               ),
               visualDensity: VisualDensity.compact,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -2117,7 +2104,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       subtitle: session.isDefault
           ? const Text(
               '默认会话',
-              style: TextStyle(fontSize: 10, color: Color(0xFF999999)),
+              style: TextStyle(fontSize: 10, color: PupuColors.muted),
             )
           : session.kind == 'task'
           ? const Text(
@@ -2126,7 +2113,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               // global busy marked every old record as in progress. The running
               // indication belongs to the browse hint, which is about this view.
               '任务记录 · 只读',
-              style: TextStyle(fontSize: 10, color: Color(0xFF999999)),
+              style: TextStyle(fontSize: 10, color: PupuColors.muted),
             )
           : null,
       onTap: () => _tapSession(session),
@@ -2153,7 +2140,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF292929),
+                    color: PupuColors.text,
                     letterSpacing: -0.4,
                   ),
                 ),
@@ -2162,7 +2149,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF333333),
+                    foregroundColor: PupuColors.text,
                     alignment: Alignment.centerLeft,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -2184,32 +2171,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 24, 16, 8),
-                child: Text(
-                  '一起聊过的',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF898989)),
-                ),
+                child: Text('一起聊过的', style: PupuType.caption),
               ),
               if (_historyError != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 14, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _historyError!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF888888),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '重试加载会话',
-                        onPressed: _loadHistory,
-                        icon: const PupuIcon(PupuSymbol.refresh, size: 15),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
+                  child: PupuHint(
+                    _historyError!,
+                    tone: PupuTone.error,
+                    onRetry: _loadHistory,
                   ),
                 ),
               Expanded(
@@ -2219,13 +2189,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     if (_sessions.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(12),
-                        child: Text(
-                          '聊起来后，会话会保存在这里。',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF898989),
-                          ),
-                        ),
+                        child: Text('聊起来后，会话会保存在这里。', style: PupuType.hint),
                       ),
                     ..._sessions
                         .where((s) => s.kind != 'task')
@@ -2241,7 +2205,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                   _taskHistoryExpanded = !_taskHistoryExpanded,
                             ),
                             style: TextButton.styleFrom(
-                              foregroundColor: const Color(0xFF777777),
+                              foregroundColor: PupuColors.secondary,
                               alignment: Alignment.centerLeft,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
@@ -2328,7 +2292,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   children: [
                     const Text(
                       '我在这里，慢慢来。',
-                      style: TextStyle(color: Color(0xFF999999), fontSize: 11),
+                      style: TextStyle(color: PupuColors.muted, fontSize: 11),
                     ),
                     const SizedBox(width: 10),
                     Semantics(
@@ -2446,9 +2410,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: user
-                            ? const Color(0xFF999999)
-                            : const Color(0xFF777777),
+                        color: user ? PupuColors.muted : PupuColors.secondary,
                       ),
                     ),
                     const SizedBox(height: 5),
@@ -2456,7 +2418,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       Container(
                         constraints: const BoxConstraints(maxWidth: 600),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF4F4F4),
+                          color: PupuColors.panel,
                           borderRadius: BorderRadius.circular(14),
                         ),
                         padding: const EdgeInsets.symmetric(
@@ -2467,7 +2429,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           message.text,
                           style: const TextStyle(
                             fontSize: 14,
-                            color: Color(0xFF292929),
+                            color: PupuColors.text,
                             height: 1.7,
                           ),
                         ),
@@ -2507,10 +2469,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (_notice == null && _lastMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                '你：$_lastMessage',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7890A0)),
-              ),
+              child: Text('你：$_lastMessage', style: PupuType.hint),
             ),
           if (thinking)
             ThinkingIndicator(verifying: _harness.sensitiveInput)
@@ -2614,32 +2573,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _ => 'other',
   };
 
-  Widget _taskIdChip(String label, int foreground, int background) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-    decoration: BoxDecoration(
-      color: Color(background),
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(fontSize: 11, color: Color(foreground)),
-    ),
-  );
-
-  Widget _taskStatusChip(CompanionTask task) {
-    final status = task.status;
-    if (status != null && !CompanionTask.knownStatuses.contains(status)) {
-      return _taskIdChip('未知：$status', 0xFF6B7280, 0xFFF1F2F4);
-    }
-    return switch (status) {
-      'running' => _taskIdChip('运行中', 0xFF2F6FA8, 0xFFE8F1FB),
-      'pending' => _taskIdChip('待执行', 0xFF6B7280, 0xFFF1F2F4),
-      'completed' => _taskIdChip('已完成', 0xFF3B7A4A, 0xFFEAF6EC),
-      'failed' => _taskIdChip('失败', 0xFFB34141, 0xFFFDECEC),
-      'cancelled' => _taskIdChip('已取消', 0xFF6B7280, 0xFFF1F2F4),
-      _ => _taskIdChip('未知', 0xFF6B7280, 0xFFF1F2F4),
-    };
-  }
+  Widget _taskStatusChip(CompanionTask task) => switch (task.status) {
+    'running' => const PupuBadge('运行中', tone: PupuTone.information),
+    'pending' => const PupuBadge('待执行'),
+    'completed' => const PupuBadge('已完成', tone: PupuTone.success),
+    'failed' => const PupuBadge('失败', tone: PupuTone.error),
+    'cancelled' => const PupuBadge('已取消'),
+    null => const PupuBadge('未知'),
+    _ => PupuBadge('未知：${task.status}'),
+  };
 
   Widget _taskCard(CompanionTask task) {
     final title = (task.title ?? task.text ?? '').trim();
@@ -2664,14 +2606,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         },
     ];
     final result = task.result?.trim();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 7),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF7F8FA),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: const Color(0xFFE7EBEF)),
-      ),
+    return PupuPanel(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2686,7 +2623,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF2A2A2A),
+                    color: PupuColors.text,
                   ),
                 ),
               ),
@@ -2697,13 +2634,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (meta.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Text(
-                meta.join(' · '),
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: Color(0xFF8A8A8A),
-                ),
-              ),
+              child: Text(meta.join(' · '), style: PupuType.hint),
             ),
           if (result != null && result.isNotEmpty)
             Padding(
@@ -2714,7 +2645,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 12,
-                  color: Color(0xFF555555),
+                  color: PupuColors.secondary,
                   height: 1.35,
                 ),
               ),
@@ -2725,24 +2656,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Widget _taskPageBody() {
-    const hint = TextStyle(fontSize: 12, color: Color(0xFF8A8A8A));
+    const hint = PupuType.hint;
     if (_taskLoading && _taskItems.isEmpty) {
       return const Text('正在读取任务列表…', style: hint);
     }
     if (_taskError != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _taskError!,
-            style: const TextStyle(fontSize: 13, color: Color(0xFF8A4B4B)),
-          ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: _taskLoading ? null : () => unawaited(_loadTasks()),
-            child: const Text('重试'),
-          ),
-        ],
+      return PupuHint(
+        _taskError!,
+        tone: PupuTone.error,
+        onRetry: _taskLoading ? null : () => unawaited(_loadTasks()),
       );
     }
     if (_taskItems.isEmpty) {
@@ -2764,7 +2686,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           padding: EdgeInsets.symmetric(vertical: 18),
           child: Text(
             '当前没有待执行任务',
-            style: TextStyle(fontSize: 14, color: Color(0xFF555F68)),
+            style: TextStyle(fontSize: 14, color: PupuColors.secondary),
           ),
         ),
       );
@@ -2816,9 +2738,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           child: Text(
             '${group.$2} · ${items.length}',
             style: const TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF7A7A7A),
+              color: PupuColors.secondary,
             ),
           ),
         ),
@@ -2903,7 +2825,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      color: Color(0xFF555555),
+                      color: PupuColors.secondary,
                     ),
                   ),
                 ),
@@ -2922,10 +2844,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                       : '任务记录')
                                 : _headerLabel))
                       : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF999999),
-                  ),
+                  style: PupuType.caption,
                 ),
                 IconButton(
                   tooltip: '设置',
@@ -2991,35 +2910,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           .map(
                             (text) => Padding(
                               padding: const EdgeInsets.only(right: 6),
-                              child: ActionChip(
-                                avatar: _expanded
-                                    ? PupuIcon(
-                                        _actionSymbol(text),
-                                        size: 14,
-                                        color: const Color(0xFF777777),
-                                      )
-                                    : null,
-                                label: Text(
-                                  text,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
+                              child: PupuQuickAction(
+                                label: text,
+                                icon: PupuIcon(_actionSymbol(text), size: 14),
                                 onPressed: _working
                                     ? null
                                     : _notice != null
                                     ? _dismissNotice
                                     : () => _activateChip(text),
-                                backgroundColor: _expanded
-                                    ? const Color(0xFFF6F6F6)
-                                    : const Color(0xFFEAF4FB),
-                                side: BorderSide.none,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    _expanded ? 7 : 16,
-                                  ),
-                                ),
                               ),
                             ),
                           )
@@ -3059,143 +2957,141 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (!_settings && !_taskView)
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(_expanded ? 18 : 15),
-                border: Border.all(
-                  color: _expanded
-                      ? const Color(0xFFE0E0E0)
-                      : const Color(0xFFDDEAF2),
+            PupuInputSurface(
+              enabled:
+                  _previewSession == null && !_viewingTask && !_historyLoading,
+              radius: 12,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12, right: 4),
+                child: Row(
+                  children: [
+                    // Attachment entry sits with the composer controls. Choosing happens through
+                    // the native panel, and whatever it returns becomes a visible chip at once,
+                    // so nothing is sent without the user seeing it first. Disabled while
+                    // browsing history or a task record, unlike the text field's own guard.
+                    IconButton(
+                      tooltip: '添加图片或文件',
+                      visualDensity: VisualDensity.compact,
+                      icon: const PupuIcon(PupuSymbol.attachment, size: 18),
+                      onPressed:
+                          _viewingTask || _previewSession != null || _settings
+                          ? null
+                          : () async {
+                              final picked = await _harness.chooseAttachments();
+                              if (!mounted || picked.isEmpty) return;
+                              setState(
+                                () => _pendingAttachments.addAll(picked),
+                              );
+                            },
+                    ),
+                    Expanded(
+                      child: TextField(
+                        enabled:
+                            !_viewingTask &&
+                            !_historyLoading &&
+                            _previewSession == null,
+                        controller: _previewSession == null
+                            ? _input
+                            : _previewInput,
+                        focusNode: _inputFocus,
+                        onTap: _focusInput,
+                        autofocus: false,
+                        minLines: 1,
+                        maxLines: _harness.sensitiveInput ? 1 : 4,
+                        keyboardType: _harness.sensitiveInput
+                            ? TextInputType.text
+                            : TextInputType.multiline,
+                        textInputAction: TextInputAction.send,
+                        onEditingComplete: () {},
+                        maxLength: 4096,
+                        obscureText: _harness.sensitiveInput,
+                        autocorrect: !_harness.sensitiveInput,
+                        enableSuggestions: !_harness.sensitiveInput,
+                        style: PupuType.chat,
+                        decoration: InputDecoration(
+                          hintText: _previewSession != null
+                              // Say the turn is still running, not just that this view is temporary:
+                              // the user reported the switch as looking like an interruption, and this
+                              // is the line they actually see while a task record is open.
+                              ? ((_busy || _harness.backgroundBusy)
+                                    ? '正在浏览；任务仍在进行，完成后可在此继续对话'
+                                    : '正在浏览；任务完成后可在此继续对话')
+                              : _viewingTask
+                              ? '这是任务记录，请从左侧选择对话'
+                              : _harness.sensitiveInput
+                              ? '在这里安全粘贴密钥…'
+                              : _voiceListening
+                              ? '正在听…松开或点麦克风结束'
+                              : _busy || _harness.backgroundBusy
+                              ? (_steerRefusal != null
+                                    ? '引导被拒绝（$_steerRefusal）：文字保留在输入框'
+                                    : _guidance.isNotEmpty
+                                    ? '已引导 ${_guidance.length} 条，等待采纳'
+                                    : _canSteer
+                                    ? (_queued.isEmpty
+                                          ? '我还在忙：回车排队，⌘回车当场引导'
+                                          : '已排队 ${_queued.length} 条，⌘回车可当场引导')
+                                    : (_queued.isEmpty
+                                          ? '我还在忙，回车可以把消息排队'
+                                          : '已排队 ${_queued.length} 条，回车继续排'))
+                              : _collaborationBusy
+                              ? '正在处理 Codex 的协作消息…'
+                              : _guidance.isNotEmpty
+                              ? '已引导 ${_guidance.length} 条，等待采纳'
+                              : '跟 pupu 说句话…',
+                          hintStyle: const TextStyle(
+                            fontSize: 13,
+                            color: PupuColors.muted,
+                          ),
+                          contentPadding: EdgeInsets.symmetric(
+                            vertical: _expanded ? 19 : 12,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          counterText: '',
+                        ),
+                        onChanged: (_) {
+                          // Any real edit ends history browsing without clearing the text.
+                          if (!_applyingHistory) _historyIndex = -1;
+                          if (_voiceSession != null) unawaited(_cancelVoice());
+                        },
+                        onSubmitted: (_) => _send(),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: _voiceListening ? '结束语音输入' : '语音输入',
+                      onPressed: _voiceListening ? _endVoice : _startVoice,
+                      icon: PupuIcon(
+                        _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
+                        size: 17,
+                        color: _voiceListening ? PupuColors.accent : null,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    IconButton(
+                      tooltip: _busy || _harness.backgroundBusy ? '停止' : '发送',
+                      onPressed: _busy || _harness.backgroundBusy
+                          ? _stopTurn
+                          : () => _send(),
+                      icon: PupuIcon(
+                        _busy || _harness.backgroundBusy
+                            ? PupuSymbol.stop
+                            : PupuSymbol.send,
+                        size: 18,
+                        color: _expanded ? Colors.white : PupuColors.accent,
+                      ),
+                      style: _expanded
+                          ? IconButton.styleFrom(
+                              backgroundColor: PupuColors.text,
+                              shape: const CircleBorder(),
+                              minimumSize: const Size(32, 32),
+                            )
+                          : null,
+                    ),
+                  ],
                 ),
-              ),
-              padding: const EdgeInsets.only(left: 12, right: 4),
-              child: Row(
-                children: [
-                  // Attachment entry sits with the composer controls. Choosing happens through
-                  // the native panel, and whatever it returns becomes a visible chip at once,
-                  // so nothing is sent without the user seeing it first. Disabled while
-                  // browsing history or a task record, unlike the text field's own guard.
-                  IconButton(
-                    tooltip: '添加图片或文件',
-                    visualDensity: VisualDensity.compact,
-                    icon: const PupuIcon(PupuSymbol.attachment, size: 18),
-                    onPressed:
-                        _viewingTask || _previewSession != null || _settings
-                        ? null
-                        : () async {
-                            final picked = await _harness.chooseAttachments();
-                            if (!mounted || picked.isEmpty) return;
-                            setState(() => _pendingAttachments.addAll(picked));
-                          },
-                  ),
-                  Expanded(
-                    child: TextField(
-                      enabled:
-                          !_viewingTask &&
-                          !_historyLoading &&
-                          _previewSession == null,
-                      controller: _previewSession == null
-                          ? _input
-                          : _previewInput,
-                      focusNode: _inputFocus,
-                      onTap: _focusInput,
-                      autofocus: false,
-                      minLines: 1,
-                      maxLines: _harness.sensitiveInput ? 1 : 4,
-                      keyboardType: _harness.sensitiveInput
-                          ? TextInputType.text
-                          : TextInputType.multiline,
-                      textInputAction: TextInputAction.send,
-                      onEditingComplete: () {},
-                      maxLength: 4096,
-                      obscureText: _harness.sensitiveInput,
-                      autocorrect: !_harness.sensitiveInput,
-                      enableSuggestions: !_harness.sensitiveInput,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF333333),
-                      ),
-                      decoration: InputDecoration(
-                        hintText: _previewSession != null
-                            // Say the turn is still running, not just that this view is temporary:
-                            // the user reported the switch as looking like an interruption, and this
-                            // is the line they actually see while a task record is open.
-                            ? ((_busy || _harness.backgroundBusy)
-                                  ? '正在浏览；任务仍在进行，完成后可在此继续对话'
-                                  : '正在浏览；任务完成后可在此继续对话')
-                            : _viewingTask
-                            ? '这是任务记录，请从左侧选择对话'
-                            : _harness.sensitiveInput
-                            ? '在这里安全粘贴密钥…'
-                            : _voiceListening
-                            ? '正在听…松开或点麦克风结束'
-                            : _busy || _harness.backgroundBusy
-                            ? (_steerRefusal != null
-                                  ? '引导被拒绝（$_steerRefusal）：文字保留在输入框'
-                                  : _guidance.isNotEmpty
-                                  ? '已引导 ${_guidance.length} 条，等待采纳'
-                                  : _canSteer
-                                  ? (_queued.isEmpty
-                                        ? '我还在忙：回车排队，⌘回车当场引导'
-                                        : '已排队 ${_queued.length} 条，⌘回车可当场引导')
-                                  : (_queued.isEmpty
-                                        ? '我还在忙，回车可以把消息排队'
-                                        : '已排队 ${_queued.length} 条，回车继续排'))
-                            : _collaborationBusy
-                            ? '正在处理 Codex 的协作消息…'
-                            : _guidance.isNotEmpty
-                            ? '已引导 ${_guidance.length} 条，等待采纳'
-                            : '跟 pupu 说句话…',
-                        hintStyle: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF999999),
-                        ),
-                        contentPadding: EdgeInsets.symmetric(
-                          vertical: _expanded ? 19 : 12,
-                        ),
-                        border: InputBorder.none,
-                        counterText: '',
-                      ),
-                      onChanged: (_) {
-                        // Any real edit ends history browsing without clearing the text.
-                        if (!_applyingHistory) _historyIndex = -1;
-                        if (_voiceSession != null) unawaited(_cancelVoice());
-                      },
-                      onSubmitted: (_) => _send(),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: _voiceListening ? '结束语音输入' : '语音输入',
-                    onPressed: _voiceListening ? _endVoice : _startVoice,
-                    icon: PupuIcon(
-                      _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
-                      size: 17,
-                      color: _voiceListening ? const Color(0xFF3F94C6) : null,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  IconButton(
-                    tooltip: _busy || _harness.backgroundBusy ? '停止' : '发送',
-                    onPressed: _busy || _harness.backgroundBusy
-                        ? _stopTurn
-                        : () => _send(),
-                    icon: PupuIcon(
-                      _busy || _harness.backgroundBusy
-                          ? PupuSymbol.stop
-                          : PupuSymbol.send,
-                      size: 18,
-                      color: _expanded ? Colors.white : const Color(0xFF3F94C6),
-                    ),
-                    style: _expanded
-                        ? IconButton.styleFrom(
-                            backgroundColor: const Color(0xFF292929),
-                            shape: const CircleBorder(),
-                            minimumSize: const Size(32, 32),
-                          )
-                        : null,
-                  ),
-                ],
               ),
             ),
         ],
