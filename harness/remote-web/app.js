@@ -99,7 +99,7 @@ async function poll() {
   } catch(e) { $('connection').textContent = '等待重新连接'; if (!$('chat').hidden) error('暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。'); }
   finally { polling = false; }
 }
-$('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, '') })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
+$('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
 $('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error('先等待当前任务完成，再切换手机上的对话。'); return; } current = $('sessions').value; await history().catch(e => error(e.message)); };
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
 $('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error('上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。'); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };

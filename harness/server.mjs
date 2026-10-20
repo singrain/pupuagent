@@ -106,6 +106,11 @@ function handleRequest(request) {
     else host.resolve(request.value);
     return;
   }
+  if (request.method === 'list_tasks') {
+    try { output({ id: request.id, result: scheduler.listTasks({ offset: request.offset, limit: request.limit }) }); }
+    catch { output({ id: request.id, error: 'INVALID_TASK_PAGE' }); }
+    return;
+  }
   if (request.method === 'remote_approval') {
     remote.prompt(request.payload).then(result => output({ id: request.id, result })).catch(() => output({ id: request.id, result: { approved: false } })); return;
   }
@@ -270,14 +275,18 @@ function handleRequest(request) {
         if (activeRun) {
           output({ run: { requestId: activeRun.requestId, sessionId, epoch: activeRun.epoch, phase: 'start' } });
         }
+        const remoteTurn = (phase, text, completed = false) => {
+          if (request.method === 'remote_send') output({ remoteTurn: { id: String(request.id), sessionId, phase, text, completed } });
+        };
         try {
           if (request.method === 'remote_send' && (!ready || companion.pending || !store.config || !companion.key)) throw new Error('REMOTE_UNAVAILABLE');
           const remoteSession = request.method === 'remote_send' ? await history.target(request.sessionId) : null;
+          if (remoteSession) remoteTurn('start', request.message);
           const send = remoteSession
-            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }))
+            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
-          result = await send(request.message, delta => output({ id: request.id, delta }), {
-            onMessage: text => output({ id: request.id, assistantMessage: text }),
+          result = await send(request.message, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
+            onMessage: text => { output({ id: request.id, assistantMessage: text }); remoteTurn('message', text); },
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
             // an attachment was actually accepted.
@@ -297,6 +306,10 @@ function handleRequest(request) {
               output({ guidance: { phase: 'adopted', guidanceId: adopted.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
             },
           });
+          remoteTurn('done', result.text, engine.lastRunCompleted === true);
+        } catch (error) {
+          remoteTurn('failed');
+          throw error;
         } finally {
           // Anything still queued when the run ends was never adopted: say so, and keep
           // the text so the UI can hand it back instead of silently dropping it.

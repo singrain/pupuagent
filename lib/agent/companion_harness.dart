@@ -29,7 +29,9 @@ class CompanionCollaboration {
     required this.phase,
     this.completed = false,
     this.text,
+    this.remoteUser = false,
   });
+  final bool remoteUser;
   final String id, sessionId;
   final bool completed;
 
@@ -120,6 +122,105 @@ class CompanionHistory {
   final String? activeId;
 }
 
+/// One scheduled task from the read-only `list_tasks` projection.
+///
+/// Everything except [id] is nullable on purpose. The backend whitelists what it exposes, and the
+/// UI has to say 未知 rather than map an enum it does not know onto a state the task may not be in.
+/// [attempts] stays null when the backend reports no number — filling in 0 would look like a
+/// statement about the task.
+class CompanionTask {
+  const CompanionTask({
+    required this.id,
+    this.kind,
+    this.title,
+    this.text,
+    this.dueAt,
+    this.repeatMinutes,
+    this.status,
+    this.attempts,
+    this.lastRunStatus,
+    this.nextAttemptAt,
+    this.result,
+    this.resultTruncated = false,
+    this.deliveryStatus,
+  });
+  final String id;
+  final String? kind,
+      title,
+      text,
+      status,
+      lastRunStatus,
+      result,
+      deliveryStatus;
+  final DateTime? dueAt, nextAttemptAt;
+  final int? repeatMinutes, attempts;
+  final bool resultTruncated;
+
+  /// The statuses this build knows how to label. Anything else is displayed as 未知 together with
+  /// the raw value, so a new backend enum shows up as itself instead of as a plausible-but-wrong
+  /// 待执行.
+  static const Set<String> knownStatuses = {
+    'running',
+    'pending',
+    'completed',
+    'failed',
+    'cancelled',
+  };
+
+  factory CompanionTask.fromJson(Map<String, dynamic> data) => CompanionTask(
+    id: data['id'] as String? ?? '',
+    kind: data['kind'] as String?,
+    title: data['title'] as String?,
+    text: data['text'] as String?,
+    dueAt: _taskTime(data['dueAt']),
+    repeatMinutes: _taskInt(data['repeatMinutes']),
+    status: data['status'] as String?,
+    attempts: _taskInt(data['attempts']),
+    lastRunStatus: data['lastRunStatus'] as String?,
+    nextAttemptAt: _taskTime(data['nextAttemptAt']),
+    result: data['result'] as String?,
+    resultTruncated: data['resultTruncated'] == true,
+    deliveryStatus: data['deliveryStatus'] as String?,
+  );
+}
+
+/// One page of tasks. `scope` is descriptive only: 'current' means the scheduler's live set, which
+/// is not the same thing as an archive of everything that ever ran.
+class CompanionTaskPage {
+  const CompanionTaskPage({
+    this.tasks = const [],
+    this.total = 0,
+    this.nextOffset,
+    this.now,
+    this.scope = 'current',
+  });
+  final List<CompanionTask> tasks;
+  final int total;
+  final int? nextOffset;
+  final DateTime? now;
+  final String scope;
+
+  factory CompanionTaskPage.fromJson(Map<String, dynamic> data) =>
+      CompanionTaskPage(
+        tasks: (data['tasks'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (item) => CompanionTask.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList(),
+        total: _taskInt(data['total']) ?? 0,
+        nextOffset: _taskInt(data['nextOffset']),
+        now: _taskTime(data['now']),
+        scope: data['scope'] as String? ?? 'current',
+      );
+}
+
+/// ISO strings arrive as text; an unparseable one becomes null instead of a guessed time.
+DateTime? _taskTime(Object? value) =>
+    value is String ? DateTime.tryParse(value) : null;
+
+int? _taskInt(Object? value) => value is num ? value.toInt() : null;
+
 /// One attachment staged for the next message. Each keeps its own status so a failure is
 /// never collapsed into one vague sentence, and removing one only touches the local draft
 /// list — never anything already written into the session.
@@ -160,13 +261,13 @@ class CompanionAttachmentDraft {
   bool get isFailed => status == 'failed';
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'name': name,
-        'mime': mime,
-        'bytesBase64': bytesBase64,
-        if (pdfText != null) 'pdfText': pdfText,
-        if (pdfTextError != null) 'pdfTextError': pdfTextError,
-      };
+    'id': id,
+    'name': name,
+    'mime': mime,
+    'bytesBase64': bytesBase64,
+    if (pdfText != null) 'pdfText': pdfText,
+    if (pdfTextError != null) 'pdfTextError': pdfTextError,
+  };
 }
 
 /// The presentation only depends on this contract. Model/tool adapters come later.
@@ -235,7 +336,8 @@ abstract class CompanionHarness {
   /// Reclaims the attachment bytes of one session and reports what actually happened
   /// (cleared / reclaimedBytes / partial), so the UI can state the truth instead of assuming
   /// success. Never touches anything at the provider.
-  Future<Map<String, Object?>> clearAttachments(String sessionId) async => const {};
+  Future<Map<String, Object?>> clearAttachments(String sessionId) async =>
+      const {};
 
   /// Stages attachments chosen through the native panel. Returns drafts for the caller to
   /// show; whether they can actually be used is decided against the runtime's declared
@@ -243,7 +345,8 @@ abstract class CompanionHarness {
   Future<List<CompanionAttachmentDraft>> chooseAttachments() async => const [];
 
   /// Attachments sitting on the system pasteboard, for ⌘V on the composer. Text is not included.
-  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async => const [];
+  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async =>
+      const [];
   Future<void> initialize() async {}
   Future<List<String>> listFolders() async => [];
   Future<List<String>?> addFolders() async => null;
@@ -253,6 +356,13 @@ abstract class CompanionHarness {
   Future<void> leaveDetail() async {}
   Future<CompanionHistory> listSessions() async =>
       const CompanionHistory([], null);
+
+  /// The scheduler's live task set, read-only.
+  ///
+  /// The default throws rather than answering with an empty page: a backend that does not have
+  /// this interface is not a backend with no tasks, and the page must be able to say the former.
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
+      throw UnimplementedError('list_tasks');
   Future<List<CompanionMessage>> openSession(
     String id, {
     bool activate = false,

@@ -246,6 +246,20 @@ class PiHarness extends CompanionHarness {
                       targetRunId: guidance['targetRunId'] as String?,
                     ),
                   );
+                } else if (event['remoteTurn'] is Map) {
+                  final turn = Map<String, dynamic>.from(
+                    event['remoteTurn'] as Map,
+                  );
+                  onCollaboration?.call(
+                    CompanionCollaboration(
+                      id: turn['id'] as String,
+                      sessionId: turn['sessionId'] as String,
+                      phase: turn['phase'] as String,
+                      text: turn['text'] as String?,
+                      completed: turn['completed'] == true,
+                      remoteUser: true,
+                    ),
+                  );
                 } else if (event['collaboration'] is Map) {
                   // A collaboration turn is started outside the app, so it has its own
                   // event type instead of a request the app is waiting on.
@@ -725,6 +739,16 @@ class PiHarness extends CompanionHarness {
           .toList(),
       result['activeId'] as String?,
     );
+  }
+
+  @override
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async {
+    await initialize();
+    final result = await _request('list_tasks', {
+      'offset': offset,
+      'limit': limit,
+    });
+    return CompanionTaskPage.fromJson(result);
   }
 
   @override

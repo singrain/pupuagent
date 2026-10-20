@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'pupu_icon.dart';
+
 /// A fenced code block with a copy button in its top-right corner.
 ///
 /// The button is overlaid rather than placed in a row, so it never widens the
@@ -70,7 +72,10 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
         child: IconButton(
           tooltip: _copied ? '已复制' : '复制代码',
           onPressed: _copy,
-          icon: Icon(_copied ? Icons.check : Icons.content_copy, size: 13),
+          icon: PupuIcon(
+            _copied ? PupuSymbol.check : PupuSymbol.copy,
+            size: 13,
+          ),
           color: const Color(0xFF777777),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 24, minHeight: 24),

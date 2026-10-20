@@ -8,6 +8,7 @@ import { readJson, writeJson } from './store.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
+const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
 // One bridge belongs to the existing harness. There is no second agent or data writer.
 export class RemoteBridge {
@@ -26,7 +27,7 @@ export class RemoteBridge {
     if (!this.root) return;
     const saved = await readJson(join(this.root, 'remote-access.json'), null);
     if (!saved) return;
-    this.devices = new Map((saved.devices || []).filter(([, d]) => d.expires > this.clock()));
+    this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
     this.operations = new Map((saved.operations || []).map(([key, op]) => [key, { ...op, ended: true }]));
     this.publicURL = saved.publicURL || null;
     if (saved.enabled) {
@@ -78,7 +79,7 @@ export class RemoteBridge {
     return this.status();
   }
   close() { this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
-  deviceById(id) { return [...this.devices.values()].find(d => d.id === id && d.expires > this.clock()); }
+  deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
   newContext(device, runId = null) {
     const key = randomBytes(24).toString('hex'); this.contexts.set(key, { deviceId: device.id, runId }); return key;
   }
@@ -147,18 +148,23 @@ export class RemoteBridge {
       this.attempts.push(this.clock());
       const body = await this.body(req);
       if (!this.code || this.codeExpires <= this.clock() || !equal(hash(String(body.code)), hash(this.code))) throw failure('PAIR_CODE_INVALID', 403);
+      const lifetime = body.lifetime ?? 'permanent';
+      if (!['permanent', '24h'].includes(lifetime)) throw failure('INVALID_LOGIN_LIFETIME');
       const token = randomBytes(32).toString('base64url');
-      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: this.clock(), expires: this.clock() + 86400000 };
+      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: this.clock(), expires: lifetime === '24h' ? this.clock() + 86400000 : null };
       this.devices.set(hash(token).toString('hex'), device); this.code = null;
       await this.persist();
-      res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${expected.startsWith('https:') ? '; Secure' : ''}`);
+      res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${device.expires === null ? 34560000 : 86400}${expected.startsWith('https:') ? '; Secure' : ''}`);
       this.json(res, 200, { csrf: device.csrf }); return;
     }
     const token = /(?:^|;\s*)pupu_remote=([^;]+)/.exec(req.headers.cookie || '')?.[1] || '';
     const device = this.devices.get(hash(token).toString('hex'));
-    if (!device || device.expires <= this.clock()) throw failure('PAIR_REQUIRED', 401);
+    if (!device || !deviceValid(device, this.clock())) throw failure('PAIR_REQUIRED', 401);
     if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
     if (req.method === 'GET' && url.pathname === '/api/state') {
+      // Browsers cap persistent cookies. Renew on use; the host-side permanent grant
+      // has no deadline and is always revocable from the Mac.
+      if (device.expires === null) res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${expected.startsWith('https:') ? '; Secure' : ''}`);
       const after = Number(url.searchParams.get('after') || 0);
       const approvals = [...this.approvals.values()].filter(a => a.deviceId === device.id).map(({ finish, deviceId, context, ...rest }) => rest);
       this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;

@@ -10,15 +10,42 @@ import 'package:pupu/main.dart';
 /// quick action, so the composer and the meta row can be driven exactly as the user does.
 class _ComposerHarness extends CompanionHarness {
   List<CompanionMessage> messages = [];
+
   /// The other conversation, so browsing history can be checked for cross-session leaks.
   List<CompanionMessage> otherMessages = [];
   final List<String> sent = [];
   final List<List<CompanionAttachmentDraft>> staged = [];
+
   /// When set, leaveDetail waits here — the real one is awaited before the composer clears.
   Completer<void>? leaving;
 
+  /// The chip row is driven by these, so a test can ask for the task entry by name.
+  List<String> suggestionList = const ['休息一下'];
+
+  /// Canned answers for the read-only task list. [taskUnsupported] makes this harness behave
+  /// like a backend that has no such interface at all.
+  List<CompanionTask> tasks = const [];
+  int taskTotal = 0;
+  int? taskNextOffset;
+  bool taskUnsupported = false;
+  Completer<CompanionTaskPage>? taskGate;
+  final List<int> taskOffsets = [];
+
   @override
-  List<String> get suggestions => const ['休息一下'];
+  List<String> get suggestions => suggestionList;
+
+  @override
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async {
+    taskOffsets.add(offset);
+    final gate = taskGate;
+    if (gate != null) return gate.future;
+    if (taskUnsupported) throw UnimplementedError('list_tasks');
+    return CompanionTaskPage(
+      tasks: tasks,
+      total: taskTotal == 0 ? tasks.length : taskTotal,
+      nextOffset: taskNextOffset,
+    );
+  }
 
   @override
   Future<CompanionHistory> listSessions() async => CompanionHistory(const [
@@ -48,7 +75,8 @@ class _ComposerHarness extends CompanionHarness {
   ];
 
   @override
-  void stageAttachments(List<CompanionAttachmentDraft> drafts) => staged.add(drafts);
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) =>
+      staged.add(drafts);
 
   @override
   Future<CompanionReply> respond(String message) async {
@@ -68,12 +96,15 @@ class _ComposerHarness extends CompanionHarness {
 Future<_ComposerHarness> _openCard(
   WidgetTester tester, {
   List<CompanionMessage> messages = const [],
+  List<String> suggestions = const ['休息一下'],
 }) async {
   tester.view.physicalSize = const Size(380, 524);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final harness = _ComposerHarness()..messages = List.of(messages);
+  final harness = _ComposerHarness()
+    ..messages = List.of(messages)
+    ..suggestionList = suggestions;
   // Same route the rename/meta test takes into the large window: the native side answers
   // setExpanded and the test drives the view size from that call.
   const desktop = MethodChannel('pupu/desktop');
@@ -181,9 +212,7 @@ void main() {
   testWidgets('history browsing does not leak across sessions', (tester) async {
     final harness = await _openCard(
       tester,
-      messages: [
-        CompanionMessage('user', '当前会话里发过的话', at: DateTime.now()),
-      ],
+      messages: [CompanionMessage('user', '当前会话里发过的话', at: DateTime.now())],
     );
     harness.otherMessages = [
       CompanionMessage('user', '另一个会话里的话', at: DateTime.now()),
@@ -237,57 +266,212 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a quick action keeps the draft and the staged file while a detail page closes', (
+  testWidgets(
+    'a quick action keeps the draft and the staged file while a detail page closes',
+    (tester) async {
+      final harness = await _openCard(tester);
+      // Entering a detail page is the path that awaits leaveDetail before touching the composer.
+      await tester.enterText(find.byType(TextField), '我的能力');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(harness.sent, contains('我的能力'));
+
+      await tester.tap(find.byTooltip('添加图片或文件'));
+      await tester.pump();
+      expect(find.text('样张.txt'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '还没写完的话');
+      final controller = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      await tester.pump();
+
+      // Hold the detail page open, then fire the quick action into that window.
+      harness.leaving = Completer<void>();
+      harness.staged.clear();
+      await tester.tap(find.text('休息一下'));
+      await tester.pump();
+      expect(
+        harness.sent,
+        isNot(contains('休息一下')),
+        reason: 'the detail page has not closed yet',
+      );
+
+      harness.leaving!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(harness.sent, contains('休息一下'));
+      expect(controller.text, '还没写完的话');
+      expect(controller.selection, const TextSelection.collapsed(offset: 2));
+      expect(
+        find.text('样张.txt'),
+        findsOneWidget,
+        reason: 'the staged file belongs to the draft, not to the quick action',
+      );
+      expect(
+        harness.staged.every((drafts) => drafts.isEmpty),
+        isTrue,
+        reason: 'a quick action must not carry the draft attachments',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'the task entry reads the structured list instead of asking the model',
+    (tester) async {
+      final harness = await _openCard(tester, suggestions: const ['查看任务']);
+      harness.tasks = [
+        CompanionTask(
+          id: 'a',
+          kind: 'reminder',
+          title: '喝水',
+          status: 'running',
+          dueAt: DateTime.now().add(const Duration(minutes: 10)),
+        ),
+        CompanionTask(
+          id: 'b',
+          kind: 'action',
+          title: '收拾房间',
+          status: 'pending',
+          attempts: 2,
+        ),
+        CompanionTask(
+          id: 'c',
+          title: '旧任务',
+          status: 'failed',
+          result: '连接失败',
+          resultTruncated: true,
+        ),
+      ];
+      harness.taskTotal = 3;
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // The whole point of the structured entry: the model is never asked to describe the list.
+      expect(harness.sent, isEmpty);
+      expect(harness.taskOffsets, [0]);
+      expect(find.text('运行中 · 1'), findsOneWidget);
+      expect(find.text('待执行 · 1'), findsOneWidget);
+      expect(find.text('其他 · 1'), findsOneWidget);
+      expect(find.text('喝水'), findsOneWidget);
+      expect(find.textContaining('尝试 2 次'), findsOneWidget);
+      expect(find.text('连接失败…（已截断）'), findsOneWidget);
+      expect(find.text('共 3 条'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an unknown status and a missing attempt count are not invented',
+    (tester) async {
+      final harness = await _openCard(tester, suggestions: const ['查看任务']);
+      harness.tasks = [
+        const CompanionTask(id: 'x', title: '奇怪的任务', status: 'pausedSoon'),
+      ];
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('未知：pausedSoon'), findsOneWidget);
+      expect(find.textContaining('尝试'), findsNothing);
+    },
+  );
+
+  testWidgets('opening the task page keeps the draft and starts no turn', (
     tester,
   ) async {
-    final harness = await _openCard(tester);
-    // Entering a detail page is the path that awaits leaveDetail before touching the composer.
-    await tester.enterText(find.byType(TextField), '我的能力');
-    await tester.tap(find.byTooltip('发送'));
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    await tester.enterText(find.byType(TextField), '还没发出去的草稿');
+    await tester.pump();
+    await tester.tap(find.text('查看任务'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(harness.sent, contains('我的能力'));
+    expect(_draft(tester), '还没发出去的草稿');
+    expect(harness.sent, isEmpty);
+    expect(harness.leaving, isNull);
+  });
 
-    await tester.tap(find.byTooltip('添加图片或文件'));
-    await tester.pump();
-    expect(find.text('样张.txt'), findsOneWidget);
+  testWidgets(
+    'a backend without the interface says so instead of showing an empty list',
+    (tester) async {
+      final harness = await _openCard(tester, suggestions: const ['查看任务']);
+      harness.taskUnsupported = true;
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.textContaining('还没接通'), findsOneWidget);
+      expect(find.textContaining('当前没有定时任务'), findsNothing);
+    },
+  );
 
-    await tester.enterText(find.byType(TextField), '还没写完的话');
-    final controller = tester
-        .widget<TextField>(find.byType(TextField))
-        .controller!;
-    controller.selection = const TextSelection.collapsed(offset: 2);
-    await tester.pump();
-
-    // Hold the detail page open, then fire the quick action into that window.
-    harness.leaving = Completer<void>();
-    harness.staged.clear();
-    await tester.tap(find.text('休息一下'));
-    await tester.pump();
-    expect(
-      harness.sent,
-      isNot(contains('休息一下')),
-      reason: 'the detail page has not closed yet',
-    );
-
-    harness.leaving!.complete();
+  testWidgets('loading more merges overlapping pages by id', (tester) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.tasks = [
+      const CompanionTask(id: 'a', title: '第一页任务', status: 'pending'),
+    ];
+    harness.taskTotal = 3;
+    harness.taskNextOffset = 1;
+    await tester.tap(find.text('查看任务'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.taskOffsets, [0]);
+    // The live set shifted between pages: 'a' comes back on page two and must not be doubled.
+    harness.tasks = [
+      const CompanionTask(id: 'a', title: '第一页任务', status: 'pending'),
+      const CompanionTask(id: 'b', title: '第二页任务', status: 'pending'),
+    ];
+    harness.taskTotal = 2;
+    harness.taskNextOffset = null;
+    await tester.tap(find.text('加载更多'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(harness.taskOffsets, [0, 1]);
+    expect(find.text('第一页任务'), findsOneWidget);
+    expect(find.text('第二页任务'), findsOneWidget);
+  });
 
-    expect(harness.sent, contains('休息一下'));
-    expect(controller.text, '还没写完的话');
-    expect(controller.selection, const TextSelection.collapsed(offset: 2));
-    expect(
-      find.text('样张.txt'),
-      findsOneWidget,
-      reason: 'the staged file belongs to the draft, not to the quick action',
+  testWidgets(
+    'reopening tasks during a slow read starts fresh and discards the old answer',
+    (tester) async {
+      final harness = await _openCard(tester, suggestions: const ['查看任务']);
+      final slow = Completer<CompanionTaskPage>();
+      harness.taskGate = slow;
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      expect(find.text('正在读取任务列表…'), findsOneWidget);
+      await tester.tap(find.byTooltip('返回聊天'));
+      await tester.pump();
+      harness.taskGate = null;
+      harness.tasks = [
+        const CompanionTask(id: 'fresh', title: '新列表', status: 'pending'),
+      ];
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      expect(harness.taskOffsets, [0, 0]);
+      expect(find.text('新列表'), findsOneWidget);
+      slow.complete(
+        const CompanionTaskPage(
+          tasks: [CompanionTask(id: 'stale', title: '过期列表')],
+        ),
+      );
+      await tester.pump();
+      expect(find.text('新列表'), findsOneWidget);
+      expect(find.text('过期列表'), findsNothing);
+    },
+  );
+
+  testWidgets('every sidebar row uses one hover tint', (tester) async {
+    await _openCard(tester);
+    ListTile tileWith(String text) => tester.widget<ListTile>(
+      find.ancestor(of: find.text(text), matching: find.byType(ListTile)),
     );
-    expect(
-      harness.staged.every((drafts) => drafts.isEmpty),
-      isTrue,
-      reason: 'a quick action must not carry the draft attachments',
-    );
-    expect(tester.takeException(), isNull);
+    // A session row and the settings row are enough to pin the shared value: they were the two
+    // that fell back to the 4% ThemeData default while the buttons beside them used 8%.
+    final tints = {tileWith('默认会话').hoverColor, tileWith('设置').hoverColor};
+    expect(tints, {const Color(0x14000000)});
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -296,11 +480,20 @@ void main() {
     // midnights are 23 hours apart and difference().inDays truncates them to 0 days.
     final spring = DateTime(2026, 3, 9, 12);
     expect(companionTimeLabel(DateTime(2026, 3, 9, 9), now: spring), '09:00');
-    expect(companionTimeLabel(DateTime(2026, 3, 8, 22), now: spring), '昨天 22:00');
-    expect(companionTimeLabel(DateTime(2026, 3, 7, 22), now: spring), '3/7 22:00');
+    expect(
+      companionTimeLabel(DateTime(2026, 3, 8, 22), now: spring),
+      '昨天 22:00',
+    );
+    expect(
+      companionTimeLabel(DateTime(2026, 3, 7, 22), now: spring),
+      '3/7 22:00',
+    );
     // Fall-back day is 25 hours, where the same truncation also lands one day out.
     final fall = DateTime(2026, 11, 2, 12);
-    expect(companionTimeLabel(DateTime(2026, 11, 1, 23), now: fall), '昨天 23:00');
+    expect(
+      companionTimeLabel(DateTime(2026, 11, 1, 23), now: fall),
+      '昨天 23:00',
+    );
     // A UTC timestamp still shows the local clock and the local day; asserting against the same
     // instant converted locally keeps the check independent of the machine's zone.
     final utc = DateTime.utc(2026, 3, 9, 2, 5);

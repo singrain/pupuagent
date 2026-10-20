@@ -35,6 +35,27 @@ export class Scheduler {
     }
     await this.save();
   }
+  // In-memory projection only. Never save/prune/execute while answering a UI query.
+  listTasks({ offset = 0, limit = 50 } = {}) {
+    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('INVALID_TASK_PAGE');
+    const group = t => t.status === 'running' ? 0 : t.status === 'pending' ? 1 : 2;
+    const date = t => Number.isFinite(Date.parse(t.dueAt)) ? Date.parse(t.dueAt) : Infinity;
+    const tasks = [...this.tasks].sort((a, b) => group(a) - group(b) || (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) || String(a.id).localeCompare(String(b.id)));
+    const fields = ['id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
+    return { now: new Date(this.now()).toISOString(), scope: 'current', total: tasks.length,
+      nextOffset: offset + limit < tasks.length ? offset + limit : null,
+      tasks: tasks.slice(offset, offset + limit).map(task => {
+        const projected = Object.fromEntries(fields.filter(key => task[key] !== undefined).map(key => [key, task[key]]));
+        const deliveryStatus = task.deliveryStatus ?? task.delivery?.status;
+        if (typeof deliveryStatus === 'string') projected.deliveryStatus = deliveryStatus;
+        if (typeof task.result === 'string') {
+          projected.result = task.result.slice(0, 2000);
+          projected.resultTruncated = task.result.length > 2000;
+        } else projected.resultTruncated = false;
+        return projected;
+      }),
+    };
+  }
   async prune() {
     const cutoff = this.now() - NOTICE_MAX_AGE_DAYS * 86400000;
     // Notices past their age limit are archived rather than replayed at launch; they

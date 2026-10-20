@@ -20,8 +20,8 @@ async function fixture(t) {
       req.on('error', reject); req.end(body === undefined ? undefined : JSON.stringify(body));
     });
   };
-  const pair = async code => {
-    const { response, value } = await request('/api/pair', { code });
+  const pair = async (code, lifetime) => {
+    const { response, value } = await request('/api/pair', { code, ...(lifetime === undefined ? {} : { lifetime }) });
     cookie = response.headers.get('set-cookie')?.split(';')[0] || ''; csrf = value.csrf || ''; return { response, value };
   };
   return { bridge, base, calls, request, pair, info, setAuth: (c, s) => { cookie = c; csrf = s; }, auth: () => ({ cookie, csrf }) };
@@ -131,13 +131,14 @@ test('persisted admission is never dispatched again after restart; only cookie h
   const response = await fetch(restored.status().localURL + '/api/send', { method: 'POST', headers: { Origin: restored.status().localURL, Cookie: auth.cookie, 'X-Pupu-CSRF': auth.csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await response.json()).runId, first.runId); assert.equal(calls.length, 0);
   assert.equal(restored.contexts.size, 0);
+  assert.equal(restored.status().devices[0].expires, null);
   t.after(() => rm(root, { recursive: true, force: true }));
 });
 
 test('expiry rejects codes, devices and late approvals', async t => {
   const f = await fixture(t); let now = Date.now(); f.bridge.clock = () => now;
   now += 300001; assert.equal((await f.pair(f.info.code)).response.status, 403);
-  await f.pair(f.bridge.pairing().code);
+  await f.pair(f.bridge.pairing().code, '24h');
   await f.request('/api/send', { requestId: 'expiry_request_0001', sessionId: 'fixture-session', message: 'fixture' });
   const pending = f.bridge.prompt({ context: f.calls[0].context, title: 'fixture', detail: '' });
   const card = (await f.request('/api/state')).value.approvals[0];
@@ -156,4 +157,31 @@ test('mobile history serves recent messages first and loads earlier pages withou
   const second = (await query(first.nextBefore)).value; assert.equal(second.messages[0].id, '30'); assert.equal(second.nextBefore, 30);
   const third = (await query(second.nextBefore)).value; assert.equal(third.messages.length, 30); assert.equal(third.nextBefore, null);
   assert.equal((await query(-1)).response.status, 400); assert.equal(reads, 3);
+});
+
+
+test('pairing defaults to permanent; 24-hour expiry stays absolute, validation and revoke apply to both', async t => {
+  const f = await fixture(t);
+  let now = 1700000000000; f.bridge.clock = () => now;
+  let code = f.bridge.pairing().code;
+  assert.equal((await f.request('/api/pair', { code, lifetime: 'invalid' })).response.status, 400);
+  const permanent = await f.pair(code);
+  assert.match(permanent.response.headers.get('set-cookie'), /Max-Age=34560000/);
+  const permanentAuth = f.auth(); const permanentId = f.bridge.status().devices[0].id;
+  assert.equal(f.bridge.status().devices[0].expires, null);
+  const temporary = await f.pair(f.bridge.pairing().code, '24h');
+  assert.match(temporary.response.headers.get('set-cookie'), /Max-Age=86400/);
+  const temporaryAuth = f.auth();
+  now += 86399000;
+  assert.equal((await f.request('/api/state')).response.status, 200);
+  now += 1001;
+  assert.equal((await f.request('/api/state')).response.status, 401);
+  f.setAuth(permanentAuth.cookie, permanentAuth.csrf);
+  now += 10 * 365 * 86400000;
+  assert.equal((await f.request('/api/state')).response.status, 200);
+  assert.ok(f.bridge.deviceById(permanentId));
+  await f.bridge.revoke(permanentId);
+  assert.equal((await f.request('/api/state')).response.status, 401);
+  f.setAuth(temporaryAuth.cookie, temporaryAuth.csrf);
+  assert.equal((await f.request('/api/state')).response.status, 401);
 });

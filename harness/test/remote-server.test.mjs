@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 test('real shared server: mobile session, private native prompt round trip, continuation and shared history', { timeout: 20000 }, async t => {
   const base = await mkdtemp(join(tmpdir(), 'pupu-remote-server-'));
   const root = join(base, 'app'), project = join(base, 'fixture-project'); await mkdir(root); await mkdir(project);
+  await writeFile(join(root, 'tasks.json'), JSON.stringify({ tasks: [{ id: 'fixture-task', kind: 'reminder', title: 'Future fixture', text: 'fixture only', dueAt: '2099-01-01T00:00:00Z', status: 'pending', checkpoint: { private: true } }], events: [] }));
   let requests = 0;
   const provider = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -35,11 +36,13 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), root], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PUPU_REMOTE_PORT: '0' } });
   t.after(async () => { child.kill(); provider.closeAllConnections(); provider.close(); await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve)); await rm(base, { recursive: true, force: true }); });
   let sequence = 0, commands = 0, nativeContext;
+  const remoteTurns = [];
   const waiting = new Map(); let stderr = ''; child.stderr.on('data', b => stderr += b);
   const send = request => child.stdin.write(JSON.stringify(request) + '\n');
   const rpc = (method, args = {}) => new Promise((resolve, reject) => { const id = ++sequence; const timer = setTimeout(() => reject(Error('RPC_TIMEOUT ' + method + stderr.slice(-500))), 10000); waiting.set(id, event => { clearTimeout(timer); event.error ? reject(Error(event.error)) : resolve(event.result); }); send({ id, method, ...args }); });
   createInterface({ input: child.stdout }).on('line', async line => {
     const event = JSON.parse(line);
+    if (event.remoteTurn) remoteTurns.push(event.remoteTurn);
     if (event.hostId) {
       if (event.method === 'fileOp') send({ hostId: event.hostId, value: event.args.op === 'stat' ? { directory: true } : event.args.path });
       else if (event.method === 'runCommand') {
@@ -64,9 +67,22 @@ test('real shared server: mobile session, private native prompt round trip, cont
   let approval;
   for (let i = 0; i < 100 && !approval; i++) { approval = (await api('state')).approvals[0]; if (!approval) await delay(30); }
   assert.ok(approval); assert.equal(approval.detail, 'printf remote-fixture'); assert.equal(approval.context, undefined);
+  // The model is blocked on a real native host approval; read-only task queries
+  // must still return now, with neither activity:false nor a queued model request.
+  const beforeTasks = await readFile(join(root, 'tasks.json'), 'utf8');
+  const page = await rpc('list_tasks');
+  assert.equal(page.tasks[0].id, 'fixture-task'); assert.equal(page.tasks[0].checkpoint, undefined);
+  assert.equal(page.nextOffset, null); assert.equal(page.scope, 'current');
+  assert.equal(await readFile(join(root, 'tasks.json'), 'utf8'), beforeTasks);
+  await assert.rejects(rpc('list_tasks', { limit: 101 }), /INVALID_TASK_PAGE/);
+  assert.equal(commands, 0);
   await api('approval', { id: approval.id, approved: true });
   let state;
   for (let i = 0; i < 100; i++) { state = await api('state'); if (!state.active.length) break; await delay(30); }
+  assert.equal(remoteTurns[0].phase, 'start'); assert.equal(remoteTurns[0].text, 'Run the fixture command once.');
+  assert.equal(remoteTurns.at(-1).phase, 'done'); assert.equal(remoteTurns.at(-1).text, 'Remote fixture complete.');
+  assert.ok(remoteTurns.some(t => t.phase === 'message'));
+  assert.ok(remoteTurns.every(t => t.sessionId === session.id));
   assert.equal(state.active.length, 0); assert.equal(commands, 1); assert.ok(requests >= 2);
   const history = await rpc('open_session', { sessionId: session.id, activate: false });
   assert.ok(history.messages.some(m => m.text === 'Run the fixture command once.'));

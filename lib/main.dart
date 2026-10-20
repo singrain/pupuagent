@@ -36,6 +36,14 @@ class PupuApp extends StatelessWidget {
   );
 }
 
+/// One hover tint for the sidebar rows.
+///
+/// Material paints button overlays at 8% of the on-surface colour (see icon_button.dart and
+/// text_button.dart), but a bare ListTile InkWell falls back to ThemeData.hoverColor, which is
+/// 4% black. Rows and the buttons next to them therefore lit up differently for the same
+/// gesture; the sidebar uses the button value everywhere now.
+const Color _sidebarHoverTint = Color(0x14000000);
+
 class CompanionDesktop extends StatefulWidget {
   const CompanionDesktop({super.key, this.harness});
   final CompanionHarness? harness;
@@ -160,6 +168,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
   String? _lastMessage;
   ({String reply, String? message})? _conversation;
+
+  /// The 查看任务 page. It is not a conversation: no message is sent and no turn is started, so
+  /// it keeps its own state instead of borrowing the reply text.
+  bool _taskView = false;
+  bool _taskLoading = false;
+  int _taskRequest = 0;
+  String? _taskError;
+  List<CompanionTask> _taskItems = const [];
+  int _taskTotal = 0;
+  int? _taskNextOffset;
   String? _detailTitle;
   int _viewRevision = 0;
   bool _taskHistoryExpanded = false;
@@ -882,6 +900,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _lastMessage = saved.message;
       _conversation = null;
       _detailTitle = null;
+      _taskView = false;
       _settings = _detailFromSettings;
       _detailFromSettings = false;
       _partial = '';
@@ -1049,10 +1068,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation = null;
       _detailTitle = null;
       _detailFromSettings = false;
+      _taskView = false;
     }
     if (title != null && !_harness.sensitiveInput) {
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = title;
+      _taskView = false;
     }
     // No capability dialog here. It claimed "this model cannot see images" up front, which is
     // wrong the moment a vision model is configured and read as a general statement about what the
@@ -1418,7 +1439,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (event.phase == 'start') {
       // A user turn owns the card while it runs; a new collaboration turn waits it out.
       if (_busy) return;
-      final heading = (event.text ?? '').split('\n').first.trim();
+      final heading = event.remoteUser
+          ? (event.text ?? '').trim()
+          : (event.text ?? '').split('\n').first.trim();
       setState(() {
         _collaborationId = event.id;
         _collaborationBusy = true;
@@ -1426,6 +1449,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _partial = '';
         _turnMessages.clear();
         _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
+        if (event.remoteUser && heading.isNotEmpty) {
+          _thread = [..._thread, CompanionMessage('user', heading)];
+        }
         _mood = PupuMood.think;
       });
       return;
@@ -1916,6 +1942,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _thread = messages;
         _conversation = null;
         _detailTitle = null;
+        _taskView = false;
         _lastMessage = messages.where((m) => m.role == 'user').lastOrNull?.text;
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
@@ -1951,6 +1978,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _conversation = null;
         _detailTitle = null;
         _clearComposer();
+        _taskView = false;
       }
       await _loadHistory();
       if (!mounted) return;
@@ -2000,28 +2028,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Widget _sessionHistoryTile(CompanionSession session) {
-    final row = _sessionHistoryRow(session);
-    if (session.kind != 'task') return row;
-    // Task records are read-only history: giving them their own card separates them from
-    // the chat list, where they used to read as grey log lines.
-    return Padding(
-      padding: const EdgeInsets.only(left: 6, right: 6, bottom: 6),
-      // Material, not DecoratedBox: ListTile paints its background and ink splashes on the
-      // nearest Material ancestor, so a plain coloured box would hide them.
-      child: Material(
-        color: const Color(0xFFF4F6F8),
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: Color(0xFFE7EBEF)),
-        ),
-        child: row,
-      ),
-    );
-  }
-
-  Widget _sessionHistoryRow(CompanionSession session) => Padding(
+  Widget _sessionHistoryTile(CompanionSession session) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
     child: ListTile(
       dense: true,
@@ -2030,6 +2037,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       minLeadingWidth: 16,
       horizontalTitleGap: 10,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      hoverColor: _sidebarHoverTint,
       selected: session.id == (_previewSession?.id ?? _selectedSession),
       enabled: !_historyLoading,
       selectedTileColor: const Color(0xFFE9E9E9),
@@ -2176,7 +2184,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       IconButton(
                         tooltip: '重试加载会话',
                         onPressed: _loadHistory,
-                        icon: const Icon(Icons.refresh, size: 15),
+                        icon: const PupuIcon(PupuSymbol.refresh, size: 15),
                         visualDensity: VisualDensity.compact,
                       ),
                     ],
@@ -2218,10 +2226,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 vertical: 12,
                               ),
                             ),
-                            icon: Icon(
+                            icon: PupuIcon(
                               _taskHistoryExpanded
-                                  ? Icons.expand_more
-                                  : Icons.chevron_right,
+                                  ? PupuSymbol.chevronDown
+                                  : PupuSymbol.chevronRight,
                               size: 17,
                             ),
                             label: Text(
@@ -2242,6 +2250,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: ListTile(
                   dense: true,
+                  hoverColor: _sidebarHoverTint,
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
                   title: const Text('设置', style: TextStyle(fontSize: 12)),
                   onTap: _openSettings,
@@ -2477,6 +2486,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           if (thinking)
             ThinkingIndicator(verifying: _harness.sensitiveInput)
+          else if (_taskView && _conversation != null)
+            _taskPageBody()
           else
             MessageMarkdown(
               data: current,
@@ -2484,6 +2495,276 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
         ],
       ),
+    );
+  }
+
+  /// Quick entries that have a structured page open it directly instead of asking the model to
+  /// describe the same thing in prose. Everything else still goes through _send.
+  void _activateChip(String text) {
+    if (text == '查看任务') {
+      unawaited(_openTaskPage());
+      return;
+    }
+    unawaited(_send(text));
+  }
+
+  /// Opens the read-only task list.
+  ///
+  /// Deliberately not routed through _send: nothing is sent, no turn starts, `busy` is untouched,
+  /// and no cancel/abort/leaveDetail runs just to obtain data. The page is entered the same way as
+  /// the other informational pages, so closing it restores the chat — draft included.
+  Future<void> _openTaskPage() async {
+    _viewRevision++;
+    setState(() {
+      _settings = false;
+      _conversation ??= (reply: _reply, message: _lastMessage);
+      _detailTitle = '任务';
+      _taskView = true;
+      _taskLoading = false;
+      _taskItems = const [];
+      _taskTotal = 0;
+      _taskNextOffset = null;
+      _taskError = null;
+    });
+    await _loadTasks();
+  }
+
+  /// Reads one page. A failure is shown as a failure: there is no falling back to parsing a
+  /// natural-language list, and no task is run to find out what is scheduled.
+  Future<void> _loadTasks({int offset = 0}) async {
+    if (_taskLoading) return;
+    final revision = _viewRevision;
+    final request = ++_taskRequest;
+    setState(() {
+      _taskLoading = true;
+      _taskError = null;
+    });
+    try {
+      final page = await _harness.listTasks(offset: offset, limit: 50);
+      if (!mounted ||
+          request != _taskRequest ||
+          revision != _viewRevision ||
+          !_taskView) {
+        return;
+      }
+      setState(() {
+        // The set is live and can shift between pages, so a fresh load replaces everything and a
+        // following page only adds ids that are not already on screen.
+        if (offset == 0) {
+          _taskItems = page.tasks;
+        } else {
+          final seen = _taskItems.map((item) => item.id).toSet();
+          _taskItems = [
+            ..._taskItems,
+            ...page.tasks.where((item) => !seen.contains(item.id)),
+          ];
+        }
+        _taskTotal = page.total;
+        _taskNextOffset = page.nextOffset;
+        _taskLoading = false;
+      });
+    } catch (error) {
+      if (!mounted ||
+          request != _taskRequest ||
+          revision != _viewRevision ||
+          !_taskView) {
+        return;
+      }
+      setState(() {
+        _taskLoading = false;
+        _taskError = error is UnimplementedError
+            ? '这条只读任务接口后端还没接通，所以现在看不到列表。'
+            : '任务列表没取到，稍后再试。';
+      });
+    }
+  }
+
+  /// running / pending / everything else — the three groups the contract asks for. An unknown
+  /// status lands in 其他 and is labelled with its raw value rather than being guessed.
+  String _taskGroupOf(CompanionTask task) => switch (task.status) {
+    'running' => 'running',
+    'pending' => 'pending',
+    _ => 'other',
+  };
+
+  Widget _taskIdChip(String label, int foreground, int background) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(
+      color: Color(background),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(fontSize: 11, color: Color(foreground)),
+    ),
+  );
+
+  Widget _taskStatusChip(CompanionTask task) {
+    final status = task.status;
+    if (status != null && !CompanionTask.knownStatuses.contains(status)) {
+      return _taskIdChip('未知：$status', 0xFF6B7280, 0xFFF1F2F4);
+    }
+    return switch (status) {
+      'running' => _taskIdChip('运行中', 0xFF2F6FA8, 0xFFE8F1FB),
+      'pending' => _taskIdChip('待执行', 0xFF6B7280, 0xFFF1F2F4),
+      'completed' => _taskIdChip('已完成', 0xFF3B7A4A, 0xFFEAF6EC),
+      'failed' => _taskIdChip('失败', 0xFFB34141, 0xFFFDECEC),
+      'cancelled' => _taskIdChip('已取消', 0xFF6B7280, 0xFFF1F2F4),
+      _ => _taskIdChip('未知', 0xFF6B7280, 0xFFF1F2F4),
+    };
+  }
+
+  Widget _taskCard(CompanionTask task) {
+    final title = (task.title ?? task.text ?? '').trim();
+    final meta = <String>[
+      if (task.dueAt != null) '时间 ${companionTimeLabel(task.dueAt!)}',
+      if (task.repeatMinutes != null) '每 ${task.repeatMinutes} 分钟',
+      if (task.nextAttemptAt != null && task.nextAttemptAt != task.dueAt)
+        '下次 ${companionTimeLabel(task.nextAttemptAt!)}',
+      if (task.attempts != null) '尝试 ${task.attempts} 次',
+      if (task.deliveryStatus != null) '投递 ${task.deliveryStatus}',
+      if (task.kind != null) '类型 ${task.kind}',
+    ];
+    final result = task.result?.trim();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7F8FA),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFE7EBEF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  title.isEmpty ? '未命名任务' : title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF2A2A2A),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _taskStatusChip(task),
+            ],
+          ),
+          if (meta.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(
+                meta.join(' · '),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFF8A8A8A),
+                ),
+              ),
+            ),
+          if (result != null && result.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                task.resultTruncated ? '$result…（已截断）' : result,
+                maxLines: 8,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF555555),
+                  height: 1.35,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _taskPageBody() {
+    const hint = TextStyle(fontSize: 12, color: Color(0xFF8A8A8A));
+    if (_taskLoading && _taskItems.isEmpty) {
+      return const Text('正在读取任务列表…', style: hint);
+    }
+    if (_taskError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _taskError!,
+            style: const TextStyle(fontSize: 13, color: Color(0xFF8A4B4B)),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: _taskLoading ? null : () => unawaited(_loadTasks()),
+            child: const Text('重试'),
+          ),
+        ],
+      );
+    }
+    if (_taskItems.isEmpty) {
+      return const Text('当前没有定时任务。直接跟我说要提醒什么就行。', style: hint);
+    }
+    final children = <Widget>[
+      const Padding(
+        padding: EdgeInsets.only(bottom: 8),
+        child: Text('调度器当前的任务，不含历史记录。', style: hint),
+      ),
+    ];
+    for (final group in const [
+      ('running', '运行中'),
+      ('pending', '待执行'),
+      ('other', '其他'),
+    ]) {
+      final items = _taskItems
+          .where((item) => _taskGroupOf(item) == group.$1)
+          .toList();
+      if (items.isEmpty) continue;
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 5),
+          child: Text(
+            '${group.$2} · ${items.length}',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF7A7A7A),
+            ),
+          ),
+        ),
+      );
+      children.addAll(items.map(_taskCard));
+    }
+    children.add(
+      Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          children: [
+            Text('共 $_taskTotal 条', style: hint),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: _taskLoading ? null : () => unawaited(_loadTasks()),
+              child: const Text('刷新'),
+            ),
+            if (_taskNextOffset != null)
+              TextButton(
+                onPressed: _taskLoading
+                    ? null
+                    : () => unawaited(_loadTasks(offset: _taskNextOffset!)),
+                child: const Text('加载更多'),
+              ),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
     );
   }
 
@@ -2641,7 +2922,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     ? null
                                     : _notice != null
                                     ? _dismissNotice
-                                    : () => _send(text),
+                                    : () => _activateChip(text),
                                 backgroundColor: _expanded
                                     ? const Color(0xFFF6F6F6)
                                     : const Color(0xFFEAF4FB),
@@ -2710,7 +2991,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   IconButton(
                     tooltip: '添加图片或文件',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.attach_file, size: 18),
+                    icon: const PupuIcon(PupuSymbol.attachment, size: 18),
                     onPressed:
                         _viewingTask || _previewSession != null || _settings
                         ? null
@@ -2951,10 +3232,8 @@ class _MessageMetaState extends State<_MessageMeta> {
                             behavior: HitTestBehavior.opaque,
                             child: Padding(
                               padding: const EdgeInsets.all(2),
-                              child: Icon(
-                                _copied
-                                    ? Icons.check_rounded
-                                    : Icons.copy_rounded,
+                              child: PupuIcon(
+                                _copied ? PupuSymbol.check : PupuSymbol.copy,
                                 size: 13,
                                 color: muted,
                               ),

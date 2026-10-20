@@ -107,7 +107,7 @@ Pupu can serve a mobile-friendly web chat from the **same Mac harness process**.
 
 1. On the Mac, open **Settings → Phone remote access** and enable web access.
 2. Select **Generate temporary phone link**, then open that HTTPS address on your phone.
-3. Enter the 12-digit pairing code shown on the Mac. Codes expire after five minutes and are single-use. Paired devices expire after 24 hours and can be revoked from the Mac.
+3. Enter the 12-digit pairing code shown on the Mac. Codes expire after five minutes and are single-use. Choose a permanent login (the default) or a 24-hour login on the phone. Either can be revoked from the Mac. Clearing browser data requires pairing again.
 4. Choose an existing conversation and continue chatting. Approve command execution, folder grants and Computer Use requests inside the web conversation. Window choices include the app's available title and window identity, and the Mac checks the target again before executing.
 
 The service listens only on `127.0.0.1:39431`. The bundled, pinned Cloudflare connector creates an outbound tunnel; no router port forwarding or system service installation is required. The connector is downloaded from Cloudflare's official release during packaging, checked against its pinned SHA-256 digest, and stored only in the ignored development directory and the latest application bundle. Its license is included with the application.

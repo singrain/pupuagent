@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 
 enum PupuSymbol {
   check,
+  copy,
+  phone,
+  plus,
+  chevronRight,
+  chevronDown,
+  refresh,
+  attachment,
   mic,
   trash,
   chat,
@@ -61,6 +68,63 @@ class _LineIcon extends CustomPainter {
     }
 
     switch (symbol) {
+      case PupuSymbol.copy:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(8, 8, 12, 13),
+            const Radius.circular(2),
+          ),
+          p,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(15, 4)
+            ..lineTo(6, 4)
+            ..quadraticBezierTo(3, 4, 3, 7)
+            ..lineTo(3, 16),
+          p,
+        );
+      case PupuSymbol.phone:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(6, 2, 12, 20),
+            const Radius.circular(3),
+          ),
+          p,
+        );
+        line(10, 5, 14, 5);
+        line(11, 19, 13, 19);
+      case PupuSymbol.plus:
+        line(12, 5, 12, 19);
+        line(5, 12, 19, 12);
+      case PupuSymbol.chevronRight:
+        path([const Offset(9, 5), const Offset(16, 12), const Offset(9, 19)]);
+      case PupuSymbol.chevronDown:
+        path([const Offset(5, 9), const Offset(12, 16), const Offset(19, 9)]);
+      case PupuSymbol.refresh:
+        canvas.drawPath(
+          Path()
+            ..moveTo(20, 10)
+            ..cubicTo(18, 1, 5, 2, 4, 11)
+            ..cubicTo(3, 20, 16, 24, 20, 16),
+          p,
+        );
+        path([const Offset(20, 4), const Offset(20, 10), const Offset(14, 10)]);
+      case PupuSymbol.attachment:
+        canvas.drawPath(
+          Path()
+            ..moveTo(8, 12)
+            ..lineTo(8, 7)
+            ..cubicTo(8, 1, 17, 1, 17, 7)
+            ..lineTo(17, 17)
+            ..cubicTo(17, 24, 5, 24, 5, 17)
+            ..lineTo(5, 8)
+            ..moveTo(11, 8)
+            ..lineTo(11, 17)
+            ..quadraticBezierTo(11, 19, 13, 18)
+            ..lineTo(13, 8),
+          p,
+        );
       case PupuSymbol.check:
         path([const Offset(5, 12), const Offset(10, 17), const Offset(20, 7)]);
         break;

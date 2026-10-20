@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
+import 'package:pupu/widgets/pupu_icon.dart';
 
 DateTime _todayAt(int hour, int minute) {
   final now = DateTime.now();
@@ -174,7 +175,9 @@ void main() {
     await _openExpanded(tester, harness);
 
     final body = find.text('第一段回复', findRichText: true);
-    final icon = find.byIcon(Icons.copy_rounded);
+    final icon = find.byWidgetPredicate(
+      (widget) => widget is PupuIcon && widget.symbol == PupuSymbol.copy,
+    );
     // The slot is always reserved, so the icon exists from the start but stays
     // fully transparent and non-interactive until the pointer rests on the message.
     expect(icon, findsOneWidget);
