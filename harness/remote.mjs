@@ -137,9 +137,23 @@ export class RemoteBridge {
     if (!expected) throw failure('INVALID_HOST', 403);
     const url = new URL(req.url, local);
     if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
-    if (req.method === 'GET' && ['/', '/app.js', '/style.css', '/pupu.png'].includes(url.pathname)) {
-      const name = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/pupu.png': 'pupu.png' }[url.pathname];
-      res.writeHead(200, { 'Content-Type': name.endsWith('png') ? 'image/png' : name.endsWith('js') ? 'text/javascript; charset=utf-8' : name.endsWith('css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8' });
+    // Only the public shell and approved icon assets are available before pairing.
+    const staticFiles = {
+      '/': ['index.html', 'text/html; charset=utf-8'],
+      '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+      '/style.css': ['style.css', 'text/css; charset=utf-8'],
+      '/pupu.png': ['pupu.png', 'image/png'],
+      '/favicon.ico': ['favicon.ico', 'image/vnd.microsoft.icon'],
+      '/favicon-32.png': ['favicon-32.png', 'image/png'],
+      '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
+      '/icon-256.png': ['icon-256.png', 'image/png'],
+      '/icon-512.png': ['icon-512.png', 'image/png'],
+      '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+    };
+    const asset = Object.hasOwn(staticFiles, url.pathname) ? staticFiles[url.pathname] : null;
+    if (req.method === 'GET' && asset) {
+      const [name, type] = asset;
+      res.writeHead(200, { 'Content-Type': type });
       res.end(await readFile(new URL(`./remote-web/${name}`, import.meta.url))); return;
     }
     if (req.method === 'POST' && url.pathname === '/api/pair') {

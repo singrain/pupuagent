@@ -185,3 +185,29 @@ test('pairing defaults to permanent; 24-hour expiry stays absolute, validation a
   f.setAuth(temporaryAuth.cookie, temporaryAuth.csrf);
   assert.equal((await f.request('/api/state')).response.status, 401);
 });
+
+test('public icon metadata serves approved app artwork before pairing; private APIs stay gated', async t => {
+  const f = await fixture(t);
+  const html = await (await fetch(f.base + '/')).text();
+  assert.match(html, /rel="icon"[^>]+href="\/favicon-32.png"/);
+  assert.match(html, /rel="apple-touch-icon"[^>]+href="\/apple-touch-icon.png"/);
+  assert.match(html, /name="apple-mobile-web-app-title" content="Pupu"/);
+  assert.match(html, /rel="manifest" href="\/manifest.webmanifest"/);
+  const response = await fetch(f.base + '/manifest.webmanifest');
+  assert.equal(response.status, 200); assert.match(response.headers.get('content-type'), /application\/manifest\+json/);
+  const manifest = await response.json();
+  assert.equal(manifest.name, 'Pupu'); assert.equal(manifest.short_name, 'Pupu');
+  assert.equal(manifest.start_url, '/'); assert.equal(manifest.display, 'standalone');
+  for (const icon of [...manifest.icons, { src: '/apple-touch-icon.png', sizes: '256x256' }, { src: '/favicon-32.png', sizes: '32x32' }]) {
+    const r = await fetch(f.base + icon.src);
+    assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png');
+    const bytes = Buffer.from(await r.arrayBuffer());
+    assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+    assert.equal(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, icon.sizes);
+  }
+  const ico = await fetch(f.base + '/favicon.ico');
+  assert.equal(ico.headers.get('content-type'), 'image/vnd.microsoft.icon');
+  assert.deepEqual([...new Uint8Array(await ico.arrayBuffer()).slice(0, 6)], [0, 0, 1, 0, 1, 0]);
+  assert.equal((await fetch(f.base + '/api/state')).status, 401);
+  assert.equal((await fetch(f.base + '/model.json')).status, 401);
+});
