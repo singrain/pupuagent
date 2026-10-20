@@ -172,6 +172,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// The 查看任务 page. It is not a conversation: no message is sent and no turn is started, so
   /// it keeps its own state instead of borrowing the reply text.
   bool _taskView = false;
+  bool _taskFinishedExpanded = false;
   bool _taskLoading = false;
   int _taskRequest = 0;
   String? _taskError;
@@ -870,6 +871,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _settings = false);
       return;
     }
+    if (_taskView && _conversation != null) {
+      // This page only reads scheduler state. Leaving it must never cancel a chat
+      // turn, clear its draft, or call the model-detail exit path.
+      final saved = _conversation!;
+      ++_viewRevision;
+      setState(() {
+        _reply = saved.reply;
+        _lastMessage = saved.message;
+        _conversation = null;
+        _detailTitle = null;
+        _taskView = false;
+        _detailFromSettings = false;
+      });
+      return;
+    }
     if (_notice != null) {
       _dismissNotice();
       return;
@@ -1449,6 +1465,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _partial = '';
         _turnMessages.clear();
         _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
+        if (_taskView && _conversation != null) {
+          _conversation = (reply: _conversation!.reply, message: _lastMessage);
+        }
         if (event.remoteUser && heading.isNotEmpty) {
           _thread = [..._thread, CompanionMessage('user', heading)];
         }
@@ -1484,6 +1503,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _mood = PupuMood.idle;
       if (reply == null || reply.isEmpty) return;
       _reply = reply;
+      if (_taskView && _conversation != null) {
+        _conversation = (reply: reply, message: _lastMessage);
+      }
       _turnMessages
         ..clear()
         ..add(reply);
@@ -2367,6 +2389,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onRevokeCommandTrust: _revokeCommandTrust,
       );
     }
+    if (_taskView && _conversation != null) {
+      return SingleChildScrollView(
+        key: const ValueKey('task-page-scroll'),
+        child: _taskPageBody(),
+      );
+    }
     // A collaboration turn is live even though this app never sent a request for it,
     // so "live" covers both states; otherwise the card keeps showing the old reply.
     final live = _previewSession == null && (_busy || _collaborationBusy);
@@ -2486,8 +2514,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           if (thinking)
             ThinkingIndicator(verifying: _harness.sensitiveInput)
-          else if (_taskView && _conversation != null)
-            _taskPageBody()
           else
             MessageMarkdown(
               data: current,
@@ -2520,6 +2546,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = '任务';
       _taskView = true;
+      _taskFinishedExpanded = false;
       _taskLoading = false;
       _taskItems = const [];
       _taskTotal = 0;
@@ -2622,8 +2649,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (task.nextAttemptAt != null && task.nextAttemptAt != task.dueAt)
         '下次 ${companionTimeLabel(task.nextAttemptAt!)}',
       if (task.attempts != null) '尝试 ${task.attempts} 次',
-      if (task.deliveryStatus != null) '投递 ${task.deliveryStatus}',
-      if (task.kind != null) '类型 ${task.kind}',
+      if (task.deliveryStatus != null)
+        '投递 ${switch (task.deliveryStatus) {
+          'queued' => '已排队',
+          'received' => '已接收',
+          _ => task.deliveryStatus,
+        }}',
+      if (task.kind != null)
+        switch (task.kind) {
+          'reminder' => '提醒',
+          'action' => '执行任务',
+          'codex_notify' => '协作通知',
+          _ => '类型 ${task.kind}',
+        },
     ];
     final result = task.result?.trim();
     return Container(
@@ -2713,18 +2751,63 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final children = <Widget>[
       const Padding(
         padding: EdgeInsets.only(bottom: 8),
-        child: Text('调度器当前的任务，不含历史记录。', style: hint),
+        child: Text('待执行的安排与保留的记录，不含归档记录。', style: hint),
       ),
     ];
+    if (!_taskItems.any(
+      (task) => ['running', 'pending'].contains(task.status),
+    )) {
+      children.add(
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 18),
+          child: Text(
+            '当前没有待执行任务',
+            style: TextStyle(fontSize: 14, color: Color(0xFF555F68)),
+          ),
+        ),
+      );
+    }
     for (final group in const [
       ('running', '运行中'),
       ('pending', '待执行'),
       ('other', '其他'),
+      ('finished', '已结束'),
     ]) {
       final items = _taskItems
-          .where((item) => _taskGroupOf(item) == group.$1)
+          .where(
+            (item) => group.$1 == 'finished'
+                ? ['completed', 'failed', 'cancelled'].contains(item.status)
+                : group.$1 == 'other'
+                ? _taskGroupOf(item) == 'other' &&
+                      ![
+                        'completed',
+                        'failed',
+                        'cancelled',
+                      ].contains(item.status)
+                : _taskGroupOf(item) == group.$1,
+          )
           .toList();
       if (items.isEmpty) continue;
+      if (group.$1 == 'finished') {
+        children.add(
+          TextButton.icon(
+            onPressed: () =>
+                setState(() => _taskFinishedExpanded = !_taskFinishedExpanded),
+            icon: PupuIcon(
+              _taskFinishedExpanded
+                  ? PupuSymbol.chevronDown
+                  : PupuSymbol.chevronRight,
+              size: 16,
+            ),
+            label: Text(
+              '已结束 · ${items.length}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        );
+        if (_taskFinishedExpanded) children.addAll(items.map(_taskCard));
+        continue;
+      }
       children.add(
         Padding(
           padding: const EdgeInsets.only(bottom: 5),
@@ -2864,14 +2947,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         ? '返回聊天'
                         : '收起',
                     onPressed: _closeOrReturn,
-                    icon: const PupuIcon(PupuSymbol.close, size: 18),
+                    icon: PupuIcon(
+                      _taskView ? PupuSymbol.back : PupuSymbol.close,
+                      size: 18,
+                    ),
                     visualDensity: VisualDensity.compact,
                   ),
               ],
             ),
           SizedBox(height: _expanded ? 12 : 8),
           Expanded(child: _messageBody()),
-          if (!_settings)
+          if (!_settings && !_taskView)
             ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(
                 dragDevices: {
@@ -2939,11 +3025,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
             ),
-          if (!_settings) const SizedBox(height: 10),
+          if (!_settings && !_taskView) const SizedBox(height: 10),
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.
-          if (!_settings && _pendingAttachments.isNotEmpty)
+          if (!_settings && !_taskView && _pendingAttachments.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Wrap(
@@ -2970,7 +3056,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ],
               ),
             ),
-          if (!_settings)
+          if (!_settings && !_taskView)
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,

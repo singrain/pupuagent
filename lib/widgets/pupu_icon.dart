@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 enum PupuSymbol {
   check,
+  back,
   copy,
   phone,
   plus,
@@ -125,6 +126,9 @@ class _LineIcon extends CustomPainter {
             ..lineTo(13, 8),
           p,
         );
+      case PupuSymbol.back:
+        line(20, 12, 4, 12);
+        path([const Offset(10, 6), const Offset(4, 12), const Offset(10, 18)]);
       case PupuSymbol.check:
         path([const Offset(5, 12), const Offset(10, 17), const Offset(20, 7)]);
         break;
