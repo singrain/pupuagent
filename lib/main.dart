@@ -2713,7 +2713,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final children = <Widget>[
       const Padding(
         padding: EdgeInsets.only(bottom: 8),
-        child: Text('调度器当前的任务，不含历史记录。', style: hint),
+        // 'current' is the scheduler's live set: it still holds finished tasks that the store
+        // keeps, and only the archive is excluded. Saying 历史记录 claimed more than that.
+        child: Text('调度器当前的任务，不含归档记录。', style: hint),
       ),
     ];
     for (final group in const [

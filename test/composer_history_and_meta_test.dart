@@ -362,6 +362,8 @@ void main() {
       expect(find.textContaining('尝试 2 次'), findsOneWidget);
       expect(find.text('连接失败…（已截断）'), findsOneWidget);
       expect(find.text('共 3 条'), findsOneWidget);
+      // scope 'current' still holds finished tasks; only the archive is left out.
+      expect(find.textContaining('不含归档记录'), findsOneWidget);
     },
   );
 
