@@ -2719,19 +2719,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           .toList();
       if (items.isEmpty) continue;
       if (group.$1 == 'finished') {
+        // Left-aligned like the other group headers: a bare TextButton stretches across the
+        // column and centres its label, which made this one header look misplaced.
         children.add(
-          TextButton.icon(
-            onPressed: () =>
-                setState(() => _taskFinishedExpanded = !_taskFinishedExpanded),
-            icon: PupuIcon(
-              _taskFinishedExpanded
-                  ? PupuSymbol.chevronDown
-                  : PupuSymbol.chevronRight,
-              size: 16,
-            ),
-            label: Text(
-              '已结束 · ${items.length}',
-              style: const TextStyle(fontSize: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(
+                () => _taskFinishedExpanded = !_taskFinishedExpanded,
+              ),
+              icon: PupuIcon(
+                _taskFinishedExpanded
+                    ? PupuSymbol.chevronDown
+                    : PupuSymbol.chevronRight,
+                size: 16,
+                color: PupuColors.secondary,
+              ),
+              label: Text(
+                '已结束 · ${items.length}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: PupuColors.secondary,
+                ),
+              ),
             ),
           ),
         );
@@ -2875,7 +2886,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         : '收起',
                     onPressed: _closeOrReturn,
                     icon: PupuIcon(
-                      _taskView ? PupuSymbol.back : PupuSymbol.close,
+                      // One × for every page that closes back to the chat. The task list used to
+                      // draw an arrow here, which read as a different kind of action.
+                      PupuSymbol.close,
                       size: 18,
                     ),
                     visualDensity: VisualDensity.compact,

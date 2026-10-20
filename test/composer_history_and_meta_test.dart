@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
+import 'package:pupu/widgets/pupu_icon.dart';
 
 /// A minimal conversation harness: real replies, a controllable message list and one
 /// quick action, so the composer and the meta row can be driven exactly as the user does.
@@ -517,6 +518,47 @@ void main() {
       expect(harness.sent, isEmpty);
     },
   );
+
+  testWidgets('the collapsed task page closes with the same x as the other pages', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.tasks = [
+      const CompanionTask(id: 'a', title: '一条任务', status: 'pending'),
+    ];
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    // The user reaches this state by opening the list large and folding back down.
+    await tester.tap(find.byTooltip('回到桌面'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    final close = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip('返回聊天'),
+        matching: find.byType(IconButton),
+      ),
+    );
+    // The task page used to draw a back arrow here while every other page drew a ×.
+    expect((close.icon as PupuIcon).symbol, PupuSymbol.close);
+  });
+
+  testWidgets('every task group header stays in the left column', (tester) async {
+    final harness = await _openCard(tester, suggestions: const ['查看任务']);
+    harness.tasks = [
+      const CompanionTask(id: 'p', title: '待办的事', status: 'pending'),
+      const CompanionTask(id: 'f', title: '结束的事', status: 'completed'),
+    ];
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final pendingLeft = tester.getTopLeft(find.text('待执行 · 1')).dx;
+    final finishedLeft = tester.getTopLeft(find.text('已结束 · 1')).dx;
+    // The finished header is a toggle, so it starts after its chevron; it must still sit in
+    // the same left-aligned column instead of centring itself across the panel.
+    expect(finishedLeft, greaterThan(pendingLeft));
+    expect(finishedLeft - pendingLeft, lessThan(40));
+  });
 
   testWidgets('every sidebar row uses one hover tint', (tester) async {
     await _openCard(tester);
