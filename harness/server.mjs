@@ -339,6 +339,9 @@ remote = new RemoteBridge({
   root, port: Number.isInteger(remotePort) && remotePort >= 0 && remotePort <= 65535 ? remotePort : 39431,
   folders: () => engine.files.roots,
   available: () => ready && !agentBusy && !activeRun && !companion.pending && !!store.config && !!companion.key,
+  // Coarse "a turn is running somewhere" flag. The phone needs it because turns started on the
+  // Mac never reach it as a stream: only the run id of its own send is forwarded.
+  busy: () => agentBusy || !!activeRun || companion.pending,
   host: requestHost,
   dispatch: (request, query = false) => query
     ? (request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))

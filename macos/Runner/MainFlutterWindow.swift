@@ -427,14 +427,17 @@ class MainFlutterWindow: NSWindow {
   private var commandPipes: [String: Pipe] = [:]
   private var desktopAlerts: [String: NSAlert] = [:]
   private var desktopCancelled = Set<String>()
-  private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], completion: @escaping ([String: Any]) -> Void) {
+  private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], folder: String? = nil, canTrust: Bool = false, completion: @escaping ([String: Any]) -> Void) {
     guard let context = args["_remoteContext"] as? String else { completion(["approved": false]); return }
     func text(_ view: NSView) -> [String] {
       if let value = view as? NSTextView { return [value.string] }
       return view.subviews.flatMap { text($0) }
     }
     let detail = alert.informativeText + "\n\n" + (alert.accessoryView.map { text($0).joined(separator: "\n") } ?? "")
-    dataChannel?.invokeMethod("remoteApproval", arguments: ["context": context, "title": alert.messageText, "detail": detail, "windows": windows]) { response in
+    var payload: [String: Any] = ["context": context, "title": alert.messageText, "detail": detail, "windows": windows]
+    // Only prompts that are folder-wide offer the phone the "always allow this folder" answer.
+    if let folder = folder, canTrust { payload["folder"] = folder; payload["canTrust"] = true }
+    dataChannel?.invokeMethod("remoteApproval", arguments: payload) { response in
       completion(response as? [String: Any] ?? ["approved": false])
     }
   }
@@ -1128,7 +1131,19 @@ class MainFlutterWindow: NSWindow {
           }
           let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
           if args["_remoteContext"] is String {
-            self.remoteAlert(alert, args: args) { response in perform(response["approved"] as? Bool == true ? .alertSecondButtonReturn : .cancel) }
+            // A folder the user already trusted (from the Mac or from the phone) skips the phone
+            // prompt, exactly as it skips the Mac sheet.
+            if let root = trustRoot, trusted.contains(root) {
+              perform(.alertSecondButtonReturn)
+            } else {
+              self.remoteAlert(alert, args: args, folder: trustRoot, canTrust: trustRoot != nil) { response in
+                guard response["approved"] as? Bool == true else { perform(.cancel); return }
+                // "Always allow this folder" chosen on the phone lands in the same list as one
+                // chosen on the Mac: same pruning, same settings switch, revocable there.
+                if response["trust"] as? Bool == true, trustRoot != nil { perform(.alertThirdButtonReturn) }
+                else { perform(.alertSecondButtonReturn) }
+              }
+            }
           }
           else if let root = trustRoot, trusted.contains(root) { perform(.alertSecondButtonReturn) }
           else { self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true); alert.beginSheetModal(for: self, completionHandler: perform) }

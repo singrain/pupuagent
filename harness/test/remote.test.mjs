@@ -79,6 +79,43 @@ test('approvals bound to device, immutable payload, live context and selected wi
   assert.equal(first.runId, card.runId);
 });
 
+test('phone may only trust a folder the Mac offers, and cancelling never carries trust', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  await f.request('/api/send', { requestId: 'test_request_00020', sessionId: 'fixture-session', message: 'fixture' });
+  const context = f.calls[0].context;
+  const plain = f.bridge.prompt({ context, title: 'Desktop window', detail: 'choose a window', windows: [{ windowId: 3, title: 'A' }] });
+  const plainCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(plainCard.folder, '');
+  assert.equal(plainCard.canTrust, false);
+  assert.equal((await f.request('/api/approval', { id: plainCard.id, approved: true, trust: true, windowId: 3 })).response.status, 400);
+  // A rejected answer leaves the prompt pending; the phone can still answer it plainly.
+  assert.equal((await f.request('/api/approval', { id: plainCard.id, approved: true, windowId: 3 })).response.status, 200);
+  const plainAnswer = await plain;
+  assert.equal(plainAnswer.approved, true);
+  assert.equal(plainAnswer.trust, undefined);
+  const wide = f.bridge.prompt({ context, title: 'Run command', detail: 'git status', folder: '/fixture/project', canTrust: true });
+  const wideCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(wideCard.folder, '/fixture/project');
+  assert.equal(wideCard.canTrust, true);
+  assert.equal((await f.request('/api/approval', { id: wideCard.id, approved: true, trust: true })).response.status, 200);
+  const wideAnswer = await wide;
+  assert.equal(wideAnswer.approved, true);
+  assert.equal(wideAnswer.trust, true);
+  const again = f.bridge.prompt({ context, title: 'Run command', detail: 'git fetch', folder: '/fixture/project', canTrust: true });
+  const againCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal((await f.request('/api/approval', { id: againCard.id, approved: false, trust: true })).response.status, 200);
+  const againAnswer = await again;
+  assert.equal(againAnswer.approved, false);
+  assert.equal(againAnswer.trust, undefined);
+  // A folder that is not absolute is not trustable, and never reaches the card.
+  f.bridge.prompt({ context, title: 'Run command', detail: 'pwd', folder: 'relative/path', canTrust: true }).catch(() => {});
+  const relativeCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(relativeCard.folder, '');
+  assert.equal(relativeCard.canTrust, false);
+  // The last prompt is never answered in this test; drop it so the fixture teardown is quick.
+  await f.request('/api/stop', { runId: (await f.request('/api/state')).value.active[0] });
+});
+
 test('stop, local cancellation and revocation invalidate outstanding approvals and reject subsequent host requests', async t => {
   const f = await fixture(t); await f.pair(f.info.code);
   const run = (await f.request('/api/send', { requestId: 'test_request_00003', sessionId: 'fixture-session', message: 'fixture' })).value;
