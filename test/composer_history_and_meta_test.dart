@@ -18,6 +18,12 @@ class _ComposerHarness extends CompanionHarness {
 
   /// When set, leaveDetail waits here — the real one is awaited before the composer clears.
   Completer<void>? leaving;
+  int detailExits = 0;
+  int cancellations = 0;
+  @override
+  Future<void> cancel() async {
+    cancellations++;
+  }
 
   /// The chip row is driven by these, so a test can ask for the task entry by name.
   List<String> suggestionList = const ['休息一下'];
@@ -61,6 +67,7 @@ class _ComposerHarness extends CompanionHarness {
 
   @override
   Future<void> leaveDetail() async {
+    detailExits++;
     final gate = leaving;
     if (gate != null) await gate.future;
   }
@@ -357,7 +364,10 @@ void main() {
       expect(harness.taskOffsets, [0]);
       expect(find.text('运行中 · 1'), findsOneWidget);
       expect(find.text('待执行 · 1'), findsOneWidget);
-      expect(find.text('其他 · 1'), findsOneWidget);
+      expect(find.text('已结束 · 1'), findsOneWidget);
+      expect(find.text('旧任务'), findsNothing);
+      await tester.tap(find.text('已结束 · 1'));
+      await tester.pump();
       expect(find.text('喝水'), findsOneWidget);
       expect(find.textContaining('尝试 2 次'), findsOneWidget);
       expect(find.text('连接失败…（已截断）'), findsOneWidget);
@@ -391,6 +401,10 @@ void main() {
     await tester.tap(find.text('查看任务'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byKey(const ValueKey('quick-actions')), findsNothing);
+    await tester.tap(find.byTooltip('返回聊天'));
+    await tester.pump();
     expect(_draft(tester), '还没发出去的草稿');
     expect(harness.sent, isEmpty);
     expect(harness.leaving, isNull);
@@ -462,6 +476,45 @@ void main() {
       await tester.pump();
       expect(find.text('新列表'), findsOneWidget);
       expect(find.text('过期列表'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'task page stays independent from incoming conversation events and returns without cancelling',
+    (tester) async {
+      final harness = await _openCard(tester, suggestions: const ['查看任务']);
+      harness.tasks = [
+        const CompanionTask(id: 'active', title: '待办卡片', status: 'pending'),
+      ];
+      await tester.enterText(find.byType(TextField), '保留草稿');
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const ValueKey('quick-actions')), findsNothing);
+      void emit(String phase, String text) => harness.onCollaboration!(
+        CompanionCollaboration(
+          id: 'incoming',
+          sessionId: 'two',
+          phase: phase,
+          text: text,
+        ),
+      );
+      emit('start', '我是 Codex。');
+      emit('delta', '后台新回复');
+      await tester.pump();
+      expect(find.text('待办卡片'), findsOneWidget);
+      expect(find.textContaining('我是 Codex'), findsNothing);
+      expect(find.textContaining('后台新回复'), findsNothing);
+      emit('done', '后台新回复');
+      await tester.pump();
+      expect(find.text('待办卡片'), findsOneWidget);
+      await tester.tap(find.byTooltip('返回聊天'));
+      await tester.pump();
+      expect(find.textContaining('后台新回复'), findsWidgets);
+      expect(_draft(tester), '保留草稿');
+      expect(harness.cancellations, 0);
+      expect(harness.detailExits, 0);
+      expect(harness.sent, isEmpty);
     },
   );
 

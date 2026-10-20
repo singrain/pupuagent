@@ -198,7 +198,8 @@ void main() {
       expect(find.text('原来的聊天回复'), findsOneWidget);
       expect(find.text('你：hello'), findsOneWidget);
     }
-    expect(harness.left, 3);
+    // Only model-driven details leave the harness detail state; the task page is read-only.
+    expect(harness.left, 2);
     await tester.tap(find.byTooltip('收起'));
     await tester.pump();
     expect(find.byType(TextField), findsNothing);
