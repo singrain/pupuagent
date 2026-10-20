@@ -29,14 +29,6 @@ class PupuApp extends StatelessWidget {
   );
 }
 
-/// One hover tint for the sidebar rows.
-///
-/// Material paints button overlays at 8% of the on-surface colour (see icon_button.dart and
-/// text_button.dart), but a bare ListTile InkWell falls back to ThemeData.hoverColor, which is
-/// 4% black. Rows and the buttons next to them therefore lit up differently for the same
-/// gesture; the sidebar uses the button value everywhere now.
-const Color _sidebarHoverTint = PupuColors.hover;
-
 class CompanionDesktop extends StatefulWidget {
   const CompanionDesktop({super.key, this.harness});
   final CompanionHarness? harness;
@@ -1824,12 +1816,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _beginRename(session);
       return;
     }
+    // Reopening the current chat starts a history load and disables this row,
+    // swallowing the second click of a real double click over a slow RPC.
+    if (selected == session.id &&
+        !_settings &&
+        !_taskView &&
+        _detailTitle == null &&
+        _conversation == null) {
+      return;
+    }
     _selectSession(session);
   }
 
   void _beginRename(CompanionSession session) {
     // Task rows are read-only records; their title belongs to the task itself.
-    if (_historyLoading || _busy || session.kind == 'task') return;
+    if (_historyLoading ||
+        _busy ||
+        _harness.backgroundBusy ||
+        session.kind == 'task') {
+      return;
+    }
     setState(() {
       _renamingSession = session.id;
       _renameController.text = session.title;
@@ -2045,19 +2051,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Widget _sessionHistoryTile(CompanionSession session) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
-    child: ListTile(
-      dense: true,
-      visualDensity: const VisualDensity(vertical: -1),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-      minLeadingWidth: 16,
-      horizontalTitleGap: 10,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
-      hoverColor: _sidebarHoverTint,
+    child: PupuNavigationTile(
       selected: session.id == (_previewSession?.id ?? _selectedSession),
       enabled: !_historyLoading,
-      selectedTileColor: const Color(0xFFE9E9E9),
-      textColor: const Color(0xFF505050),
-      selectedColor: const Color(0xFF202020),
       leading: PupuIcon(
         session.kind == 'task' ? PupuSymbol.clock : PupuSymbol.chat,
         size: 15,
@@ -2070,8 +2066,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
               decoration: const InputDecoration(
                 isCollapsed: true,
+                filled: false,
+                contentPadding: EdgeInsets.zero,
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
               ),
+              maxLength: 60,
+              buildCounter: (
+                _, {
+                required currentLength,
+                required isFocused,
+                required maxLength,
+              }) => null,
               onSubmitted: (_) => _commitRename(session),
               onTapOutside: (_) => _commitRename(session),
             )
@@ -2234,11 +2242,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: ListTile(
-                  dense: true,
-                  hoverColor: _sidebarHoverTint,
+                child: PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: const Text('设置', style: TextStyle(fontSize: 12)),
+                  title: const Text('设置', style: PupuType.label),
                   onTap: _openSettings,
                 ),
               ),
@@ -3080,15 +3086,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             ? PupuSymbol.stop
                             : PupuSymbol.send,
                         size: 18,
-                        color: _expanded ? Colors.white : PupuColors.accent,
+                        color: Colors.white,
                       ),
-                      style: _expanded
-                          ? IconButton.styleFrom(
-                              backgroundColor: PupuColors.text,
-                              shape: const CircleBorder(),
-                              minimumSize: const Size(32, 32),
-                            )
-                          : null,
+                      style: IconButton.styleFrom(
+                        backgroundColor: PupuColors.text,
+                        shape: const CircleBorder(),
+                        minimumSize: const Size(32, 32),
+                      ),
                     ),
                   ],
                 ),
