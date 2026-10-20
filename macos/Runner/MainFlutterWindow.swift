@@ -383,6 +383,19 @@ private final class PupuWindowChoice: NSObject {
       if !title.isEmpty { approvedWindowId = id }
     }
   }
+  func remoteOptions() -> [[String: Any]] {
+    windows.compactMap { window in
+      guard let id = window["windowId"] as? Int,
+            let raw = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]],
+            let (nativeTitle, bounds, _) = PupuWindowIdentity.metadata(raw, pid: pid, windowId: id) else { return nil }
+      let title = nativeTitle.isEmpty ? (window["title"] as? String ?? "") : nativeTitle
+      return ["windowId": id, "title": title, "description": "位置 (\(Int(bounds.minX)), \(Int(bounds.minY))) · \(Int(bounds.width)) × \(Int(bounds.height))"]
+    }
+  }
+  func selectRemote(_ id: Int) -> Bool {
+    guard let index = windows.firstIndex(where: { $0["windowId"] as? Int == id }) else { return false }
+    picker.selectItem(at: index); refresh(); return approvedWindowId == id
+  }
   private func hideOutline() { outline?.orderOut(nil); outline = nil }
   func close() { timer?.invalidate(); timer = nil; hideOutline() }
   deinit { close() }
@@ -414,9 +427,30 @@ class MainFlutterWindow: NSWindow {
   private var commandPipes: [String: Pipe] = [:]
   private var desktopAlerts: [String: NSAlert] = [:]
   private var desktopCancelled = Set<String>()
-  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], completion: @escaping (NSApplication.ModalResponse) -> Void) {
+  private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], completion: @escaping ([String: Any]) -> Void) {
+    guard let context = args["_remoteContext"] as? String else { completion(["approved": false]); return }
+    func text(_ view: NSView) -> [String] {
+      if let value = view as? NSTextView { return [value.string] }
+      return view.subviews.flatMap { text($0) }
+    }
+    let detail = alert.informativeText + "\n\n" + (alert.accessoryView.map { text($0).joined(separator: "\n") } ?? "")
+    dataChannel?.invokeMethod("remoteApproval", arguments: ["context": context, "title": alert.messageText, "detail": detail, "windows": windows]) { response in
+      completion(response as? [String: Any] ?? ["approved": false])
+    }
+  }
+  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     guard let id = args["requestId"] as? String, !id.isEmpty else { completion(.cancel); return }
     if desktopCancelled.remove(id) != nil { completion(.cancel); return }
+    if args["_remoteContext"] is String {
+      self.remoteAlert(alert, args: args, windows: choice?.remoteOptions() ?? []) { response in
+        guard self.desktopCancelled.remove(id) == nil, response["approved"] as? Bool == true else { completion(.cancel); return }
+        if let choice = choice {
+          guard let windowId = response["windowId"] as? Int, choice.selectRemote(windowId) else { completion(.cancel); return }
+        }
+        completion(.alertSecondButtonReturn)
+      }
+      return
+    }
     desktopAlerts[id] = alert
     ignoresMouseEvents = false
     NSApp.activate(ignoringOtherApps: true)
@@ -643,7 +677,7 @@ class MainFlutterWindow: NSWindow {
         let choice = PupuWindowChoice(pid: rawPid, windows: windows)
         alert.accessoryView = choice.view
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: control ? "允许操作选定窗口" : "允许读取选定窗口")
-        self.showDesktopAlert(alert, args: args) { response in
+        self.showDesktopAlert(alert, args: args, choice: choice) { response in
           choice.refresh()
           let chosenId = choice.approvedWindowId
           choice.close()
@@ -807,6 +841,28 @@ class MainFlutterWindow: NSWindow {
           result(FlutterError(code: "desktop_target", message: "原应用已退出或本次授权已失效，请重新确认。", details: nil)); return
         }
         result(true)
+      case "remoteGrantFolder":
+        guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
+              let path = args["path"] as? String, path.hasPrefix("/") else {
+          result(FlutterError(code: "folder", message: "远程文件夹请求无效。", details: nil)); return
+        }
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+        guard url.path != "/", url.path != NSHomeDirectory(), !NSHomeDirectory().hasPrefix(url.path + "/"),
+              (try? PupuFileAccess.check(url.path, roots: [url.path], protected: PupuStorage.support.path)) != nil,
+              (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+          result(FlutterError(code: "folder", message: "请选择存在的具体文件夹，不能授权整个磁盘、主目录或 Pupu 数据目录。", details: nil)); return
+        }
+        let alert = NSAlert(); alert.messageText = "允许 Pupu 访问这个 Mac 文件夹？"
+        alert.informativeText = "Mac 路径：\(url.path)\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。移除授权不会删除文件；macOS 隐私权限首次仍需在 Mac 本机开启。"
+        self.remoteAlert(alert, args: args) { response in
+          guard response["approved"] as? Bool == true,
+                url.resolvingSymlinksInPath().path == url.path,
+                (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+            result(FlutterError(code: "folder", message: "文件夹授权已取消或路径变化。", details: nil)); return
+          }
+          do { try self.fileAccess.add([url]); result(self.fileAccess.paths) }
+          catch { result(FlutterError(code: "folder", message: "系统未允许访问此文件夹，请在 Mac 检查权限。", details: nil)) }
+        }
       case "chooseFolder":
         self.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)
@@ -1071,7 +1127,10 @@ class MainFlutterWindow: NSWindow {
             }
           }
           let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
-          if let root = trustRoot, trusted.contains(root) { perform(.alertSecondButtonReturn) }
+          if args["_remoteContext"] is String {
+            self.remoteAlert(alert, args: args) { response in perform(response["approved"] as? Bool == true ? .alertSecondButtonReturn : .cancel) }
+          }
+          else if let root = trustRoot, trusted.contains(root) { perform(.alertSecondButtonReturn) }
           else { self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true); alert.beginSheetModal(for: self, completionHandler: perform) }
         } catch { result(FlutterError(code: "command", message: "命令工作目录未授权或不可用。", details: nil)) }
       case "fileOp":

@@ -16,6 +16,7 @@ class PupuSettings extends StatelessWidget {
     // Attachment management lives here rather than in the conversation list: the list is for
     // choosing a conversation, and the user asked for one place to manage attachments.
     this.onClearAttachments,
+    this.remoteSettings,
     required this.folders,
     required this.foldersBusy,
     required this.foldersError,
@@ -25,6 +26,7 @@ class PupuSettings extends StatelessWidget {
     this.trustedCommandFolders = const [],
     this.onRevokeCommandTrust,
   });
+  final Widget? remoteSettings;
   final List<String> trustedCommandFolders;
   final ValueChanged<String>? onRevokeCommandTrust;
   final List<String> folders;
@@ -86,6 +88,10 @@ class PupuSettings extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: Color(0xFF888888)),
           ),
           const Divider(height: 28),
+          if (remoteSettings != null) ...[
+            remoteSettings!,
+            const Divider(height: 28),
+          ],
           const Text(
             '附件',
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
@@ -94,7 +100,11 @@ class PupuSettings extends StatelessWidget {
           const Text(
             '会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，'
             '图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。',
-            style: TextStyle(fontSize: 12, height: 1.6, color: Color(0xFF888888)),
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.6,
+              color: Color(0xFF888888),
+            ),
           ),
           const SizedBox(height: 6),
           if (onClearAttachments != null)

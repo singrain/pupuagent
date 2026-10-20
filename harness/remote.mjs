@@ -1,0 +1,206 @@
+import { TemporaryTunnel } from './remote-tunnel.mjs';
+import { createServer } from 'node:http';
+import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readJson, writeJson } from './store.mjs';
+
+const hash = value => createHash('sha256').update(value).digest();
+const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
+const failure = (code, status = 400) => Object.assign(new Error(code), { status });
+// One bridge belongs to the existing harness. There is no second agent or data writer.
+export class RemoteBridge {
+  context = new AsyncLocalStorage();
+  devices = new Map(); contexts = new Map(); approvals = new Map(); operations = new Map();
+  admissions = new Map();
+  events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
+  constructor({ dispatch, host, folders, available, root = null, port = 39431, clock = Date.now }) {
+    Object.assign(this, { dispatch, host, folders, available, root, port, clock });
+    this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
+  }
+  async persist() {
+    if (this.root) await writeJson(join(this.root, 'remote-access.json'), { enabled: this.enabled, temporary: this.temporary === true, publicURL: this.temporary ? null : this.publicURL, devices: [...this.devices], operations: [...this.operations].map(([key, op]) => [key, { ...op, context: undefined }]) });
+  }
+  async restore() {
+    if (!this.root) return;
+    const saved = await readJson(join(this.root, 'remote-access.json'), null);
+    if (!saved) return;
+    this.devices = new Map((saved.devices || []).filter(([, d]) => d.expires > this.clock()));
+    this.operations = new Map((saved.operations || []).map(([key, op]) => [key, { ...op, ended: true }]));
+    this.publicURL = saved.publicURL || null;
+    if (saved.enabled) {
+      await this.enable();
+      if (saved.temporary) void this.temporaryURL().catch(() => { this.tunnelError = true; });
+    }
+  }
+  async enable() {
+    if (!this.server) {
+      this.server = createServer((req, res) => this.handle(req, res).catch(error => {
+        if (!res.headersSent) this.json(res, error.status || 400, { error: error.message?.match(/^[A-Z_]+$/) ? error.message : 'REQUEST_FAILED' });
+        else res.end();
+      }));
+      await new Promise((resolve, reject) => {
+        this.server.once('error', reject); this.server.listen(this.port, '127.0.0.1', resolve);
+      }).catch(error => { this.server = null; throw error; });
+      this.port = this.server.address().port;
+    }
+    this.enabled = true;
+    await this.persist(); return this.pairing();
+  }
+  async temporaryURL() { if (!this.enabled) throw failure('REMOTE_DISABLED'); await this.tunnel.start(this.port); this.temporary = true; await this.persist(); return this.status(); }
+  pairing() {
+    if (!this.enabled) throw failure('REMOTE_DISABLED');
+    this.code = String(randomInt(0, 1000000000)).padStart(9, '0') + String(randomInt(0, 1000)).padStart(3, '0');
+    this.codeExpires = this.clock() + 300000;
+    return { ...this.status(), code: this.code, codeExpires: this.codeExpires };
+  }
+  status() {
+    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, createdAt: d.createdAt, expires: d.expires })) };
+  }
+  setURL(raw) {
+    if (!raw) { this.publicURL = null; return this.status(); }
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash) throw failure('INVALID_PUBLIC_URL');
+    this.tunnel.stop(); this.publicURL = url.origin; this.temporary = false;
+    return this.status();
+  }
+  async revoke(id) {
+    for (const [key, device] of this.devices) if (!id || device.id === id) this.devices.delete(key);
+    for (const [key, entry] of this.contexts) if (!this.deviceById(entry.deviceId)) {
+      this.cancelContext(key); if (entry.runId) this.dispatch({ method: 'abort', requestId: entry.runId });
+    }
+    await this.persist(); return this.status();
+  }
+  async disable() {
+    this.enabled = false; this.code = null; this.tunnel.stop();
+    try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
+    return this.status();
+  }
+  close() { this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
+  deviceById(id) { return [...this.devices.values()].find(d => d.id === id && d.expires > this.clock()); }
+  newContext(device, runId = null) {
+    const key = randomBytes(24).toString('hex'); this.contexts.set(key, { deviceId: device.id, runId }); return key;
+  }
+  cancelActive(runId) {
+    for (const [key, context] of this.contexts) if (!runId || context.runId === runId) this.cancelContext(key);
+  }
+  cancelContext(key) {
+    this.contexts.delete(key);
+    for (const entry of this.approvals.values()) if (entry.context === key) entry.finish({ approved: false });
+  }
+  // Host receives an opaque context only through its private stdin pipe. Web clients cannot manufacture one.
+  hostArgs(args) { const key = this.context.getStore(); if (key && (!this.contexts.has(key) || !this.deviceById(this.contexts.get(key).deviceId))) throw failure('REMOTE_AUTH_EXPIRED'); return key ? { ...args, _remoteContext: key } : args; }
+  async prompt(payload) {
+    const context = this.contexts.get(payload.context);
+    if (!context || !this.deviceById(context.deviceId)) throw failure('REMOTE_AUTH_EXPIRED');
+    if (typeof payload.detail !== 'string' || payload.detail.length > 200000 || String(payload.title || '').length > 500) throw failure('APPROVAL_TOO_LARGE');
+    if (this.approvals.size >= 16) throw failure('TOO_MANY_APPROVALS');
+    const id = randomBytes(24).toString('hex');
+    return new Promise(resolve => {
+      const timer = setTimeout(() => finish({ approved: false }), 240000); timer.unref();
+      const finish = value => { clearTimeout(timer); this.approvals.delete(id); resolve(value); };
+      this.approvals.set(id, { id, deviceId: context.deviceId, context: payload.context, runId: context.runId, title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000), windows: Array.isArray(payload.windows) ? payload.windows : [], expires: this.clock() + 240000, finish });
+    });
+  }
+  publish(event) {
+    // Private host traffic, configuration and credentials never leave the local pipe.
+    if (typeof event.id !== 'string' || !event.id.startsWith('remote_')) return;
+    const operation = [...this.operations.values()].find(item => item.runId === event.id);
+    if (!operation) return;
+    let safe = { id: event.id };
+    if (typeof event.delta === 'string') safe.delta = event.delta;
+    if (typeof event.assistantMessage === 'string') safe.assistantMessage = event.assistantMessage;
+    if ('result' in event || 'error' in event) {
+      safe.ended = true; safe.error = event.error;
+      safe.reply = typeof event.result?.text === 'string' ? event.result.text : '';
+      operation.ended = true; this.cancelContext(operation.context); void this.persist().catch(() => {});
+    }
+    if (Object.keys(safe).length > 1) { this.events.push({ seq: ++this.sequence, deviceId: operation.deviceId, ...safe }); if (this.events.length > 1000) this.events.shift(); }
+  }
+  json(res, status, value) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); }
+  async body(req) {
+    if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw failure('JSON_REQUIRED', 415);
+    let body = ''; for await (const chunk of req) { body += chunk; if (Buffer.byteLength(body) > 240000) throw failure('BODY_TOO_LARGE', 413); }
+    try { return JSON.parse(body); } catch { throw failure('INVALID_JSON'); }
+  }
+  async handle(req, res) {
+    res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    if (!this.enabled) throw failure('REMOTE_DISABLED', 503);
+    const local = `http://127.0.0.1:${this.port}`;
+    const origins = [local, this.publicURL].filter(Boolean);
+    // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
+    const expected = origins.find(origin => new URL(origin).host === req.headers.host);
+    if (!expected) throw failure('INVALID_HOST', 403);
+    const url = new URL(req.url, local);
+    if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
+    if (req.method === 'GET' && ['/', '/app.js', '/style.css', '/pupu.png'].includes(url.pathname)) {
+      const name = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/pupu.png': 'pupu.png' }[url.pathname];
+      res.writeHead(200, { 'Content-Type': name.endsWith('png') ? 'image/png' : name.endsWith('js') ? 'text/javascript; charset=utf-8' : name.endsWith('css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8' });
+      res.end(await readFile(new URL(`./remote-web/${name}`, import.meta.url))); return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/pair') {
+      this.attempts = this.attempts.filter(t => t > this.clock() - 600000);
+      if (this.attempts.length >= 5) throw failure('PAIR_RATE_LIMIT', 429);
+      this.attempts.push(this.clock());
+      const body = await this.body(req);
+      if (!this.code || this.codeExpires <= this.clock() || !equal(hash(String(body.code)), hash(this.code))) throw failure('PAIR_CODE_INVALID', 403);
+      const token = randomBytes(32).toString('base64url');
+      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: this.clock(), expires: this.clock() + 86400000 };
+      this.devices.set(hash(token).toString('hex'), device); this.code = null;
+      await this.persist();
+      res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400${expected.startsWith('https:') ? '; Secure' : ''}`);
+      this.json(res, 200, { csrf: device.csrf }); return;
+    }
+    const token = /(?:^|;\s*)pupu_remote=([^;]+)/.exec(req.headers.cookie || '')?.[1] || '';
+    const device = this.devices.get(hash(token).toString('hex'));
+    if (!device || device.expires <= this.clock()) throw failure('PAIR_REQUIRED', 401);
+    if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
+    if (req.method === 'GET' && url.pathname === '/api/state') {
+      const after = Number(url.searchParams.get('after') || 0);
+      const approvals = [...this.approvals.values()].filter(a => a.deviceId === device.id).map(({ finish, deviceId, context, ...rest }) => rest);
+      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
+    }
+    if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
+    const body = await this.body(req);
+    if (url.pathname === '/api/approval') {
+      const entry = this.approvals.get(body.id);
+      if (!entry || entry.deviceId !== device.id || entry.expires <= this.clock() || !this.contexts.has(entry.context)) throw failure('APPROVAL_EXPIRED', 409);
+      if (body.approved !== true && body.approved !== false) throw failure('INVALID_DECISION');
+      if (body.approved && entry.windows.length && !entry.windows.some(w => w.windowId === body.windowId)) throw failure('INVALID_WINDOW');
+      entry.finish({ approved: body.approved, windowId: body.windowId }); this.json(res, 200, { ok: true }); return;
+    }
+    if (url.pathname === '/api/stop') {
+      const op = [...this.operations.values()].find(o => o.deviceId === device.id && o.runId === body.runId && !o.ended);
+      if (!op) throw failure('RUN_NOT_ACTIVE', 409);
+      this.cancelContext(op.context); this.dispatch({ method: 'abort', requestId: op.runId }); this.json(res, 200, { ok: true }); return;
+    }
+    if (url.pathname === '/api/query') {
+      if (!['list_sessions', 'open_session'].includes(body.method) || (body.method === 'open_session' && typeof body.sessionId !== 'string')) throw failure('METHOD_NOT_ALLOWED');
+      const value = await this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false }, true);
+      this.json(res, 200, value); return;
+    }
+    if (url.pathname === '/api/send' || url.pathname === '/api/folder') {
+      if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) throw failure('INVALID_REQUEST_ID');
+      const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, body.message, body.path])).toString('hex');
+      const key = `${device.id}:${body.requestId}`, known = this.operations.get(key);
+      if (known) { await this.admissions.get(key); if (known.fingerprint !== fingerprint) throw failure('REQUEST_ID_CONFLICT', 409); this.json(res, 200, { runId: known.runId, duplicate: true }); return; }
+      if ([...this.operations.values()].some(o => !o.ended) || !this.available()) throw failure('PUPU_BUSY_OR_UNAVAILABLE', 409);
+      for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
+      if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
+      const runId = `remote_${randomBytes(16).toString('hex')}`;
+      if (url.pathname === '/api/send' && (typeof body.message !== 'string' || !body.message.trim() || body.message.length > 30000 || typeof body.sessionId !== 'string')) throw failure('INVALID_MESSAGE');
+      if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !body.path.startsWith('/') || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
+      const context = this.newContext(device, runId);
+      this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, ended: false });
+      const admission = this.persist(); this.admissions.set(key, admission);
+      try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
+      const request = url.pathname === '/api/send' ? { method: 'remote_send', id: runId, message: body.message, sessionId: body.sessionId } : { method: 'remote_folder', id: runId, path: body.path };
+      this.context.run(context, () => this.dispatch(request));
+      this.json(res, 202, { runId }); return;
+    }
+    throw failure('NOT_FOUND', 404);
+  }
+}

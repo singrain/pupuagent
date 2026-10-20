@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { RemoteBridge } from './remote.mjs';
 import { AppStore } from './store.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { PiEngine } from './pi-engine.mjs';
@@ -44,7 +45,8 @@ const callbacks = new CallbackInbox(root, {
   },
 });
 await callbacks.recover();
-const output = value => process.stdout.write(`${JSON.stringify(value)}\n`);
+let remote, agentBusy = false;
+const output = value => { if ('activity' in value) agentBusy = value.activity === true; process.stdout.write(`${JSON.stringify(value)}\n`); remote?.publish(value); };
 const hosts = new Map(); let hostSequence = 0;
 // Sleep is process-global state, not a one-off pass over whatever timers exist right now:
 // an idle sleep must survive until the wake, and anything created while asleep must
@@ -52,6 +54,7 @@ const hosts = new Map(); let hostSequence = 0;
 let sleeping = false, lifecycleVersion = 0;
 const hostWaits = new Set();
 function requestHost(method, args) {
+  args = remote?.hostArgs(args) ?? args;
   const hostId = ++hostSequence;
   return new Promise((resolve, reject) => {
     const wait = createPausableDeadline({
@@ -63,7 +66,7 @@ function requestHost(method, args) {
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : ['codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['remoteGrantFolder', 'codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();
@@ -93,8 +96,7 @@ let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-input.on('line', line => {
-  let request; try { request = JSON.parse(line); } catch { return; }
+function handleRequest(request) {
   if (request.hostId) {
     const host = hosts.get(request.hostId); if (!host) return;
     host.wait.cancel();          // terminal: a queued callback from this wait must not reject later
@@ -104,8 +106,28 @@ input.on('line', line => {
     else host.resolve(request.value);
     return;
   }
+  if (request.method === 'remote_approval') {
+    remote.prompt(request.payload).then(result => output({ id: request.id, result })).catch(() => output({ id: request.id, result: { approved: false } })); return;
+  }
+  if (request.method === 'remote_control') {
+    Promise.resolve().then(async () => {
+      if (request.action === 'enable') return remote.enable();
+      if (request.action === 'tunnel') return remote.temporaryURL();
+      if (request.action === 'pair') return remote.pairing();
+      if (request.action === 'disable') return remote.disable();
+      if (request.action === 'url') { const status = remote.setURL(request.url); await remote.persist(); return status; }
+      if (request.action === 'revoke') return remote.revoke(request.deviceId);
+      return remote.status();
+    }).then(result => output({ id: request.id, result })).catch(() => output({ id: request.id, error: '远程连接设置失败，请检查端口与地址。' })); return;
+  }
   if (request.method === 'ping') { output({ heartbeat: true }); return; }
-  if (request.method === 'abort') { if (request.requestId) cancelled.add(request.requestId); void engine.abort(); return; }
+  if (request.method === 'abort') {
+    remote?.cancelActive(request.requestId);
+    if (request.requestId) cancelled.add(request.requestId);
+    // A phone can cancel its queued run, never an unrelated foreground Mac turn.
+    if (!String(request.requestId || '').startsWith('remote_') || activeRun?.requestId === request.requestId) void engine.abort();
+    return;
+  }
   // Sleep lifecycle control. It sits with ping/abort instead of the serial queue, because
   // it must not wait behind a model turn or a tool call. It only manages timers: it never
   // starts a task, changes authorization or runs a command, and upstream errors or a real
@@ -214,6 +236,7 @@ input.on('line', line => {
         // metadata reports false, never a hopeful true.
         result = { ...(result || {}), imageInputSupported: engine.supportsImages(store.config || {}) };
         ready = true;
+        await remote.restore().catch(() => {});
       } else if (request.method === 'set_roots') {
         await engine.files.setRoots(request.roots || []); result = companion.view('文件夹已授权，现在可以让我操作里面的文件啦。');
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
@@ -229,12 +252,16 @@ input.on('line', line => {
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'rename_session') result = await history.rename(request.sessionId, request.title);
       else if (request.method === 'new_session') result = await history.create();
+      else if (request.method === 'remote_folder') {
+        const roots = await requestHost('remoteGrantFolder', { path: request.path });
+        await engine.files.setRoots(roots); result = { text: '文件夹已授权。' };
+      }
       else {
         // Only a real foreground user turn may be steered. Setup and probe turns go
         // through companion.send as well, so they are excluded by the pending-setup
         // state instead of by any label the caller supplies.
         const steerable = !companion.pending;
-        const sessionId = steerable
+        const sessionId = request.method === 'remote_send' ? request.sessionId : steerable
           ? await history.inventory().then(entry => entry.activeId).catch(() => null)
           : null;
         activeRun = steerable
@@ -244,7 +271,12 @@ input.on('line', line => {
           output({ run: { requestId: activeRun.requestId, sessionId, epoch: activeRun.epoch, phase: 'start' } });
         }
         try {
-          result = await companion.send(request.message, delta => output({ id: request.id, delta }), {
+          if (request.method === 'remote_send' && (!ready || companion.pending || !store.config || !companion.key)) throw new Error('REMOTE_UNAVAILABLE');
+          const remoteSession = request.method === 'remote_send' ? await history.target(request.sessionId) : null;
+          const send = remoteSession
+            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, existingSession: remoteSession }))
+            : companion.send.bind(companion);
+          result = await send(request.message, delta => output({ id: request.id, delta }), {
             onMessage: text => output({ id: request.id, assistantMessage: text }),
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
@@ -288,7 +320,18 @@ input.on('line', line => {
       output({ activity: false });
     }
   });
+}
+const remotePort = Number(process.env.PUPU_REMOTE_PORT ?? 39431);
+remote = new RemoteBridge({
+  root, port: Number.isInteger(remotePort) && remotePort >= 0 && remotePort <= 65535 ? remotePort : 39431,
+  folders: () => engine.files.roots,
+  available: () => ready && !agentBusy && !activeRun && !companion.pending && !!store.config && !!companion.key,
+  host: requestHost,
+  dispatch: (request, query = false) => query
+    ? (request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
+    : handleRequest(request),
 });
+input.on('line', line => { let request; try { request = JSON.parse(line); } catch { return; } handleRequest(request); });
 const timer = setInterval(() => {
   if (!ready) return;
   codexTasks.pump();
@@ -301,7 +344,7 @@ const timer = setInterval(() => {
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return; shuttingDown = true;
-  clearInterval(timer); clearInterval(heartbeat);
+  clearInterval(timer); clearInterval(heartbeat); remote.close();
   const force = setTimeout(() => process.exit(0), 5000); force.unref();
   await codexTasks.close(); await engine.abort(); process.exit(0);
 }

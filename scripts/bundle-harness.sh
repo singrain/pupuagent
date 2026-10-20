@@ -5,7 +5,9 @@ PUPU_APP="$PUPU_ROOT/build/macos/Build/Products/Release/pupu.app"
 PUPU_RESOURCES="$PUPU_APP/Contents/Resources"
 mkdir -p "$PUPU_RESOURCES/pupu-harness" "$PUPU_RESOURCES/pupu-runtime"
 cp "$PUPU_ROOT"/harness/*.mjs "$PUPU_ROOT/harness/character.json" "$PUPU_ROOT/harness/package.json" "$PUPU_RESOURCES/pupu-harness/"
+/usr/bin/rsync -a --delete "$PUPU_ROOT/harness/remote-web/" "$PUPU_RESOURCES/pupu-harness/remote-web/"
 mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
+cp "$PUPU_ROOT/harness/licenses/cloudflared-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/computer-use-runtime.json" "$PUPU_RESOURCES/pupu-harness/licenses/"
 # Use one embedded runtime, independent of the user's PATH or global PI install.
@@ -15,6 +17,9 @@ if [ ! -f "$PUPU_ROOT/.dev/node-runtime/node" ]; then
   chmod +x "$PUPU_ROOT/.dev/node-runtime/node"
 fi
 cp "$PUPU_ROOT/.dev/node-runtime/node" "$PUPU_RESOURCES/pupu-runtime/node"
+"$PUPU_ROOT/scripts/prepare-cloudflared.sh"
+cp "$PUPU_ROOT/.dev/cloudflare/cloudflared" "$PUPU_RESOURCES/pupu-runtime/cloudflared"
+/usr/bin/codesign --force --sign - "$PUPU_RESOURCES/pupu-runtime/cloudflared"
 /usr/bin/rsync -a --delete "$PUPU_ROOT/harness/node_modules/" "$PUPU_RESOURCES/pupu-harness/node_modules/"
 cat > "$PUPU_ROOT/.dev/node-runtime/inherit.entitlements" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

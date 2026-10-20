@@ -11,6 +11,7 @@ import 'pupu/pupu_character.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/pupu_icon.dart';
 import 'widgets/pupu_settings.dart';
+import 'widgets/remote_settings.dart';
 import 'widgets/thinking_indicator.dart';
 
 void main() => runApp(const PupuApp());
@@ -2337,6 +2338,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _messageBody() {
     if (_settings) {
       return PupuSettings(
+        remoteSettings: RemoteSettings(harness: _harness),
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,
         shortcut: _voiceShortcut,

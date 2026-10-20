@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { request as httpRequest } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { RemoteBridge } from '../remote.mjs';
+
+async function fixture(t) {
+  const calls = [];
+  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => ['/fixture/project'], dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
+  const info = await bridge.enable();
+  t.after(() => bridge.disable());
+  const base = info.localURL;
+  let cookie = '', csrf = '';
+  const request = async (path, body, headers = {}) => {
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(base + path, { headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json', Origin: base, 'X-Pupu-CSRF': csrf }), Cookie: cookie, ...headers }, method: body === undefined ? 'GET' : 'POST' }, response => {
+        let text = ''; response.setEncoding('utf8'); response.on('data', chunk => text += chunk);
+        response.on('end', () => resolve({ response: { status: response.statusCode, headers: { get: name => { const value = response.headers[name.toLowerCase()]; return Array.isArray(value) ? value[0] : value; } } }, value: JSON.parse(text) }));
+      });
+      req.on('error', reject); req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  };
+  const pair = async code => {
+    const { response, value } = await request('/api/pair', { code });
+    cookie = response.headers.get('set-cookie')?.split(';')[0] || ''; csrf = value.csrf || ''; return { response, value };
+  };
+  return { bridge, base, calls, request, pair, info, setAuth: (c, s) => { cookie = c; csrf = s; }, auth: () => ({ cookie, csrf }) };
+}
+
+test('remote disabled by default; single-use pairing, private cookies, strict origins and host', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('/api/state')).response.status, 401);
+  assert.equal((await f.request('/api/pair', { code: f.info.code }, { Origin: 'https://attacker.invalid' })).response.status, 403);
+  const result = await f.pair(f.info.code);
+  assert.equal(result.response.status, 200);
+  assert.match(result.response.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+  const saved = f.auth();
+  assert.equal((await f.request('/api/pair', { code: f.info.code })).response.status, 403);
+  assert.equal((await f.request('/api/query', { method: 'list_sessions' }, { 'X-Pupu-CSRF': 'wrong' })).response.status, 403);
+  assert.equal((await f.request('/api/state', undefined, { Host: 'attacker.invalid' })).response.status, 403);
+  f.setAuth(saved.cookie, saved.csrf);
+  assert.equal((await f.request('/api/query', { method: 'init', apiKey: 'never' })).response.status, 400);
+  assert.equal(f.calls.length, 0);
+  const state = await f.request('/api/state'); assert.deepEqual(state.value.folders, ['/fixture/project']);
+});
+
+test('reconnect and duplicate requests never execute twice; conflicts reject; private host events stay local', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  const body = { requestId: 'test_request_00001', sessionId: 'fixture-session', message: 'edit fixture' };
+  const first = (await f.request('/api/send', body)).value;
+  assert.match(first.runId, /^remote_/); assert.equal(f.calls.length, 1);
+  assert.equal((await f.request('/api/send', body)).value.duplicate, true); assert.equal(f.calls.length, 1);
+  assert.equal((await f.request('/api/send', { ...body, message: 'different' })).response.status, 409);
+  assert.ok(f.calls[0].context);
+  f.bridge.publish({ hostId: 1, method: 'fileOp', args: { secret: 'never' } });
+  f.bridge.publish({ id: first.runId, delta: 'hello' });
+  f.bridge.publish({ id: first.runId, result: { text: 'done', apiKey: 'never' } });
+  const state = (await f.request('/api/state')).value;
+  assert.equal(state.events.length, 2); assert.equal(state.active.length, 0); assert.equal(JSON.stringify(state).includes('never'), false);
+  assert.equal((await f.request('/api/send', body)).value.duplicate, true);
+  assert.equal(f.calls.length, 1);
+});
+
+test('approvals bound to device, immutable payload, live context and selected window; consume exactly once', async t => {
+  const f = await fixture(t); await f.pair(f.info.code); const auth1 = f.auth();
+  const first = (await f.request('/api/send', { requestId: 'test_request_00002', sessionId: 'fixture-session', message: 'inspect fixture' })).value;
+  const context = f.calls[0].context;
+  const pending = f.bridge.prompt({ context, title: 'Confirm command', detail: 'exact immutable script', windows: [{ windowId: 12, title: 'Fixture' }] });
+  const card = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(card.context, undefined); assert.equal(card.detail, 'exact immutable script');
+  await f.pair(f.bridge.pairing().code);
+  assert.equal((await f.request('/api/state')).value.approvals.length, 0);
+  assert.equal((await f.request('/api/approval', { id: card.id, approved: true, windowId: 12 })).response.status, 409);
+  f.setAuth(auth1.cookie, auth1.csrf);
+  assert.equal((await f.request('/api/approval', { id: card.id, approved: true, windowId: 99 })).response.status, 400);
+  assert.equal((await f.request('/api/approval', { id: card.id, approved: true, windowId: 12, detail: 'changed' })).response.status, 200);
+  assert.deepEqual(await pending, { approved: true, windowId: 12 });
+  assert.equal((await f.request('/api/approval', { id: card.id, approved: true, windowId: 12 })).response.status, 409);
+  assert.equal(first.runId, card.runId);
+});
+
+test('stop, local cancellation and revocation invalidate outstanding approvals and reject subsequent host requests', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  const run = (await f.request('/api/send', { requestId: 'test_request_00003', sessionId: 'fixture-session', message: 'fixture' })).value;
+  const context = f.calls[0].context;
+  const pending = f.bridge.prompt({ context, title: 'Pending', detail: 'write fixture only' });
+  await f.request('/api/stop', { runId: run.runId });
+  assert.deepEqual(await pending, { approved: false });
+  assert.equal(f.calls.at(-1).request.method, 'abort');
+  assert.throws(() => f.bridge.context.run(context, () => f.bridge.hostArgs({})), /REMOTE_AUTH_EXPIRED/);
+  await assert.rejects(f.bridge.prompt({ context }), /REMOTE_AUTH_EXPIRED/);
+  await f.bridge.revoke(); assert.equal((await f.request('/api/state')).response.status, 401);
+});
+
+test('global pairing rate limit cannot be reset by a new connection or forwarded IP', async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 5; i++) assert.equal((await f.request('/api/pair', { code: 'bad' }, { 'X-Forwarded-For': `192.0.2.${i}` })).response.status, 403);
+  assert.equal((await f.request('/api/pair', { code: f.info.code })).response.status, 429);
+});
+
+test('exact public origin has secure cookie; no forwarded-host trust; secret pair code never in remote state', async t => {
+  const f = await fixture(t); f.bridge.setURL('https://fixture.example');
+  const { response, value } = await f.request('/api/pair', { code: f.info.code }, { Host: 'fixture.example', Origin: 'https://fixture.example' });
+  assert.equal(response.status, 200); assert.match(response.headers.get('set-cookie'), /; Secure/);
+  f.setAuth(response.headers.get('set-cookie').split(';')[0], value.csrf);
+  const state = (await f.request('/api/state', undefined, { Host: 'fixture.example' })).value;
+  assert.equal(state.code, undefined); assert.equal(state.localURL, undefined);
+  assert.throws(() => f.bridge.setURL('https://user:secret@fixture.example/'), /INVALID_PUBLIC_URL/);
+});
+
+test('async context survives the serialized agent queue without leaking into local work', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  let queue = Promise.resolve(); let seen;
+  f.bridge.dispatch = request => { queue = queue.then(async () => { await delay(5); seen = f.bridge.hostArgs({ command: 'fixture' }); f.bridge.publish({ id: request.id, result: { text: 'done' } }); }); };
+  await f.request('/api/send', { requestId: 'test_request_00004', sessionId: 'fixture-session', message: 'fixture' });
+  await queue; assert.ok(seen._remoteContext); assert.deepEqual(f.bridge.hostArgs({ local: true }), { local: true });
+});
+
+test('persisted admission is never dispatched again after restart; only cookie hashes are stored', async t => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const root = await mkdtemp(join(tmpdir(), 'pupu-remote-'));
+  const f = await fixture(t); f.bridge.root = root; await f.pair(f.info.code); const auth = f.auth();
+  const body = { requestId: 'persistent_request_01', sessionId: 'fixture-session', message: 'private-fixture-message' };
+  const first = (await f.request('/api/send', body)).value; assert.equal(f.calls.length, 1);
+  const saved = await readFile(join(root, 'remote-access.json'), 'utf8');
+  assert.equal(saved.includes(auth.cookie.split('=')[1]), false); assert.equal(saved.includes(body.message), false);
+  const calls = [];
+  const restored = new RemoteBridge({ root, port: 0, available: () => true, folders: () => [], dispatch: r => calls.push(r) });
+  t.after(() => restored.disable()); await restored.restore();
+  const response = await fetch(restored.status().localURL + '/api/send', { method: 'POST', headers: { Origin: restored.status().localURL, Cookie: auth.cookie, 'X-Pupu-CSRF': auth.csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await response.json()).runId, first.runId); assert.equal(calls.length, 0);
+  assert.equal(restored.contexts.size, 0);
+  t.after(() => rm(root, { recursive: true, force: true }));
+});
+
+test('expiry rejects codes, devices and late approvals', async t => {
+  const f = await fixture(t); let now = Date.now(); f.bridge.clock = () => now;
+  now += 300001; assert.equal((await f.pair(f.info.code)).response.status, 403);
+  await f.pair(f.bridge.pairing().code);
+  await f.request('/api/send', { requestId: 'expiry_request_0001', sessionId: 'fixture-session', message: 'fixture' });
+  const pending = f.bridge.prompt({ context: f.calls[0].context, title: 'fixture', detail: '' });
+  const card = (await f.request('/api/state')).value.approvals[0];
+  now += 240001; assert.equal((await f.request('/api/approval', { id: card.id, approved: true })).response.status, 409);
+  f.bridge.cancelActive(); assert.deepEqual(await pending, { approved: false });
+  now += 86400001; assert.equal((await f.request('/api/state')).response.status, 401);
+});

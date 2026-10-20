@@ -5,6 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
+DateTime _todayAt(int hour, int minute) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day, hour, minute);
+}
+
 class _ChatHarness extends CompanionHarness {
   _ChatHarness()
     : sessions = [
@@ -17,8 +22,8 @@ class _ChatHarness extends CompanionHarness {
   final renames = <String, String>{};
 
   List<CompanionMessage> messagesFor(String id) => [
-    CompanionMessage('user', '第一段话题', at: DateTime(2026, 10, 19, 9, 5)),
-    CompanionMessage('assistant', '第一段回复', at: DateTime(2026, 10, 19, 9, 6)),
+    CompanionMessage('user', '第一段话题', at: _todayAt(9, 5)),
+    CompanionMessage('assistant', '第一段回复', at: _todayAt(9, 6)),
   ];
 
   @override
@@ -64,7 +69,7 @@ class _ChatHarness extends CompanionHarness {
 class _SingleMessageHarness extends _ChatHarness {
   @override
   List<CompanionMessage> messagesFor(String id) => [
-    CompanionMessage('assistant', '第一段回复', at: DateTime(2026, 10, 19, 9, 6)),
+    CompanionMessage('assistant', '第一段回复', at: _todayAt(9, 6)),
   ];
 }
 

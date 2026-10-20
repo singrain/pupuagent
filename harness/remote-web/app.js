@@ -1,0 +1,99 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
+let csrf = '', cursor = 0, runId = null, current = null, streaming = null, refreshNeeded = false, polling = false;
+function error(message) { $('error').textContent = message; }
+const errors = { PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
+async function api(path, body) {
+  const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify(body) }) });
+  const value = await response.json();
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
+  return value;
+}
+function render(el, text) {
+  el.dataset.raw = text; el.replaceChildren();
+  const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
+  for (let index = 0; index < parts.length; index++) {
+    if (index % 2) { const pre = document.createElement('pre'); pre.textContent = parts[index]; el.append(pre); continue; }
+    for (const line of parts[index].split('\n')) {
+      const block = document.createElement(/^#{1,6} /.test(line) ? 'strong' : 'div');
+      const source = line.replace(/^#{1,6} /, '');
+      for (const piece of source.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
+        const bold = piece.startsWith('**') && piece.endsWith('**'), code = piece.startsWith('`') && piece.endsWith('`');
+        const node = document.createElement(bold ? 'strong' : code ? 'code' : 'span'); node.textContent = bold ? piece.slice(2, -2) : code ? piece.slice(1, -1) : piece; block.append(node);
+      }
+      if (!line) block.append(document.createElement('br')); el.append(block);
+    }
+  }
+}
+function bubble(role, text) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else el.textContent = text; $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+async function history() {
+  if (!current) return;
+  const selected = current;
+  const data = await api('query', { method: 'open_session', sessionId: selected });
+  if (selected !== current || runId) return;
+  $('messages').replaceChildren(); for (const m of data.messages) bubble(m.role, m.text);
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+async function sessions() {
+  const list = await api('query', { method: 'list_sessions' });
+  $('sessions').replaceChildren();
+  for (const item of list.items) { const o = document.createElement('option'); o.value = item.id; o.textContent = `${item.kind === 'task' ? '任务 · ' : ''}${item.title}`; $('sessions').append(o); }
+  if (!list.items.some(s => s.id === current)) current = list.activeId || list.items[0]?.id;
+  if (current) $('sessions').value = current;
+  await history();
+}
+function approvals(items) {
+  const focus = document.activeElement;
+  if (focus?.closest('#approvals') && $('approvals').dataset.ids === items.map(i => i.id).join()) return;
+  if ($('approvals').dataset.ids === items.map(i => i.id).join()) return;
+  $('approvals').dataset.ids = items.map(i => i.id).join(); $('approvals').replaceChildren();
+  for (const item of items) {
+    const card = document.createElement('article'); card.className = 'approval';
+    const title = document.createElement('strong'); title.textContent = item.title;
+    const detail = document.createElement('pre'); detail.textContent = item.detail;
+    card.append(title, detail);
+    let choice;
+    if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', '目标窗口'); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || '无标题窗口'} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
+    for (const [label, approved] of [['取消', false], ['确认这次操作', true]]) {
+      const b = document.createElement('button'); b.textContent = label;
+      b.onclick = async () => { for (const btn of card.querySelectorAll('button')) btn.disabled = true; try { await api('approval', { id: item.id, approved, windowId: choice ? Number(choice.value) : undefined }); card.remove(); } catch(e) { error(e.message); } };
+      card.append(b);
+    }
+    $('approvals').append(card);
+  }
+}
+async function poll() {
+  if (polling) return; polling = true;
+  try {
+    const state = await api(`state?after=${cursor}`); csrf = state.csrf;
+    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('foldersButton').hidden = false;
+    $('connection').textContent = '已连接你的 Mac'; error('');
+    if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
+      if ($('message').value.trim() === pendingSend.message) $('message').value = '';
+      pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); refreshNeeded = true;
+    }
+    runId = state.active[0] || null; $('stop').hidden = !runId; $('send').disabled = !state.available || !!runId;
+    approvals(state.approvals);
+    $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
+    const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100;
+    for (const event of state.events) {
+      if (event.delta) { if (!streaming) streaming = bubble('assistant', ''); render(streaming, (streaming.dataset.raw || '') + event.delta); }
+      if (event.assistantMessage) { if (streaming) render(streaming, event.assistantMessage); else bubble('assistant', event.assistantMessage); streaming = null; }
+      if (event.ended) { if (event.error) error('这次请求未完成，请刷新核对进度。'); streaming = null; refreshNeeded = true; }
+    }
+    if (stick) $('messages').scrollTop = $('messages').scrollHeight;
+    cursor = state.cursor;
+    if (wasPaired) await sessions();
+    else if ((refreshNeeded || state.gap) && !runId) { refreshNeeded = false; await history(); }
+  } catch(e) { $('connection').textContent = '等待重新连接'; if (!$('chat').hidden) error('暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。'); }
+  finally { polling = false; }
+}
+$('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, '') })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
+$('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error('先等待当前任务完成，再切换手机上的对话。'); return; } current = $('sessions').value; await history().catch(e => error(e.message)); };
+$('refresh').onclick = () => sessions().catch(e => error(e.message));
+$('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error('上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。'); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
+$('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
+$('foldersButton').onclick = () => $('folders').showModal(); $('closeFolders').onclick = () => $('folders').close();
+$('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); $('folders').close(); } catch(e) { error(e.message); } };
+void poll(); setInterval(poll, 1200);

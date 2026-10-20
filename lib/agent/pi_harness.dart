@@ -133,7 +133,26 @@ class PiHarness extends CompanionHarness {
   @override
   Future<void> initialize() => _initializing ??= _start();
 
+  @override
+  Future<Map<String, dynamic>> remoteControl(
+    String action, {
+    String? url,
+    String? deviceId,
+  }) => _request('remote_control', {
+    'action': action,
+    'url': url,
+    'deviceId': deviceId,
+  });
+
   Future<void> _start() async {
+    _data.setMethodCallHandler((call) async {
+      if (call.method == 'remoteApproval') {
+        return _request('remote_approval', {
+          'payload': Map<String, dynamic>.from(call.arguments as Map),
+        });
+      }
+      throw MissingPluginException();
+    });
     try {
       final paths = Map<String, dynamic>.from(
         (await _data.invokeMapMethod<String, dynamic>('paths'))!,
@@ -336,6 +355,7 @@ class PiHarness extends CompanionHarness {
         'codexLocate',
         'codexPresentThread',
         'fileOp',
+        'remoteGrantFolder',
         'runCommand',
         'cancelCommand',
         'desktopApplications',
@@ -584,7 +604,7 @@ class PiHarness extends CompanionHarness {
     try {
       // A live agent may legitimately take many minutes; heartbeat and process
       // exit detect transport loss while the engine owns model/tool deadlines.
-      return await (method == 'send'
+      return await (method == 'send' || method == 'remote_approval'
           ? result.future
           : result.future.timeout(const Duration(seconds: 100)));
     } finally {

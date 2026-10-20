@@ -171,6 +171,11 @@ class CompanionAttachmentDraft {
 
 /// The presentation only depends on this contract. Model/tool adapters come later.
 abstract class CompanionHarness {
+  Future<Map<String, dynamic>> remoteControl(
+    String action, {
+    String? url,
+    String? deviceId,
+  }) async => {'enabled': false};
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
   String get label => '本地互动预览';
   bool get sensitiveInput => false;

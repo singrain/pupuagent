@@ -101,6 +101,25 @@ The bridge primarily follows filesystem and desktop state events. Only pending r
 
 `queued` means locally enqueued, `delivered` means accepted by the desktop, and `received` means explicitly acknowledged after reading. Uncertain deliveries are retained for review rather than automatically replayed. These states do not imply that a change was reviewed or accepted.
 
+## Phone access (preview)
+
+Pupu can serve a mobile-friendly web chat from the **same Mac harness process**. It shares existing conversation history, model configuration, file grants and tool restrictions. Remote chat does not create a second agent or a second writer for the session files.
+
+1. On the Mac, open **Settings → Phone remote access** and enable web access.
+2. Select **Generate temporary phone link**, then open that HTTPS address on your phone.
+3. Enter the 12-digit pairing code shown on the Mac. Codes expire after five minutes and are single-use. Paired devices expire after 24 hours and can be revoked from the Mac.
+4. Choose an existing conversation and continue chatting. Approve command execution, folder grants and Computer Use requests inside the web conversation. Window choices include the app's available title and window identity, and the Mac checks the target again before executing.
+
+The service listens only on `127.0.0.1:39431`. The bundled, pinned Cloudflare connector creates an outbound tunnel; no router port forwarding or system service installation is required. The connector is downloaded from Cloudflare's official release during packaging, checked against its pinned SHA-256 digest, and stored only in the ignored development directory and the latest application bundle. Its license is included with the application.
+
+Without a domain, the preview uses a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). The hostname changes when the connector restarts, and availability is not guaranteed. Quick Tunnels do not support SSE, so the client polls a bounded event buffer with a cursor. For a stable URL, configure a named Tunnel and an HTTPS hostname, route it to the loopback service, then save that exact HTTPS origin in Pupu's remote settings. Tunnel IDs, tokens and hostnames belong in local configuration, never in the repository.
+
+Pairing is required even when someone knows the URL. The server uses HttpOnly, SameSite cookies (Secure over HTTPS), exact-host and Origin checks, CSRF protection, rate-limited pairing and a restrictive Content Security Policy. Only token hashes are persisted. Pairing codes and model keys are never exposed through the web state endpoint. Application-level confirmations are bound to the initiating device and live run, expire after four minutes, and can only be consumed once. Mac folder and desktop-target checks still run after approval. Remote commands require explicit approval even if the Mac has a trusted command folder.
+
+A task admission is saved before it is dispatched. Repeated request IDs return the original receipt; reconnects do not resend tasks or tool calls. Browser-side pending requests keep their original IDs. After a harness restart, unfinished admissions are treated as interrupted and are not automatically replayed. A phone can stop its own active/queued run without cancelling another Mac run.
+
+**Limits:** The Mac must remain online, awake and running Pupu. macOS system permissions (including Accessibility, Screen Recording and the initial Keychain prompt) must be granted on the Mac; a web confirmation cannot replace Apple's system consent. Desktop operations can require an unlocked graphical session. This preview continues existing conversations and provides basic Markdown formatting, but is not screen sharing and does not yet provide web attachment upload or model/key setup. A long task on the shared harness serializes subsequent task execution; read-only history remains available.
+
 ## Repository hygiene
 
 Do not commit application data, conversation exports, API keys, developer-specific paths, local callback configuration, SDKs, or build products. Keep machine-specific instructions and test artifacts outside tracked documentation. Use relative paths or neutral placeholders in public examples.
