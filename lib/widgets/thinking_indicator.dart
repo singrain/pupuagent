@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/pupu_ui.dart';
+
 class ThinkingIndicator extends StatefulWidget {
   const ThinkingIndicator({super.key, this.verifying = false});
   final bool verifying;
@@ -44,14 +46,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.65,
-              color: Color(0xFF292929),
-            ),
-          ),
+          Text(label, style: PupuType.chat),
           const SizedBox(width: 3),
           AnimatedBuilder(
             animation: _animation,
@@ -71,7 +66,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
                       alignment: Alignment(0, 0.4),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: Color(0xFF7890A0),
+                          color: PupuColors.secondary,
                           shape: BoxShape.circle,
                         ),
                         child: SizedBox(width: 3, height: 3),

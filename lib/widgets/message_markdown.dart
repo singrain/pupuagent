@@ -6,6 +6,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import 'pupu_icon.dart';
+import '../ui/pupu_ui.dart';
 
 /// A fenced code block with a copy button in its top-right corner.
 ///
@@ -49,7 +50,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
       Container(
         width: double.infinity,
         decoration: const BoxDecoration(
-          color: Color(0xFFF4F4F4),
+          color: PupuColors.panel,
           borderRadius: BorderRadius.all(Radius.circular(8)),
         ),
         // Extra right padding keeps the first line clear of the copy button.
@@ -61,7 +62,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
             style: const TextStyle(
               fontFamily: 'monospace',
               fontSize: 12,
-              color: Color(0xFF292929),
+              color: PupuColors.text,
             ),
           ),
         ),
@@ -76,7 +77,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
             _copied ? PupuSymbol.check : PupuSymbol.copy,
             size: 13,
           ),
-          color: const Color(0xFF777777),
+          color: PupuColors.secondary,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
           visualDensity: VisualDensity.compact,
@@ -109,11 +110,7 @@ class MessageMarkdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const body = TextStyle(
-      fontSize: 14,
-      height: 1.65,
-      color: Color(0xFF292929),
-    );
+    const body = PupuType.chat;
     return SelectionArea(
       child: MarkdownBody(
         data: data,
@@ -126,17 +123,17 @@ class MessageMarkdown extends StatelessWidget {
           h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
           listBullet: body,
           a: body.copyWith(
-            color: const Color(0xFF2879AB),
+            color: PupuColors.accent,
             decoration: TextDecoration.underline,
           ),
           code: const TextStyle(
             fontFamily: 'monospace',
             fontSize: 12,
-            color: Color(0xFF292929),
-            backgroundColor: Color(0xFFF4F4F4),
+            color: PupuColors.text,
+            backgroundColor: PupuColors.panel,
           ),
           blockquote: body,
-          blockquoteDecoration: const BoxDecoration(color: Color(0xFFF4F4F4)),
+          blockquoteDecoration: const BoxDecoration(color: PupuColors.panel),
           blockSpacing: 10,
         ),
         imageBuilder: (uri, title, alt) =>

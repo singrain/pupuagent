@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../agent/companion_harness.dart';
 import 'pupu_icon.dart';
+import '../ui/pupu_ui.dart';
 
 class RemoteSettings extends StatefulWidget {
   const RemoteSettings({super.key, required this.harness});
@@ -17,11 +18,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
   bool _busy = false;
   bool _advanced = false;
   final _url = TextEditingController();
-  static const _hint = TextStyle(
-    fontSize: 12,
-    color: Color(0xFF7B858E),
-    height: 1.6,
-  );
+  static const _hint = PupuType.hint;
   @override
   void initState() {
     super.initState();
@@ -79,10 +76,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       children: [
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text(
-            '手机远程连接',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
+          title: const Text('手机远程连接', style: PupuType.section),
           subtitle: const Text('用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。', style: _hint),
           value: enabled,
           onChanged: _busy
@@ -94,17 +88,10 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             padding: EdgeInsets.symmetric(vertical: 8),
             child: LinearProgressIndicator(minHeight: 2),
           ),
-        if (_error != null)
-          Text(
-            _error!,
-            style: const TextStyle(fontSize: 12, color: Color(0xFFAA5145)),
-          ),
+        if (_error != null) PupuHint(_error!, tone: PupuTone.error),
         if (enabled) ...[
           const SizedBox(height: 12),
-          const Text(
-            '连接地址',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
+          const Text('连接地址', style: PupuType.section),
           const SizedBox(height: 6),
           if (publicURL != null)
             SelectableText(
@@ -130,10 +117,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           const Text('在手机打开链接，再输入下方配对码。临时地址可能在重启后变化。', style: _hint),
           const SizedBox(height: 16),
-          const Text(
-            '一次性配对码 · 5 分钟有效',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
+          const Text('一次性配对码 · 5 分钟有效', style: PupuType.section),
           if (_state['code'] != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -156,10 +140,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           if (devices.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text(
-              '已连接的设备',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
+            const Text('已连接的设备', style: PupuType.section),
             for (final device in devices)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -199,12 +180,11 @@ class _RemoteSettingsState extends State<RemoteSettings> {
               const SizedBox(height: 8),
               TextField(
                 controller: _url,
-                style: const TextStyle(fontSize: 12),
+                style: PupuType.body,
                 decoration: const InputDecoration(
                   hintText: 'https://…',
                   labelText: '自定义连接地址',
                   isDense: true,
-                  border: OutlineInputBorder(),
                 ),
               ),
               Align(
