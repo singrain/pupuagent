@@ -78,6 +78,10 @@ abstract final class PupuType {
 }
 
 abstract final class PupuTheme {
+  static const controlRadius = BorderRadius.all(Radius.circular(8));
+  static const controlShape = RoundedRectangleBorder(
+    borderRadius: controlRadius,
+  );
   static Color? overlay(Set<WidgetState> states) {
     if (states.contains(WidgetState.disabled)) return Colors.transparent;
     if (states.contains(WidgetState.pressed)) return PupuColors.pressed;
@@ -96,9 +100,7 @@ abstract final class PupuTheme {
       outline: PupuColors.border,
       error: PupuColors.error,
     );
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-    );
+    const shape = controlShape;
     final button = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(32, 32)),
       visualDensity: VisualDensity.standard,
@@ -144,12 +146,14 @@ abstract final class PupuTheme {
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(style: button),
+      segmentedButtonTheme: SegmentedButtonThemeData(style: button),
       iconButtonTheme: IconButtonThemeData(
         style: button.copyWith(
           padding: const WidgetStatePropertyAll(EdgeInsets.all(7)),
         ),
       ),
       listTileTheme: const ListTileThemeData(
+        shape: controlShape,
         dense: true,
         titleTextStyle: PupuType.label,
         subtitleTextStyle: PupuType.hint,
@@ -218,8 +222,9 @@ abstract final class PupuTheme {
       expansionTileTheme: const ExpansionTileThemeData(
         iconColor: PupuColors.secondary,
         collapsedIconColor: PupuColors.secondary,
-        shape: Border(),
-        collapsedShape: Border(),
+        shape: controlShape,
+        collapsedShape: controlShape,
+        clipBehavior: Clip.antiAlias,
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: PupuColors.accent,
@@ -419,4 +424,97 @@ class PupuQuickAction extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
   }
+}
+
+/// Session rows and settings navigation intentionally share the same ink geometry.
+class PupuNavigationTile extends StatelessWidget {
+  const PupuNavigationTile({
+    super.key,
+    required this.title,
+    required this.leading,
+    this.subtitle,
+    this.trailing,
+    this.selected = false,
+    this.enabled = true,
+    this.onTap,
+  });
+  final Widget title, leading;
+  final Widget? subtitle, trailing;
+  final bool selected, enabled;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) => ListTile(
+    dense: true,
+    visualDensity: const VisualDensity(vertical: -1),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    minLeadingWidth: 16,
+    horizontalTitleGap: 10,
+    shape: PupuTheme.controlShape,
+    hoverColor: PupuColors.hover,
+    selectedTileColor: const Color(0xFFE9E9E9),
+    textColor: PupuColors.secondary,
+    selectedColor: PupuColors.text,
+    title: title,
+    leading: leading,
+    subtitle: subtitle,
+    trailing: trailing,
+    selected: selected,
+    enabled: enabled,
+    onTap: onTap,
+  );
+}
+
+/// Closed selector and its popup use the same rounded interaction boundary.
+class PupuSelect<T> extends StatelessWidget {
+  const PupuSelect({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    required this.icon,
+  });
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final Widget icon;
+  @override
+  Widget build(BuildContext context) => DropdownButton<T>(
+    value: value,
+    items: items,
+    onChanged: onChanged,
+    icon: icon,
+    isExpanded: true,
+    borderRadius: PupuTheme.controlRadius,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    underline: const SizedBox.shrink(),
+    style: PupuType.body,
+    dropdownColor: PupuColors.surface,
+    menuMaxHeight: 320,
+  );
+}
+
+class PupuDisclosure extends StatelessWidget {
+  const PupuDisclosure({
+    super.key,
+    required this.title,
+    required this.children,
+    this.trailing,
+    this.onExpansionChanged,
+  });
+  final Widget title;
+  final List<Widget> children;
+  final Widget? trailing;
+  final ValueChanged<bool>? onExpansionChanged;
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: title,
+    trailing: trailing,
+    onExpansionChanged: onExpansionChanged,
+    shape: PupuTheme.controlShape,
+    collapsedShape: PupuTheme.controlShape,
+    clipBehavior: Clip.antiAlias,
+    tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+    childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+    children: children,
+  );
 }

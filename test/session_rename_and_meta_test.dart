@@ -20,6 +20,8 @@ class _ChatHarness extends CompanionHarness {
 
   final List<CompanionSession> sessions;
   String active = 'two';
+  int opens = 0;
+  Duration openDelay = Duration.zero;
   final renames = <String, String>{};
 
   List<CompanionMessage> messagesFor(String id) => [
@@ -36,6 +38,8 @@ class _ChatHarness extends CompanionHarness {
     String id, {
     bool activate = false,
   }) async {
+    opens++;
+    await Future<void>.delayed(openDelay);
     if (activate) active = id;
     return messagesFor(id);
   }
@@ -134,6 +138,8 @@ void main() {
     final harness = _ChatHarness();
     await _openExpanded(tester, harness);
 
+    final opensBefore = harness.opens;
+    harness.openDelay = const Duration(seconds: 1);
     // First click selects; only the same, already-selected row opens the editor,
     // so ordinary browsing never turns into a rename.
     await tester.tap(find.text('当前会话'));
@@ -144,6 +150,15 @@ void main() {
     await tester.pump();
     final editor = find.widgetWithText(TextField, '当前会话');
     expect(editor, findsOneWidget);
+    expect(
+      harness.opens,
+      opensBefore,
+      reason: 'Double clicking the open chat must not reload history',
+    );
+    final field = tester.widget<TextField>(editor);
+    expect(field.decoration!.focusedBorder, InputBorder.none);
+    expect(field.decoration!.contentPadding, EdgeInsets.zero);
+    expect(tester.getSize(editor).height, lessThan(32));
 
     await tester.enterText(editor, '改好的名字');
     await tester.testTextInput.receiveAction(TextInputAction.done);

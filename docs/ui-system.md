@@ -32,6 +32,8 @@ Spacing follows a 4 point grid: 4 / 8 / 12 / 16 / 24. Panel padding 16, task-car
 - `PupuPanel`: bordered Material panel shared by settings groups and task cards. Never place opaque decorated boxes between interactive list rows and their Material surface.
 - `PupuHint`: secondary instructions, information, success or recoverable error. Errors appear beside the affected control with a retry action when meaningful. They do not replace chat history.
 - `PupuBadge`: task/status label. Unknown states remain explicitly unknown, never converted to success or pending.
+- `PupuSelect` / `PupuDisclosure`: settings selectors and collapsed headers share rounded hover boundaries and popup geometry; do not use bare square dropdown ink or Border() expansion shapes.
+- `PupuNavigationTile`: session rows and settings use the same padding, 8-point rounded ink shape and hover fill. Other clickable ListTiles inherit the same shape from the theme.
 - `PupuQuickAction`: shared compact action chips, including icon, disabled label, hover and pressed states in both window modes.
 - `PupuInputSurface`: multiline composer focus and hover border. It observes descendant focus without taking over editing or keyboard handling.
 - `PupuIcon`: one rounded 1.65-unit stroke on a 24-unit grid. Typical control size 18, metadata size 14–16. Use tooltips/accessible labels on icon-only actions.

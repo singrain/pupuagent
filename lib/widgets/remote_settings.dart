@@ -75,7 +75,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SwitchListTile(
-          contentPadding: EdgeInsets.zero,
+          shape: PupuTheme.controlShape,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
           title: const Text('手机远程连接', style: PupuType.section),
           subtitle: const Text('用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。', style: _hint),
           value: enabled,
@@ -165,15 +166,13 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             style: _hint,
           ),
           const SizedBox(height: 8),
-          ExpansionTile(
+          PupuDisclosure(
             onExpansionChanged: (value) => setState(() => _advanced = value),
             trailing: AnimatedRotation(
               turns: _advanced ? 0.25 : 0,
               duration: const Duration(milliseconds: 160),
               child: const PupuIcon(PupuSymbol.chevronRight, size: 16),
             ),
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(bottom: 8),
             title: const Text('高级连接设置', style: TextStyle(fontSize: 12)),
             children: [
               const Text('已有固定域名时，在这里保存 HTTPS 地址。使用临时链接无需填写。', style: _hint),

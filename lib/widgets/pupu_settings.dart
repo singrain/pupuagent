@@ -67,11 +67,9 @@ class PupuSettings extends StatelessWidget {
               const Text('设置', style: PupuType.title),
               const SizedBox(height: 20),
               _section([
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
+                PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: const Text('设置模型', style: TextStyle(fontSize: 12)),
+                  title: const Text('设置模型', style: PupuType.label),
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('设置模型'),
                 ),
@@ -104,11 +102,9 @@ class PupuSettings extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 const Text('长按快捷键', style: TextStyle(fontSize: 12)),
-                DropdownButton<String>(
-                  isExpanded: true,
+                PupuSelect<String>(
                   icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
                   value: shortcut,
-                  style: const TextStyle(fontSize: 12, color: PupuColors.text),
                   items: shortcuts.entries
                       .map(
                         (e) => DropdownMenuItem(
@@ -121,8 +117,9 @@ class PupuSettings extends StatelessWidget {
                     if (value != null) onShortcut(value);
                   },
                 ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
+                SwitchListTile(
+                  shape: PupuTheme.controlShape,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   dense: true,
                   title: const Text(
                     '长按 Pupu 使用语音输入',
