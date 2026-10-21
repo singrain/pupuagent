@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
 let earlierBefore = null;
-let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastForeignRefresh = 0, lastBusy = false;
+let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null;
 function error(message) { $('error').textContent = message; }
 const errors = { PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
 async function api(path, body) {
@@ -14,15 +14,26 @@ async function api(path, body) {
 function inline(parent, source) {
   for (const piece of source.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
     const bold = piece.startsWith('**') && piece.endsWith('**'), code = piece.startsWith('`') && piece.endsWith('`');
-    const node = document.createElement(bold ? 'strong' : code ? 'code' : 'span'); node.textContent = bold ? piece.slice(2, -2) : code ? piece.slice(1, -1) : piece; parent.append(node);
+    const node = document.createElement(bold ? 'strong' : code ? 'code' : 'span'); node.textContent = code ? piece.slice(1, -1) : (bold ? piece.slice(2, -2) : piece).replace(/\\\|/g, '|'); parent.append(node);
   }
   return parent;
 }
 // A table row has to open and close with a pipe; anything else stays ordinary text.
+// A backslash-escaped pipe (\|) is content, not a separator: splitting on every pipe dropped the
+// rest of a cell, e.g. `echo foo \| grep foo` lost its second half.
 function cells(line) {
   const trimmed = String(line).trim();
   if (trimmed.length < 3 || !trimmed.startsWith('|') || !trimmed.endsWith('|')) return null;
-  return trimmed.slice(1, -1).split('|').map(cell => cell.trim());
+  const body = trimmed.slice(1, -1), row = [];
+  let cell = '';
+  for (let index = 0; index < body.length; index++) {
+    const character = body[index];
+    if (character === '\\' && body[index + 1] === '|') { cell += '|'; index += 1; continue; }
+    if (character === '|') { row.push(cell.trim()); cell = ''; continue; }
+    cell += character;
+  }
+  row.push(cell.trim());
+  return row;
 }
 function divider(line) { const row = cells(line); return row !== null && row.every(cell => /^:?-{2,}:?$/.test(cell)); }
 function render(el, text) {
@@ -42,6 +53,9 @@ function render(el, text) {
         while (i + 1 < lines.length) {
           const row = cells(lines[i + 1]);
           if (!row) break;
+          // Never drop cells silently: an over-wide row means the table is malformed, so it ends
+          // here and the original line is shown as text. Narrow rows are padded, as in GFM.
+          if (row.length > head.length) break;
           const tr = document.createElement('tr');
           for (let column = 0; column < head.length; column++) { const td = document.createElement('td'); inline(td, row[column] ?? ''); tr.append(td); }
           tbody.append(tr); i += 1;
@@ -63,6 +77,9 @@ async function history(older = false, force = false) {
   const selected = current;
   const data = await api('query', { method: 'open_session', sessionId: selected, ...(older ? { before: earlierBefore } : {}) });
   if (selected !== current || (runId && !force)) return;
+  // What the server believes this conversation looks like right now. Every later poll compares
+  // against it, so a reply is fetched exactly once even if it was written between two polls.
+  sessionRevision = data.revision ?? null;
   const pane = $('messages'), previousHeight = pane.scrollHeight, previousTop = pane.scrollTop;
   pane.querySelector('.load-earlier')?.remove();
   const previous = older ? [...pane.childNodes] : [];
@@ -111,7 +128,7 @@ function approvals(items) {
 async function poll() {
   if (polling) return; polling = true;
   try {
-    const state = await api(`state?after=${cursor}`); csrf = state.csrf;
+    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf;
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('foldersButton').hidden = false;
     $('connection').textContent = '已连接你的 Mac'; error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
@@ -130,16 +147,15 @@ async function poll() {
     }
     if (stick) $('messages').scrollTop = $('messages').scrollHeight;
     cursor = state.cursor;
-    // A turn started on the Mac (or by Codex) never reaches this page as a stream, because the
-    // bridge only forwards runs this phone started. While such a turn is running, re-read the
-    // conversation so its reply appears without a manual refresh; also refresh once when it ends.
-    const busy = state.busy === true;
-    const foreign = busy && !(runId !== null && runId === ownRunId);
-    if (lastBusy && !busy) refreshNeeded = true;
-    lastBusy = busy;
+    // A turn started on the Mac (or by Codex) never reaches this page as a stream: the bridge only
+    // forwards runs this phone started. The session revision is durable, so a reply that lands
+    // entirely between two polls still shows up on the next one — a busy flag could not, because
+    // both polls would read it as false. Never interrupts a reader who scrolled up, never re-sends
+    // anything, and leaves the phone's own streaming reply alone.
+    const changed = !!(state.session && current && state.session.id === current && state.session.revision && state.session.revision !== sessionRevision);
     if (wasPaired) await sessions();
-    else if (foreign && stick && !streaming && Date.now() - lastForeignRefresh > 2000) { lastForeignRefresh = Date.now(); await history(false, true); }
-    else if ((refreshNeeded || state.gap) && stick && (!runId || foreign)) { refreshNeeded = false; await history(false, foreign); }
+    else if (changed && stick && !streaming && !(runId && runId === ownRunId) && Date.now() - lastAutoRefresh > 1000) { lastAutoRefresh = Date.now(); await history(false, true); }
+    else if ((refreshNeeded || state.gap) && stick && !runId) { refreshNeeded = false; await history(); }
   } catch(e) { $('connection').textContent = '等待重新连接'; if (!$('chat').hidden) error('暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。'); }
   finally { polling = false; }
 }

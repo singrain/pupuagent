@@ -1,4 +1,4 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
@@ -24,7 +24,22 @@ export async function taskSessionTitles(root) {
 }
 
 export class SessionHistory {
-  constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); }
+  constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); this.paths = new Map(); }
+  /// A durable marker for "this session's messages changed". A phone polls every ~1.2s, so a turn
+  /// that starts and finishes between two polls leaves no trace in a transient busy flag: both
+  /// polls read busy=false. File size and mtime change on every append and survive restarts, so a
+  /// finished turn stays observable afterwards. id -> path is stable, so it is cached.
+  async revision(id) {
+    if (!/^[\w-]+$/.test(id)) return null;
+    let path = this.paths.get(id);
+    if (!path) {
+      const item = (await SessionManager.list(this.root, this.directory)).find(entry => entry.id === id);
+      if (!item) return null;
+      path = item.path; this.paths.set(id, path);
+    }
+    try { const { mtimeMs, size } = await stat(path); return `${Math.round(mtimeMs)}:${size}`; }
+    catch { this.paths.delete(id); return null; }
+  }
   async inventory() {
     await mkdir(this.directory, { recursive: true });
     const taskPaths = await taskSessionTitles(this.root);
@@ -70,7 +85,8 @@ export class SessionHistory {
       return [{ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }];
     })
       .filter(m => m.text.trim());
-    return { id: item.id, title: item.title, kind: item.kind, messages };
+    const { mtimeMs, size } = await stat(item.path);
+    return { id: item.id, title: item.title, kind: item.kind, messages, revision: `${Math.round(mtimeMs)}:${size}` };
   }
   // A user-chosen name wins over every derived title (task name / session name / first
   // message). It lives in the same index that already holds the default and hidden ids,

@@ -16,8 +16,8 @@ export class RemoteBridge {
   devices = new Map(); contexts = new Map(); approvals = new Map(); operations = new Map();
   admissions = new Map();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ dispatch, host, folders, available, busy = () => false, root = null, port = 39431, clock = Date.now }) {
-    Object.assign(this, { dispatch, host, folders, available, busy, root, port, clock });
+  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now }) {
+    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock });
     this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
   }
   async persist() {
@@ -185,8 +185,13 @@ export class RemoteBridge {
       // has no deadline and is always revocable from the Mac.
       if (device.expires === null) res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${expected.startsWith('https:') ? '; Secure' : ''}`);
       const after = Number(url.searchParams.get('after') || 0);
+      // The phone asks about the one session it is showing. A revision is durable, so a reply that
+      // lands entirely between two polls is still visible on the next one; a transient busy flag
+      // was not enough. Unknown or malformed ids simply yield a null revision, never an error.
+      const asked = String(url.searchParams.get('session') || '');
+      const session = /^[\w-]+$/.test(asked) ? { id: asked, revision: await this.revision(asked) } : null;
       const approvals = [...this.approvals.values()].filter(a => a.deviceId === device.id).map(({ finish, deviceId, context, ...rest }) => rest);
-      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, busy: this.busy() === true, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
+      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req);

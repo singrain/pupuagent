@@ -59,7 +59,45 @@ test('a divider must match the header width and use at least two dashes', () => 
   assert.equal(draw('| a | b |\n| :--: | ---: |\n| 1 | 2 |').all('table').length, 1);
 });
 
-test('fenced code still wins over table detection', () => {
+test('an escaped pipe stays inside one cell instead of splitting it', () => {
+  const el = draw('| Command |\n| --- |\n| `echo foo \\| grep foo` |');
+  assert.equal(el.all('table').length, 1);
+  assert.equal(el.all('th').length, 1);
+  assert.equal(el.all('td').length, 1);
+  const code = el.all('code');
+  assert.equal(code.length, 1);
+  assert.equal(code[0].textContent, 'echo foo | grep foo');
+});
+
+test('several escaped pipes stay inside one cell of a multi-column row', () => {
+  const el = draw('| Note | Value |\n| --- | --- |\n| shell | `a \\| b \\| c` |');
+  assert.equal(el.all('td').length, 2);
+  assert.equal(el.all('td')[0].textContent, 'shell');
+  assert.equal(el.all('td')[1].textContent, 'a | b | c');
+});
+
+test('an over-wide row ends the table instead of silently dropping cells', () => {
+  const el = draw('| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 | 5 |');
+  assert.equal(el.all('table').length, 1);
+  assert.equal(el.all('td').length, 2);
+  assert.ok(el.textContent.includes('| 3 | 4 | 5 |'), 'the offending line is shown as text, not truncated');
+});
+
+test('a narrow row is padded rather than dropped', () => {
+  const el = draw('| a | b |\n| --- | --- |\n| only |');
+  assert.equal(el.all('table').length, 1);
+  assert.equal(el.all('td').length, 2);
+  assert.equal(el.all('td')[0].textContent, 'only');
+  assert.equal(el.all('td')[1].textContent, '');
+});
+
+test('an escaped pipe in ordinary text renders as a pipe and creates no table', () => {
+  const el = draw('a \\| b\nstill text');
+  assert.equal(el.all('table').length, 0);
+  assert.ok(el.textContent.includes('a | b'));
+});
+
+test('a fenced code block still wins over table detection', () => {
   const el = draw('```\n| a | b |\n| --- | --- |\n```');
   assert.equal(el.all('table').length, 0);
   assert.equal(el.all('pre').length, 1);

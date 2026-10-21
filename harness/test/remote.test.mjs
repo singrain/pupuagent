@@ -6,7 +6,7 @@ import { RemoteBridge } from '../remote.mjs';
 
 async function fixture(t) {
   const calls = [];
-  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => ['/fixture/project'], dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
+  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => ['/fixture/project'], revision: id => id === 'fixture-session' ? '10:20' : null, dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
   const info = await bridge.enable();
   t.after(() => bridge.disable());
   const base = info.localURL;
@@ -77,6 +77,14 @@ test('approvals bound to device, immutable payload, live context and selected wi
   assert.deepEqual(await pending, { approved: true, windowId: 12 });
   assert.equal((await f.request('/api/approval', { id: card.id, approved: true, windowId: 12 })).response.status, 409);
   assert.equal(first.runId, card.runId);
+});
+
+test('state reports a durable revision only for a valid session id', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  assert.deepEqual((await f.request('/api/state?session=fixture-session')).value.session, { id: 'fixture-session', revision: '10:20' });
+  assert.deepEqual((await f.request('/api/state?session=missing-session')).value.session, { id: 'missing-session', revision: null });
+  assert.equal((await f.request('/api/state?session=../etc/passwd')).value.session, null);
+  assert.equal((await f.request('/api/state')).value.session, null);
 });
 
 test('phone may only trust a folder the Mac offers, and cancelling never carries trust', async t => {
