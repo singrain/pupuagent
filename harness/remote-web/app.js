@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
 let earlierBefore = null;
-let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null;
+let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0;
 function error(message) { $('error').textContent = message; }
 const errors = { PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
 async function api(path, body) {
@@ -75,11 +75,15 @@ function bubble(role, text) { const el = document.createElement('div'); const st
 async function history(older = false, force = false) {
   if (!current || (runId && !force)) return;
   const selected = current;
+  // Every read supersedes the previous one, and so does anything that takes over the pane (a
+  // send, a switch). A response that comes back after that is stale: rendering it would wipe the
+  // message the phone just sent. Dropped renders only; nothing is re-sent or undone here.
+  const generation = ++viewGeneration;
   const data = await api('query', { method: 'open_session', sessionId: selected, ...(older ? { before: earlierBefore } : {}) });
-  if (selected !== current || (runId && !force)) return;
-  // What the server believes this conversation looks like right now. Every later poll compares
-  // against it, so a reply is fetched exactly once even if it was written between two polls.
-  sessionRevision = data.revision ?? null;
+  if (generation !== viewGeneration || selected !== current || (runId && !force) || streaming || pendingSend) return;
+  // Only a tail read moves the "already seen" baseline. Paging backwards returns the newest
+  // revision too, and adopting it would mark a tail message that arrived meanwhile as seen.
+  if (!older) sessionRevision = data.revision ?? null;
   const pane = $('messages'), previousHeight = pane.scrollHeight, previousTop = pane.scrollTop;
   pane.querySelector('.load-earlier')?.remove();
   const previous = older ? [...pane.childNodes] : [];
@@ -160,9 +164,9 @@ async function poll() {
   finally { polling = false; }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
-$('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error('先等待当前任务完成，再切换手机上的对话。'); return; } current = $('sessions').value; await history().catch(e => error(e.message)); };
+$('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error('先等待当前任务完成，再切换手机上的对话。'); return; } viewGeneration += 1; current = $('sessions').value; await history().catch(e => error(e.message)); };
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
-$('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error('上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。'); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
+$('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; viewGeneration += 1; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error('上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。'); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
 $('foldersButton').onclick = () => $('folders').showModal(); $('closeFolders').onclick = () => $('folders').close();
 $('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); $('folders').close(); } catch(e) { error(e.message); } };

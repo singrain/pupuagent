@@ -7,6 +7,24 @@ import { interruptionType } from './run-interruption.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
+/// A durable marker for "this file changed": size plus mtime, so an append is always visible.
+export async function fileMarker(path) {
+  const { mtimeMs, size } = await stat(path);
+  return `${Math.round(mtimeMs)}:${size}`;
+}
+/// Pair a read with the marker it belongs to. The marker is taken *before* the read, so if a
+/// writer appends while we read, the returned marker is older than the returned content: the next
+/// comparison sees a difference and reads again. That costs one extra read; taking the marker
+/// afterwards would hand an old snapshot a newer marker, and the next poll would consider the
+/// conversation unchanged forever.
+/// Reading first and re-reading on change is not enough here: the caller writes the message list
+/// and the marker into one response, so only "marker is never newer than content" is safe.
+export async function boundSnapshot(path, read) {
+  let marker = null;
+  try { marker = await fileMarker(path); } catch { marker = null; }
+  const value = await read();
+  return { value, revision: marker };
+}
 // Finished tasks move to tasks-archive.json, but their sessions still need a name;
 // live tasks win when an id appears in both files.
 export async function taskSessionTitles(root) {
@@ -37,7 +55,7 @@ export class SessionHistory {
       if (!item) return null;
       path = item.path; this.paths.set(id, path);
     }
-    try { const { mtimeMs, size } = await stat(path); return `${Math.round(mtimeMs)}:${size}`; }
+    try { return await fileMarker(path); }
     catch { this.paths.delete(id); return null; }
   }
   async inventory() {
@@ -75,18 +93,19 @@ export class SessionHistory {
     const manager = SessionManager.open(item.path, this.directory, this.root);
     if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
-    // Read the full selected branch, not the compacted model context. Never show
+    // Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
-    const messages = manager.getBranch().flatMap(e => {
+    // The marker is bound to this snapshot (see boundSnapshot), so a reply written while we read
+    // cannot be silently marked as already seen.
+    const { value: messages, revision } = await boundSnapshot(item.path, async () => manager.getBranch().flatMap(e => {
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
       }
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       return [{ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }];
     })
-      .filter(m => m.text.trim());
-    const { mtimeMs, size } = await stat(item.path);
-    return { id: item.id, title: item.title, kind: item.kind, messages, revision: `${Math.round(mtimeMs)}:${size}` };
+      .filter(m => m.text.trim()));
+    return { id: item.id, title: item.title, kind: item.kind, messages, revision };
   }
   // A user-chosen name wins over every derived title (task name / session name / first
   // message). It lives in the same index that already holds the default and hidden ids,
