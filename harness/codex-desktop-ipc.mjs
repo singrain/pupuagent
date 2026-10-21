@@ -4,11 +4,43 @@ import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
+// Long desktop conversations include their full history in state snapshots.
+// Keep a hard bound, but accommodate those snapshots and assemble each frame
+// once instead of repeatedly copying an ever-growing buffer on every chunk.
+export class IPCFrames {
+  constructor(maxBytes = 64 * 1024 * 1024) {
+    this.maxBytes = maxBytes; this.header = Buffer.alloc(4); this.headerUsed = 0;
+    this.body = null; this.bodyUsed = 0;
+  }
+  accept(chunk, consume) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (!this.body) {
+        const count = Math.min(4 - this.headerUsed, chunk.length - offset);
+        chunk.copy(this.header, this.headerUsed, offset, offset + count);
+        this.headerUsed += count; offset += count;
+        if (this.headerUsed < 4) continue;
+        const size = this.header.readUInt32LE(0);
+        if (!size || size > this.maxBytes) throw Error(`IPC_FRAME_TOO_LARGE:${size}:${this.maxBytes}`);
+        this.body = Buffer.allocUnsafe(size); this.bodyUsed = 0;
+      }
+      const count = Math.min(this.body.length - this.bodyUsed, chunk.length - offset);
+      chunk.copy(this.body, this.bodyUsed, offset, offset + count);
+      this.bodyUsed += count; offset += count;
+      if (this.bodyUsed === this.body.length) {
+        const body = this.body;
+        this.body = null; this.bodyUsed = 0; this.headerUsed = 0;
+        consume(JSON.parse(body.toString('utf8')));
+      }
+    }
+  }
+}
+
 // Adapter for the installed desktop's versioned, same-user IPC. No daemon/thread creation.
 export class DesktopIPC extends EventEmitter {
   constructor(path, { timeout = 15000 } = {}) {
     super(); this.path = path; this.timeout = timeout; this.clientId = 'initializing-client';
-    this.pending = new Map(); this.buffer = Buffer.alloc(0);
+    this.pending = new Map(); this.frames = new IPCFrames();
   }
   async connect() {
     for (const path of [dirname(this.path), this.path]) {
@@ -19,17 +51,11 @@ export class DesktopIPC extends EventEmitter {
     this.socket = net.connect(this.path);
     this.socket.on('data', chunk => {
       try {
-        this.buffer = Buffer.concat([this.buffer, chunk]);
-        while (this.buffer.length >= 4) {
-          const size = this.buffer.readUInt32LE(0);
-          if (size > 16 * 1024 * 1024) throw Error('IPC_FRAME_TOO_LARGE');
-          if (this.buffer.length < size + 4) break;
-          const message = JSON.parse(this.buffer.subarray(4, size + 4));
-          this.buffer = this.buffer.subarray(size + 4);
+        this.frames.accept(chunk, message => {
           if (message.type === 'response') this.pending.get(message.requestId)?.resolve(message);
           else if (message.type === 'broadcast') { this.updateState(message); this.emit('broadcast', message); }
           else if (message.type === 'client-discovery-request') this.send({ type: 'client-discovery-response', requestId: message.requestId, response: { canHandle: false } });
-        }
+        });
       } catch (error) { this.socket.destroy(error); }
     });
     this.socket.on('error', error => { this.lastError = error; });
