@@ -339,6 +339,9 @@ remote = new RemoteBridge({
   root, port: Number.isInteger(remotePort) && remotePort >= 0 && remotePort <= 65535 ? remotePort : 39431,
   folders: () => engine.files.roots,
   available: () => ready && !agentBusy && !activeRun && !companion.pending && !!store.config && !!companion.key,
+  // The phone needs a durable "this conversation changed" marker, not a transient busy flag: a
+  // turn that starts and finishes between two polls must still be visible on the next poll.
+  revision: id => history.revision(id),
   host: requestHost,
   dispatch: (request, query = false) => query
     ? (request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))

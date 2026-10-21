@@ -418,7 +418,7 @@ export class PiEngine {
       modelIdentity: '这里是服务配置的模型标识，服务后台的实际映射无法独立确认',
       authorizedFolders: files?.roots || [], files: [['file_read','读取'],['file_ls','列出'],['file_search','搜索'],['file_write','创建'],['file_edit','修改'],['file_move','移动']].filter(([name])=>names.has(name)).map(([,label])=>label),
       mode: capabilityMode(options), interaction: interactionContext(options),
-      commands: names.has('run_command') ? (options.remoteUser === true ? '每条命令均需在已配对网页确认，Mac现有始终允许设置不会跳过本轮远程确认；独立Seatbelt限制与目录校验保持有效' : '按用户设置逐次确认或文件夹始终允许；独立 Seatbelt 执行限制，只允许写入当前授权目录，受保护凭据和 Pupu 数据不可读，不会无限制重试') : false, scheduler: names.has('schedule_task'), execution: 'app 运行时到点执行；退出或睡眠期间不保证准时，重启/唤醒后检查过期任务',
+      commands: names.has('run_command') ? (options.remoteUser === true ? '命令按文件夹授权执行：已选择「始终允许此文件夹」的目录不再逐条询问，手机上也可选择同一项，写入的是 Mac 上同一份信任列表，可随时在 Mac 恢复逐次确认；独立Seatbelt限制与目录校验保持有效' : '按用户设置逐次确认或文件夹始终允许；独立 Seatbelt 执行限制，只允许写入当前授权目录，受保护凭据和 Pupu 数据不可读，不会无限制重试') : false, scheduler: names.has('schedule_task'), execution: 'app 运行时到点执行；退出或睡眠期间不保证准时，重启/唤醒后检查过期任务',
       network: [['weather_query','天气'],['web_read','网页读取'],['web_search','互联网搜索']].filter(([name])=>names.has(name)).map(([,label])=>label),
       search: names.has('web_search') ? { native: nativeSearchProvider(config)?.name || null, fallback: 'Exa' } : null,
       tools: tools.map(tool => tool.name), capabilities: capabilitySummary(capabilityCatalog(tools, this.capabilityContext(config, options))) };

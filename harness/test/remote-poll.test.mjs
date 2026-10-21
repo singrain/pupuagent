@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+// The phone page is shipped as a single browser script. To test its real poll loop and its real
+// composer we run that exact source (everything before the bootstrap call) against a tiny DOM and a
+// scripted fetch, so these regressions are about behaviour, not about a copy of the logic.
+const source = readFileSync(new URL('../remote-web/app.js', import.meta.url), 'utf8');
+const slice = source.slice(0, source.indexOf('void poll();'));
+assert.ok(slice.includes('async function poll()') && slice.includes("$('composer').onsubmit"), 'poll and composer must be present in app.js');
+
+class Node {
+  constructor(tag = 'div') {
+    this.tagName = tag; this.dataset = {}; this.children = []; this.style = {};
+    this.hidden = true; this.value = ''; this.textContent = ''; this.disabled = false;
+    this.scrollHeight = 1000; this.scrollTop = 900; this.clientHeight = 100;
+  }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  setAttribute() {}
+  remove() {}
+  addEventListener() {}
+  closest() { return null; }
+  showModal() {}
+  close() {}
+}
+
+const elements = new Map();
+const element = id => { if (!elements.has(id)) elements.set(id, new Node()); return elements.get(id); };
+globalThis.document = { getElementById: element, createElement: tag => new Node(tag), activeElement: null };
+globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+let now = 1_000_000;
+Date.now = () => now;
+
+const calls = [];
+let state = null, revision = '100:1', nextBefore = null, gate = null;
+globalThis.fetch = async (url, options) => {
+  const target = String(url);
+  const method = target.includes('/api/send') ? 'send' : options.body ? JSON.parse(options.body).method : 'state';
+  calls.push(method);
+  if (target.includes('/api/state')) return { ok: true, status: 200, json: async () => state };
+  if (target.includes('/api/send')) return { ok: true, status: 200, json: async () => ({ runId: 'remote_own' }) };
+  if (method === 'list_sessions') return { ok: true, status: 200, json: async () => ({ items: [{ id: 's1', title: 'One' }, { id: 's2', title: 'Two' }], activeId: 's1' }) };
+  if (method === 'open_session') {
+    const where = gate; gate = null;
+    if (where) await where;
+    return { ok: true, status: 200, json: async () => ({ id: 's1', messages: [{ role: 'assistant', text: 'reply' }], revision, nextBefore }) };
+  }
+  return { ok: true, status: 200, json: async () => ({}) };
+};
+
+const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision };`)();
+const base = () => ({ csrf: 'c', cursor: 1, session: { id: 's1', revision }, gap: false, events: [], approvals: [], folders: [], available: true, receipts: [], active: [] });
+const opens = () => calls.filter(name => name === 'open_session').length;
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const bubbles = () => app.pane().children.filter(node => String(node.className).startsWith('bubble'));
+const sync = async () => { gate = null; state = base(); await app.poll(); calls.length = 0; };
+
+test('a turn that finishes entirely between two polls is still fetched', async () => {
+  await sync();
+  // Both polls see no run and no busy flag: only the durable revision shows the reply landed.
+  revision = '200:2'; state = base();
+  now += 1200; await app.poll();
+  assert.equal(opens(), 1, 'the changed revision triggers exactly one history read');
+  calls.length = 0;
+  now += 1200; await app.poll();
+  assert.equal(opens(), 0, 'an unchanged revision must not re-read, and must not loop');
+});
+
+test('a reader scrolled up is never pulled back to the bottom', async () => {
+  const pane = app.pane(); pane.scrollTop = 0;
+  calls.length = 0; revision = '300:3'; state = base();
+  now += 1200; await app.poll();
+  assert.equal(opens(), 0, 'no automatic refresh while the user is reading older messages');
+  pane.scrollTop = 900; now += 1200; await app.poll();
+  assert.equal(opens(), 1, 'once back at the bottom the pending change is fetched');
+});
+
+test('a history response that outlives the phone\'s own send is dropped, not rendered', async () => {
+  await sync();
+  revision = '400:4';
+  state = base();
+  let release; const waiting = new Promise(resolve => { release = resolve; });
+  gate = waiting;
+  now += 1200;
+  const pending = app.poll();
+  await tick();
+  assert.equal(opens(), 1, 'the poll asked for the conversation');
+  app.el('message').value = 'new question';
+  await app.el('composer').onsubmit({ preventDefault() {} });
+  assert.equal(bubbles().filter(node => node.className === 'bubble user').length, 1);
+  release(); await pending;
+  assert.equal(bubbles().filter(node => node.className === 'bubble user').length, 1, 'the stale snapshot must not erase the message just sent');
+});
+
+test('loading earlier pages never advances the newest-tail baseline', async () => {
+  await sync();
+  nextBefore = 'earlier-cursor';
+  revision = '450:45'; state = base(); now += 1200;
+  await app.poll();
+  nextBefore = null;
+  const before = app.revision();
+  const button = app.pane().children.find(node => node.tagName === 'button');
+  assert.ok(button, 'a load-earlier button exists when the server has more history');
+  revision = '500:5';
+  await button.onclick();
+  assert.equal(app.revision(), before, 'a backwards page must not mark the new tail as read');
+});
+
+test('the phone does not re-read while its own run is streaming', async () => {
+  await sync();
+  app.el('message').value = 'question';
+  state = { ...base(), active: ['remote_own'] };
+  await app.el('composer').onsubmit({ preventDefault() {} });
+  calls.length = 0;
+  revision = '600:6'; now += 1200; await app.poll();
+  assert.equal(opens(), 0, `the run itself is authoritative; a revision change must not churn it (calls=${calls.join(',')})`);
+});
+
+test('a reader who scrolls up while the automatic refresh is in flight is not pulled down', async () => {
+  await sync();
+  revision = '800:8'; state = base(); now += 1200;
+  let release; const waiting = new Promise(resolve => { release = resolve; });
+  gate = waiting;
+  const pending = app.poll();
+  await tick();
+  assert.equal(opens(), 1, 'the poll asked for the conversation');
+  const pane = app.pane(), baseline = app.revision(), before = bubbles().length;
+  pane.scrollTop = 0;                       // the reader moves up while the answer is in flight
+  release(); await pending;
+  assert.equal(pane.scrollTop, 0, 'a refresh must not drag the reader back to the bottom');
+  assert.equal(bubbles().length, before, 'a dropped refresh must not touch the pane');
+  assert.equal(app.revision(), baseline, 'a dropped refresh must not move the baseline');
+  calls.length = 0;
+  pane.scrollTop = 900; now += 1200; await app.poll();
+  assert.equal(opens(), 1, 'back at the bottom the change is fetched after all');
+});
+
+test('a malformed or foreign session id never triggers a read', async () => {
+  await sync();
+  revision = '700:7'; state = { ...base(), session: { id: 'other', revision: '999:9' } };
+  now += 1200; await app.poll();
+  assert.equal(opens(), 0, 'another conversation changing is not this conversation');
+  state = { ...base(), session: null };
+  now += 1200; await app.poll();
+  assert.equal(opens(), 0);
+});

@@ -6,7 +6,7 @@ import { RemoteBridge } from '../remote.mjs';
 
 async function fixture(t) {
   const calls = [];
-  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => ['/fixture/project'], dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
+  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => ['/fixture/project'], revision: id => id === 'fixture-session' ? '10:20' : null, dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
   const info = await bridge.enable();
   t.after(() => bridge.disable());
   const base = info.localURL;
@@ -77,6 +77,51 @@ test('approvals bound to device, immutable payload, live context and selected wi
   assert.deepEqual(await pending, { approved: true, windowId: 12 });
   assert.equal((await f.request('/api/approval', { id: card.id, approved: true, windowId: 12 })).response.status, 409);
   assert.equal(first.runId, card.runId);
+});
+
+test('state reports a durable revision only for a valid session id', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  assert.deepEqual((await f.request('/api/state?session=fixture-session')).value.session, { id: 'fixture-session', revision: '10:20' });
+  assert.deepEqual((await f.request('/api/state?session=missing-session')).value.session, { id: 'missing-session', revision: null });
+  assert.equal((await f.request('/api/state?session=../etc/passwd')).value.session, null);
+  assert.equal((await f.request('/api/state')).value.session, null);
+});
+
+test('phone may only trust a folder the Mac offers, and cancelling never carries trust', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  await f.request('/api/send', { requestId: 'test_request_00020', sessionId: 'fixture-session', message: 'fixture' });
+  const context = f.calls[0].context;
+  const plain = f.bridge.prompt({ context, title: 'Desktop window', detail: 'choose a window', windows: [{ windowId: 3, title: 'A' }] });
+  const plainCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(plainCard.folder, '');
+  assert.equal(plainCard.canTrust, false);
+  assert.equal((await f.request('/api/approval', { id: plainCard.id, approved: true, trust: true, windowId: 3 })).response.status, 400);
+  // A rejected answer leaves the prompt pending; the phone can still answer it plainly.
+  assert.equal((await f.request('/api/approval', { id: plainCard.id, approved: true, windowId: 3 })).response.status, 200);
+  const plainAnswer = await plain;
+  assert.equal(plainAnswer.approved, true);
+  assert.equal(plainAnswer.trust, undefined);
+  const wide = f.bridge.prompt({ context, title: 'Run command', detail: 'git status', folder: '/fixture/project', canTrust: true });
+  const wideCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(wideCard.folder, '/fixture/project');
+  assert.equal(wideCard.canTrust, true);
+  assert.equal((await f.request('/api/approval', { id: wideCard.id, approved: true, trust: true })).response.status, 200);
+  const wideAnswer = await wide;
+  assert.equal(wideAnswer.approved, true);
+  assert.equal(wideAnswer.trust, true);
+  const again = f.bridge.prompt({ context, title: 'Run command', detail: 'git fetch', folder: '/fixture/project', canTrust: true });
+  const againCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal((await f.request('/api/approval', { id: againCard.id, approved: false, trust: true })).response.status, 200);
+  const againAnswer = await again;
+  assert.equal(againAnswer.approved, false);
+  assert.equal(againAnswer.trust, undefined);
+  // A folder that is not absolute is not trustable, and never reaches the card.
+  f.bridge.prompt({ context, title: 'Run command', detail: 'pwd', folder: 'relative/path', canTrust: true }).catch(() => {});
+  const relativeCard = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(relativeCard.folder, '');
+  assert.equal(relativeCard.canTrust, false);
+  // The last prompt is never answered in this test; drop it so the fixture teardown is quick.
+  await f.request('/api/stop', { runId: (await f.request('/api/state')).value.active[0] });
 });
 
 test('stop, local cancellation and revocation invalidate outstanding approvals and reject subsequent host requests', async t => {

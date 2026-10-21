@@ -1,4 +1,4 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
@@ -7,6 +7,24 @@ import { interruptionType } from './run-interruption.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
+/// A durable marker for "this file changed": size plus mtime, so an append is always visible.
+export async function fileMarker(path) {
+  const { mtimeMs, size } = await stat(path);
+  return `${Math.round(mtimeMs)}:${size}`;
+}
+/// Pair a read with the marker it belongs to. The marker is taken *before* the read, so if a
+/// writer appends while we read, the returned marker is older than the returned content: the next
+/// comparison sees a difference and reads again. That costs one extra read; taking the marker
+/// afterwards would hand an old snapshot a newer marker, and the next poll would consider the
+/// conversation unchanged forever.
+/// Reading first and re-reading on change is not enough here: the caller writes the message list
+/// and the marker into one response, so only "marker is never newer than content" is safe.
+export async function boundSnapshot(path, read) {
+  let marker = null;
+  try { marker = await fileMarker(path); } catch { marker = null; }
+  const value = await read();
+  return { value, revision: marker };
+}
 // Finished tasks move to tasks-archive.json, but their sessions still need a name;
 // live tasks win when an id appears in both files.
 export async function taskSessionTitles(root) {
@@ -24,7 +42,22 @@ export async function taskSessionTitles(root) {
 }
 
 export class SessionHistory {
-  constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); }
+  constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); this.paths = new Map(); }
+  /// A durable marker for "this session's messages changed". A phone polls every ~1.2s, so a turn
+  /// that starts and finishes between two polls leaves no trace in a transient busy flag: both
+  /// polls read busy=false. File size and mtime change on every append and survive restarts, so a
+  /// finished turn stays observable afterwards. id -> path is stable, so it is cached.
+  async revision(id) {
+    if (!/^[\w-]+$/.test(id)) return null;
+    let path = this.paths.get(id);
+    if (!path) {
+      const item = (await SessionManager.list(this.root, this.directory)).find(entry => entry.id === id);
+      if (!item) return null;
+      path = item.path; this.paths.set(id, path);
+    }
+    try { return await fileMarker(path); }
+    catch { this.paths.delete(id); return null; }
+  }
   async inventory() {
     await mkdir(this.directory, { recursive: true });
     const taskPaths = await taskSessionTitles(this.root);
@@ -57,12 +90,16 @@ export class SessionHistory {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    const manager = SessionManager.open(item.path, this.directory, this.root);
     if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
-    // Read the full selected branch, not the compacted model context. Never show
+    // Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
-    const messages = manager.getBranch().flatMap(e => {
+    // The marker must precede *opening* the session, not merely reading its branch: PI's
+    // SessionManager loads the whole file into memory in its constructor, so opening first would
+    // hand an already-loaded snapshot a newer marker and hide a reply that arrived in between.
+    const { value: messages, revision } = await boundSnapshot(item.path, async () => {
+      const manager = SessionManager.open(item.path, this.directory, this.root);
+      return manager.getBranch().flatMap(e => {
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
       }
@@ -70,7 +107,8 @@ export class SessionHistory {
       return [{ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }];
     })
       .filter(m => m.text.trim());
-    return { id: item.id, title: item.title, kind: item.kind, messages };
+    });
+    return { id: item.id, title: item.title, kind: item.kind, messages, revision };
   }
   // A user-chosen name wins over every derived title (task name / session name / first
   // message). It lives in the same index that already holds the default and hidden ids,

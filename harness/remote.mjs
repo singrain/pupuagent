@@ -16,8 +16,8 @@ export class RemoteBridge {
   devices = new Map(); contexts = new Map(); approvals = new Map(); operations = new Map();
   admissions = new Map();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ dispatch, host, folders, available, root = null, port = 39431, clock = Date.now }) {
-    Object.assign(this, { dispatch, host, folders, available, root, port, clock });
+  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now }) {
+    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock });
     this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
   }
   async persist() {
@@ -98,10 +98,15 @@ export class RemoteBridge {
     if (typeof payload.detail !== 'string' || payload.detail.length > 200000 || String(payload.title || '').length > 500) throw failure('APPROVAL_TOO_LARGE');
     if (this.approvals.size >= 16) throw failure('TOO_MANY_APPROVALS');
     const id = randomBytes(24).toString('hex');
+    // A folder is only offered when the Mac says the prompt is folder-wide (commands). The
+    // phone may then answer "always allow this folder"; the Mac stores that in the same list its
+    // own always-allow uses, so it stays revocable from the Mac.
+    const folder = typeof payload.folder === 'string' && payload.folder.startsWith('/') ? payload.folder.slice(0, 4096) : '';
+    const canTrust = payload.canTrust === true && folder !== '';
     return new Promise(resolve => {
       const timer = setTimeout(() => finish({ approved: false }), 240000); timer.unref();
       const finish = value => { clearTimeout(timer); this.approvals.delete(id); resolve(value); };
-      this.approvals.set(id, { id, deviceId: context.deviceId, context: payload.context, runId: context.runId, title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000), windows: Array.isArray(payload.windows) ? payload.windows : [], expires: this.clock() + 240000, finish });
+      this.approvals.set(id, { id, deviceId: context.deviceId, context: payload.context, runId: context.runId, title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000), windows: Array.isArray(payload.windows) ? payload.windows : [], folder, canTrust, expires: this.clock() + 240000, finish });
     });
   }
   publish(event) {
@@ -180,8 +185,13 @@ export class RemoteBridge {
       // has no deadline and is always revocable from the Mac.
       if (device.expires === null) res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${expected.startsWith('https:') ? '; Secure' : ''}`);
       const after = Number(url.searchParams.get('after') || 0);
+      // The phone asks about the one session it is showing. A revision is durable, so a reply that
+      // lands entirely between two polls is still visible on the next one; a transient busy flag
+      // was not enough. Unknown or malformed ids simply yield a null revision, never an error.
+      const asked = String(url.searchParams.get('session') || '');
+      const session = /^[\w-]+$/.test(asked) ? { id: asked, revision: await this.revision(asked) } : null;
       const approvals = [...this.approvals.values()].filter(a => a.deviceId === device.id).map(({ finish, deviceId, context, ...rest }) => rest);
-      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
+      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req);
@@ -189,8 +199,9 @@ export class RemoteBridge {
       const entry = this.approvals.get(body.id);
       if (!entry || entry.deviceId !== device.id || entry.expires <= this.clock() || !this.contexts.has(entry.context)) throw failure('APPROVAL_EXPIRED', 409);
       if (body.approved !== true && body.approved !== false) throw failure('INVALID_DECISION');
+      if (body.trust === true && !entry.canTrust) throw failure('INVALID_TRUST');
       if (body.approved && entry.windows.length && !entry.windows.some(w => w.windowId === body.windowId)) throw failure('INVALID_WINDOW');
-      entry.finish({ approved: body.approved, windowId: body.windowId }); this.json(res, 200, { ok: true }); return;
+      entry.finish({ approved: body.approved, windowId: body.windowId, ...(body.approved === true && body.trust === true ? { trust: true } : {}) }); this.json(res, 200, { ok: true }); return;
     }
     if (url.pathname === '/api/stop') {
       const op = [...this.operations.values()].find(o => o.deviceId === device.id && o.runId === body.runId && !o.ended);
