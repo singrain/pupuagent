@@ -72,7 +72,7 @@ function render(el, text) {
   }
 }
 function bubble(role, text) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else el.textContent = text; $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
-async function history(older = false, force = false) {
+async function history(older = false, force = false, follow = false) {
   if (!current || (runId && !force)) return;
   const selected = current;
   // Every read supersedes the previous one, and so does anything that takes over the pane (a
@@ -81,6 +81,11 @@ async function history(older = false, force = false) {
   const generation = ++viewGeneration;
   const data = await api('query', { method: 'open_session', sessionId: selected, ...(older ? { before: earlierBefore } : {}) });
   if (generation !== viewGeneration || selected !== current || (runId && !force) || streaming || pendingSend) return;
+  // An automatic refresh is only useful if the reader is still at the bottom. If they scrolled up
+  // while the answer was in flight, the read is dropped whole: no DOM change, no baseline move, so
+  // the next poll still sees the change and syncs again once they come back down. Manual refreshes
+  // and paging are not gated by this.
+  if (follow && $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight >= 100) return;
   // Only a tail read moves the "already seen" baseline. Paging backwards returns the newest
   // revision too, and adopting it would mark a tail message that arrived meanwhile as seen.
   if (!older) sessionRevision = data.revision ?? null;
@@ -158,7 +163,7 @@ async function poll() {
     // anything, and leaves the phone's own streaming reply alone.
     const changed = !!(state.session && current && state.session.id === current && state.session.revision && state.session.revision !== sessionRevision);
     if (wasPaired) await sessions();
-    else if (changed && stick && !streaming && !(runId && runId === ownRunId) && Date.now() - lastAutoRefresh > 1000) { lastAutoRefresh = Date.now(); await history(false, true); }
+    else if (changed && stick && !streaming && !(runId && runId === ownRunId) && Date.now() - lastAutoRefresh > 1000) { lastAutoRefresh = Date.now(); await history(false, true, true); }
     else if ((refreshNeeded || state.gap) && stick && !runId) { refreshNeeded = false; await history(); }
   } catch(e) { $('connection').textContent = '等待重新连接'; if (!$('chat').hidden) error('暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。'); }
   finally { polling = false; }

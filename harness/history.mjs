@@ -90,21 +90,24 @@ export class SessionHistory {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    const manager = SessionManager.open(item.path, this.directory, this.root);
     if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
     // Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
-    // The marker is bound to this snapshot (see boundSnapshot), so a reply written while we read
-    // cannot be silently marked as already seen.
-    const { value: messages, revision } = await boundSnapshot(item.path, async () => manager.getBranch().flatMap(e => {
+    // The marker must precede *opening* the session, not merely reading its branch: PI's
+    // SessionManager loads the whole file into memory in its constructor, so opening first would
+    // hand an already-loaded snapshot a newer marker and hide a reply that arrived in between.
+    const { value: messages, revision } = await boundSnapshot(item.path, async () => {
+      const manager = SessionManager.open(item.path, this.directory, this.root);
+      return manager.getBranch().flatMap(e => {
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
       }
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       return [{ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }];
     })
-      .filter(m => m.text.trim()));
+      .filter(m => m.text.trim());
+    });
     return { id: item.id, title: item.title, kind: item.kind, messages, revision };
   }
   // A user-chosen name wins over every derived title (task name / session name / first

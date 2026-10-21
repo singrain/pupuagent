@@ -120,6 +120,25 @@ test('the phone does not re-read while its own run is streaming', async () => {
   assert.equal(opens(), 0, `the run itself is authoritative; a revision change must not churn it (calls=${calls.join(',')})`);
 });
 
+test('a reader who scrolls up while the automatic refresh is in flight is not pulled down', async () => {
+  await sync();
+  revision = '800:8'; state = base(); now += 1200;
+  let release; const waiting = new Promise(resolve => { release = resolve; });
+  gate = waiting;
+  const pending = app.poll();
+  await tick();
+  assert.equal(opens(), 1, 'the poll asked for the conversation');
+  const pane = app.pane(), baseline = app.revision(), before = bubbles().length;
+  pane.scrollTop = 0;                       // the reader moves up while the answer is in flight
+  release(); await pending;
+  assert.equal(pane.scrollTop, 0, 'a refresh must not drag the reader back to the bottom');
+  assert.equal(bubbles().length, before, 'a dropped refresh must not touch the pane');
+  assert.equal(app.revision(), baseline, 'a dropped refresh must not move the baseline');
+  calls.length = 0;
+  pane.scrollTop = 900; now += 1200; await app.poll();
+  assert.equal(opens(), 1, 'back at the bottom the change is fetched after all');
+});
+
 test('a malformed or foreign session id never triggers a read', async () => {
   await sync();
   revision = '700:7'; state = { ...base(), session: { id: 'other', revision: '999:9' } };
