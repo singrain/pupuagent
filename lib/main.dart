@@ -84,7 +84,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _sessionDrafts = <String, String>{};
   // Quotes are part of a draft, not of the app: a snippet taken in one chat must
   // never show up as staged input in another one.
-  final _sessionQuotes = <String, List<String>>{};
+  final _sessionQuotes = <String, List<_Quote>>{};
   List<CompanionSession> _sessions = [];
   // Inline rename: one row at a time, and only in this (large-window) list. No extra
   // affordance is added on purpose — a double-click on the title is the whole gesture.
@@ -119,7 +119,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Text the user pulled out of earlier messages with the quote affordance.
   /// They ride in front of the next message as block quotes and are cleared by
   /// the same paths that clear the composer.
-  final _quotes = <String>[];
+  final _quotes = <_Quote>[];
 
   /// Attachments staged for the next message. Each entry carries its own status, so a
   /// per-item failure is reported per item, and removing one only affects this local list
@@ -804,7 +804,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ? '${quote.substring(0, maxQuote)}…'
         : quote;
     setState(() {
-      if (!_quotes.contains(capped)) _quotes.add(capped);
+      if (!_quotes.any((staged) => staged.text == capped)) {
+        _quotes.add(_Quote(capped));
+      }
     });
     _inputFocus.requestFocus();
   }
@@ -814,7 +816,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _composeWithQuotes(String text) {
     if (_quotes.isEmpty) return text;
     final quoted = _quotes
-        .map((quote) => quote.split('\n').map((line) => '> $line').join('\n'))
+        .map(
+          (quote) => quote.text.split('\n').map((line) => '> $line').join('\n'),
+        )
         .join('\n>\n');
     return text.isEmpty ? quoted : '$quoted\n\n$text';
   }
@@ -1438,12 +1442,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _steerFromInput() async {
     final run = _run;
     final typed = _input.text.trim();
-    // The staged quotes travel with the guidance exactly as they would with a normal
-    // send. Without this they would be cleared on ACK while never reaching the model.
-    final text = _composeWithQuotes(typed);
     if (typed.isEmpty || run == null || run.sessionId == null || !_canSteer) {
       return;
     }
+    // Freeze what is actually being submitted *before* the await. Reading the list
+    // after the ACK would also consume quotes staged while it was in flight.
+    final sent = [..._quotes];
+    final sentIn = run.sessionId;
+    // The staged quotes travel with the guidance exactly as they would with a normal
+    // send. Without this they would be cleared on ACK while never reaching the model.
+    final text = _composeWithQuotes(typed);
     final result = await _harness.steer(
       guidanceId: 'g${DateTime.now().microsecondsSinceEpoch}',
       text: text,
@@ -1458,10 +1466,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     // Only the quotes that actually went out are consumed: anything staged while the
-    // ACK was in flight stays in the box for the next message.
-    final sent = [..._quotes];
+    // ACK was in flight stays in the box for the next message. Matching is by identity,
+    // so deleting a quote and re-adding the same text is a different quote.
+    final sentIds = sent.map((quote) => quote.id).toSet();
     setState(() {
-      _quotes.removeWhere(sent.contains);
+      _quotes.removeWhere((quote) => sentIds.contains(quote.id));
+      // The ACK can land after the user switched chats; that chat's saved draft still
+      // owns the quotes that were delivered.
+      if (sentIn != null) {
+        _sessionQuotes[sentIn]?.removeWhere(
+          (quote) => sentIds.contains(quote.id),
+        );
+      }
       _steerRefusal = null;
     });
     // Only consume the box if it still holds exactly what was steered: a draft typed
@@ -3042,7 +3058,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   for (var i = 0; i < _quotes.length; i++)
                     Chip(
                       label: Text(
-                        '引用：${_singleLine(_quotes[i], 42)}',
+                        '引用：${_singleLine(_quotes[i].text, 42)}',
                         style: const TextStyle(fontSize: 11),
                       ),
                       onDeleted: () => setState(() => _quotes.removeAt(i)),
@@ -3367,4 +3383,15 @@ class _MessageMetaState extends State<_MessageMeta> {
       ),
     );
   }
+}
+
+/// A staged quote. Identity matters: the same text quoted again later is a
+/// different quote, so an older ACK can never consume it.
+class _Quote {
+  _Quote(this.text);
+
+  final String text;
+  final int id = ++_nextQuoteId;
+
+  static int _nextQuoteId = 0;
 }
