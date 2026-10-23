@@ -82,6 +82,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   CompanionSession? _previewSession;
   List<CompanionMessage> _previewMessages = [];
   final _sessionDrafts = <String, String>{};
+  // Quotes are part of a draft, not of the app: a snippet taken in one chat must
+  // never show up as staged input in another one.
+  final _sessionQuotes = <String, List<_Quote>>{};
   List<CompanionSession> _sessions = [];
   // Inline rename: one row at a time, and only in this (large-window) list. No extra
   // affordance is added on purpose — a double-click on the title is the whole gesture.
@@ -112,6 +115,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
   final _queued = <String>[];
+
+  /// Text the user pulled out of earlier messages with the quote affordance.
+  /// They ride in front of the next message as block quotes and are cleared by
+  /// the same paths that clear the composer.
+  final _quotes = <_Quote>[];
 
   /// Attachments staged for the next message. Each entry carries its own status, so a
   /// per-item failure is reported per item, and removing one only affects this local list
@@ -808,6 +816,41 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _clearComposer() {
     _endHistoryBrowsing();
     _input.clear();
+    if (_quotes.isNotEmpty) _quotes.clear();
+  }
+
+  String _singleLine(String text, int max) {
+    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return flat.length <= max ? flat : '${flat.substring(0, max)}…';
+  }
+
+  void _addQuote(String text) {
+    final quote = text.trim();
+    if (quote.isEmpty) return;
+    // The quote is only a pointer back into the conversation, so it is capped
+    // rather than allowed to swallow the whole composer budget.
+    const maxQuote = 1200;
+    final capped = quote.length > maxQuote
+        ? '${quote.substring(0, maxQuote)}…'
+        : quote;
+    setState(() {
+      if (!_quotes.any((staged) => staged.text == capped)) {
+        _quotes.add(_Quote(capped));
+      }
+    });
+    _inputFocus.requestFocus();
+  }
+
+  /// Block-quotes everything staged, so the model can tell the quoted text
+  /// apart from whatever the user typed this time.
+  String _composeWithQuotes(String text) {
+    if (_quotes.isEmpty) return text;
+    final quoted = _quotes
+        .map(
+          (quote) => quote.text.split('\n').map((line) => '> $line').join('\n'),
+        )
+        .join('\n>\n');
+    return text.isEmpty ? quoted : '$quoted\n\n$text';
   }
 
   void _applyHistory(String text) {
@@ -1047,22 +1090,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // collaboration/background turn. Typed messages retain their queue path.
     if (preset != null && !fromQueue && _working) return;
     unawaited(_cancelVoice());
-    final text = (preset ?? _input.text).trim();
-    if (const ['查看记忆', '我的记忆', '你记住了什么'].contains(text) &&
+    // A quick action carries its own text. It must not consume what the user is still composing
+    // around their own message — not the text, not the caret, and not the staged attachments.
+    final fromComposer = preset == null;
+    final typed = (preset ?? _input.text).trim();
+    if (const ['查看记忆', '我的记忆', '你记住了什么'].contains(typed) &&
         !_harness.sensitiveInput) {
       if (preset == null) _clearComposer();
       _openMemoryPage();
       return;
     }
-    // A quick action carries its own text. It must not consume what the user is still composing
-    // around their own message — not the text, not the caret, and not the staged attachments.
-    final fromComposer = preset == null;
+    // Staged quotes belong to this message, not to the clipboard history: they are
+    // folded in at send time and cleared with the composer.
+    final text = fromComposer ? _composeWithQuotes(typed) : typed;
     // Attachments alone are a valid send: text is not the only thing a turn can carry, and the
     // engine hands an image-only prompt to the SDK, which supplies its own placeholder block.
     final hasSendableAttachment =
         fromComposer &&
         _pendingAttachments.any((draft) => draft.status == 'pending');
-    if ((text.isEmpty && !hasSendableAttachment) ||
+    if ((typed.isEmpty && !hasSendableAttachment) ||
         _historyLoading ||
         _viewingTask ||
         (_previewSession != null && !fromQueue)) {
@@ -1425,10 +1471,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// verbatim: guidance is never silently downgraded into an ordinary send.
   Future<void> _steerFromInput() async {
     final run = _run;
-    final text = _input.text.trim();
-    if (text.isEmpty || run == null || run.sessionId == null || !_canSteer) {
+    final typed = _input.text.trim();
+    if (typed.isEmpty || run == null || run.sessionId == null || !_canSteer) {
       return;
     }
+    // Freeze what is actually being submitted *before* the await. Reading the list
+    // after the ACK would also consume quotes staged while it was in flight.
+    final sent = [..._quotes];
+    final sentIn = run.sessionId;
+    // The staged quotes travel with the guidance exactly as they would with a normal
+    // send. Without this they would be cleared on ACK while never reaching the model.
+    final text = _composeWithQuotes(typed);
     final result = await _harness.steer(
       guidanceId: 'g${DateTime.now().microsecondsSinceEpoch}',
       text: text,
@@ -1438,13 +1491,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
     if (!mounted) return;
     if (!result.accepted) {
+      // A refusal leaves the whole draft, quotes included, untouched.
       setState(() => _steerRefusal = result.reason);
       return;
     }
+    // Only the quotes that actually went out are consumed: anything staged while the
+    // ACK was in flight stays in the box for the next message. Matching is by identity,
+    // so deleting a quote and re-adding the same text is a different quote.
+    final sentIds = sent.map((quote) => quote.id).toSet();
+    setState(() {
+      _quotes.removeWhere((quote) => sentIds.contains(quote.id));
+      // The ACK can land after the user switched chats; that chat's saved draft still
+      // owns the quotes that were delivered.
+      if (sentIn != null) {
+        _sessionQuotes[sentIn]?.removeWhere(
+          (quote) => sentIds.contains(quote.id),
+        );
+      }
+      _steerRefusal = null;
+    });
     // Only consume the box if it still holds exactly what was steered: a draft typed
     // while the ACK was in flight must survive.
-    if (_input.text.trim() == text) _clearComposer();
-    setState(() => _steerRefusal = null);
+    if (_input.text.trim() == typed) {
+      _endHistoryBrowsing();
+      _input.clear();
+    }
   }
 
   /// Appends text to whatever is in the box, keeping the caret at the end.
@@ -1987,6 +2058,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _harness.leaveDetail();
       if (_selectedSession != null) {
         _sessionDrafts[_selectedSession!] = _input.text;
+        _sessionQuotes[_selectedSession!] = [..._quotes];
       }
       final selected = session ?? await _harness.newSession();
       if (selected == null) return;
@@ -2012,6 +2084,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
             '新对话开始啦，想聊什么？';
         _writeComposer(_sessionDrafts[selected.id] ?? '');
+        // Restored together with the text, so the chips match the draft they belong to.
+        _quotes
+          ..clear()
+          ..addAll(_sessionQuotes[selected.id] ?? const []);
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
@@ -2036,6 +2112,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final deletingSelected = _selectedSession == session.id;
       await _harness.deleteSession(session.id);
       if (!mounted) return;
+      _sessionDrafts.remove(session.id);
+      _sessionQuotes.remove(session.id);
       if (_selectedSession == session.id) {
         await _harness.leaveDetail();
         _viewingTask = false;
@@ -2495,6 +2573,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       MessageMarkdown(
                         data: message.text,
                         onOpenLink: (url) => _native('openExternalLink', url),
+                        onQuote: _addQuote,
                       ),
                   ],
                 ),
@@ -2532,6 +2611,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             MessageMarkdown(
               data: current,
               onOpenLink: (url) => _native('openExternalLink', url),
+              onQuote: _addQuote,
             ),
         ],
       ),
@@ -3000,6 +3080,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           if (!_settings && !_taskView && !_memoryView)
             const SizedBox(height: 10),
+          if (!_settings && !_taskView && !_memoryView && _quotes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < _quotes.length; i++)
+                    Chip(
+                      label: Text(
+                        '引用：${_singleLine(_quotes[i].text, 42)}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      onDeleted: () => setState(() => _quotes.removeAt(i)),
+                    ),
+                ],
+              ),
+            ),
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.
@@ -3317,4 +3415,15 @@ class _MessageMetaState extends State<_MessageMeta> {
       ),
     );
   }
+}
+
+/// A staged quote. Identity matters: the same text quoted again later is a
+/// different quote, so an older ACK can never consume it.
+class _Quote {
+  _Quote(this.text);
+
+  final String text;
+  final int id = ++_nextQuoteId;
+
+  static int _nextQuoteId = 0;
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -102,52 +104,181 @@ class _CodeBlockBuilder extends MarkdownElementBuilder {
 }
 
 /// Content never loads model-supplied local files or remote images automatically.
-class MessageMarkdown extends StatelessWidget {
-  const MessageMarkdown({super.key, required this.data, this.onOpenLink});
+class MessageMarkdown extends StatefulWidget {
+  const MessageMarkdown({
+    super.key,
+    required this.data,
+    this.onOpenLink,
+    this.onQuote,
+  });
 
   final String data;
   final Future<void> Function(String url)? onOpenLink;
 
+  /// Called with the selected text when the user taps the quote affordance that
+  /// appears next to a selection. Null keeps the message read-only.
+  final ValueChanged<String>? onQuote;
+
+  @override
+  State<MessageMarkdown> createState() => _MessageMarkdownState();
+}
+
+class _MessageMarkdownState extends State<MessageMarkdown> {
+  String? _selected;
+  Offset? _anchor;
+
+  /// Bumping this rebuilds the [SelectionArea] with a new key, which is the only
+  /// supported way to drop the platform selection once the quote was taken.
+  int _selectionEpoch = 0;
+
+  /// Size of the laid-out content, captured at pointer-up. The box is already
+  /// measured then, even inside a scroll view that hands out unbounded height —
+  /// which is exactly the case where guessing a height made the pill unclickable.
+  Size? _boxSize;
+
+  void _onSelectionChanged(SelectedContent? content) {
+    if (widget.onQuote == null) return;
+    final text = content?.plainText.trim() ?? '';
+    if (text.isEmpty) {
+      if (_selected != null) {
+        setState(() {
+          _selected = null;
+          _anchor = null;
+        });
+      }
+      return;
+    }
+    if (_selected != text) setState(() => _selected = text);
+  }
+
+  void _trackPointer(PointerUpEvent event) {
+    if (widget.onQuote == null) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    setState(() {
+      _anchor = box.globalToLocal(event.position);
+      _boxSize = box.size;
+    });
+  }
+
+  void _quote() {
+    final text = _selected;
+    if (text == null || text.isEmpty) return;
+    widget.onQuote?.call(text);
+    setState(() {
+      _selected = null;
+      _anchor = null;
+      _selectionEpoch++;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     const body = PupuType.chat;
-    return SelectionArea(
-      child: MarkdownBody(
-        data: data,
-        selectable: false,
-        builders: {'pre': _CodeBlockBuilder()},
-        styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-          p: body,
-          h1: body.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
-          h2: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
-          h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
-          listBullet: body,
-          a: body.copyWith(
-            color: PupuColors.accent,
-            decoration: TextDecoration.underline,
+    final anchor = _anchor;
+    final size = _boxSize ?? Size.zero;
+    final left = anchor == null
+        ? 0.0
+        : anchor.dx.clamp(0.0, math.max(0.0, size.width - 56)).toDouble();
+    // Prefer just under the selection; fall back to just above it when the
+    // selection sits on the last line, where "below" would be outside the box.
+    final top = anchor == null
+        ? 0.0
+        : (anchor.dy + 30 <= size.height
+              ? anchor.dy + 8
+              : (anchor.dy - 30)
+                    .clamp(0.0, math.max(0.0, size.height - 26))
+                    .toDouble());
+    return Listener(
+      onPointerUp: _trackPointer,
+      child: Stack(
+        // Everything the pill needs stays inside this box: a child painted past its
+        // parent keeps being drawn but never receives a tap, and a chat message
+        // gets unbounded height from its scroll view.
+        clipBehavior: Clip.none,
+        children: [
+          SelectionArea(
+            key: ValueKey(_selectionEpoch),
+            onSelectionChanged: _onSelectionChanged,
+            child: MarkdownBody(
+              data: widget.data,
+              selectable: false,
+              builders: {'pre': _CodeBlockBuilder()},
+              styleSheet: MarkdownStyleSheet.fromTheme(
+                Theme.of(context),
+              ).copyWith(
+                p: body,
+                h1: body.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
+                h2: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+                h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+                listBullet: body,
+                a: body.copyWith(
+                  color: PupuColors.accent,
+                  decoration: TextDecoration.underline,
+                ),
+                code: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  color: PupuColors.text,
+                  backgroundColor: PupuColors.panel,
+                ),
+                blockquote: body,
+                blockquoteDecoration: const BoxDecoration(
+                  color: PupuColors.panel,
+                ),
+                blockSpacing: 10,
+              ),
+              imageBuilder: (uri, title, alt) =>
+                  Text(alt ?? title ?? '图片', style: body),
+              onTapLink: (text, href, title) {
+                final uri = Uri.tryParse(href ?? '');
+                if (uri != null &&
+                    ['https', 'http'].contains(uri.scheme) &&
+                    uri.host.isNotEmpty &&
+                    uri.userInfo.isEmpty) {
+                  widget.onOpenLink?.call(uri.toString());
+                }
+              },
+            ),
           ),
-          code: const TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 12,
-            color: PupuColors.text,
-            backgroundColor: PupuColors.panel,
-          ),
-          blockquote: body,
-          blockquoteDecoration: const BoxDecoration(color: PupuColors.panel),
-          blockSpacing: 10,
-        ),
-        imageBuilder: (uri, title, alt) =>
-            Text(alt ?? title ?? '图片', style: body),
-        onTapLink: (text, href, title) {
-          final uri = Uri.tryParse(href ?? '');
-          if (uri != null &&
-              ['https', 'http'].contains(uri.scheme) &&
-              uri.host.isNotEmpty &&
-              uri.userInfo.isEmpty) {
-            onOpenLink?.call(uri.toString());
-          }
-        },
+          if (_selected != null && anchor != null)
+            Positioned(
+              left: left,
+              top: top,
+              child: _QuoteAffordance(onPressed: _quote),
+            ),
+        ],
       ),
     );
   }
+}
+
+/// The small "引用" pill that follows a text selection.
+class _QuoteAffordance extends StatelessWidget {
+  const _QuoteAffordance({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: PupuColors.panel,
+    elevation: 2,
+    borderRadius: const BorderRadius.all(Radius.circular(8)),
+    child: InkWell(
+      borderRadius: const BorderRadius.all(Radius.circular(8)),
+      onTap: onPressed,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '引用',
+              style: TextStyle(fontSize: 12, color: PupuColors.text),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
