@@ -256,3 +256,41 @@ test('public icon metadata serves approved app artwork before pairing; private A
   assert.equal((await fetch(f.base + '/api/state')).status, 401);
   assert.equal((await fetch(f.base + '/model.json')).status, 401);
 });
+
+test('phone can select native exact-operation trust without widening the offered scope', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  await f.request('/api/send', { requestId: 'test_request_trust01', sessionId: 'fixture-session', message: 'fixture' });
+  const context = f.calls[0].context;
+  const pending = f.bridge.prompt({ context, title: 'Host command', detail: 'Exact script and cwd', canTrust: true, trustLabel: 'Always allow this operation', trustScope: 'Exact command and cwd only' });
+  const card = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(card.folder, ''); assert.equal(card.canTrust, true);
+  assert.equal(card.trustScope, 'Exact command and cwd only');
+  assert.equal((await f.request('/api/approval', { id: card.id, approved: true, trust: true, command: 'different', scope: '*' })).response.status, 200);
+  assert.deepEqual(await pending, { approved: true, windowId: undefined, trust: true });
+  const cancelled = f.bridge.prompt({ context, title: 'Computer action', detail: 'Fixture', canTrust: true, trustLabel: 'Always allow' });
+  const next = (await f.request('/api/state')).value.approvals[0];
+  await f.request('/api/approval', { id: next.id, approved: false, trust: true });
+  assert.deepEqual(await cancelled, { approved: false, windowId: undefined });
+});
+
+test('permission management requires pairing and CSRF, only lists or revokes native grants', async t => {
+  const f = await fixture(t);
+  const calls = [];
+  f.bridge.host = async (method, args) => {
+    assert.ok(f.bridge.context.getStore());
+    calls.push({ method, args });
+    return args.action === 'list' ? [{ id: 'a'.repeat(64), label: 'Fixture' }] : [];
+  };
+  assert.equal((await f.request('/api/permissions', { action: 'list' })).response.status, 401);
+  await f.pair(f.info.code);
+  assert.equal((await f.request('/api/permissions', { action: 'list' }, { 'X-Pupu-CSRF': 'invalid' })).response.status, 403);
+  const listing = await f.request('/api/permissions', { action: 'list' });
+  assert.equal(listing.value.items[0].label, 'Fixture');
+  assert.equal(f.bridge.contexts.size, 0);
+  assert.equal((await f.request('/api/permissions', { action: 'grant', scope: '*' })).response.status, 400);
+  assert.equal((await f.request('/api/permissions', { action: 'revoke', id: '../bad' })).response.status, 400);
+  assert.equal((await f.request('/api/permissions', { action: 'revoke', id: 'a'.repeat(64) })).response.status, 200);
+  assert.deepEqual(calls.map(c => c.args.action), ['list', 'revoke']);
+  assert.ok(calls.every(c => c.method === 'operationTrust'));
+  assert.equal(f.bridge.contexts.size, 0);
+});

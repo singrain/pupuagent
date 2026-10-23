@@ -8,7 +8,7 @@ const errors = { PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac
 async function api(path, body) {
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify(body) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('foldersButton').hidden = $('permissionsButton').hidden = true; $('permissions').close(); $('permissionList').replaceChildren(); } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
   return value;
 }
 function inline(parent, source) {
@@ -120,12 +120,13 @@ function approvals(items) {
     const detail = document.createElement('pre'); detail.textContent = item.detail;
     card.append(title, detail);
     if (item.folder) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = `授权范围：${item.folder}`; card.append(scope); }
+    if (item.trustScope) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = item.trustScope; card.append(scope); }
     let choice;
     if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', '目标窗口'); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || '无标题窗口'} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
     const actions = [['取消', false], ['确认这次操作', true]];
     // Only offer the folder-wide answer when the Mac actually sent a folder to trust; the Mac
     // stores it in the same list its own “always allow” uses, so it is revocable there.
-    if (item.folder) actions.push(['始终允许此文件夹', true, true]);
+    if (item.canTrust) actions.push([item.trustLabel || '始终允许此文件夹', true, true]);
     for (const [label, approved, trust] of actions) {
       const b = document.createElement('button'); b.textContent = label;
       b.onclick = async () => { for (const btn of card.querySelectorAll('button')) btn.disabled = true; try { await api('approval', { id: item.id, approved, trust: trust === true, windowId: choice ? Number(choice.value) : undefined }); card.remove(); } catch(e) { error(e.message); } };
@@ -138,7 +139,7 @@ async function poll() {
   if (polling) return; polling = true;
   try {
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf;
-    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('foldersButton').hidden = false;
+    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('foldersButton').hidden = $('permissionsButton').hidden = false;
     $('connection').textContent = '已连接你的 Mac'; error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
       if ($('message').value.trim() === pendingSend.message) $('message').value = '';
@@ -176,3 +177,19 @@ $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(
 $('foldersButton').onclick = () => $('folders').showModal(); $('closeFolders').onclick = () => $('folders').close();
 $('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); $('folders').close(); } catch(e) { error(e.message); } };
 void poll(); setInterval(poll, 1200);
+
+async function permissionList() {
+  const result = await api('permissions', { action: 'list' });
+  $('permissionList').replaceChildren();
+  if (!result.items?.length) $('permissionList').textContent = '还没有始终允许的操作。';
+  for (const item of result.items || []) {
+    const row = document.createElement('article');
+    const label = document.createElement('p'); label.textContent = item.label;
+    const detail = document.createElement('small'); detail.textContent = item.scope;
+    const revoke = document.createElement('button'); revoke.textContent = '取消始终允许';
+    revoke.onclick = async () => { revoke.disabled = true; try { await api('permissions', { action: 'revoke', id: item.id }); await permissionList(); } catch (e) { error(e.message); revoke.disabled = false; } };
+    row.append(label, detail, revoke); $('permissionList').append(row);
+  }
+}
+$('permissionsButton').onclick = async () => { $('permissions').showModal(); try { await permissionList(); } catch (e) { error(e.message); } };
+$('closePermissions').onclick = () => $('permissions').close();

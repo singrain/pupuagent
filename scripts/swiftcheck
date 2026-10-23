@@ -8,6 +8,7 @@
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
 src="$root/macos/Runner/MainFlutterWindow.swift"
+source "$root/scripts/dev-env.sh"
 work="$root/.dev/swiftcheck"
 mkdir -p "$work"
 export TMPDIR="$root/.dev/tmp/"
@@ -27,7 +28,7 @@ else
 fi
 
 echo "== syntax =="
-parse="$(xcrun swiftc -parse "$src" "$root/macos/Runner/AppDelegate.swift" 2>&1)"
+parse="$(xcrun swiftc -module-cache-path "$SWIFT_MODULE_CACHE_PATH" -parse "$src" "$root/macos/Runner/AppDelegate.swift" 2>&1)"
 if [ -n "$parse" ]; then
   echo "FAIL $parse"
   fail=1
@@ -46,7 +47,7 @@ fi
 sed '$d' "$root/scripts/swiftcheck-fixture.swift" > "$work/check.swift"
 cat "$work/menu.swift" >> "$work/check.swift"
 echo "}" >> "$work/check.swift"
-typed="$(xcrun swiftc -typecheck "$work/check.swift" 2>&1)"
+typed="$(xcrun swiftc -module-cache-path "$SWIFT_MODULE_CACHE_PATH" -typecheck "$work/check.swift" 2>&1)"
 if [ -n "$typed" ]; then
   echo "FAIL $typed"
   fail=1

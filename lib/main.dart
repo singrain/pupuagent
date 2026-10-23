@@ -150,6 +150,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void>? _identityQuery;
   int _sessionRevision = 0;
   List<String> _commandTrustedFolders = [];
+  List<Map<String, dynamic>> _trustedOperations = [];
   double _press = 0;
   String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
   String? _lastMessage;
@@ -527,6 +528,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() => _settings = true);
     unawaited(_loadFolders());
     unawaited(_loadCommandTrust());
+    unawaited(_loadOperationTrust());
     _inputFocus.unfocus();
   }
 
@@ -539,6 +541,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       /* Preview has no native permissions. */
     } on PlatformException {
       if (mounted) _toast('暂时无法读取命令授权。');
+    }
+  }
+
+  Future<void> _loadOperationTrust() async {
+    try {
+      final value = await const MethodChannel('pupu/data')
+          .invokeListMethod<dynamic>('operationTrust', {'action': 'list'});
+      if (mounted) {
+        setState(
+          () => _trustedOperations = (value ?? [])
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .toList(),
+        );
+      }
+    } on MissingPluginException {
+      /* Preview has no native permissions. */
+    } on PlatformException {
+      if (mounted) _toast('暂时无法读取操作授权。');
+    }
+  }
+
+  Future<void> _revokeOperationTrust(String id) async {
+    try {
+      await const MethodChannel('pupu/data')
+          .invokeMethod<void>('operationTrust', {'action': 'revoke', 'id': id});
+      await _loadOperationTrust();
+    } on PlatformException {
+      if (mounted) _toast('操作授权更新失败，请重试。');
     }
   }
 
@@ -2369,6 +2399,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onRemoveFolder: (path) => _changeFolders(remove: path),
         onKeyboardSettings: () => _native('openSpeechSettings'),
         onClearAttachments: _clearActiveAttachments,
+        trustedOperations: _trustedOperations,
+        onRevokeOperationTrust: _revokeOperationTrust,
         trustedCommandFolders: _commandTrustedFolders,
         onRevokeCommandTrust: _revokeCommandTrust,
       );

@@ -59,3 +59,7 @@ dialog::backdrop { background:#15293666 }
   #composer { gap:6px }
   button { padding:11px 13px }
 }
+
+#permissionList { max-height:60vh; overflow:auto; margin-bottom:16px }
+#permissionList article { border:1px solid var(--border); border-radius:12px; padding:12px; margin:10px 0; overflow-wrap:anywhere }
+#permissionList small { display:block; white-space:pre-wrap; color:var(--secondary); margin-bottom:10px }

@@ -102,11 +102,13 @@ export class RemoteBridge {
     // phone may then answer "always allow this folder"; the Mac stores that in the same list its
     // own always-allow uses, so it stays revocable from the Mac.
     const folder = typeof payload.folder === 'string' && payload.folder.startsWith('/') ? payload.folder.slice(0, 4096) : '';
-    const canTrust = payload.canTrust === true && folder !== '';
+    const trustLabel = payload.canTrust === true && typeof payload.trustLabel === 'string' ? payload.trustLabel.slice(0, 100) : '';
+    const trustScope = trustLabel && typeof payload.trustScope === 'string' ? payload.trustScope.slice(0, 2000) : '';
+    const canTrust = payload.canTrust === true && (folder !== '' || trustLabel !== '');
     return new Promise(resolve => {
       const timer = setTimeout(() => finish({ approved: false }), 240000); timer.unref();
       const finish = value => { clearTimeout(timer); this.approvals.delete(id); resolve(value); };
-      this.approvals.set(id, { id, deviceId: context.deviceId, context: payload.context, runId: context.runId, title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000), windows: Array.isArray(payload.windows) ? payload.windows : [], folder, canTrust, expires: this.clock() + 240000, finish });
+      this.approvals.set(id, { id, deviceId: context.deviceId, context: payload.context, runId: context.runId, title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000), windows: Array.isArray(payload.windows) ? payload.windows : [], folder, canTrust, trustLabel, trustScope, expires: this.clock() + 240000, finish });
     });
   }
   publish(event) {
@@ -195,6 +197,16 @@ export class RemoteBridge {
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req);
+    if (url.pathname === '/api/permissions') {
+      if (!['list', 'revoke'].includes(body.action) || (body.action === 'revoke' && !/^[a-f0-9]{64}$/.test(body.id || ''))) throw failure('INVALID_PERMISSION_ACTION');
+      const context = this.newContext(device);
+      try {
+        const value = await this.context.run(context, () => this.host('operationTrust', { action: body.action, id: body.id }));
+        if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED');
+        this.json(res, 200, { items: value });
+      } finally { this.cancelContext(context); }
+      return;
+    }
     if (url.pathname === '/api/approval') {
       const entry = this.approvals.get(body.id);
       if (!entry || entry.deviceId !== device.id || entry.expires <= this.clock() || !this.contexts.has(entry.context)) throw failure('APPROVAL_EXPIRED', 409);

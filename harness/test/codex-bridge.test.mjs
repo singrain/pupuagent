@@ -184,3 +184,32 @@ test('scheduled source is displayed as provenance without changing the bound rou
  assert.equal(data.sessionId,c.sessionId);assert.equal(data.sourceSessionId,'scheduled-session');
  assert.throws(()=>validateReceipt({...scheduled,sourceSessionId:'bad\nidentity'},c,receipt.id));
 });
+
+test('missing desktop owner leaves a readable retry state and recovers on a fresh connection without replay', async t => {
+ const {c,put,cleanup}=await fixture(t);await put();
+ const retired=fake(),live=fake();let connections=0;
+ retired.owner=async()=>{throw Error('CURRENT_DESKTOP_THREAD_UNAVAILABLE')};
+ const bridge=new CallbackBridge(c,{connect:async()=>++connections===1?retired:live,log:()=>{}});
+ cleanup.push(()=>bridge.close());
+ await bridge.drain();
+ const diagnostic=join(c.dataRoot,'codex-callback/requests/.delivery/delivery-one.json');
+ assert.equal(JSON.parse(await readFile(diagnostic)).status,'waiting-receiver');
+ await assert.rejects(readFile(join(c.stateRoot,'delivery-one.json')), {code:'ENOENT'});
+ assert.equal(retired.calls.length,0);assert.equal(bridge.hasPending,true);
+ await bridge.drain();
+ assert.equal(connections,2);assert.equal(live.calls.length,1);
+ // A late close from the retired client cannot drop the recovered connection.
+ retired.emit('disconnect');assert.equal(bridge.ipc,live);
+ assert.equal(JSON.parse(await readFile(diagnostic)).status,'delivered');
+ await bridge.drain();assert.equal(live.calls.length,1);
+ assert.equal(JSON.parse(await readFile(join(c.dataRoot,'codex-callback/requests/delivery-one.json'))).status,'queued');
+});
+
+test('delivery diagnostic failure cannot turn a confirmed dispatch into needs-review or replay',async t=>{
+ const {c,put,cleanup}=await fixture(t);await put();
+ await writeFile(join(c.dataRoot,'codex-callback/requests/.delivery'),'not a directory');
+ const ipc=fake(),bridge=new CallbackBridge(c,{connect:async()=>ipc,log:()=>{}});cleanup.push(()=>bridge.close());
+ await bridge.drain();await bridge.drain();
+ assert.equal(ipc.calls.length,1);
+ assert.equal(JSON.parse(await readFile(join(c.stateRoot,'delivery-one.json'))).status,'delivered');
+});

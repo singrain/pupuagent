@@ -26,7 +26,11 @@ class PupuSettings extends StatelessWidget {
     required this.onRemoveFolder,
     this.trustedCommandFolders = const [],
     this.onRevokeCommandTrust,
+    this.trustedOperations = const [],
+    this.onRevokeOperationTrust,
   });
+  final List<Map<String, dynamic>> trustedOperations;
+  final ValueChanged<String>? onRevokeOperationTrust;
   final Widget? remoteSettings;
   final List<String> trustedCommandFolders;
   final ValueChanged<String>? onRevokeCommandTrust;
@@ -242,6 +246,41 @@ class PupuSettings extends StatelessWidget {
                           ? null
                           : () => onRevokeCommandTrust!(path),
                       child: const Text('撤销', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+              ]),
+              _section([
+                const Text('始终允许的操作', style: PupuType.section),
+                const SizedBox(height: 8),
+                const Text(
+                  '沙箱外命令与电脑操作按准确参数和目标授权，Mac 与手机共用。'
+                  '参数或目标变化时重新申请；取消授权后，下次操作需要确认。'
+                  'macOS 系统隐私权限仍由系统管理。',
+                  style: PupuType.hint,
+                ),
+                if (trustedOperations.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 10),
+                    child: Text('尚未始终允许任何操作', style: PupuType.hint),
+                  ),
+                for (final operation in trustedOperations)
+                  PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.settings, size: 16),
+                    title: Text(
+                      operation['label'] as String? ?? '已允许的操作',
+                      style: PupuType.label,
+                    ),
+                    subtitle: Text(
+                      operation['scope'] as String? ?? '',
+                      style: PupuType.hint,
+                    ),
+                    trailing: TextButton(
+                      onPressed: onRevokeOperationTrust == null
+                          ? null
+                          : () => onRevokeOperationTrust!(
+                              operation['id'] as String,
+                            ),
+                      child: const Text('取消始终允许'),
                     ),
                   ),
               ]),

@@ -45,6 +45,7 @@ void main() {
         await font.load();
       });
       final boundary = GlobalKey();
+      final revoked = <String>[];
       for (final width in [340.0, 920.0]) {
         tester.view.physicalSize = Size(width, 850);
         await tester.pumpWidget(
@@ -61,6 +62,14 @@ void main() {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: PupuSettings(
+                    trustedOperations: const [
+                      {
+                        'id': 'fixture-grant',
+                        'label': '允许 Pupu 在沙箱外运行这条命令？',
+                        'scope': '工作目录：/fixture/project\n命令：git status',
+                      },
+                    ],
+                    onRevokeOperationTrust: revoked.add,
                     displayMode: 'desktop',
                     onDisplayMode: (_) {},
                     shortcut: 'control',
@@ -83,6 +92,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('取消始终允许'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('取消始终允许'));
+        expect(revoked.last, 'fixture-grant');
         expect(tester.takeException(), isNull);
         await tester.ensureVisible(find.text('高级连接设置'));
         await tester.pumpAndSettle();

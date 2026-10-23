@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 import FlutterMacOS
 import PDFKit
 import Security
@@ -401,6 +402,19 @@ private final class PupuWindowChoice: NSObject {
   deinit { close() }
 }
 
+// BEGIN_OPERATION_TRUST_SCOPE
+struct PupuOperationTrustScope {
+  static func key(_ title: String, args: [String: Any]) -> String? {
+    let ignored: Set<String> = ["requestId", "commandId", "_remoteContext", "goal", "reason"]
+    let scope = args.filter { !ignored.contains($0.key) }
+    let object: [String: Any] = ["title": title, "scope": scope]
+    guard JSONSerialization.isValidJSONObject(object),
+          let bytes = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+    return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+  }
+}
+// END_OPERATION_TRUST_SCOPE
+
 class MainFlutterWindow: NSWindow {
   private var channel: FlutterMethodChannel?
   private var dataChannel: FlutterMethodChannel?
@@ -427,7 +441,7 @@ class MainFlutterWindow: NSWindow {
   private var commandPipes: [String: Pipe] = [:]
   private var desktopAlerts: [String: NSAlert] = [:]
   private var desktopCancelled = Set<String>()
-  private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], folder: String? = nil, canTrust: Bool = false, completion: @escaping ([String: Any]) -> Void) {
+  private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], folder: String? = nil, canTrust: Bool = false, trustLabel: String? = nil, trustScope: String? = nil, completion: @escaping ([String: Any]) -> Void) {
     guard let context = args["_remoteContext"] as? String else { completion(["approved": false]); return }
     func text(_ view: NSView) -> [String] {
       if let value = view as? NSTextView { return [value.string] }
@@ -435,22 +449,56 @@ class MainFlutterWindow: NSWindow {
     }
     let detail = alert.informativeText + "\n\n" + (alert.accessoryView.map { text($0).joined(separator: "\n") } ?? "")
     var payload: [String: Any] = ["context": context, "title": alert.messageText, "detail": detail, "windows": windows]
-    // Only prompts that are folder-wide offer the phone the "always allow this folder" answer.
+    // Native host owns the immutable scope; phones can only select the offered grant.
     if let folder = folder, canTrust { payload["folder"] = folder; payload["canTrust"] = true }
+    if let trustLabel = trustLabel { payload["canTrust"] = true; payload["trustLabel"] = trustLabel; payload["trustScope"] = trustScope ?? "" }
     dataChannel?.invokeMethod("remoteApproval", arguments: payload) { response in
       completion(response as? [String: Any] ?? ["approved": false])
     }
   }
+  private var operationTrust: [String: [String: Any]] {
+    get { UserDefaults.standard.dictionary(forKey: "pupu.operationTrust") as? [String: [String: Any]] ?? [:] }
+    set { UserDefaults.standard.set(newValue, forKey: "pupu.operationTrust") }
+  }
   private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     guard let id = args["requestId"] as? String, !id.isEmpty else { completion(.cancel); return }
     if desktopCancelled.remove(id) != nil { completion(.cancel); return }
-    if args["_remoteContext"] is String {
-      self.remoteAlert(alert, args: args, windows: choice?.remoteOptions() ?? []) { response in
-        guard self.desktopCancelled.remove(id) == nil, response["approved"] as? Bool == true else { completion(.cancel); return }
+    var scope = args
+    if let choice = choice { scope["_windowChoices"] = choice.remoteOptions() }
+    let key = PupuOperationTrustScope.key(alert.messageText, args: scope)
+    if let key = key, let saved = operationTrust[key] {
+      if let choice = choice {
+        guard let selected = saved["windowId"] as? Int, choice.selectRemote(selected) else { completion(.cancel); return }
+      }
+      completion(.alertSecondButtonReturn); return
+    }
+    let trustLabel = "始终允许此操作"
+    let trustScope = "只对相同操作、参数与目标生效；变化后重新申请。可在设置撤销。macOS 系统权限仍由系统决定。"
+    let summary = (args["command"] as? String).map { "工作目录：\(args["cwd"] as? String ?? "")\n命令：\($0)" }
+      ?? alert.informativeText
+    let savedScope = String(summary.prefix(2000))
+    alert.informativeText += "\n\n" + trustScope
+    if key != nil { alert.addButton(withTitle: trustLabel) }
+    let finish: (NSApplication.ModalResponse) -> Void = { response in
+      guard self.desktopCancelled.remove(id) == nil else { completion(.cancel); return }
+      if response == .alertThirdButtonReturn, let key = key {
+        var saved: [String: Any] = ["label": alert.messageText, "scope": savedScope]
         if let choice = choice {
-          guard let windowId = response["windowId"] as? Int, choice.selectRemote(windowId) else { completion(.cancel); return }
+          choice.refresh()
+          guard let selected = choice.approvedWindowId else { completion(.cancel); return }
+          saved["windowId"] = selected
         }
-        completion(.alertSecondButtonReturn)
+        var grants = self.operationTrust; grants[key] = saved; self.operationTrust = grants
+      }
+      completion(response == .alertThirdButtonReturn ? .alertSecondButtonReturn : response)
+    }
+    if args["_remoteContext"] is String {
+      self.remoteAlert(alert, args: args, windows: choice?.remoteOptions() ?? [], trustLabel: key == nil ? nil : trustLabel, trustScope: trustScope) { response in
+        guard response["approved"] as? Bool == true else { finish(.cancel); return }
+        if let choice = choice {
+          guard let windowId = response["windowId"] as? Int, choice.selectRemote(windowId) else { finish(.cancel); return }
+        }
+        finish(response["trust"] as? Bool == true ? .alertThirdButtonReturn : .alertSecondButtonReturn)
       }
       return
     }
@@ -460,8 +508,7 @@ class MainFlutterWindow: NSWindow {
     makeKeyAndOrderFront(nil)
     alert.beginSheetModal(for: self) { response in
       self.desktopAlerts.removeValue(forKey: id)
-      self.desktopCancelled.remove(id)
-      completion(response)
+      finish(response)
     }
   }
   private var commandAlerts: [String: NSAlert] = [:]
@@ -790,7 +837,9 @@ class MainFlutterWindow: NSWindow {
         }
         alert.accessoryView = holder
         alert.addButton(withTitle: "取消并停止"); alert.addButton(withTitle: name == "run_script" ? "批准整段脚本" : "允许这次操作")
-        self.showDesktopAlert(alert, args: args) { response in
+        var approvalArgs = args
+        approvalArgs["_validatedTargets"] = targets
+        self.showDesktopAlert(alert, args: approvalArgs) { response in
           choice?.close()
           guard response == .alertSecondButtonReturn, PupuComputerTargets.valid(targets) else {
             result(FlutterError(code: "desktop_denied", message: "操作已取消或目标变化，本轮电脑控制已停止。", details: nil)); return
@@ -1031,10 +1080,20 @@ class MainFlutterWindow: NSWindow {
         result(nil)
       case "cancelCommand":
         if let args = call.arguments as? [String: Any], let id = args["commandId"] as? String {
+          if self.desktopCancelled.count > 256 { self.desktopCancelled.removeAll() }
+          self.desktopCancelled.insert(id)
           if let alert = self.commandAlerts[id] { self.endSheet(alert.window, returnCode: .cancel) }
           self.commandProcesses[id]?.terminate()
         }
         result(true)
+      case "operationTrust":
+        guard let args = call.arguments as? [String: Any], let action = args["action"] as? String else { result(FlutterError(code: "permissions", message: "授权请求不正确。", details: nil)); return }
+        if action == "revoke", let id = args["id"] as? String {
+          var grants = self.operationTrust; grants.removeValue(forKey: id); self.operationTrust = grants
+        } else if action != "list" { result(FlutterError(code: "permissions", message: "授权操作不正确。", details: nil)); return }
+        result(self.operationTrust.keys.sorted().map { id -> [String: Any] in
+          ["id": id, "label": self.operationTrust[id]?["label"] as? String ?? "已允许的操作", "scope": self.operationTrust[id]?["scope"] as? String ?? ""]
+        })
       case "runCommand":
         // These bounds must match the harness tool schema and the command worker:
         // approving a request that the worker would then reject wastes the click.
@@ -1050,13 +1109,19 @@ class MainFlutterWindow: NSWindow {
            !((rawTimeout as? Int).map { (1...600).contains($0) } ?? false) {
           result(FlutterError(code: "command", message: "命令超时必须是 1 到 600 之间的整数秒。", details: nil)); return
         }
+        let mode = args["execution"] as? String ?? "sandbox"
+        guard ["sandbox", "host"].contains(mode) else { result(FlutterError(code: "command", message: "命令执行方式不正确。", details: nil)); return }
+        let outside = mode == "host"
         let support = PupuStorage.support.path
         do {
           let directory = try PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: support, writing: true)
           guard (try directory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw CocoaError(.fileReadInvalidFileName) }
           let alert = NSAlert()
-          alert.messageText = "允许 Pupu 运行这条命令？"
+          alert.messageText = outside ? "允许 Pupu 在沙箱外运行这条命令？" : "允许 Pupu 运行这条命令？"
           alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n命令可读取普通文件、访问网络，包括推送代码；只允许写入当前已授权文件夹。隐私凭据和 Pupu 数据受保护。子进程同样受限，不会自动以无限制方式重试。"
+          if outside {
+            alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n以你的 macOS 用户权限运行，不是管理员提权。可访问该用户可访问的文件、网络和系统服务；原文件夹沙箱限制不再生效。系统隐私权限仍可能要求在 Mac 确认。不会自动在沙箱外重试。"
+          }
           let commandView = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 130))
           commandView.string = command; commandView.isEditable = false
           commandView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -1064,18 +1129,18 @@ class MainFlutterWindow: NSWindow {
           scroll.hasVerticalScroller = true; scroll.documentView = commandView
           alert.accessoryView = scroll
           alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "运行")
-          alert.addButton(withTitle: "始终允许此文件夹")
+          if !outside { alert.addButton(withTitle: "始终允许此文件夹") }
           let trustRoot = self.fileAccess.paths.filter { directory.path == $0 || directory.path.hasPrefix($0 + "/") }.max(by: { $0.count < $1.count })
           self.pruneCommandTrust()
           self.commandAlerts[id] = alert
-          if let root = trustRoot { alert.informativeText += "\n始终允许范围：\(root)" }
+          if !outside, let root = trustRoot { alert.informativeText += "\n始终允许范围：\(root)" }
           let perform: (NSApplication.ModalResponse) -> Void = { response in
             self.commandAlerts.removeValue(forKey: id)
-            guard response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { result(["cancelled": true, "output": "用户取消了命令，未执行。"]); return }
+            guard self.desktopCancelled.remove(id) == nil, response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { result(["cancelled": true, "output": "用户取消了命令，未执行。"]); return }
             // Revalidate current grants after approval, not only before the prompt.
             do {
               _ = try PupuFileAccess.check(directory.path, roots: self.fileAccess.paths, protected: support, writing: true)
-              if response == .alertThirdButtonReturn, let root = trustRoot, self.fileAccess.paths.contains(root) {
+              if !outside, response == .alertThirdButtonReturn, let root = trustRoot, self.fileAccess.paths.contains(root) {
                 var folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
                 if !folders.contains(root) { folders.append(root) }
                 UserDefaults.standard.set(folders, forKey: "pupu.commandTrustedFolders")
@@ -1088,6 +1153,7 @@ class MainFlutterWindow: NSWindow {
               process.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
               process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
               var payloadArgs = args
+              payloadArgs["execution"] = mode
               payloadArgs["writableRoots"] = self.fileAccess.paths
               payloadArgs["protectedPaths"] = [support]
               let payload = try JSONSerialization.data(withJSONObject: payloadArgs)
@@ -1130,7 +1196,11 @@ class MainFlutterWindow: NSWindow {
             }
           }
           let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
-          if args["_remoteContext"] is String {
+          if outside {
+            var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode]
+            if let remote = args["_remoteContext"] { approvalArgs["_remoteContext"] = remote }
+            self.showDesktopAlert(alert, args: approvalArgs, completion: perform)
+          } else if args["_remoteContext"] is String {
             // A folder the user already trusted (from the Mac or from the phone) skips the phone
             // prompt, exactly as it skips the Mac sheet.
             if let root = trustRoot, trusted.contains(root) {

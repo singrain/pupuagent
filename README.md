@@ -71,6 +71,10 @@ Multiple folders can be authorized and reviewed in Settings. Removing a folder r
 
 Project commands have a separate approval and trust flow. The current working directory alone is not a security boundary. The application does not rely on macOS App Sandbox to isolate every tool; native permissions and tool-specific restrictions still apply. Do not grant access to a project or command you do not trust.
 
+Commands default to Seatbelt isolation. `run_command` can explicitly request `execution: "host"` for macOS services or access beyond the command sandbox. The native host asks separately and displays the exact command, working directory, and broader access. Host mode runs as the signed-in user, without administrator elevation; it does not preserve the sandbox's file restrictions. A failed sandbox command is never automatically rerun outside it. The working directory must still be an authorized folder, and timeout, cancellation, output bounds, and environment-secret filtering still apply.
+
+Native and mobile approval prompts offer **Allow once** and **Always allow this operation**. Persistent grants bind the exact operation parameters and target identity; host command grants bind the exact command and canonical working directory, independently of folder trust. Changing a target or restarting an application can require approval again. These grants do not certify future contents of scripts or executables. See [execution approvals](docs/EXECUTION-APPROVALS.md) for the policy and validation scope. Both clients share the native grant store and can revoke entries in Settings / Permissions; revocation affects subsequent approvals, while **Stop** cancels work already running. macOS privacy and Keychain consent remain controlled by the operating system.
+
 Desktop controls require target selection and confirmation. Tool availability does not imply that permissions have already been granted. Availability can differ by operating-system permissions, installed applications, model capabilities, and provider support.
 
 Tool schemas, capability summaries, and usage guidance are derived from the effective registry. Detailed schemas and examples can be requested on demand. See [capability guidance](docs/CAPABILITIES.md).
@@ -101,6 +105,16 @@ An optional same-user event bridge can bind existing Pupu and Codex sessions. Co
 
 The bridge primarily follows filesystem and desktop state events. Only pending receipts activate read-only retry checks with backoff. Empty queues do not trigger checks or model requests. Known terminal error states can accept a new callback through the desktop's own guarded admission path; active or unknown states wait. Internal desktop protocol changes can require adapter updates.
 
+Use `scripts/pupu codex-status <request-id>` (or the `codex_delivery_status` tool)
+to distinguish an unavailable receiver, a busy conversation, delivery awaiting
+acknowledgement, and an uncertain dispatch. Missing receivers are rediscovered
+on a fresh connection; receipts retain their original destination and ID.
+The bridge cannot create a missing desktop conversation owner. If the desktop
+keeps reporting no receiver, restore or restart that client and reopen the
+original conversation. Do not create another conversation to resend the same
+work. CLI-created tasks use a separate transport and do not validate desktop
+callback health.
+
 `queued` means locally enqueued, `delivered` means accepted by the desktop, and `received` means explicitly acknowledged after reading. Uncertain deliveries are retained for review rather than automatically replayed. These states do not imply that a change was reviewed or accepted.
 
 ## Phone access (preview)
@@ -116,7 +130,7 @@ The service listens only on `127.0.0.1:39431`. The bundled, pinned Cloudflare co
 
 Without a domain, the preview uses a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). The hostname changes when the connector restarts, and availability is not guaranteed. Quick Tunnels do not support SSE, so the client polls a bounded event buffer with a cursor. For a stable URL, configure a named Tunnel and an HTTPS hostname, route it to the loopback service, then save that exact HTTPS origin in Pupu's remote settings. Tunnel IDs, tokens and hostnames belong in local configuration, never in the repository.
 
-Pairing is required even when someone knows the URL. The server uses HttpOnly, SameSite cookies (Secure over HTTPS), exact-host and Origin checks, CSRF protection, rate-limited pairing and a restrictive Content Security Policy. Only token hashes are persisted. Pairing codes and model keys are never exposed through the web state endpoint. Application-level confirmations are bound to the initiating device and live run, expire after four minutes, and can only be consumed once. Mac folder and desktop-target checks still run after approval. Remote commands require explicit approval even if the Mac has a trusted command folder.
+Pairing is required even when someone knows the URL. The server uses HttpOnly, SameSite cookies (Secure over HTTPS), exact-host and Origin checks, CSRF protection, rate-limited pairing and a restrictive Content Security Policy. Only token hashes are persisted. Pairing codes and model keys are never exposed through the web state endpoint. Application-level confirmations are bound to the initiating device and live run, expire after four minutes, and can only be consumed once. Mac folder and desktop-target checks still run after approval. Command folder trust and exact-operation trust are shared by the Mac and paired phones; existing grants can skip repeated prompts. Host commands never inherit folder trust.
 
 A task admission is saved before it is dispatched. Repeated request IDs return the original receipt; reconnects do not resend tasks or tool calls. Browser-side pending requests keep their original IDs. After a harness restart, unfinished admissions are treated as interrupted and are not automatically replayed. A phone can stop its own active/queued run without cancelling another Mac run.
 

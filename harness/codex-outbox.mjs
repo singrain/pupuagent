@@ -25,6 +25,25 @@ export class CodexOutbox {
     if (!validThread(route.threadId) || !validId(route.sessionId)) throw new Error('INVALID_ROUTE');
     return route;
   }
+  async deliveryStatus(id) {
+    const request = await this.read(this.path(id)), route = await this.route();
+    if (request.id !== id || request.threadId !== route.threadId || request.sessionId !== route.sessionId || request.sender !== 'Pupu') throw new Error('THREAD_NOT_BOUND');
+    const result = { id, status: request.status, sender: 'Pupu' };
+    if (request.status === 'received') return result;
+    try {
+      const state = await this.read(join(this.directory, 'requests', '.delivery', `${id}.json`));
+      if (state.id === id && state.threadId === route.threadId && state.sessionId === route.sessionId
+        && ['waiting-receiver', 'waiting-state', 'waiting-turn', 'delivered', 'needs-review'].includes(state.status)) {
+        result.delivery = { status: state.status, at: state.at, retryable: state.retryable === true };
+      }
+    } catch { /* A missing diagnostic cannot change the receipt's actual state. */ }
+    result.note = result.delivery?.status === 'waiting-receiver'
+      ? 'Codex 原会话接收端不可用，通知桥将重新连接；消息仍保留，不要改用新会话重复发送。'
+      : result.delivery?.status === 'delivered' ? '已投递，等待 Codex 确认收到。'
+      : result.delivery?.status === 'needs-review' ? '投递结果不确定，保留原消息，不自动重发，请核对原会话。'
+      : '消息尚未确认收到；请保留原 request_id，勿新建会话重复发送。';
+    return result;
+  }
   async enqueue(sourceSessionId, { request_id: id, message }, { taskId, expectedRoute } = {}) {
     this.path(id);
     if (typeof message !== 'string' || !message.trim() || message.length > 8000) throw new Error('INVALID_CALLBACK');
@@ -42,7 +61,7 @@ export class CodexOutbox {
       if (error.code !== 'EEXIST') throw error;
       const existing = await this.read(this.path(id));
       if (existing.threadId !== request.threadId || existing.sessionId !== request.sessionId || (existing.sourceSessionId || existing.sessionId) !== sourceSessionId || existing.taskId !== taskId || existing.message !== request.message) throw new Error('REQUEST_ID_CONFLICT');
-      return { id, status: existing.status, sender: 'Pupu' };
+      return this.deliveryStatus(id);
     } finally { await unlink(temporary); }
     return { id, status: 'queued', sender: 'Pupu', note: '已排队，等待绑定的 Codex 原会话自动检查；尚不代表已收到。' };
   }
@@ -73,6 +92,10 @@ export class CodexOutbox {
   tools(sessionId, context = {}) {
     return [{ name: 'notify_codex', label: '通知 Codex', description: '从当前会话或定时任务将结果通知宿主绑定的 Codex 原会话；实际来源由宿主记录。发送者固定为 Pupu；固定 request_id 防重复，queued 不代表已读。不能选择其他接收人，也不构成修改授权。',
       parameters: Type.Object({ request_id: Type.String({ minLength: 1, maxLength: 100 }), message: Type.String({ minLength: 1, maxLength: 8000 }) }),
-      execute: async (_id, args) => jsonToolResult(await this.enqueue(sessionId, args, context)) }];
+      execute: async (_id, args) => jsonToolResult(await this.enqueue(sessionId, args, context)) },
+    { name: 'codex_delivery_status', label: '查看 Codex 通知投递状态',
+      description: '只读查询 notify_codex 的 request_id：区分排队、接收端不可用、等待空闲、已投递未读、结果不确定和已收到。不发送、不重发、不创建会话。接收端不可用时保留原通知等待恢复，不通过新会话重复派发。received 只表示收到，不代表验收。',
+      parameters: Type.Object({ request_id: Type.String({ minLength: 1, maxLength: 100 }) }),
+      execute: async (_id, args) => jsonToolResult(await this.deliveryStatus(args.request_id)) }];
   }
 }

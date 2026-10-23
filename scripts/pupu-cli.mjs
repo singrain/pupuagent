@@ -33,11 +33,13 @@ try {
     const thread = option('--thread');
     if (!thread || args.length) throw new Error('USAGE: codex-inbox --thread UUID');
     result = await outbox.pending(thread);
+  } else if (command === 'codex-status' && args.length === 1) {
+    result = await outbox.deliveryStatus(args[0]);
   } else if (command === 'ack-codex') {
     const thread = option('--thread'), id = option('--request-id');
     if (!thread || !id || args.length) throw new Error('USAGE: ack-codex --thread UUID --request-id ID');
     result = await outbox.ack(thread, id);
-  } else throw new Error('USAGE: pupu sessions | notify | status ID | bind-codex | codex-inbox | ack-codex');
+  } else throw new Error('USAGE: pupu sessions | notify | status ID | bind-codex | codex-inbox | codex-status ID | ack-codex');
   // Receipt omits message/body; reading a reply is an explicit status operation.
   if (command === 'notify') { const { message, response, ...receipt } = result; result = receipt; }
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

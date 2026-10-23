@@ -46,7 +46,9 @@ test('host CLI binding, inbox and acknowledgement preserve original sessions and
  const result=await outbox.tools(session.id)[0].execute('tool-call',{request_id:'via-tool',message:'done'});
  assert.equal(JSON.parse(result.content[0].text).status,'queued');
  assert.equal((await run('codex-inbox','--thread',thread))[0].sender,'Pupu');
+ assert.equal((await run('codex-status','via-tool')).status,'queued');
  await run('ack-codex','--thread',thread,'--request-id','via-tool');
+ assert.equal((await run('codex-status','via-tool')).status,'received');
  assert.deepEqual(await run('codex-inbox','--thread',thread),[]);
  assert.equal((await history.list()).activeId,session.id);assert.equal((await history.list()).items.length,1);
  await assert.rejects(run('codex-inbox','--thread',other));
@@ -66,4 +68,20 @@ test('other source sessions and scheduled tasks retain a pinned destination and 
  await outbox.tools('task-session',{taskId:'task-one'})[0].execute('again',args);
  assert.equal((await outbox.pending(thread)).length,2);
  assert.equal((await outbox.route()).sessionId,'bound-chat');
+});
+
+test('notification status distinguishes an unavailable receiver from receipt and never exposes a message',async t=>{
+ const root=await area(t),outbox=new CodexOutbox(root);await outbox.bind(thread,'bound-chat');
+ const args={request_id:'diagnostic',message:'private fixture'};await outbox.enqueue('bound-chat',args);
+ const {mkdir}=await import('node:fs/promises');const directory=join(root,'codex-callback/requests/.delivery');await mkdir(directory);
+ const path=join(directory,'diagnostic.json');
+ await writeFile(path,JSON.stringify({id:'diagnostic',threadId:thread,sessionId:'bound-chat',status:'waiting-receiver',retryable:true,at:'fixture',message:'must not leak'}));
+ const tool=outbox.tools('bound-chat').find(t=>t.name==='codex_delivery_status');
+ let status=JSON.parse((await tool.execute('read',{request_id:'diagnostic'})).content[0].text);
+ assert.equal(status.status,'queued');assert.equal(status.delivery.status,'waiting-receiver');assert.equal(status.delivery.retryable,true);
+ assert.equal(status.message,undefined);assert.equal(status.delivery.message,undefined);
+ assert.deepEqual(await outbox.enqueue('bound-chat',args),status);
+ await outbox.ack(thread,'diagnostic');status=await outbox.deliveryStatus('diagnostic');
+ assert.deepEqual(status,{id:'diagnostic',status:'received',sender:'Pupu'});
+ await outbox.bind(other,'different');await assert.rejects(outbox.deliveryStatus('diagnostic'),/THREAD_NOT_BOUND/);
 });

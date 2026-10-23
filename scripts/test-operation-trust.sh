@@ -1,0 +1,37 @@
+#!/bin/bash
+# Exercise the native grant fingerprint using the exact production source.
+set -euo pipefail
+source "$(dirname "$0")/dev-env.sh"
+source_file="$PUPU_ROOT/macos/Runner/MainFlutterWindow.swift"
+fixture="$PUPU_ROOT/.dev/tmp/operation-trust-test.swift"
+printf 'import Foundation\nimport CryptoKit\n' > "$fixture"
+sed -n '/^\/\/ BEGIN_OPERATION_TRUST_SCOPE$/,/^\/\/ END_OPERATION_TRUST_SCOPE$/p' "$source_file" >> "$fixture"
+cat >> "$fixture" <<'SWIFT'
+func key(_ args: [String: Any], _ title: String = "Host command") -> String {
+  guard let value = PupuOperationTrustScope.key(title, args: args) else { fatalError("Missing key") }
+  return value
+}
+let command: [String: Any] = ["command": "git status", "cwd": "/fixture/a", "execution": "host", "requestId": "first"]
+var same = command
+same["requestId"] = "next"; same["_remoteContext"] = "phone"; same["reason"] = "A different description"
+assert(key(command) == key(same))
+assert(key(command).count == 64)
+for (field, value) in [("command", "git push"), ("cwd", "/fixture/b"), ("execution", "sandbox")] {
+  var changed = command; changed[field] = value
+  assert(key(command) != key(changed), field)
+}
+assert(key(command) != key(command, "Different operation"))
+let action: [String: Any] = ["name": "click", "arguments": ["element": "button"], "_validatedTargets": [["pid": 1, "windowId": 2, "bundleId": "example.fixture"]]]
+var changed = action; changed["arguments"] = ["element": "delete"]
+assert(key(action) != key(changed))
+changed = action; changed["_validatedTargets"] = [["pid": 1, "windowId": 3, "bundleId": "example.fixture"]]
+assert(key(action) != key(changed))
+changed = action; changed["_validatedTargets"] = [["pid": 2, "windowId": 2, "bundleId": "example.fixture"]]
+assert(key(action) != key(changed))
+let ordered: [String: Any] = ["b": ["z": 2, "a": 1], "a": true]
+let reordered: [String: Any] = ["a": true, "b": ["a": 1, "z": 2]]
+assert(key(ordered) == key(reordered))
+assert(PupuOperationTrustScope.key("invalid", args: ["invalid": Date()]) == nil)
+print("Native operation grant scope: passed")
+SWIFT
+swift -module-cache-path "$SWIFT_MODULE_CACHE_PATH" "$fixture"

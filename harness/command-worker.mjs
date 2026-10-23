@@ -24,7 +24,7 @@ export function scrubbedEnvironment(source) {
 }
 
 // The host supplies current grants after approval. Never accept roots from the model.
-// Keep command execution independent of App Sandbox, with no unsandboxed fallback.
+// Keep command execution independent of App Sandbox, with no automatic unsandboxed fallback.
 export function commandProfile(roots, protectedPaths) {
   const quote = value => JSON.stringify(value);
   const paths = values => values.map(value => `(subpath ${quote(value)})`).join(' ');
@@ -45,10 +45,11 @@ export function commandProfile(roots, protectedPaths) {
 (deny file-read* file-write* ${paths(protectedPaths)})`;
 }
 
-export async function executeCommand({ command, cwd, timeoutSeconds = 45, writableRoots = [cwd], protectedPaths = [] }, signal) {
+export async function executeCommand({ command, cwd, timeoutSeconds = 45, writableRoots = [cwd], protectedPaths = [], execution = 'sandbox' }, signal) {
   if (typeof command !== 'string' || !command.trim() || command.length > 8000 || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 600) throw new Error('命令参数不正确。');
+  if (!['sandbox', 'host'].includes(execution)) throw new Error('命令执行方式不正确。');
   cwd = await realpath(cwd);
-  if (process.platform !== 'darwin') throw new Error('命令执行目前只支持 macOS Seatbelt；未启动无限制命令。');
+  if (process.platform !== 'darwin') throw new Error('命令执行目前只支持 macOS；未启动命令。');
   if (!Array.isArray(writableRoots) || !writableRoots.length || !Array.isArray(protectedPaths) ||
       [...writableRoots, ...protectedPaths].some(path => typeof path !== 'string' || !isAbsolute(path) || /[\x00-\x1f]/.test(path))) throw new Error('命令授权目录不正确。');
   const roots = await Promise.all(writableRoots.map(path => realpath(path)));
@@ -73,9 +74,11 @@ export async function executeCommand({ command, cwd, timeoutSeconds = 45, writab
   for (const path of [join(cwd, '.dev/flutter/bin'), join(cwd, '.fvm/flutter_sdk/bin')]) {
     try { await access(join(path, 'dart')); projectBins.push(path); } catch {}
   }
-  const env = scrubbedEnvironment({ ...process.env, HOME: join(local, 'home'), CFFIXED_USER_HOME: join(local, 'home'), DART_SUPPRESS_ANALYTICS: 'true', FLUTTER_SUPPRESS_ANALYTICS: 'true', PATH: [...projectBins, ...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' });
+  const sandboxEnv = scrubbedEnvironment({ ...process.env, HOME: join(local, 'home'), CFFIXED_USER_HOME: join(local, 'home'), DART_SUPPRESS_ANALYTICS: 'true', FLUTTER_SUPPRESS_ANALYTICS: 'true', PATH: [...projectBins, ...developerBins, process.env.PATH || '/usr/bin:/bin'].join(':'), TMPDIR: join(local, 'tmp') + '/', XDG_CACHE_HOME: join(local, 'cache'), XDG_CONFIG_HOME: join(local, 'home-config'), PUB_CACHE: join(local, 'pub-cache'), npm_config_cache: join(local, 'npm-cache'), CLANG_MODULE_CACHE_PATH: join(local, 'cache/clang'), SWIFT_MODULE_CACHE_PATH: join(local, 'cache/swift'), PYTHONDONTWRITEBYTECODE: '1', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', PAGER: 'cat' });
   return new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/zsh', '-f', '-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const hostEnv = scrubbedEnvironment({ ...process.env, HOME: home, CFFIXED_USER_HOME: home, PATH: sandboxEnv.PATH, XDG_CACHE_HOME: sandboxEnv.XDG_CACHE_HOME, PUB_CACHE: sandboxEnv.PUB_CACHE, npm_config_cache: sandboxEnv.npm_config_cache, CLANG_MODULE_CACHE_PATH: sandboxEnv.CLANG_MODULE_CACHE_PATH, SWIFT_MODULE_CACHE_PATH: sandboxEnv.SWIFT_MODULE_CACHE_PATH, TMPDIR: join(local, 'tmp') + '/' });
+    const env = execution === 'host' ? hostEnv : sandboxEnv;
+    const child = spawn(execution === 'host' ? '/bin/zsh' : '/usr/bin/sandbox-exec', execution === 'host' ? ['-f', '-c', command] : ['-p', profile, '/bin/zsh', '-f', '-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = Buffer.alloc(0), truncated = false, timedOut = false, cancelled = false;
     const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} };
     const abort = () => { cancelled = true; stop(); };

@@ -51,9 +51,17 @@ export class CallbackBridge {
     await mkdir(c.stateRoot, { recursive: true, mode: 0o700 });
     // Kernel events are primary. A pending-only one-shot backoff repairs a lost
     // idle event/subscription; no interval, automation or model wakeup while idle.
-    this.watchers.push(watch(this.requests, () => this.wake()));
-    this.watchers.push(watch(dirname(this.requests), () => this.wake()));
-    this.watchers.push(watch(dirname(c.socketPath), () => this.wake()));
+    // macOS may coalesce the temporary-file and rename events of an atomic
+    // publication. Drain after that event burst settles, not halfway through it.
+    const changed = () => {
+      this.clearTimer(this.filesystemTimer);
+      this.filesystemTimer = this.setTimer(() => {
+        this.filesystemTimer = null; this.wake();
+      }, 100);
+    };
+    this.watchers.push(watch(this.requests, changed));
+    this.watchers.push(watch(dirname(this.requests), changed));
+    this.watchers.push(watch(dirname(c.socketPath), changed));
     this.wake(); return this;
   }
   wake() {
@@ -95,6 +103,18 @@ export class CallbackBridge {
     if (this.lastError === key) return;
     this.lastError = key; this.log({ at: new Date().toISOString(), id, error });
   }
+  async deliveryState(receipt, status, extra = {}) {
+    // Separate from both the receipt and the dispatch journal: diagnostics must
+    // never race an ACK or make a never-dispatched receipt look dispatched.
+    const directory = join(this.requests, '.delivery');
+    try {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await save(join(directory, `${receipt.id}.json`), {
+        id: receipt.id, threadId: receipt.threadId, sessionId: receipt.sessionId,
+        status, at: new Date().toISOString(), ...extra,
+      });
+    } catch { this.report('DELIVERY_DIAGNOSTIC_UNAVAILABLE', receipt.id); }
+  }
   async drain() {
     this.hasPending = false;
     const c = this.config, route = await json(join(c.dataRoot, 'codex-callback/route.json'));
@@ -111,8 +131,13 @@ export class CallbackBridge {
       try { await json(statePath); continue; } catch (error) { if (error.code !== 'ENOENT') throw error; }
       this.hasPending = true;
       if (!this.ipc) {
-        this.ipc = await this.connect();
-        this.ipc.on('disconnect', () => { this.ipc = null; });
+        try { this.ipc = await this.connect(); }
+        catch (error) {
+          await this.deliveryState(receipt, 'waiting-receiver', { retryable: true, code: 'DESKTOP_CONNECTION_UNAVAILABLE' });
+          throw error;
+        }
+        const connected = this.ipc;
+        this.ipc.on('disconnect', () => { if (this.ipc === connected) this.ipc = null; });
         this.ipc.on('idle', () => this.wake());
         this.ipc.on('broadcast', message => {
           if (['thread-stream-following-changed', 'thread-stream-following-status-requested', 'thread-unarchived', 'client-status-changed'].includes(message.method)) this.wake();
@@ -126,7 +151,17 @@ export class CallbackBridge {
         });
       }
       // Discovery is read-only. Failures here leave queued receipts retryable on the next event.
-      const owner = await this.ipc.owner(c.threadId);
+      let owner;
+      try { owner = await this.ipc.owner(c.threadId); }
+      catch (error) {
+        await this.deliveryState(receipt, 'waiting-receiver', { retryable: true,
+          code: error.message === 'CURRENT_DESKTOP_THREAD_UNAVAILABLE' ? 'DESKTOP_OWNER_UNAVAILABLE' : 'DESKTOP_DISCOVERY_FAILED' });
+        this.report(error.message, id);
+        // New desktop versions may retire the receiver while leaving the old
+        // socket open. Rediscover through a fresh connection on the next retry.
+        const retired = this.ipc; this.ipc = null; retired?.close();
+        return;
+      }
       const idle = await this.ipc.ready(c.threadId, owner);
       const runtimeType = this.ipc.runtime?.type;
       const recoverable = this.ipc.threadId === c.threadId && this.ipc.ownerId === owner && this.ipc.revision != null
@@ -138,6 +173,7 @@ export class CallbackBridge {
       if (!idle && !recoverable) {
         const type = this.ipc.runtime?.type;
         const runtimeType = typeof type === 'string' && /^[a-zA-Z_-]{1,40}$/.test(type) ? type : 'unknown';
+        await this.deliveryState(receipt, runtimeType === 'unknown' ? 'waiting-state' : 'waiting-turn', { retryable: true });
         if (this.waiting.get(id) !== runtimeType) {
           this.waiting.set(id, runtimeType);
           this.log({ id, status: runtimeType === 'unknown' ? 'waiting-desktop-state' : 'waiting-current-turn', runtimeType, recheck: 'pending-only', at: new Date().toISOString() });
@@ -152,19 +188,23 @@ export class CallbackBridge {
       try {
         const result = await this.ipc.deliver(c.threadId, owner, prepareTurn(receipt, c));
         await save(statePath, { ...state, status: 'delivered', ...result });
+        await this.deliveryState(receipt, 'delivered', { retryable: false });
         this.log({ id, status: 'delivered', ...result, at: new Date().toISOString() });
       } catch (error) {
         if (error.message === 'IPC_DELIVERY_REJECTED:App context must wait until the current turn finishes') {
           // Exact desktop rejection occurs before injecting external data or starting a turn.
-          await unlink(statePath); this.ipc.follow(c.threadId, owner); return;
+          await unlink(statePath);
+          await this.deliveryState(receipt, 'waiting-turn', { retryable: true });
+          this.ipc.follow(c.threadId, owner); return;
         }
         await save(statePath, { ...state, status: 'needs-review', error: error.message });
+        await this.deliveryState(receipt, 'needs-review', { retryable: false, code: 'DELIVERY_OUTCOME_UNCONFIRMED' });
         this.report(error.message, id);
       }
     }
     this.hasPending = false;
   }
-  async close() { this.closed = true; this.clearTimer(this.recheckTimer); this.recheckTimer = null; this.watchers.forEach(w => w.close()); this.ipc?.close(); await this.task; }
+  async close() { this.closed = true; this.clearTimer(this.recheckTimer); this.clearTimer(this.filesystemTimer); this.recheckTimer = null; this.filesystemTimer = null; this.watchers.forEach(w => w.close()); this.ipc?.close(); await this.task; }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {

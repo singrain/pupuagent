@@ -132,3 +132,40 @@ test('Seatbelt permits external tools and granted writes but denies sibling writ
   assert.notEqual(read.exitCode, 0); assert.ok(!read.output.includes('PRIVATE_FIXTURE'));
   await assert.rejects(executeCommand({ cwd, command: 'true', writableRoots: [app] }), /授权/);
 });
+
+test('host mode is explicit; sandbox failure never retries and host retains cancellation', async t => {
+  const { cwd, base } = await area(t);
+  const target = join(base, 'outside-project.txt');
+  const command = `printf fixture > '${target}'`;
+  const denied = await executeCommand({ cwd, command });
+  assert.notEqual(denied.exitCode, 0);
+  await assert.rejects(access(target));
+  const allowed = await executeCommand({ cwd, command, execution: 'host' });
+  assert.equal(allowed.exitCode, 0, allowed.output);
+  assert.equal(await readFile(target, 'utf8'), 'fixture');
+  await assert.rejects(executeCommand({ cwd, command: 'touch bad-mode', execution: 'unknown' }), /执行方式/);
+  await assert.rejects(access(join(cwd, 'bad-mode')));
+  const controller = new AbortController();
+  const pending = executeCommand({ cwd, command: 'sleep 3; touch host-not-run', execution: 'host' }, controller.signal);
+  setTimeout(() => controller.abort(), 150);
+  assert.equal((await pending).cancelled, true);
+  await assert.rejects(access(join(cwd, 'host-not-run')));
+  const timeout = await executeCommand({ cwd, command: 'sleep 3; touch host-timeout', execution: 'host', timeoutSeconds: 1 });
+  assert.equal(timeout.timedOut, true);
+  await assert.rejects(access(join(cwd, 'host-timeout')));
+});
+
+test('host request still passes through native approval with immutable command and cwd', async t => {
+  const { cwd, files } = await area(t);
+  const calls = [];
+  const tool = new CommandAccess(files, async (method, args) => { calls.push({ method, args }); return { cancelled: true }; }).tools()[0];
+  const args = { cwd, command: 'true', execution: 'host', reason: 'Fixture system service' };
+  assert.equal(JSON.parse((await tool.execute('host', args)).content[0].text).cancelled, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'runCommand');
+  assert.equal(calls[0].args.execution, 'host');
+  assert.equal(calls[0].args.command, args.command);
+  assert.equal(calls[0].args.cwd, cwd);
+  await assert.rejects(tool.execute('invalid', { ...args, execution: 'other' }), /执行方式/);
+  assert.equal(calls.length, 1);
+});
