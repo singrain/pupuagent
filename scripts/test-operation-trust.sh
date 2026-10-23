@@ -32,6 +32,19 @@ let ordered: [String: Any] = ["b": ["z": 2, "a": 1], "a": true]
 let reordered: [String: Any] = ["a": true, "b": ["a": 1, "z": 2]]
 assert(key(ordered) == key(reordered))
 assert(PupuOperationTrustScope.key("invalid", args: ["invalid": Date()]) == nil)
+let project = PupuPersistentGrant.project("/fixture/a")
+assert(project.key != PupuPersistentGrant.project("/fixture/b").key)
+assert(project.key != key(command))
+let app = PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/A.app", provider: "fixture", images: false)
+assert(app.key != PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/B.app", provider: "fixture", images: false).key)
+assert(app.key != PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/A.app", provider: "fixture", images: true).key)
+assert(app.key != PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/A.app", provider: "other", images: false).key)
+let existing: [String: [String: Any]] = [project.key: project.metadata, app.key: app.metadata]
+assert(PupuPersistentGrant.retained(existing, roots: []).count == 1)
+assert(PupuPersistentGrant.retained(existing, roots: ["/fixture/a"]).count == 2)
+assert(PupuPersistentGrant.matchingProjectRoot("/fixture/a/child", roots: ["/fixture/a", "/fixture/a/child"], grants: existing) == "/fixture/a")
+assert(PupuPersistentGrant.matchingProjectRoot("/fixture/another", roots: ["/fixture/a"], grants: existing) == nil)
+assert(PupuPersistentGrant.matchingProjectRoot("/fixture/a/file", roots: ["/fixture/a/file"], grants: existing) == nil)
 print("Native operation grant scope: passed")
 SWIFT
 swift -module-cache-path "$SWIFT_MODULE_CACHE_PATH" "$fixture"

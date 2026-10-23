@@ -12,11 +12,15 @@ Host mode runs as the signed-in macOS user, without administrator elevation. It 
 
 ## Persistent grants
 
-Native computer-operation prompts and host-command prompts offer cancellation, approval once, and **Always allow this operation**. A grant is stored only after an affirmative trust response; a cancelled or late-cancelled response cannot create it.
+Native computer-operation prompts and host-command prompts offer cancellation, approval once, and an explicit reusable scope. A grant is stored only after an affirmative trust response; a cancelled or late-cancelled response cannot create it.
 
-The native host hashes the operation title and canonical JSON of its parameters. Only volatile request/transport identifiers and human descriptions are excluded. Host-command grants bind the exact command, working directory, and execution mode. Computer tools include validated application/process/window identity and exact tool parameters. Window selection grants include the offered window set and selected window. Changed parameters, process identities, or targets require a new approval. Target validation still runs on reuse.
+V2 host-command grants bind the authorized project root, covering different commands started from that root and its subdirectories. The dialog explicitly states that host commands can access files and services beyond the root; it is an approval scope, not filesystem containment. An existing parent-root grant still applies when a nested folder is also authorized. Removing the root prunes its grant.
 
-These are grants to repeat an invocation, not immutable snapshots of program files or assurances that external content has not changed. Native system consent, such as Accessibility, Screen Recording, or Keychain access, remains controlled by macOS.
+V2 application grants cover routine reads and actions for an installed app, keyed by bundle identity, canonical app path, provider identifier, and image-sharing capability. Changing element tokens, text, coordinates, window IDs, process IDs, or descriptive context does not re-prompt. Live target, window, token, cancellation and per-run limit checks still execute. Ambiguous window selection remains a real choice; an existing grant does not guess between several new windows. Scripts, installation, app termination, and unbound/global operations retain exact-operation approval. Snapshot/capture reference bindings carry the previously validated app identity into token-based calls.
+
+V1 exact grants remain valid only for their original exact invocation. They never turn into project/app grants without a new affirmative user choice. Broad and exact grants share one revocable native store and are displayed with their actual scope. The model and web client cannot manufacture grant scopes.
+
+These grants do not freeze program files or guarantee that external content has not changed. Native system consent, such as Accessibility, Screen Recording, or Keychain access, remains controlled by macOS.
 
 The native UserDefaults store is shared by Mac and web approvals. The model has no grant-creation API. Settings lists operation summaries and supports revocation; the paired web client has the same operation-grant management. Revocation removes future auto-approval; Stop cancels an already running operation. Existing sandbox-folder trust remains separately manageable in Mac Settings.
 
@@ -28,9 +32,15 @@ The authenticated permissions endpoint only lists or revokes existing native ope
 
 ## Validation
 
-- Complete backend suite: 363 tests passed, including explicit host execution, default sandbox denial, no automatic escalation, command cancellation/timeout, native delegation, remote trust/cancellation, and authenticated list/revoke restrictions.
-- Complete Flutter suite: 117 tests passed, including grant-list revocation and compact/expanded settings layout. Static analysis passed.
+- Prior V1 complete backend suite: 363 tests passed, including explicit host execution, default sandbox denial, no automatic escalation, command cancellation/timeout, native delegation, remote trust/cancellation, and authenticated list/revoke restrictions.
+- Prior V1 complete Flutter suite: 117 tests passed, including grant-list revocation and compact/expanded settings layout. Static analysis passed.
 - `scripts/test-operation-trust.sh`: production native fingerprint tests cover request/transport variation, changed command/cwd/mode, changed target/process/parameters, canonical dictionary ordering, and malformed JSON rejection.
 - `scripts/test-operation-approval.sh`: production native approval helper with an isolated preference suite and fake remote answers covers allow-once, trust persistence/reuse, revocation, refusal, and cancellation before/during a prompt. It does not display a system sheet or execute commands.
 - Isolated browser acceptance confirmed the approval card, cancel path, management dialog, and revocation. All commands and service tests used synthetic files/data; no real user task or account was executed.
 - Release compilation and deep strict signature verification passed. Packaging is distinct from restarting an existing running app or testing a real provider/account authorization flow.
+
+## V2 regression coverage
+
+Production native-helper fixtures verify that different commands/subdirectories reuse a project grant, routine app operations reuse a grant across changed parameters, another project/app/provider requires consent, revocation restores prompts, and legacy exact grants do not broaden. Scope tests also cover removal of authorized roots, nested-root matching, and image/path isolation. Backend tests cover snapshot/capture reference propagation and explicit target precedence. All execution tests use synthetic files and sessions.
+
+V2 validation: complete backend 364/364, Flutter 128/128, static analysis, native scope/helper fixtures, and Release compilation passed. Persistent choices were tested only in an isolated preference suite; real user grants were not pre-created or widened by the test.

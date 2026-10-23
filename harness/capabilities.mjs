@@ -53,7 +53,7 @@ const routes = [
   ['weather_query', '查天气、降雨时段先用 weather_query，不能凭记忆编造实时天气。'],
   ['web_search', '搜新闻、发现网页用 web_search；已有URL读取正文用 web_read（若提供），不要把搜索和读取混为一谈。'],
   ['file_read', '查看、编辑已授权项目优先 file_*；授权路径以本轮 authorizedFolders 为准，不能从旧对话猜。'],
-  ['run_command', '测试/编译/git 用 run_command；默认沙箱，确需系统服务可显式申请 execution=host，按准确命令和cwd授权，不能自动升级重跑。Mac与手机可选择始终允许并撤销。文本编辑无需SDK，运行验证需本机已安装工具链。'],
+  ['run_command', '测试/编译/git 用 run_command；默认沙箱，确需系统服务可显式申请 execution=host，单独申请并可始终允许此项目的沙箱外命令，不能自动升级重跑。Mac与手机可选择始终允许并撤销。文本编辑无需SDK，运行验证需本机已安装工具链。'],
   ['desktop_tools', '操作应用/浏览器先 desktop_tools 查具体子工具及schema，再 desktop_call；不要把旧元素通道的限制当成整个电脑能力的限制。'],
   ['codex_task', '委托Codex用 codex_task，返回ID后等待外部结果，不重复派发；codex_task_status查询。notify_codex若提供则只是旧绑定通知。'],
   ['schedule_task', '安排时间先 current_time；schedule_task区分 reminder、action、codex_notify，固定通知不靠届时模型再生成。'],

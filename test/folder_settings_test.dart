@@ -143,7 +143,7 @@ void main() {
     await tester.pump();
     expect(trusted, isEmpty);
     expect(harness.roots, ['/qa/one', '/qa/two']);
-    expect(find.text('所有命令均需确认'), findsOneWidget);
+    expect(find.text('沙箱内命令尚未设置始终允许'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

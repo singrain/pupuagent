@@ -221,16 +221,16 @@ class PupuSettings extends StatelessWidget {
                   ),
               ]),
               _section([
-                const Text('命令执行', style: PupuType.section),
+                const Text('沙箱内命令', style: PupuType.section),
                 const SizedBox(height: 8),
                 const Text(
-                  '运行命令时可选择「始终允许此文件夹」。仅对已授权目录生效，随时可在这里恢复逐次确认；系统权限仍由 macOS 管理。',
+                  '沙箱内运行命令可选择「始终允许此文件夹」。沙箱外命令需要单独授权，在下方管理；系统权限仍由 macOS 管理。',
                   style: PupuType.hint,
                 ),
                 if (trustedCommandFolders.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 10),
-                    child: Text('所有命令均需确认', style: PupuType.hint),
+                    child: Text('沙箱内命令尚未设置始终允许', style: PupuType.hint),
                   ),
                 for (final path in trustedCommandFolders)
                   ListTile(
@@ -253,8 +253,8 @@ class PupuSettings extends StatelessWidget {
                 const Text('始终允许的操作', style: PupuType.section),
                 const SizedBox(height: 8),
                 const Text(
-                  '沙箱外命令与电脑操作按准确参数和目标授权，Mac 与手机共用。'
-                  '参数或目标变化时重新申请；取消授权后，下次操作需要确认。'
+                  '沙箱外命令可按项目始终允许，日常电脑操作可按应用始终允许，Mac 与手机共用。'
+                  '换项目、应用或模型服务商会重新申请；旧版准确操作授权不会自动扩大。取消后，下次操作需要确认。'
                   'macOS 系统隐私权限仍由系统管理。',
                   style: PupuType.hint,
                 ),

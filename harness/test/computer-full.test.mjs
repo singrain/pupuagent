@@ -120,3 +120,23 @@ test('all published output schemas compile with the upstream Rust format sanitiz
   const validator=new SanitizingJsonSchemaValidator();
   for(const tool of catalog.tools)if(tool.outputSchema)assert.equal(typeof validator.getValidator(tool.outputSchema),'function',tool.name);
 });
+
+test('snapshot and capture references retain app targets for app-scoped approval reuse', async t => {
+  const root=await mkdtemp(join(tmpdir(),'pupu-snapshot-approval-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const target={pid:42,bundleId:'example.fixture',windowId:7,launchDate:1};
+  const approvals=[];
+  const access=new FullComputerUse(root,async(name,args)=>{
+    if(name==='desktopConfirmTool'){approvals.push(args);return {approved:true,targets:args.arguments.pid===43?[]:[target]};}
+    return true;
+  },()=>({start:async()=>{},close:async()=>{},call:async(name)=>({content:[{type:'text',text:'fixture'}],structuredContent:name==='get_window_state'?{snapshot_id:'s00000001',capture_id:'capture-fixture'}:{}})}));
+  t.after(()=>access.closeControl());
+  const call=access.tools('fixture-provider').find(tool=>tool.name==='desktop_call');
+  await call.execute('read',{name:'get_window_state',arguments:{pid:42,window_id:7},goal:'Read fixture'});
+  await call.execute('token',{name:'click',arguments:{element_token:'s00000001:1'},goal:'Different goal and element'});
+  assert.deepEqual(approvals[1].knownTargets,[target]);
+  await call.execute('capture',{name:'click',arguments:{capture_id:'capture-fixture',pid:42,window_id:7,x:1,y:2},goal:'Pixel fixture'});
+  assert.deepEqual(approvals[2].knownTargets,[target]);
+  access.catalogBindings.set('shared-session',[target]);
+  await call.execute('explicit-other',{name:'get_window_state',arguments:{pid:43,window_id:8,session:'shared-session'},goal:'Different explicit app'});
+  assert.deepEqual(approvals[3].knownTargets,[],'explicit new app must not inherit old session target');
+});

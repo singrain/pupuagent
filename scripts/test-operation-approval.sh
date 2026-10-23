@@ -23,7 +23,7 @@ final class FixtureWindow: NSWindow {
   var cancelledDuringPrompt = false
   private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]], trustLabel: String?, trustScope: String?, completion: @escaping ([String: Any]) -> Void) {
     asked += 1
-    assert(trustLabel == "始终允许此操作")
+    assert(trustLabel?.hasPrefix("始终允许") == true)
     if cancelledDuringPrompt { desktopCancelled.insert(args["requestId"] as! String) }
     completion(answer)
   }
@@ -34,11 +34,11 @@ sed -n '/^  private var operationTrust:/,/^  private var commandAlerts:/p' "$sou
 cat >> "$fixture" <<'SWIFT'
   func check() {
     var request: [String: Any] = ["requestId": "one", "_remoteContext": "fixture", "command": "true", "cwd": "/fixture", "execution": "host"]
-    func approve() -> NSApplication.ModalResponse {
+    func approve(_ trust: PupuPersistentGrant? = nil) -> NSApplication.ModalResponse {
       let alert = NSAlert(); alert.messageText = "Host command"
       alert.addButton(withTitle: "Cancel"); alert.addButton(withTitle: "Allow once")
       var value: NSApplication.ModalResponse?
-      showDesktopAlert(alert, args: request) { value = $0 }
+      showDesktopAlert(alert, args: request, trust: trust) { value = $0 }
       return value!
     }
     answer = ["approved": true]
@@ -60,6 +60,41 @@ cat >> "$fixture" <<'SWIFT'
     desktopCancelled.insert("next")
     let beforeCancel = asked
     assert(approve() == .cancel); assert(asked == beforeCancel)
+    // A v1 exact grant is not silently widened by the new project option.
+    operationTrust = [:]
+    answer = ["approved": true, "trust": true]
+    assert(approve() == .alertSecondButtonReturn)
+    request["command"] = "git diff"
+    let legacyCount = asked
+    answer = ["approved": false]
+    let project = PupuPersistentGrant.project("/fixture")
+    assert(approve(project) == .cancel); assert(asked == legacyCount + 1)
+    answer = ["approved": true, "trust": true]
+    assert(approve(project) == .alertSecondButtonReturn)
+    assert(operationTrust[project.key]?["kind"] as? String == "host-project")
+    request["command"] = "git status --short"; request["cwd"] = "/fixture/subfolder"
+    request["requestId"] = "later"; request["_remoteContext"] = "phone"
+    let broadCount = asked
+    assert(approve(project) == .alertSecondButtonReturn); assert(asked == broadCount)
+    answer = ["approved": false]
+    assert(approve(.project("/another-project")) == .cancel); assert(asked == broadCount + 1)
+    operationTrust.removeValue(forKey: project.key)
+    assert(approve(project) == .cancel); assert(asked == broadCount + 2)
+    // App trust covers changing routine parameters, process and windows, but not other apps/providers.
+    operationTrust = [:]
+    let app = PupuPersistentGrant.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "fixture", images: false)
+    request = ["requestId": "app-one", "_remoteContext": "phone", "name": "click", "arguments": ["pid": 1, "window_id": 2, "element_token": "old"]]
+    answer = ["approved": true, "trust": true]
+    assert(approve(app) == .alertSecondButtonReturn)
+    let appCount = asked
+    request["requestId"] = "app-next"; request["name"] = "type_text"
+    request["arguments"] = ["pid": 9, "window_id": 10, "text": "different", "element_token": "new"]
+    assert(approve(app) == .alertSecondButtonReturn); assert(asked == appCount)
+    answer = ["approved": false]
+    assert(approve() == .cancel); assert(asked == appCount + 1) // no descriptor = still exact, e.g. scripts
+    assert(approve(.application(bundle: "example.other", path: "/Applications/Other.app", provider: "fixture", images: false)) == .cancel)
+    assert(approve(.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "other", images: false)) == .cancel)
+    assert(asked == appCount + 3)
     fixtureDefaults.removePersistentDomain(forName: suite)
     print("Native operation approval and cancellation: passed")
   }

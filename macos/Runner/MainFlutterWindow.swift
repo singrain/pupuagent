@@ -413,6 +413,48 @@ struct PupuOperationTrustScope {
     return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
   }
 }
+// V2 grants are explicit capability scopes, never inferred from an old exact grant.
+struct PupuPersistentGrant {
+  let key: String
+  let label: String
+  let button: String
+  let detail: String
+  let metadata: [String: Any]
+  static func project(_ root: String) -> PupuPersistentGrant {
+    let scope: [String: Any] = ["version": 2, "kind": "host-project", "root": root]
+    return PupuPersistentGrant(
+      key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
+      label: "沙箱外命令 · \(URL(fileURLWithPath: root).lastPathComponent)",
+      button: "始终允许此项目的沙箱外命令",
+      detail: "允许从 \(root) 及其子目录发起不同命令，不再逐条询问。命令以你的 macOS 用户权限运行，可以访问项目目录之外的文件、网络和系统服务；不是仅限项目目录的沙箱。可随时在 Mac 设置或网页授权中撤销。",
+      metadata: scope)
+  }
+  static func application(bundle: String, path: String, provider: String, images: Bool) -> PupuPersistentGrant {
+    let scope: [String: Any] = ["version": 2, "kind": "desktop-app", "bundle": bundle, "path": path, "provider": provider, "images": images]
+    return PupuPersistentGrant(
+      key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
+      label: "电脑操作 · \(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)",
+      button: "始终允许此应用的读取与操作",
+      detail: "允许 Pupu 读取和操作 \(bundle)（\(path)）的窗口，包括点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容\(images ? "和可用截图" : "")会发送给 \(provider)。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。",
+      metadata: scope)
+  }
+  static func retained(_ grants: [String: [String: Any]], roots: [String]) -> [String: [String: Any]] {
+    grants.filter { _, saved in
+      saved["kind"] as? String != "host-project" || (saved["root"] as? String).map { roots.contains($0) } == true
+    }
+  }
+  static func matchingProjectRoot(_ cwd: String, roots: [String], grants: [String: [String: Any]]) -> String? {
+    roots.filter { root in
+      (cwd == root || cwd.hasPrefix(root.hasSuffix("/") ? root : root + "/")) && grants[project(root).key] != nil
+    }.max(by: { $0.count < $1.count })
+  }
+  static func inventory(provider: String) -> PupuPersistentGrant {
+    let scope: [String: Any] = ["version": 2, "kind": "desktop-inventory", "provider": provider]
+    return PupuPersistentGrant(key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
+      label: "查看应用列表", button: "始终允许查看应用列表",
+      detail: "允许以后查看正在运行的应用名称和标识，发送给 \(provider)；不因此允许读取窗口正文或操作应用。可在 Mac 设置或网页授权中撤销。", metadata: scope)
+  }
+}
 // END_OPERATION_TRUST_SCOPE
 
 class MainFlutterWindow: NSWindow {
@@ -422,6 +464,8 @@ class MainFlutterWindow: NSWindow {
   private func pruneCommandTrust() {
     let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
     UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
+    // Removing a folder also removes its host-mode grant, so re-adding it cannot resurrect consent.
+    operationTrust = PupuPersistentGrant.retained(operationTrust, roots: fileAccess.paths)
   }
   /// The lifecycle frame, built and written in exactly one place. Kept as a static function so the
   /// bytes and the single-line framing can be asserted outside the app (see
@@ -460,29 +504,42 @@ class MainFlutterWindow: NSWindow {
     get { UserDefaults.standard.dictionary(forKey: "pupu.operationTrust") as? [String: [String: Any]] ?? [:] }
     set { UserDefaults.standard.set(newValue, forKey: "pupu.operationTrust") }
   }
-  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+  private func applicationGrant(_ bundle: String, provider: String, images: Bool = false, path: URL? = nil) -> PupuPersistentGrant? {
+    guard let url = path ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+          Bundle(url: url)?.bundleIdentifier == bundle else { return nil }
+    return .application(bundle: bundle, path: url.resolvingSymlinksInPath().path, provider: provider, images: images)
+  }
+  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, trust: PupuPersistentGrant? = nil, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     guard let id = args["requestId"] as? String, !id.isEmpty else { completion(.cancel); return }
     if desktopCancelled.remove(id) != nil { completion(.cancel); return }
     var scope = args
     if let choice = choice { scope["_windowChoices"] = choice.remoteOptions() }
-    let key = PupuOperationTrustScope.key(alert.messageText, args: scope)
-    if let key = key, let saved = operationTrust[key] {
+    let exactKey = PupuOperationTrustScope.key(alert.messageText, args: scope)
+    let key = trust?.key ?? exactKey
+    // Exact v1 grants still work for the exact same invocation. They never become a v2 grant.
+    let saved = exactKey.flatMap { operationTrust[$0] } ?? key.flatMap { operationTrust[$0] }
+    if let saved = saved {
       if let choice = choice {
-        guard let selected = saved["windowId"] as? Int, choice.selectRemote(selected) else { completion(.cancel); return }
-      }
-      completion(.alertSecondButtonReturn); return
+        let windows = choice.remoteOptions()
+        let selected = saved["windowId"] as? Int
+        if let selected = selected, choice.selectRemote(selected) { completion(.alertSecondButtonReturn); return }
+        if windows.count == 1, let only = windows[0]["windowId"] as? Int, choice.selectRemote(only) { completion(.alertSecondButtonReturn); return }
+        // A live app grant does not guess which of several windows the user wants.
+        alert.informativeText += "\n你已授权此应用；请仅选择本次任务的目标窗口。"
+      } else { completion(.alertSecondButtonReturn); return }
     }
-    let trustLabel = "始终允许此操作"
-    let trustScope = "只对相同操作、参数与目标生效；变化后重新申请。可在设置撤销。macOS 系统权限仍由系统决定。"
+    let trustLabel = trust?.button ?? "始终允许此操作（准确参数）"
+    let trustScope = trust?.detail ?? "只对相同操作、参数与目标生效；变化后重新申请。可在设置撤销。macOS 系统权限仍由系统决定。"
     let summary = (args["command"] as? String).map { "工作目录：\(args["cwd"] as? String ?? "")\n命令：\($0)" }
       ?? alert.informativeText
-    let savedScope = String(summary.prefix(2000))
+    let savedScope = trust?.detail ?? String(summary.prefix(2000))
     alert.informativeText += "\n\n" + trustScope
     if key != nil { alert.addButton(withTitle: trustLabel) }
     let finish: (NSApplication.ModalResponse) -> Void = { response in
       guard self.desktopCancelled.remove(id) == nil else { completion(.cancel); return }
       if response == .alertThirdButtonReturn, let key = key {
-        var saved: [String: Any] = ["label": alert.messageText, "scope": savedScope]
+        var saved: [String: Any] = trust?.metadata ?? [:]
+        saved["label"] = trust?.label ?? alert.messageText; saved["scope"] = savedScope
         if let choice = choice {
           choice.refresh()
           guard let selected = choice.approvedWindowId else { completion(.cancel); return }
@@ -645,7 +702,7 @@ class MainFlutterWindow: NSWindow {
         alert.messageText = "允许 Pupu 查看正在运行的应用名称？"
         alert.informativeText = "只读取应用名称和标识，不读取窗口正文。结果会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。本次不会截图、点击或输入。"
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许本次查看")
-        self.showDesktopAlert(alert, args: args) { response in
+        self.showDesktopAlert(alert, args: args, trust: .inventory(provider: provider)) { response in
           guard response == .alertSecondButtonReturn else {
             result(FlutterError(code: "desktop_denied", message: "你取消了本次桌面查看。", details: nil)); return
           }
@@ -699,9 +756,9 @@ class MainFlutterWindow: NSWindow {
         let alert = NSAlert()
         alert.messageText = control ? "选择让 Pupu 操作的窗口" : "允许 Pupu 查看「\(app.localizedName ?? bundle)」的窗口列表？"
         alert.informativeText = "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
-        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n先列出「\(app.localizedName ?? bundle)」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；每一步仍需你确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 \(provider) 并保存在本机对话中。" }
+        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n先列出「\(app.localizedName ?? bundle)」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 \(provider) 并保存在本机对话中。" }
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "选择窗口")
-        self.showDesktopAlert(alert, args: args) { response in
+        self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: provider, path: app.bundleURL)) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated else {
             result(FlutterError(code: "desktop_denied", message: "本次界面读取未获批准。", details: nil)); return
           }
@@ -723,11 +780,11 @@ class MainFlutterWindow: NSWindow {
         let alert = NSAlert()
         alert.messageText = control ? "选择本次允许操作的窗口" : "选择本次允许读取的窗口"
         alert.informativeText = "应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只读取下方选定窗口的文字，发送给 \(provider) 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。"
-        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，每一步需你确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。" }
+        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。" }
         let choice = PupuWindowChoice(pid: rawPid, windows: windows)
         alert.accessoryView = choice.view
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: control ? "允许操作选定窗口" : "允许读取选定窗口")
-        self.showDesktopAlert(alert, args: args, choice: choice) { response in
+        self.showDesktopAlert(alert, args: args, choice: choice, trust: self.applicationGrant(bundle, provider: provider, path: app.bundleURL)) { response in
           choice.refresh()
           let chosenId = choice.approvedWindowId
           choice.close()
@@ -839,7 +896,23 @@ class MainFlutterWindow: NSWindow {
         alert.addButton(withTitle: "取消并停止"); alert.addButton(withTitle: name == "run_script" ? "批准整段脚本" : "允许这次操作")
         var approvalArgs = args
         approvalArgs["_validatedTargets"] = targets
-        self.showDesktopAlert(alert, args: approvalArgs) { response in
+        let ordinary: Set<String> = ["list_windows", "bring_to_front", "set_window_frame", "invoke_menu", "click", "double_click", "right_click", "drag", "type_text", "press_key", "hotkey", "set_value", "scroll", "get_window_state", "verify_state", "zoom", "get_browser_state", "browser_navigate", "browser_click", "browser_type", "browser_dialog", "browser_pointer"]
+        let bundles = Set(targets.compactMap { $0["bundleId"] as? String }.filter { !$0.isEmpty })
+        let grant: PupuPersistentGrant?
+        if name == "list_apps" { grant = .inventory(provider: provider) }
+        else if ordinary.contains(name), bundles.count == 1, let bundle = bundles.first,
+                targets.allSatisfy({ $0["bundleId"] as? String == bundle }),
+                parameters["scope"] as? String != "desktop",
+                (parameters["target"] as? [String: Any])?["kind"] as? String != "desktop" {
+          let paths = targets.compactMap { target -> String? in
+            guard let pid = target["pid"] as? Int, let app = NSRunningApplication(processIdentifier: pid_t(pid)),
+                  let url = app.bundleURL else { return nil }
+            return url.resolvingSymlinksInPath().path
+          }
+          grant = paths.count == targets.count && Set(paths).count == 1 ? self.applicationGrant(bundle, provider: provider,
+            images: args["imagesSupported"] as? Bool == true, path: URL(fileURLWithPath: paths.first!)) : nil
+        } else { grant = nil }
+        self.showDesktopAlert(alert, args: approvalArgs, trust: grant) { response in
           choice?.close()
           guard response == .alertSecondButtonReturn, PupuComputerTargets.valid(targets) else {
             result(FlutterError(code: "desktop_denied", message: "操作已取消或目标变化，本轮电脑控制已停止。", details: nil)); return
@@ -874,7 +947,7 @@ class MainFlutterWindow: NSWindow {
         scroll.hasVerticalScroller = true; scroll.documentView = preview
         alert.accessoryView = scroll
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "执行这一步")
-        self.showDesktopAlert(alert, args: args) { response in
+        self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: args["provider"] as? String ?? "当前服务商", path: app.bundleURL)) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated,
                 self.desktopControlWindows[pid_t(rawPid)] == windowId else {
             result(FlutterError(code: "desktop_denied", message: "这一步已取消，本次窗口控制已结束，不会执行。", details: nil)); return
@@ -1087,6 +1160,7 @@ class MainFlutterWindow: NSWindow {
         }
         result(true)
       case "operationTrust":
+        self.pruneCommandTrust()
         guard let args = call.arguments as? [String: Any], let action = args["action"] as? String else { result(FlutterError(code: "permissions", message: "授权请求不正确。", details: nil)); return }
         if action == "revoke", let id = args["id"] as? String {
           var grants = self.operationTrust; grants.removeValue(forKey: id); self.operationTrust = grants
@@ -1199,7 +1273,8 @@ class MainFlutterWindow: NSWindow {
           if outside {
             var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode]
             if let remote = args["_remoteContext"] { approvalArgs["_remoteContext"] = remote }
-            self.showDesktopAlert(alert, args: approvalArgs, completion: perform)
+            let persistedRoot = PupuPersistentGrant.matchingProjectRoot(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
+            self.showDesktopAlert(alert, args: approvalArgs, trust: (persistedRoot ?? trustRoot).map { .project($0) }, completion: perform)
           } else if args["_remoteContext"] is String {
             // A folder the user already trusted (from the Mac or from the phone) skips the phone
             // prompt, exactly as it skips the Mac sheet.
