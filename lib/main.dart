@@ -82,6 +82,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   CompanionSession? _previewSession;
   List<CompanionMessage> _previewMessages = [];
   final _sessionDrafts = <String, String>{};
+  // Quotes are part of a draft, not of the app: a snippet taken in one chat must
+  // never show up as staged input in another one.
+  final _sessionQuotes = <String, List<String>>{};
   List<CompanionSession> _sessions = [];
   // Inline rename: one row at a time, and only in this (large-window) list. No extra
   // affordance is added on purpose — a double-click on the title is the whole gesture.
@@ -1434,8 +1437,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// verbatim: guidance is never silently downgraded into an ordinary send.
   Future<void> _steerFromInput() async {
     final run = _run;
-    final text = _input.text.trim();
-    if (text.isEmpty || run == null || run.sessionId == null || !_canSteer) {
+    final typed = _input.text.trim();
+    // The staged quotes travel with the guidance exactly as they would with a normal
+    // send. Without this they would be cleared on ACK while never reaching the model.
+    final text = _composeWithQuotes(typed);
+    if (typed.isEmpty || run == null || run.sessionId == null || !_canSteer) {
       return;
     }
     final result = await _harness.steer(
@@ -1447,13 +1453,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
     if (!mounted) return;
     if (!result.accepted) {
+      // A refusal leaves the whole draft, quotes included, untouched.
       setState(() => _steerRefusal = result.reason);
       return;
     }
+    // Only the quotes that actually went out are consumed: anything staged while the
+    // ACK was in flight stays in the box for the next message.
+    final sent = [..._quotes];
+    setState(() {
+      _quotes.removeWhere(sent.contains);
+      _steerRefusal = null;
+    });
     // Only consume the box if it still holds exactly what was steered: a draft typed
     // while the ACK was in flight must survive.
-    if (_input.text.trim() == text) _clearComposer();
-    setState(() => _steerRefusal = null);
+    if (_input.text.trim() == typed) {
+      _endHistoryBrowsing();
+      _input.clear();
+    }
   }
 
   /// Appends text to whatever is in the box, keeping the caret at the end.
@@ -1996,6 +2012,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _harness.leaveDetail();
       if (_selectedSession != null) {
         _sessionDrafts[_selectedSession!] = _input.text;
+        _sessionQuotes[_selectedSession!] = [..._quotes];
       }
       final selected = session ?? await _harness.newSession();
       if (selected == null) return;
@@ -2021,6 +2038,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
             '新对话开始啦，想聊什么？';
         _writeComposer(_sessionDrafts[selected.id] ?? '');
+        // Restored together with the text, so the chips match the draft they belong to.
+        _quotes
+          ..clear()
+          ..addAll(_sessionQuotes[selected.id] ?? const []);
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
@@ -2045,6 +2066,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final deletingSelected = _selectedSession == session.id;
       await _harness.deleteSession(session.id);
       if (!mounted) return;
+      _sessionDrafts.remove(session.id);
+      _sessionQuotes.remove(session.id);
       if (_selectedSession == session.id) {
         await _harness.leaveDetail();
         _viewingTask = false;

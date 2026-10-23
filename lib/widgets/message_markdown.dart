@@ -131,6 +131,11 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
   /// supported way to drop the platform selection once the quote was taken.
   int _selectionEpoch = 0;
 
+  /// Size of the laid-out content, captured at pointer-up. The box is already
+  /// measured then, even inside a scroll view that hands out unbounded height —
+  /// which is exactly the case where guessing a height made the pill unclickable.
+  Size? _boxSize;
+
   void _onSelectionChanged(SelectedContent? content) {
     if (widget.onQuote == null) return;
     final text = content?.plainText.trim() ?? '';
@@ -150,7 +155,10 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
     if (widget.onQuote == null) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
-    setState(() => _anchor = box.globalToLocal(event.position));
+    setState(() {
+      _anchor = box.globalToLocal(event.position);
+      _boxSize = box.size;
+    });
   }
 
   void _quote() {
@@ -167,85 +175,80 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
   @override
   Widget build(BuildContext context) {
     const body = PupuType.chat;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final anchor = _anchor;
-        return Listener(
-          onPointerUp: _trackPointer,
-          child: Stack(
-            // The affordance may sit just past the last line; it still has to be
-            // painted and hit-testable, so the stack must not clip and the button
-            // is kept inside the widget's own box.
-            clipBehavior: Clip.none,
-            children: [
-              SelectionArea(
-                key: ValueKey(_selectionEpoch),
-                onSelectionChanged: _onSelectionChanged,
-                child: MarkdownBody(
-                  data: widget.data,
-                  selectable: false,
-                  builders: {'pre': _CodeBlockBuilder()},
-                  styleSheet: MarkdownStyleSheet.fromTheme(
-                    Theme.of(context),
-                  ).copyWith(
-                    p: body,
-                    h1: body.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
-                    h2: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
-                    h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
-                    listBullet: body,
-                    a: body.copyWith(
-                      color: PupuColors.accent,
-                      decoration: TextDecoration.underline,
-                    ),
-                    code: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      color: PupuColors.text,
-                      backgroundColor: PupuColors.panel,
-                    ),
-                    blockquote: body,
-                    blockquoteDecoration: const BoxDecoration(
-                      color: PupuColors.panel,
-                    ),
-                    blockSpacing: 10,
-                  ),
-                  imageBuilder: (uri, title, alt) =>
-                      Text(alt ?? title ?? '图片', style: body),
-                  onTapLink: (text, href, title) {
-                    final uri = Uri.tryParse(href ?? '');
-                    if (uri != null &&
-                        ['https', 'http'].contains(uri.scheme) &&
-                        uri.host.isNotEmpty &&
-                        uri.userInfo.isEmpty) {
-                      widget.onOpenLink?.call(uri.toString());
-                    }
-                  },
+    final anchor = _anchor;
+    final size = _boxSize ?? Size.zero;
+    final left = anchor == null
+        ? 0.0
+        : anchor.dx.clamp(0.0, math.max(0.0, size.width - 56)).toDouble();
+    // Prefer just under the selection; fall back to just above it when the
+    // selection sits on the last line, where "below" would be outside the box.
+    final top = anchor == null
+        ? 0.0
+        : (anchor.dy + 30 <= size.height
+              ? anchor.dy + 8
+              : (anchor.dy - 30)
+                    .clamp(0.0, math.max(0.0, size.height - 26))
+                    .toDouble());
+    return Listener(
+      onPointerUp: _trackPointer,
+      child: Stack(
+        // Everything the pill needs stays inside this box: a child painted past its
+        // parent keeps being drawn but never receives a tap, and a chat message
+        // gets unbounded height from its scroll view.
+        clipBehavior: Clip.none,
+        children: [
+          SelectionArea(
+            key: ValueKey(_selectionEpoch),
+            onSelectionChanged: _onSelectionChanged,
+            child: MarkdownBody(
+              data: widget.data,
+              selectable: false,
+              builders: {'pre': _CodeBlockBuilder()},
+              styleSheet: MarkdownStyleSheet.fromTheme(
+                Theme.of(context),
+              ).copyWith(
+                p: body,
+                h1: body.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
+                h2: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+                h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+                listBullet: body,
+                a: body.copyWith(
+                  color: PupuColors.accent,
+                  decoration: TextDecoration.underline,
                 ),
+                code: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  color: PupuColors.text,
+                  backgroundColor: PupuColors.panel,
+                ),
+                blockquote: body,
+                blockquoteDecoration: const BoxDecoration(
+                  color: PupuColors.panel,
+                ),
+                blockSpacing: 10,
               ),
-              if (_selected != null && anchor != null)
-                Positioned(
-                  // Kept inside the widget's own box: a child painted past its
-                  // parent is visible with Clip.none but never receives a tap.
-                  left: anchor.dx.clamp(
-                    0.0,
-                    math.max(0.0, constraints.maxWidth - 56),
-                  ),
-                  top: (anchor.dy + 8).clamp(
-                    0.0,
-                    math.max(
-                      0.0,
-                      (constraints.maxHeight.isFinite
-                              ? constraints.maxHeight
-                              : anchor.dy + 34) -
-                          26,
-                    ),
-                  ),
-                  child: _QuoteAffordance(onPressed: _quote),
-                ),
-            ],
+              imageBuilder: (uri, title, alt) =>
+                  Text(alt ?? title ?? '图片', style: body),
+              onTapLink: (text, href, title) {
+                final uri = Uri.tryParse(href ?? '');
+                if (uri != null &&
+                    ['https', 'http'].contains(uri.scheme) &&
+                    uri.host.isNotEmpty &&
+                    uri.userInfo.isEmpty) {
+                  widget.onOpenLink?.call(uri.toString());
+                }
+              },
+            ),
           ),
-        );
-      },
+          if (_selected != null && anchor != null)
+            Positioned(
+              left: left,
+              top: top,
+              child: _QuoteAffordance(onPressed: _quote),
+            ),
+        ],
+      ),
     );
   }
 }
