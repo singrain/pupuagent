@@ -363,6 +363,18 @@ abstract class CompanionHarness {
   /// this interface is not a backend with no tasks, and the page must be able to say the former.
   Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
       throw UnimplementedError('list_tasks');
+  Future<List<Map<String, dynamic>>> listMemories({String query = ''}) async =>
+      throw UnimplementedError('list_memories');
+  Future<Map<String, dynamic>> memorySource(String id) async =>
+      throw UnimplementedError('memory_source');
+  Future<void> editMemory(
+    String id,
+    int revision,
+    String action, {
+    String? text,
+    String? scope,
+    bool? pinned,
+  }) async => throw UnimplementedError('edit_memory');
   Future<List<CompanionMessage>> openSession(
     String id, {
     bool activate = false,

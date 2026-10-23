@@ -1,3 +1,4 @@
+import { jsonToolResult } from './tool-result.mjs';
 import { randomUUID } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
 
@@ -36,7 +37,7 @@ export class CommandAccess {
         try {
           const result = await this.host('runCommand', { ...args, cwd, commandId });
           if (signal?.aborted) throw new Error('命令已取消。');
-          return { content: [{ type: 'text', text: JSON.stringify(result) }], details: {} };
+          return jsonToolResult(result);
         } finally { signal?.removeEventListener('abort', cancel); }
       } }];
   }

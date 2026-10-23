@@ -65,6 +65,8 @@ The macOS application includes a Node runtime for its harness. It does not inclu
 
 Personality, memory, model configuration, sessions, schedules, and receipts are stored in the application's data directory. API keys are kept in Keychain. Development cleanup does not delete application data.
 
+Long-term memory uses local SQLite with source references, project scopes, replacement history and bounded lexical retrieval. The Memory page supports search, source inspection, editing, pinning and forgetting. Legacy JSON memories migrate on first launch; facts without provenance remain explicitly marked as legacy. Forgetting removes the fact and its replacement family from memory, not the original chat transcript or external backups. No automatic profile extraction or embedding service is enabled. Explicitly saved names and response-language preferences default to fixed memory; fixed facts are guaranteed in applicable requests within the four-entry/length admission limits. Overflow is refused without changing existing memory, and users can cancel fixed status. See [Local memory v1](docs/memory-v1.md) for the design and acceptance boundaries.
+
 Multiple folders can be authorized and reviewed in Settings. Removing a folder revokes that grant; it does not delete files. A parent-folder grant may still cover its descendants.
 
 Project commands have a separate approval and trust flow. The current working directory alone is not a security boundary. The application does not rely on macOS App Sandbox to isolate every tool; native permissions and tool-specific restrictions still apply. Do not grant access to a project or command you do not trust.

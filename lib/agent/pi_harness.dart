@@ -246,9 +246,13 @@ class PiHarness extends CompanionHarness {
                       targetRunId: guidance['targetRunId'] as String?,
                     ),
                   );
-                } else if (event['remoteTurn'] is Map) {
+                } else if (event['remoteTurn'] is Map ||
+                    event['collaboration'] is Map) {
+                  // Both arrive outside a local send; retain their origin so the UI
+                  // distinguishes phone messages from collaboration notices.
+                  final remoteUser = event['remoteTurn'] is Map;
                   final turn = Map<String, dynamic>.from(
-                    event['remoteTurn'] as Map,
+                    event[remoteUser ? 'remoteTurn' : 'collaboration'] as Map,
                   );
                   onCollaboration?.call(
                     CompanionCollaboration(
@@ -257,22 +261,7 @@ class PiHarness extends CompanionHarness {
                       phase: turn['phase'] as String,
                       text: turn['text'] as String?,
                       completed: turn['completed'] == true,
-                      remoteUser: true,
-                    ),
-                  );
-                } else if (event['collaboration'] is Map) {
-                  // A collaboration turn is started outside the app, so it has its own
-                  // event type instead of a request the app is waiting on.
-                  final collaboration = Map<String, dynamic>.from(
-                    event['collaboration'] as Map,
-                  );
-                  onCollaboration?.call(
-                    CompanionCollaboration(
-                      id: collaboration['id'] as String,
-                      sessionId: collaboration['sessionId'] as String,
-                      phase: collaboration['phase'] as String,
-                      text: collaboration['text'] as String?,
-                      completed: collaboration['completed'] == true,
+                      remoteUser: remoteUser,
                     ),
                   );
                 } else if (event['notice'] is Map) {
@@ -739,6 +728,38 @@ class PiHarness extends CompanionHarness {
           .toList(),
       result['activeId'] as String?,
     );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> listMemories({String query = ''}) async {
+    await initialize();
+    final data = await _request('list_memories', {'query': query});
+    return (data['items'] as List? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> memorySource(String id) async =>
+      _request('memory_source', {'memoryId': id});
+
+  @override
+  Future<void> editMemory(
+    String id,
+    int revision,
+    String action, {
+    String? text,
+    String? scope,
+    bool? pinned,
+  }) async {
+    await _request('edit_memory', {
+      'memoryId': id,
+      'revision': revision,
+      'action': action,
+      'text': text,
+      'scope': scope,
+      'pinned': pinned,
+    });
   }
 
   @override

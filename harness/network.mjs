@@ -1,3 +1,4 @@
+import { jsonToolResult as result } from './tool-result.mjs';
 import { request } from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { Type } from '@earendil-works/pi-ai';
@@ -76,7 +77,6 @@ export function hourlyWindow(hourly, fromTime, limit = HOURLY_LIMIT) {
   return window;
 }
 
-const result = value => ({ content: [{ type:'text', text: JSON.stringify(value) }], details: {} });
 export class NetworkAccess {
   constructor(read = readPublicUrl) { this.read = read; }
   async weather(city, days = 3, { hourly = true } = {}) {

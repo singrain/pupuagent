@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Type, validateToolArguments } from '@earendil-works/pi-ai';
 
 const groups = [
-  { id: 'memory', label: '长期记忆', match: name => ['remember_fact', 'edit_memory'].includes(name) },
+  { id: 'memory', label: '长期记忆', match: name => ['remember_fact', 'edit_memory', 'search_memory', 'read_memory'].includes(name) },
   { id: 'files', label: '文件与项目', match: name => name.startsWith('file_') },
   { id: 'commands', label: '运行命令与代码验证', match: name => name === 'run_command' },
   { id: 'network', label: '天气、网页与搜索', match: name => ['weather_query', 'web_read', 'web_search'].includes(name) },
@@ -57,7 +57,7 @@ const routes = [
   ['desktop_tools', '操作应用/浏览器先 desktop_tools 查具体子工具及schema，再 desktop_call；不要把旧元素通道的限制当成整个电脑能力的限制。'],
   ['codex_task', '委托Codex用 codex_task，返回ID后等待外部结果，不重复派发；codex_task_status查询。notify_codex若提供则只是旧绑定通知。'],
   ['schedule_task', '安排时间先 current_time；schedule_task区分 reminder、action、codex_notify，固定通知不靠届时模型再生成。'],
-  ['remember_fact', '只在用户明确要求记住时 remember_fact；修改或忘记用 edit_memory（若提供）。'],
+  ['remember_fact', '只在用户明确要求记住时 remember_fact；按主题查询用 search_memory、核对来源用 read_memory；修改或忘记用 edit_memory（若提供），不把一次任务约束存为长期偏好。'],
 ];
 export function capabilityPrompt(catalog) {
   const names = new Set(catalog.tools.map(tool => tool.name));

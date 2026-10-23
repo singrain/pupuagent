@@ -1,3 +1,4 @@
+import { jsonToolResult } from './tool-result.mjs';
 import { mkdir, readFile, readdir, writeFile, link, unlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -72,6 +73,6 @@ export class CodexOutbox {
   tools(sessionId, context = {}) {
     return [{ name: 'notify_codex', label: '通知 Codex', description: '从当前会话或定时任务将结果通知宿主绑定的 Codex 原会话；实际来源由宿主记录。发送者固定为 Pupu；固定 request_id 防重复，queued 不代表已读。不能选择其他接收人，也不构成修改授权。',
       parameters: Type.Object({ request_id: Type.String({ minLength: 1, maxLength: 100 }), message: Type.String({ minLength: 1, maxLength: 8000 }) }),
-      execute: async (_id, args) => ({ content: [{ type: 'text', text: JSON.stringify(await this.enqueue(sessionId, args, context)) }], details: {} }) }];
+      execute: async (_id, args) => jsonToolResult(await this.enqueue(sessionId, args, context)) }];
   }
 }

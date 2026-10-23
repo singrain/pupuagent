@@ -265,12 +265,12 @@ void main() {
     final harness = _QueueHarness();
     await pumpApp(tester, harness);
 
-    await send(tester, '查看记忆');
-    expect(harness.received, ['查看记忆']);
+    await send(tester, '我的能力');
+    expect(harness.received, ['我的能力']);
     await send(tester, 'queued question');
     expect(
       harness.received,
-      ['查看记忆'],
+      ['我的能力'],
       reason: 'the second message waits behind the running turn',
     );
     await tester.enterText(find.byType(TextField), 'unsent draft');
@@ -287,7 +287,7 @@ void main() {
     );
     expect(
       harness.received,
-      ['查看记忆'],
+      ['我的能力'],
       reason: 'the cancelled queue is not re-sent on its own',
     );
     expect(tester.takeException(), isNull);
@@ -300,7 +300,7 @@ void main() {
     final harness = _QueueHarness();
     await pumpApp(tester, harness);
 
-    await send(tester, '查看记忆');
+    await send(tester, '我的能力');
     await tester.enterText(find.byType(TextField), 'only a draft');
     await tester.pump();
 
@@ -314,7 +314,7 @@ void main() {
     );
     expect(
       harness.received,
-      ['查看记忆'],
+      ['我的能力'],
       reason: 'nothing extra is sent just because the draft came back',
     );
     expect(tester.takeException(), isNull);

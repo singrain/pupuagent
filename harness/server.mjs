@@ -111,6 +111,26 @@ function handleRequest(request) {
     catch { output({ id: request.id, error: 'INVALID_TASK_PAGE' }); }
     return;
   }
+  // Memory is app data, not a model turn. SQLite transactions serialize writes;
+  // browsing or editing never aborts a running session or joins its model queue.
+  if (ready && ['list_memories', 'memory_source', 'edit_memory'].includes(request.method)) {
+    Promise.resolve().then(async () => {
+      if (request.method === 'list_memories') return { items: store.searchMemories(String(request.query || '').slice(0, 500), { limit: Number.MAX_SAFE_INTEGER }) };
+      if (request.method === 'memory_source') {
+        const key = String(request.memoryId || '');
+        return { ...await store.memorySource(key), versions: store.memoryVersions(key) };
+      }
+      const key = String(request.memoryId || ''), revision = request.revision;
+      if (!Number.isInteger(revision)) throw new Error('请刷新记忆后重试。');
+      if (request.action === 'forget') return { entry: await store.forget(key, { revision }) };
+      if (request.action === 'pin') return { entry: store.memory.pin(key, request.pinned === true, revision) };
+      if (request.action === 'update') return store.updateMemory(key, request.text, { revision, scope: request.scope,
+        source: { type: 'direct', text: `用户在记忆页修改：${store.checkMemoryText(request.text)}` } });
+      throw new Error('未知记忆操作。');
+    }).then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: String(error.message || '记忆操作失败，请重试。') }));
+    return;
+  }
   if (request.method === 'remote_approval') {
     remote.prompt(request.payload).then(result => output({ id: request.id, result })).catch(() => output({ id: request.id, result: { approved: false } })); return;
   }

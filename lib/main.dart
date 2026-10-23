@@ -9,6 +9,7 @@ import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
 import 'pupu/pupu_character.dart';
 import 'widgets/message_markdown.dart';
+import 'widgets/memory_page.dart';
 import 'widgets/pupu_icon.dart';
 import 'widgets/pupu_settings.dart';
 import 'widgets/remote_settings.dart';
@@ -157,6 +158,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// The 查看任务 page. It is not a conversation: no message is sent and no turn is started, so
   /// it keeps its own state instead of borrowing the reply text.
   bool _taskView = false;
+  bool _memoryView = false;
   bool _taskFinishedExpanded = false;
   bool _taskLoading = false;
   int _taskRequest = 0;
@@ -856,8 +858,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _settings = false);
       return;
     }
-    if (_taskView && _conversation != null) {
-      // This page only reads scheduler state. Leaving it must never cancel a chat
+    if ((_taskView || _memoryView) && _conversation != null) {
+      // These pages manage app data. Leaving them must never cancel a chat
       // turn, clear its draft, or call the model-detail exit path.
       final saved = _conversation!;
       ++_viewRevision;
@@ -867,6 +869,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _conversation = null;
         _detailTitle = null;
         _taskView = false;
+        _memoryView = false;
         _detailFromSettings = false;
       });
       return;
@@ -902,6 +905,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation = null;
       _detailTitle = null;
       _taskView = false;
+      _memoryView = false;
       _settings = _detailFromSettings;
       _detailFromSettings = false;
       _partial = '';
@@ -1014,6 +1018,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (preset != null && !fromQueue && _working) return;
     unawaited(_cancelVoice());
     final text = (preset ?? _input.text).trim();
+    if (const ['查看记忆', '我的记忆', '你记住了什么'].contains(text) &&
+        !_harness.sensitiveInput) {
+      if (preset == null) _clearComposer();
+      _openMemoryPage();
+      return;
+    }
     // A quick action carries its own text. It must not consume what the user is still composing
     // around their own message — not the text, not the caret, and not the staged attachments.
     final fromComposer = preset == null;
@@ -1070,11 +1080,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _detailTitle = null;
       _detailFromSettings = false;
       _taskView = false;
+      _memoryView = false;
     }
     if (title != null && !_harness.sensitiveInput) {
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = title;
       _taskView = false;
+      _memoryView = false;
     }
     // No capability dialog here. It claimed "this model cannot see images" up front, which is
     // wrong the moment a vision model is configured and read as a general statement about what the
@@ -1450,7 +1462,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _partial = '';
         _turnMessages.clear();
         _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
-        if (_taskView && _conversation != null) {
+        if ((_taskView || _memoryView) && _conversation != null) {
           _conversation = (reply: _conversation!.reply, message: _lastMessage);
         }
         if (event.remoteUser && heading.isNotEmpty) {
@@ -1488,7 +1500,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _mood = PupuMood.idle;
       if (reply == null || reply.isEmpty) return;
       _reply = reply;
-      if (_taskView && _conversation != null) {
+      if ((_taskView || _memoryView) && _conversation != null) {
         _conversation = (reply: reply, message: _lastMessage);
       }
       _turnMessages
@@ -1964,6 +1976,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _conversation = null;
         _detailTitle = null;
         _taskView = false;
+        _memoryView = false;
         _lastMessage = messages.where((m) => m.role == 'user').lastOrNull?.text;
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
@@ -2000,6 +2013,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _detailTitle = null;
         _clearComposer();
         _taskView = false;
+        _memoryView = false;
       }
       await _loadHistory();
       if (!mounted) return;
@@ -2359,7 +2373,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onRevokeCommandTrust: _revokeCommandTrust,
       );
     }
-    if (_taskView && _conversation != null) {
+    if (_memoryView && _conversation != null) {
+      return MemoryPage(harness: _harness);
+    }
+    if ((_taskView || _memoryView) && _conversation != null) {
       return SingleChildScrollView(
         key: const ValueKey('task-page-scroll'),
         child: _taskPageBody(),
@@ -2492,11 +2509,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Quick entries that have a structured page open it directly instead of asking the model to
   /// describe the same thing in prose. Everything else still goes through _send.
   void _activateChip(String text) {
+    if (text == '查看记忆') {
+      _openMemoryPage();
+      return;
+    }
     if (text == '查看任务') {
       unawaited(_openTaskPage());
       return;
     }
     unawaited(_send(text));
+  }
+
+  void _openMemoryPage() {
+    ++_viewRevision;
+    setState(() {
+      _settings = false;
+      _conversation ??= (reply: _reply, message: _lastMessage);
+      _detailTitle = '记忆';
+      _taskView = false;
+      _memoryView = true;
+    });
   }
 
   /// Opens the read-only task list.
@@ -2511,6 +2543,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = '任务';
       _taskView = true;
+      _memoryView = false;
       _taskFinishedExpanded = false;
       _taskLoading = false;
       _taskItems = const [];
@@ -2830,13 +2863,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               children: [
                 Expanded(
                   child: Text(
-                    _expanded
-                        ? (_sessions
-                                  .where((s) => s.id == _selectedSession)
-                                  .firstOrNull
-                                  ?.title ??
-                              '新对话')
-                        : 'pupu',
+                    'pupu',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -2870,34 +2897,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
-                  tooltip: _expanded ? '回到桌面' : '展开窗口',
+                  tooltip: '展开窗口',
                   onPressed: () => _setExpanded(!_expanded),
+                  icon: const PupuIcon(PupuSymbol.expand, size: 17),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  tooltip: _settings || _notice != null || _conversation != null
+                      ? '返回聊天'
+                      : '收起',
+                  onPressed: _closeOrReturn,
                   icon: PupuIcon(
-                    _expanded ? PupuSymbol.collapse : PupuSymbol.expand,
-                    size: 17,
+                    // One × for every page that closes back to the chat. The task list used to
+                    // draw an arrow here, which read as a different kind of action.
+                    PupuSymbol.close,
+                    size: 18,
                   ),
                   visualDensity: VisualDensity.compact,
                 ),
-                if (!_expanded || _notice != null || _conversation != null)
-                  IconButton(
-                    tooltip:
-                        _settings || _notice != null || _conversation != null
-                        ? '返回聊天'
-                        : '收起',
-                    onPressed: _closeOrReturn,
-                    icon: PupuIcon(
-                      // One × for every page that closes back to the chat. The task list used to
-                      // draw an arrow here, which read as a different kind of action.
-                      PupuSymbol.close,
-                      size: 18,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
               ],
             ),
           SizedBox(height: _expanded ? 12 : 8),
           Expanded(child: _messageBody()),
-          if (!_settings && !_taskView)
+          if (!_settings && !_taskView && !_memoryView)
             ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(
                 dragDevices: {
@@ -2944,11 +2966,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
             ),
-          if (!_settings && !_taskView) const SizedBox(height: 10),
+          if (!_settings && !_taskView && !_memoryView)
+            const SizedBox(height: 10),
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.
-          if (!_settings && !_taskView && _pendingAttachments.isNotEmpty)
+          if (!_settings &&
+              !_taskView &&
+              !_memoryView &&
+              _pendingAttachments.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Wrap(
@@ -2975,7 +3001,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ],
               ),
             ),
-          if (!_settings && !_taskView)
+          if (!_settings && !_taskView && !_memoryView)
             PupuInputSurface(
               enabled:
                   _previewSession == null && !_viewingTask && !_historyLoading,
