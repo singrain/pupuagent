@@ -1,3 +1,4 @@
+import { jsonToolResult as content } from './tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
@@ -198,7 +199,6 @@ export class Scheduler {
     if (changed) await this.save();
   }
   tools(context = {}) {
-    const content = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: {} });
     return [
       { name: 'current_time', label: '查询当前时间', description: '查询真实当前时间，创建定时任务或计算相对时间前先调用；返回 UTC 和用户时区的时间。',
         parameters: Type.Object({}), execute: async () => content({ now: new Date(this.now()).toISOString(), timeZone: this.timeZone || 'Asia/Shanghai', local: new Date(this.now()).toLocaleString('sv-SE', { timeZone: this.timeZone || 'Asia/Shanghai' }) }) },

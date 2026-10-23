@@ -1,3 +1,4 @@
+import { jsonToolResult } from './tool-result.mjs';
 import { access, lstat, mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
@@ -103,7 +104,7 @@ export class FileAccess {
             }
           }
         }
-        return { content: [{ type: 'text', text: JSON.stringify({ matches: [...matches], checked, limited: queue.length > 0 || checked >= 1000 || matches.size >= 100 }) }], details: {} };
+        return jsonToolResult({ matches: [...matches], checked, limited: queue.length > 0 || checked >= 1000 || matches.size >= 100 });
       } });
     return definitions;
   }

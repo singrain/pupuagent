@@ -1,3 +1,4 @@
+import { jsonToolResult as toolResult } from './tool-result.mjs';
 import { mkdir, readdir, readFile, writeFile, unlink, link, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -9,7 +10,6 @@ import { DesktopIPC } from './codex-desktop-ipc.mjs';
 const idOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 const threadOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(value);
 const terminal = new Set(['completed', 'failed', 'interrupted', 'needs-review', 'cancelled']);
-const toolResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: {} });
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(done, ms);
   function done() { signal?.removeEventListener('abort', abort); resolve(); }

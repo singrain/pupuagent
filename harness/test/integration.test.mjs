@@ -113,6 +113,8 @@ test('real PI SDK: conversational setup, streamed reply, memory tool and restart
   assert.ok(requests.at(-1).messages.some(m => m.role === 'system' && m.content.includes('温暖')));
   await companion.send('请记住我喜欢简短的回答');
   assert.equal(store.memories[0].text, '用户喜欢简短的回答');
+  assert.equal((await store.memorySource(store.memories[0].id)).text, '请记住我喜欢简短的回答');
+  assert.equal(store.memories[0].source.type, 'session');
   assert.ok((await companion.send('查看记忆')).text.includes('简短'));
   const restored = new AppStore(root); await restored.init();
   const nextEngine = new PiEngine(restored); await nextEngine.init();
@@ -813,4 +815,40 @@ test('finish work, verify saved result, then deliver that frozen result at a fix
   const receipts=await outbox.pending(thread);assert.equal(receipts.length,1);assert.match(receipts[0].message,/PUBLIC_VERIFIED_RESULT/);
   assert.equal(writes,1);assert.equal(calls,4);assert.equal(await readFile(join(workspace,'public-result.txt'),'utf8'),'PUBLIC_VERIFIED_RESULT');
   await outbox.ack(thread,receipts[0].id);await restarted.runDue({directOnly:true});assert.equal(restarted.tasks[0].delivery.status,'received');
+});
+
+test('real PI refreshes memory after update and forget within one run, retaining original user provenance', async t => {
+  const { store, engine } = await fixture(t);
+  const old = await store.remember('颜色偏好是蓝色');
+  await store.remember('无关的事件记录', { kind: 'event', scope: 'OtherProject' });
+  let calls = 0, replacement;
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const part of req) raw += part;
+    const body = JSON.parse(raw); if (completionCheck(body, res)) return;
+    calls++;
+    const system = body.messages.find(m => m.role === 'system').content;
+    assert.ok(!system.includes('无关的事件记录'));
+    let tool, args;
+    if (calls === 1) {
+      assert.ok(system.includes('颜色偏好是蓝色'));
+      tool = 'edit_memory'; args = { action: 'update', match: old.id, text: '颜色偏好是绿色' };
+    } else if (calls === 2) {
+      assert.ok(system.includes('颜色偏好是绿色')); assert.ok(!system.includes('颜色偏好是蓝色'));
+      replacement = JSON.parse(body.messages.at(-1).content).entry.id;
+      tool = 'read_memory'; args = { id: replacement };
+    } else if (calls === 3) {
+      const read = JSON.parse(body.messages.at(-1).content);
+      assert.equal(read.source.text, '请把颜色改成绿色，然后忘记颜色偏好');
+      tool = 'edit_memory'; args = { action: 'forget', match: replacement };
+    } else {
+      assert.ok(!system.includes('颜色偏好是绿色'));
+      stream(res, { role: 'assistant', content: 'Updated, verified and forgotten.' }); return;
+    }
+    stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: `memory-v1-${calls}`, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }] }, 'tool_calls');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const config = { provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  assert.equal(await engine.run(config, 'fixture-key', '请把颜色改成绿色，然后忘记颜色偏好'), 'Updated, verified and forgotten.');
+  assert.equal(calls, 4); assert.ok(!store.memory.get(old.id)); assert.ok(!store.memory.get(replacement));
 });

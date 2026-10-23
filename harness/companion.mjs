@@ -35,6 +35,10 @@ export function friendlyError(error) {
 export class Companion {
   constructor(store, engine) { this.store = store; this.engine = engine; this.stage = null; this.pending = null; this.key = ''; }
   view(text, extra = {}) {
+    if (this.store.memoryWarnings?.length) {
+      text += '\n' + this.store.memoryWarnings.join('\n');
+      this.store.memoryWarnings = [];
+    }
     if (this.store.recoveries?.length) {
       text += '\n检测到本地数据损坏，已从上一份有效备份恢复部分数据。损坏原件已保留，最近一次改动可能需要重新确认。';
       this.store.recoveries = [];
@@ -166,7 +170,7 @@ export class Companion {
       return this.view('最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。');
     }
     if (/^(?:查看记忆|你记住了什么|我的记忆)[？?。]*$/.test(text)) {
-      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• ${m.text}`).join('\n')}\n\n要改就说「改记忆 旧内容 → 新内容」；要删就说「忘记 关键词」。` : '还没有保存长期记忆。你可以跟我说「记住……」。');
+      return this.view(this.store.memories.length ? `我记着这些：\n${this.store.memories.map(m => `• [${m.id}] ${m.text}\n  ${m.scope === 'global' ? '全局' : m.scope} · ${m.source ? '来源已关联，可在记忆页查看' : '旧版记忆，来源未知'}`).join('\n')}\n\n要改就说「改记忆 旧内容 → 新内容」；要删就说「忘记 关键词」。` : '还没有保存长期记忆。你可以跟我说「记住……」。');
     }
     if (/^忘记\s*.+/.test(text)) {
       const fact = text.replace(/^忘记\s*/, '').trim();
@@ -178,7 +182,7 @@ export class Companion {
     const memoryEdit = /^(?:改记忆|修改记忆)\s*[:：]?\s*(.+?)\s*(?:→|->|=>|改成|改为)\s*(.+)$/.exec(text);
     if (memoryEdit) {
       try {
-        const { entry, before } = await this.store.updateMemory(memoryEdit[1].trim(), memoryEdit[2].trim());
+        const { entry, before } = await this.store.updateMemory(memoryEdit[1].trim(), memoryEdit[2].trim(), { source: { type: 'direct', text } });
         return this.view(`改好了：\n• 原来：${before}\n• 现在：${entry.text}`, { mood: 'happy' });
       } catch (error) { return this.view(String(error?.message || error)); }
     }

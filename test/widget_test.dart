@@ -185,6 +185,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.ensureVisible(find.text(entry));
       }
+      await tester.ensureVisible(find.text(entry));
       await tester.tap(find.text(entry));
       await tester.pump();
       expect(find.byTooltip('返回聊天'), findsOneWidget);
@@ -198,8 +199,8 @@ void main() {
       expect(find.text('原来的聊天回复'), findsOneWidget);
       expect(find.text('你：hello'), findsOneWidget);
     }
-    // Only model-driven details leave the harness detail state; the task page is read-only.
-    expect(harness.left, 2);
+    // Memory and task pages are data views; only model setup leaves harness detail state.
+    expect(harness.left, 1);
     await tester.tap(find.byTooltip('收起'));
     await tester.pump();
     expect(find.byType(TextField), findsNothing);
@@ -217,7 +218,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'hello');
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
-      await tester.tap(find.text('查看记忆'));
+      await tester.tap(find.text('我的能力'));
       await tester.pump();
       expect(find.byTooltip('返回聊天'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '继续聊');
@@ -287,7 +288,7 @@ void main() {
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
-    await tester.tap(find.text('查看记忆'));
+    await tester.tap(find.text('我的能力'));
     await tester.pump();
     await tester.tap(find.byTooltip('返回聊天'));
     await tester.pump();
@@ -411,7 +412,7 @@ class _ControlledHarness extends CompanionHarness {
 class _DetailHarness extends CompanionHarness {
   int left = 0;
   @override
-  List<String> get suggestions => ['查看记忆', '查看任务', '设置模型'];
+  List<String> get suggestions => ['查看记忆', '我的能力', '查看任务', '设置模型'];
   @override
   Future<void> leaveDetail() async {
     left++;

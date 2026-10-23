@@ -55,6 +55,9 @@ test('history, heartbeat and fixed Codex delivery remain responsive while a mode
   assert.ok(!messages.some(message => message.id === 2 && message.result));
   child.stdin.write(JSON.stringify({ id: 4, method: 'open_session', sessionId: history.result.items[0].id, activate: false }) + '\n');
   assert.ok((await receive(4)).result.messages.some(message => message.text === 'long fixture request'));
+  child.stdin.write(JSON.stringify({ id: 40, method: 'list_memories' }) + '\n');
+  assert.deepEqual((await receive(40)).result.items, []);
+  assert.ok(!messages.some(message => message.id === 2 && message.result), 'memory browsing does not release/cancel the active turn');
   await receive('heartbeat');
   const receipts = await outbox.pending(thread);
   assert.equal(receipts.length, 1); assert.match(receipts[0].message, /PUBLIC_TRANSPORT_NOTIFICATION/);

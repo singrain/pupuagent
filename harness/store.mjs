@@ -1,6 +1,7 @@
-import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MemoryRepository } from './memory.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
 
 export async function readJson(path, fallback, { recover = false, onRecovery } = {}) {
@@ -59,11 +60,11 @@ const secretShapes = [
 function normalizeMemory(entry) {
   if (typeof entry === 'string') {
     const text = entry.trim();
-    return text ? { id: memoryId(), text, createdAt: new Date().toISOString() } : null;
+    return text ? { id: memoryId(), text, createdAt: null } : null;
   }
   if (!entry || typeof entry.text !== 'string' || !entry.text.trim()) return null;
   return { id: typeof entry.id === 'string' && entry.id ? entry.id : memoryId(), text: entry.text,
-    createdAt: entry.createdAt || new Date().toISOString(),
+    createdAt: entry.createdAt || null,
     ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}) };
 }
 
@@ -75,20 +76,25 @@ export class AppStore {
     this.character = await readJson(join(this.root, 'character.json'), defaultCharacter, { recover: true, onRecovery: path => this.recoveries.push(path) });
     await writeJson(join(this.root, 'character.json'), this.character);
     this.config = await readJson(join(this.root, 'model.json'), null, { recover: true, onRecovery: path => this.recoveries.push(path) });
-    const stored = await readJson(join(this.root, 'memory.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
-    // Older entries had no stable id, so give each one an id. A single memory can
-    // then be corrected or removed on its own instead of by substring matching.
-    if (!Array.isArray(stored)) throw new Error('MEMORY_DAMAGED: 记忆格式异常，原文件保留，未重置数据。');
-    const ids = new Set();
-    this.memories = stored.map(entry => {
-      const memory = normalizeMemory(entry);
-      if (!memory) throw new Error('MEMORY_DAMAGED: 存在无法识别的记忆条目，原文件保留，未丢弃。');
-      if (ids.has(memory.id)) memory.id = memoryId();
-      ids.add(memory.id);
-      return memory;
+    this.memory = new MemoryRepository(this.root);
+    await this.memory.init(async () => {
+      const stored = await readJson(join(this.root, 'memory.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
+      if (!Array.isArray(stored)) throw new Error('MEMORY_DAMAGED: 记忆格式异常，原文件保留，未重置数据。');
+      return stored.map(entry => {
+        const memory = normalizeMemory(entry);
+        if (!memory) throw new Error('MEMORY_DAMAGED: 存在无法识别的记忆条目，原文件保留，未丢弃。');
+        return memory;
+      });
     });
-    if (JSON.stringify(this.memories) !== JSON.stringify(stored)) await writeJson(join(this.root, 'memory.json'), this.memories);
+    this.memoryWarnings = this.memory.warnings;
+    // SQLite is authoritative after the committed migration. Remove obsolete JSON
+    // generations before serving requests, including after an interrupted cleanup.
+    for (const name of await readdir(this.root)) {
+      if (/^memory\.json(?:$|\.bak(?:\.tmp)?$|\.tmp$|\.restore\.tmp$|\.corrupt-\d+$)/.test(name)) await unlink(join(this.root, name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    }
   }
+  get memories() { return this.memory.list(); }
+
   async saveConfig(config) {
     // Only non-secret connection metadata is stored here.
     const declared = declaredModelLimits(config);
@@ -105,41 +111,36 @@ export class AppStore {
     if (secretShapes.some(pattern => pattern.test(value))) throw new Error('这段内容看起来包含密钥或密码，不适合存入记忆。请只保存偏好或约定本身。');
     return value;
   }
-  matchMemories(query) {
-    const value = String(query ?? '').trim();
-    if (!value) return [];
-    const byId = this.memories.filter(m => m.id === value);
-    return byId.length ? byId : this.memories.filter(m => m.text.includes(value));
+  matchMemories(query) { return this.memory.match(query); }
+  requireOneMemory(query) { return this.memory.one(query); }
+  async remember(text, options = {}) { return this.memory.add(this.checkMemoryText(text), options); }
+  async updateMemory(query, nextText, options = {}) { return this.memory.update(query, this.checkMemoryText(nextText), options); }
+  async forget(query, options = {}) { return this.memory.forget(query, options.revision); }
+  searchMemories(query, options = {}) { return this.memory.search(query, options); }
+  recallMemories(query, options = {}) { return this.memory.recall(query, options); }
+  memoryVersions(key) {
+    const entry = this.memory.get(key);
+    if (!entry) throw new Error('没有找到这条记忆。');
+    return this.memory.list({ all: true }).filter(e => e.family === entry.family)
+      .map(({ id, text, updatedAt, supersededBy }) => ({ id, text, updatedAt, supersededBy }));
   }
-  requireOneMemory(query) {
-    const matches = this.matchMemories(query);
-    if (!matches.length) throw new Error(`没有找到包含「${query}」的记忆。`);
-    if (matches.length > 1) throw new Error(`「${query}」匹配到 ${matches.length} 条记忆，为避免误删请说得更具体：\n${matches.map(m => `• [${m.id}] ${m.text}`).join('\n')}`);
-    return matches[0];
-  }
-  async remember(text) {
-    text = this.checkMemoryText(text);
-    const existing = this.memories.find(m => m.text === text);
-    if (existing) return existing;
-    const entry = { id: memoryId(), text, createdAt: new Date().toISOString() };
-    this.memories.push(entry);
-    await writeJson(join(this.root, 'memory.json'), this.memories);
-    return entry;
-  }
-  async updateMemory(query, nextText) {
-    const target = this.requireOneMemory(query);
-    const text = this.checkMemoryText(nextText);
-    if (this.memories.some(m => m.text === text && m.id !== target.id)) throw new Error('改后的内容和另一条记忆完全一样，没有改动。');
-    const before = target.text;
-    target.text = text;
-    target.updatedAt = new Date().toISOString();
-    await writeJson(join(this.root, 'memory.json'), this.memories);
-    return { entry: target, before };
-  }
-  async forget(query) {
-    const target = this.requireOneMemory(query);
-    this.memories = this.memories.filter(m => m.id !== target.id);
-    await writeJson(join(this.root, 'memory.json'), this.memories);
-    return target;
+  async memorySource(key) {
+    const entry = this.memory.get(key);
+    if (!entry) throw new Error('没有找到这条记忆。');
+    if (!entry.source) return { available: false, reason: '旧版记忆，来源未知' };
+    const source = entry.source;
+    if (source.type === 'direct') {
+      const text = this.memory.directSource(source.messageId);
+      return text ? { available: true, text, ...source } : { available: false, reason: '来源已删除' };
+    }
+    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+    const sessions = join(this.root, 'sessions');
+    const item = (await SessionManager.list(this.root, sessions)).find(s => s.id === source.sessionId);
+    if (!item) return { available: false, reason: '来源对话已删除或不可用' };
+    const manager = SessionManager.open(item.path, sessions, this.root);
+    const original = manager.getEntry(source.messageId);
+    if (original?.type !== 'message' || original.message.role !== 'user') return { available: false, reason: '来源消息已删除或不可用' };
+    const text = typeof original.message.content === 'string' ? original.message.content : original.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+    return { available: true, text: source.userTextLength ? text.slice(0, source.userTextLength) : text, createdAt: original.timestamp, ...source };
   }
 }
