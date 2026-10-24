@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 enum PupuSymbol {
+  grid,
+  terminal,
+  globe,
+  monitor,
   check,
   back,
   copy,
@@ -69,6 +73,43 @@ class _LineIcon extends CustomPainter {
     }
 
     switch (symbol) {
+      case PupuSymbol.grid:
+        for (final x in [4.0, 14.0]) {
+          for (final y in [4.0, 14.0]) {
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                Rect.fromLTWH(x, y, 6, 6),
+                const Radius.circular(1.6),
+              ),
+              p,
+            );
+          }
+        }
+      case PupuSymbol.terminal:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 4, 18, 16),
+            const Radius.circular(3),
+          ),
+          p,
+        );
+        path([const Offset(7, 9), const Offset(10, 12), const Offset(7, 15)]);
+        line(13, 15, 17, 15);
+      case PupuSymbol.globe:
+        canvas.drawCircle(const Offset(12, 12), 9, p);
+        canvas.drawOval(const Rect.fromLTWH(8, 3, 8, 18), p);
+        line(3, 12, 21, 12);
+      case PupuSymbol.monitor:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 4, 18, 13),
+            const Radius.circular(2.5),
+          ),
+          p,
+        );
+        line(12, 17, 12, 21);
+        line(8, 21, 16, 21);
+
       case PupuSymbol.copy:
         canvas.drawRRect(
           RRect.fromRectAndRadius(

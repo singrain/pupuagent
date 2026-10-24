@@ -2298,10 +2298,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _largeWindow() => Row(
     children: [
       Container(
-        width: MediaQuery.sizeOf(context).width < 800 ? 192 : 232,
+        width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
         decoration: const BoxDecoration(
-          color: Color(0xFFF7F7F7),
-          border: Border(right: BorderSide(color: Color(0xFFEAEAEA))),
+          color: PupuColors.sidebar,
+          border: Border(right: BorderSide(color: PupuColors.border)),
         ),
         child: Material(
           color: Colors.transparent,
@@ -2309,11 +2309,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Padding(
-                padding: EdgeInsets.fromLTRB(20, 42, 16, 18),
+                padding: EdgeInsets.fromLTRB(22, 44, 16, 22),
                 child: Text(
                   'pupu',
                   style: TextStyle(
-                    fontSize: 17,
+                    fontSize: 20,
                     fontWeight: FontWeight.w600,
                     color: PupuColors.text,
                     letterSpacing: -0.4,
@@ -2345,7 +2345,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
               const Padding(
-                padding: EdgeInsets.fromLTRB(20, 24, 16, 8),
+                padding: EdgeInsets.fromLTRB(22, 24, 16, 10),
                 child: Text('一起聊过的', style: PupuType.caption),
               ),
               if (_historyError != null)
@@ -2457,7 +2457,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
             SizedBox(
-              height: 64,
+              height: 56,
               child: Padding(
                 padding: const EdgeInsets.only(right: 22),
                 child: Row(
@@ -2615,7 +2615,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         constraints: const BoxConstraints(maxWidth: 600),
                         decoration: BoxDecoration(
                           color: PupuColors.panel,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -2626,7 +2626,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           style: const TextStyle(
                             fontSize: 14,
                             color: PupuColors.text,
-                            height: 1.7,
+                            height: 1.65,
                           ),
                         ),
                       )
@@ -2666,7 +2666,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (_notice == null && _lastMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text('你：$_lastMessage', style: PupuType.hint),
+              child: Tooltip(
+                message: _lastMessage!,
+                child: Text(
+                  '你：$_lastMessage',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: PupuType.hint,
+                ),
+              ),
             ),
           if (thinking)
             ThinkingIndicator(verifying: _harness.sensitiveInput)
@@ -3024,6 +3032,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     '授权文件夹' || '取消文件授权' => PupuSymbol.folder,
     '查看任务' => PupuSymbol.clock,
     '设置模型' => PupuSymbol.settings,
+    '我的能力' || '你的能力' => PupuSymbol.grid,
     '休息一下' => PupuSymbol.moon,
     _ => PupuSymbol.spark,
   };
@@ -3031,24 +3040,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _chatCard() => Align(
     alignment: Alignment.topCenter,
     child: Container(
-      constraints: _expanded ? const BoxConstraints(maxWidth: 800) : null,
+      constraints: _expanded ? const BoxConstraints(maxWidth: 880) : null,
       decoration: BoxDecoration(
-        color: _expanded ? Colors.white : const Color(0xFFF9FCFF),
-        borderRadius: BorderRadius.circular(_expanded ? 0 : 24),
-        border: _expanded ? null : Border.all(color: const Color(0xFFDDECF4)),
+        color: _expanded ? PupuColors.surface : PupuColors.canvas,
+        borderRadius: BorderRadius.circular(_expanded ? 0 : 22),
+        border: _expanded ? null : Border.all(color: PupuColors.border),
         boxShadow: _expanded
             ? null
             : const [
                 BoxShadow(
-                  color: Color(0x180E2945),
-                  blurRadius: 18,
-                  offset: Offset(0, 5),
+                  color: Color(0x100E2945),
+                  blurRadius: 24,
+                  offset: Offset(0, 8),
                 ),
               ],
       ),
       padding: _expanded
-          ? const EdgeInsets.fromLTRB(32, 12, 32, 0)
-          : const EdgeInsets.fromLTRB(20, 12, 16, 16),
+          ? EdgeInsets.fromLTRB(
+              MediaQuery.sizeOf(context).width < 900 ? 22 : 44,
+              14,
+              MediaQuery.sizeOf(context).width < 900 ? 22 : 44,
+              0,
+            )
+          : const EdgeInsets.fromLTRB(18, 10, 14, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3222,7 +3236,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             PupuInputSurface(
               enabled:
                   _previewSession == null && !_viewingTask && !_historyLoading,
-              radius: 12,
+              radius: 18,
               child: Padding(
                 padding: const EdgeInsets.only(left: 12, right: 4),
                 child: Row(

@@ -99,19 +99,14 @@ class _AbilityCenterState extends State<AbilityCenter> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const Expanded(child: Text('能力中心', style: PupuType.title)),
-                  TextButton(
-                    onPressed: _busy ? null : _load,
-                    child: const Text('刷新'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                '选择 Pupu 能帮你做的事。开启能力不会自动授予权限，用到时再确认。',
-                style: PupuType.hint,
+              PupuPageHeader(
+                title: '能力中心',
+                subtitle: '让 Pupu 按你的习惯帮忙。权限会在用到时单独确认。',
+                action: IconButton(
+                  tooltip: '刷新能力',
+                  onPressed: _busy ? null : _load,
+                  icon: const PupuIcon(PupuSymbol.refresh, size: 16),
+                ),
               ),
               if (_busy)
                 const Padding(
@@ -121,67 +116,194 @@ class _AbilityCenterState extends State<AbilityCenter> {
               if (_error != null) PupuHint(_error!, tone: PupuTone.error),
               if (_state != null && (_state!['items'] as List).isEmpty)
                 const PupuHint('当前连接未提供能力目录，请确认后台已更新后刷新。'),
-              for (final raw in (_state?['items'] as List? ?? []))
-                _card(Map<String, dynamic>.from(raw as Map)),
-              const SizedBox(height: 16),
-              const Text('连接方式', style: PupuType.section),
-              const SizedBox(height: 8),
-              const Text('手机远程连接单独管理，不会因为开启能力而自动对外开放。', style: PupuType.hint),
-              const SizedBox(height: 8),
-              RemoteSettings(harness: widget.harness),
+              for (final group in const [
+                ('日常陪伴', ['memory', 'network', 'scheduler']),
+                ('电脑与工作', ['files', 'commands', 'desktop', 'codex']),
+              ]) ...[
+                if ((_state?['items'] as List? ?? []).any(
+                  (item) => group.$2.contains(item['id']),
+                )) ...[
+                  PupuSectionLabel(group.$1),
+                  PupuPanel(
+                    padding: EdgeInsets.zero,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      children: [
+                        for (final raw
+                            in (_state?['items'] as List? ?? []).where(
+                              (item) => group.$2.contains(item['id']),
+                            ))
+                          _row(Map<String, dynamic>.from(raw as Map)),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+              // New adapters remain visible even before they have a curated group.
+              if ((_state?['items'] as List? ?? []).any(
+                (item) => !const [
+                  'memory',
+                  'network',
+                  'scheduler',
+                  'files',
+                  'commands',
+                  'desktop',
+                  'codex',
+                ].contains(item['id']),
+              )) ...[
+                const PupuSectionLabel('更多能力'),
+                PupuPanel(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (final raw in (_state?['items'] as List? ?? []).where(
+                        (item) => !const [
+                          'memory',
+                          'network',
+                          'scheduler',
+                          'files',
+                          'commands',
+                          'desktop',
+                          'codex',
+                        ].contains(item['id']),
+                      ))
+                        _row(Map<String, dynamic>.from(raw as Map)),
+                    ],
+                  ),
+                ),
+              ],
+              const PupuSectionLabel('随身连接'),
+              PupuPanel(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: PupuDisclosure(
+                  title: const Text('在手机上继续聊天', style: PupuType.label),
+                  trailing: const PupuIcon(PupuSymbol.chevronDown, size: 15),
+                  children: [RemoteSettings(harness: widget.harness)],
+                ),
+              ),
             ],
           ),
         ),
       ),
     ),
   );
-  Widget _card(Map<String, dynamic> item) => Container(
-    margin: const EdgeInsets.only(top: 12),
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: PupuColors.panel,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: PupuColors.border),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text(item['title'], style: PupuType.section)),
-            Semantics(
-              label: '${item['title']}开关',
+  PupuSymbol _symbol(String id) => switch (id) {
+    'memory' => PupuSymbol.memory,
+    'files' => PupuSymbol.folder,
+    'commands' => PupuSymbol.terminal,
+    'network' => PupuSymbol.globe,
+    'desktop' => PupuSymbol.monitor,
+    'scheduler' => PupuSymbol.clock,
+    _ => PupuSymbol.spark,
+  };
+  String _purpose(Map<String, dynamic> item) => switch (item['id']) {
+    'memory' => '记住你的偏好，在需要时想起。',
+    'network' => '查天气、搜信息、读网页。',
+    'scheduler' => '按时提醒你，或替你办事。',
+    'files' => '读取、查找和编辑授权文件。',
+    'commands' => '运行命令，协助写代码和验证。',
+    'desktop' => '操作 Mac 上的应用和网页。',
+    'codex' => '与 Codex 一起完成工作。',
+    _ => item['description'] as String,
+  };
+  Widget _row(Map<String, dynamic> item) {
+    final enabled = item['enabled'] == true;
+    final status = (item['status'] as String).replaceAll(
+      '已开启 · 使用时检查权限',
+      '已开启',
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 10, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            margin: const EdgeInsets.only(top: 2),
+            decoration: BoxDecoration(
+              color: PupuColors.panel,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            alignment: Alignment.center,
+            child: PupuIcon(
+              _symbol(item['id']),
+              size: 17,
+              color: enabled ? PupuColors.secondary : PupuColors.disabled,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item['title'], style: PupuType.section),
+                const SizedBox(height: 5),
+                Tooltip(
+                  message: item['description'],
+                  child: Text(
+                    _purpose(item),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PupuType.hint,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      status,
+                      style: PupuType.caption.copyWith(
+                        color: enabled
+                            ? PupuColors.secondary
+                            : PupuColors.muted,
+                      ),
+                    ),
+                    if (item['source'] != 'Pupu 内置')
+                      Text(item['source'], style: PupuType.caption),
+                    if (item['manage'] != null && widget.onManage != null)
+                      TextButton(
+                        onPressed: () => widget.onManage!(item['manage']),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(28, 26),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                        ),
+                        child: Text(
+                          item['manage'] == 'memory'
+                              ? '查看记忆'
+                              : item['manage'] == 'tasks'
+                              ? '查看任务'
+                              : '管理权限',
+                          style: PupuType.caption.copyWith(
+                            color: PupuColors.accent,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Semantics(
+            label: '${item['title']}开关',
+            child: Transform.scale(
+              scale: 0.82,
+              alignment: Alignment.topRight,
               child: Switch(
-                value: item['enabled'] == true,
+                value: enabled,
                 onChanged: _busy ? null : (value) => _toggle(item, value),
               ),
             ),
-          ],
-        ),
-        Text(item['description'], style: PupuType.body),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(item['status'], style: PupuType.hint),
-            Text(item['source'], style: PupuType.caption),
-            if (item['manage'] != null && widget.onManage != null)
-              TextButton.icon(
-                onPressed: () => widget.onManage!(item['manage']),
-                icon: const PupuIcon(PupuSymbol.chevronRight, size: 14),
-                label: Text(
-                  item['manage'] == 'memory'
-                      ? '查看记忆'
-                      : item['manage'] == 'tasks'
-                      ? '查看任务'
-                      : '管理权限',
-                ),
-              ),
-          ],
-        ),
-      ],
-    ),
-  );
+          ),
+        ],
+      ),
+    );
+  }
 }

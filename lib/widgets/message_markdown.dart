@@ -53,7 +53,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
         width: double.infinity,
         decoration: const BoxDecoration(
           color: PupuColors.panel,
-          borderRadius: BorderRadius.all(Radius.circular(8)),
+          borderRadius: BorderRadius.all(Radius.circular(10)),
         ),
         // Extra right padding keeps the first line clear of the copy button.
         padding: const EdgeInsets.fromLTRB(12, 10, 30, 10),
@@ -204,30 +204,38 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
               data: widget.data,
               selectable: false,
               builders: {'pre': _CodeBlockBuilder()},
-              styleSheet: MarkdownStyleSheet.fromTheme(
-                Theme.of(context),
-              ).copyWith(
-                p: body,
-                h1: body.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
-                h2: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
-                h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
-                listBullet: body,
-                a: body.copyWith(
-                  color: PupuColors.accent,
-                  decoration: TextDecoration.underline,
-                ),
-                code: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  color: PupuColors.text,
-                  backgroundColor: PupuColors.panel,
-                ),
-                blockquote: body,
-                blockquoteDecoration: const BoxDecoration(
-                  color: PupuColors.panel,
-                ),
-                blockSpacing: 10,
-              ),
+              styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                  .copyWith(
+                    p: body,
+                    h1: body.copyWith(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    h2: body.copyWith(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    h3: body.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    listBullet: body,
+                    a: body.copyWith(
+                      color: PupuColors.accent,
+                      decoration: TextDecoration.underline,
+                    ),
+                    code: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: PupuColors.text,
+                      backgroundColor: PupuColors.panel,
+                    ),
+                    blockquote: body,
+                    blockquoteDecoration: const BoxDecoration(
+                      color: PupuColors.panel,
+                    ),
+                    blockSpacing: 12,
+                  ),
               imageBuilder: (uri, title, alt) =>
                   Text(alt ?? title ?? '图片', style: body),
               onTapLink: (text, href, title) {
@@ -263,19 +271,16 @@ class _QuoteAffordance extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: PupuColors.panel,
     elevation: 2,
-    borderRadius: const BorderRadius.all(Radius.circular(8)),
+    borderRadius: const BorderRadius.all(Radius.circular(10)),
     child: InkWell(
-      borderRadius: const BorderRadius.all(Radius.circular(8)),
+      borderRadius: const BorderRadius.all(Radius.circular(10)),
       onTap: onPressed,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '引用',
-              style: TextStyle(fontSize: 12, color: PupuColors.text),
-            ),
+            Text('引用', style: TextStyle(fontSize: 12, color: PupuColors.text)),
           ],
         ),
       ),

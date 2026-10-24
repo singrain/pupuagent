@@ -198,11 +198,28 @@ let abilityState = null;
 async function abilityList() {
   abilityState = await api('abilities', { action: 'list' });
   $('abilityList').replaceChildren();
+  const containers = new Map();
+  for (const [title, ids] of [['日常陪伴', ['memory', 'network', 'scheduler']], ['电脑与工作', ['files', 'commands', 'desktop', 'codex']], ['更多能力', []]]) {
+    const items = abilityState.items.filter(item => ids.length ? ids.includes(item.id) : !['memory','network','scheduler','files','commands','desktop','codex'].includes(item.id));
+    if (!items.length) continue;
+    const heading = document.createElement('h3'); heading.className = 'ability-section'; heading.textContent = title;
+    const group = document.createElement('section'); group.className = 'ability-group';
+    $('abilityList').append(heading, group);
+    for (const item of items) containers.set(item.id, group);
+  }
   for (const item of abilityState.items) {
-    const row = document.createElement('article');
+    const row = document.createElement('article'); row.className = 'ability-row';
+    const body = document.createElement('div'); body.className = 'ability-body';
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); icon.classList.add('ability-icon');
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const paths = { memory: 'M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4', files: 'M3 6h7l2 3h9v11H3z', commands: 'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4', network: 'M3 12h18 M12 3c-6 6-6 12 0 18 M12 3c6 6 6 12 0 18 M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18', desktop: 'M3 4h18v13H3z M12 17v4 M8 21h8', scheduler: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 7v5l4 2', codex: 'M8 5l-5 7 5 7 M16 5l5 7-5 7 M14 4l-4 16' };
+    shape.setAttribute('d', paths[item.id] || paths.codex); icon.append(shape);
     const title = document.createElement('h3'); title.textContent = item.title;
-    const description = document.createElement('p'); description.textContent = item.description;
-    const status = document.createElement('small'); status.textContent = `${item.status} · ${item.source}`;
+    const description = document.createElement('p'); description.title = item.description;
+    const purposes = { memory: '记住你的偏好，在需要时想起。', network: '查天气、搜信息、读网页。', scheduler: '按时提醒你，或替你办事。', files: '读取、查找和编辑授权文件。', commands: '运行命令，协助写代码和验证。', desktop: '操作 Mac 上的应用和网页。', codex: '与 Codex 一起完成工作。' };
+    description.textContent = purposes[item.id] || item.description;
+    const status = document.createElement('small'); status.textContent = item.status.replace('已开启 · 使用时检查权限', '已开启') + (item.source === 'Pupu 内置' ? '' : ` · ${item.source}`);
     const toggle = document.createElement('button'); toggle.textContent = item.enabled ? '关闭' : '开启';
     toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-checked', String(item.enabled));
     toggle.setAttribute('aria-label', `${item.enabled ? '关闭' : '开启'}${item.title}`);
@@ -212,13 +229,13 @@ async function abilityList() {
       try { await api('abilities', { action: 'set', abilityId: item.id, enabled: !item.enabled, revision: abilityState.revision, confirmImpact: item.enabled }); await abilityList(); }
       catch (e) { error(e.message); await abilityList().catch(() => {}); }
     };
-    row.append(title, description, status, toggle);
+    body.append(title, description, status); row.append(icon, body, toggle);
     if (item.manage === 'permissions') {
       const manage = document.createElement('button'); manage.textContent = '管理权限';
       manage.onclick = () => { $('abilities').close(); $('permissionsButton').click(); };
-      row.append(manage);
+      body.append(manage);
     }
-    $('abilityList').append(row);
+    containers.get(item.id).append(row);
   }
 }
 $('abilitiesButton').onclick = async () => { $('abilities').showModal(); try { await abilityList(); } catch (e) { error(e.message); } };

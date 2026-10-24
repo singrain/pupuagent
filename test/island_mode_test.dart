@@ -61,6 +61,8 @@ void main() {
       await tester.enterText(find.byType(TextField), '保留草稿');
       await tester.tap(find.byTooltip('设置'));
       await tester.pump();
+      await tester.ensureVisible(find.text('灵动岛'));
+      await tester.pump();
       await tester.tap(find.text('灵动岛'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));

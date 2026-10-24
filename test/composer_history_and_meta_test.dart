@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 import 'package:pupu/widgets/pupu_icon.dart';
+import 'package:pupu/ui/pupu_ui.dart';
 
 /// A minimal conversation harness: real replies, a controllable message list and one
 /// quick action, so the composer and the meta row can be driven exactly as the user does.
@@ -589,10 +590,9 @@ void main() {
     ListTile tileWith(String text) => tester.widget<ListTile>(
       find.ancestor(of: find.text(text), matching: find.byType(ListTile)),
     );
-    // A session row and the settings row are enough to pin the shared value: they were the two
-    // that fell back to the 4% ThemeData default while the buttons beside them used 8%.
+    // Session and settings rows must use the same design token, even when its tint changes.
     final tints = {tileWith('默认会话').hoverColor, tileWith('设置').hoverColor};
-    expect(tints, {const Color(0x14000000)});
+    expect(tints, {PupuColors.hover});
     await tester.pumpWidget(const SizedBox());
   });
 

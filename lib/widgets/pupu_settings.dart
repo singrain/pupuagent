@@ -68,8 +68,8 @@ class PupuSettings extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('设置', style: PupuType.title),
-              const SizedBox(height: 20),
+              const PupuPageHeader(title: '设置', subtitle: '把 Pupu 调整成你习惯的样子。'),
+              const PupuSectionLabel('连接与能力'),
               _section([
                 PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
@@ -78,12 +78,13 @@ class PupuSettings extends StatelessWidget {
                   onTap: () => onAction('设置模型'),
                 ),
                 PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
+                  leading: const PupuIcon(PupuSymbol.grid, size: 17),
                   title: const Text('能力中心', style: PupuType.label),
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('能力中心'),
                 ),
-              ]),
+              ], compact: true),
+              const PupuSectionLabel('陪伴方式'),
               _section([
                 const Text('显示模式', style: PupuType.section),
                 const SizedBox(height: 8),
@@ -96,7 +97,7 @@ class PupuSettings extends StatelessWidget {
                   showSelectedIcon: false,
                   style: const ButtonStyle(
                     visualDensity: VisualDensity.compact,
-                    textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                    textStyle: WidgetStatePropertyAll(PupuType.hint),
                   ),
                   onSelectionChanged: (value) => onDisplayMode(value.first),
                 ),
@@ -111,7 +112,7 @@ class PupuSettings extends StatelessWidget {
                   style: PupuType.hint,
                 ),
                 const SizedBox(height: 10),
-                const Text('长按快捷键', style: TextStyle(fontSize: 12)),
+                const Text('长按快捷键', style: PupuType.hint),
                 PupuSelect<String>(
                   icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
                   value: shortcut,
@@ -131,22 +132,17 @@ class PupuSettings extends StatelessWidget {
                   shape: PupuTheme.controlShape,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   dense: true,
-                  title: const Text(
-                    '长按 Pupu 使用语音输入',
-                    style: TextStyle(fontSize: 12),
-                  ),
+                  title: const Text('长按 Pupu 使用语音输入', style: PupuType.hint),
                   value: longPress,
                   onChanged: onLongPress,
                 ),
                 TextButton(
                   onPressed: onKeyboardSettings,
-                  child: const Text(
-                    '打开 Mac 语音识别权限',
-                    style: TextStyle(fontSize: 12),
-                  ),
+                  child: const Text('打开 Mac 语音识别权限', style: PupuType.hint),
                 ),
               ]),
               if (remoteSettings != null) _section([remoteSettings!]),
+              const PupuSectionLabel('权限与数据'),
               _section([
                 Row(
                   children: [
@@ -162,7 +158,7 @@ class PupuSettings extends StatelessWidget {
                     TextButton.icon(
                       onPressed: foldersBusy ? null : onAddFolders,
                       icon: const PupuIcon(PupuSymbol.plus, size: 16),
-                      label: const Text('添加', style: TextStyle(fontSize: 12)),
+                      label: const Text('添加', style: PupuType.hint),
                     ),
                   ],
                 ),
@@ -251,7 +247,7 @@ class PupuSettings extends StatelessWidget {
                       onPressed: onRevokeCommandTrust == null
                           ? null
                           : () => onRevokeCommandTrust!(path),
-                      child: const Text('撤销', style: TextStyle(fontSize: 12)),
+                      child: const Text('撤销', style: PupuType.hint),
                     ),
                   ),
               ]),
@@ -302,10 +298,7 @@ class PupuSettings extends StatelessWidget {
                 if (onClearAttachments != null)
                   TextButton(
                     onPressed: onClearAttachments,
-                    child: const Text(
-                      '清除本会话附件',
-                      style: TextStyle(fontSize: 12),
-                    ),
+                    child: const Text('清除本会话附件', style: PupuType.hint),
                   ),
               ]),
             ],
@@ -315,8 +308,9 @@ class PupuSettings extends StatelessWidget {
     ),
   );
 
-  Widget _section(List<Widget> children) => PupuPanel(
-    margin: const EdgeInsets.only(bottom: 16),
+  Widget _section(List<Widget> children, {bool compact = false}) => PupuPanel(
+    padding: EdgeInsets.all(compact ? 4 : 16),
+    margin: const EdgeInsets.only(bottom: 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: children,

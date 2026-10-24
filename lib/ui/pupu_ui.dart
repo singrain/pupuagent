@@ -2,17 +2,19 @@ import 'package:flutter/material.dart';
 
 /// Shared visual vocabulary. Layouts may differ; interaction states must not.
 abstract final class PupuColors {
-  static const text = Color(0xFF292D32);
-  static const secondary = Color(0xFF65717C);
-  static const muted = Color(0xFF7C8791);
+  static const text = Color(0xFF28313A);
+  static const secondary = Color(0xFF64717D);
+  static const muted = Color(0xFF89939D);
   static const disabled = Color(0xFFABB3BA);
-  static const accent = Color(0xFF327CA6);
-  static const accentSoft = Color(0xFFEAF4FB);
+  static const accent = Color(0xFF467C99);
+  static const accentSoft = Color(0xFFEDF4F8);
   static const surface = Colors.white;
-  static const panel = Color(0xFFF7F9FB);
-  static const border = Color(0xFFE2E7EC);
-  static const hover = Color(0x14000000);
-  static const pressed = Color(0x1F000000);
+  static const sidebar = Color(0xFFF6F7F9);
+  static const canvas = Color(0xFFFCFDFE);
+  static const panel = Color(0xFFF7F9FA);
+  static const border = Color(0xFFE7EBEF);
+  static const hover = Color(0x0E000000);
+  static const pressed = Color(0x18000000);
   static const focus = Color(0xFF77BFE8);
   static const error = Color(0xFFAA514D);
   static const errorSoft = Color(0xFFFCF0EE);
@@ -78,7 +80,7 @@ abstract final class PupuType {
 }
 
 abstract final class PupuTheme {
-  static const controlRadius = BorderRadius.all(Radius.circular(8));
+  static const controlRadius = BorderRadius.all(Radius.circular(10));
   static const controlShape = RoundedRectangleBorder(
     borderRadius: controlRadius,
   );
@@ -226,6 +228,30 @@ abstract final class PupuTheme {
         collapsedShape: controlShape,
         clipBehavior: Clip.antiAlias,
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? PupuColors.disabled
+              : Colors.white,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? PupuColors.accent
+              : const Color(0xFFCCD3DA),
+        ),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: PupuColors.surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: PupuColors.border),
+        ),
+        titleTextStyle: PupuType.title.copyWith(fontSize: 18),
+        contentTextStyle: PupuType.body,
+      ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: PupuColors.accent,
         linearTrackColor: PupuColors.accentSoft,
@@ -248,9 +274,9 @@ class PupuPanel extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: margin,
     child: Material(
-      color: PupuColors.panel,
+      color: PupuColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: PupuColors.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -370,6 +396,15 @@ class _PupuInputSurfaceState extends State<PupuInputSurface> {
             : const Duration(milliseconds: 140),
         decoration: BoxDecoration(
           color: widget.enabled ? PupuColors.surface : PupuColors.panel,
+          boxShadow: _focused && widget.enabled
+              ? const [
+                  BoxShadow(
+                    color: Color(0x0B467C99),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
           borderRadius: BorderRadius.circular(widget.radius),
           border: Border.all(
             color: _focused && widget.enabled
@@ -417,11 +452,14 @@ class PupuQuickAction extends StatelessWidget {
       color: WidgetStateProperty.resolveWith(
         (states) => Color.alphaBlend(
           PupuTheme.overlay(states) ?? Colors.transparent,
-          PupuColors.panel,
+          Colors.transparent,
         ),
       ),
       side: BorderSide.none,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      shape: PupuTheme.controlShape,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shadowColor: Colors.transparent,
     );
   }
 }
@@ -451,7 +489,7 @@ class PupuNavigationTile extends StatelessWidget {
     horizontalTitleGap: 10,
     shape: PupuTheme.controlShape,
     hoverColor: PupuColors.hover,
-    selectedTileColor: const Color(0xFFE9E9E9),
+    selectedTileColor: const Color(0xFFE9EDF1),
     textColor: PupuColors.secondary,
     selectedColor: PupuColors.text,
     title: title,
@@ -516,5 +554,51 @@ class PupuDisclosure extends StatelessWidget {
     tilePadding: const EdgeInsets.symmetric(horizontal: 12),
     childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
     children: children,
+  );
+}
+
+/// A consistent heading hierarchy for informational pages in either window size.
+class PupuPageHeader extends StatelessWidget {
+  const PupuPageHeader({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.action,
+  });
+  final String title, subtitle;
+  final Widget? action;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: Text(title, style: PupuType.title)),
+            ?action,
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(subtitle, style: PupuType.hint),
+      ],
+    ),
+  );
+}
+
+class PupuSectionLabel extends StatelessWidget {
+  const PupuSectionLabel(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 2, top: 8, bottom: 10),
+    child: Text(
+      text,
+      style: PupuType.caption.copyWith(
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.3,
+      ),
+    ),
   );
 }
