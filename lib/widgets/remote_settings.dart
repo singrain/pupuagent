@@ -15,6 +15,7 @@ class RemoteSettings extends StatefulWidget {
 class _RemoteSettingsState extends State<RemoteSettings> {
   Map<String, dynamic> _state = {};
   String? _error;
+  String? _notice;
   bool _busy = false;
   bool _advanced = false;
   final _url = TextEditingController();
@@ -35,6 +36,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
     setState(() {
       _busy = true;
       _error = null;
+      _notice = null;
     });
     try {
       final value = await widget.harness.remoteControl(
@@ -44,6 +46,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       );
       if (!mounted) return;
       setState(() {
+        if (action == 'tunnel') _notice = '新的连接地址已生成，请复制到手机打开。';
         _state = {
           ...value,
           if (value['code'] == null && action != 'disable')
@@ -53,7 +56,14 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         };
       });
     } catch (_) {
-      if (mounted) setState(() => _error = '远程连接设置未完成，请稍后重试。');
+      if (mounted) {
+        setState(() {
+          if (action == 'tunnel') _state['publicURL'] = null;
+          _error = action == 'tunnel'
+              ? '临时链接生成失败，旧临时链接已停止，请重试。'
+              : '远程连接设置未完成，请稍后重试。';
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -90,6 +100,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             child: LinearProgressIndicator(minHeight: 2),
           ),
         if (_error != null) PupuHint(_error!, tone: PupuTone.error),
+        if (_notice != null) PupuHint(_notice!),
         if (enabled) ...[
           const SizedBox(height: 12),
           const Text('连接地址', style: PupuType.section),
@@ -116,7 +127,10 @@ class _RemoteSettingsState extends State<RemoteSettings> {
                 ),
             ],
           ),
-          const Text('在手机打开链接，再输入下方配对码。临时地址可能在重启后变化。', style: _hint),
+          const Text(
+            '在手机打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。',
+            style: _hint,
+          ),
           const SizedBox(height: 16),
           const Text('一次性配对码 · 5 分钟有效', style: PupuType.section),
           if (_state['code'] != null)

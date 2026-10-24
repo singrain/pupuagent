@@ -294,3 +294,18 @@ test('permission management requires pairing and CSRF, only lists or revokes nat
   assert.ok(calls.every(c => c.method === 'operationTrust'));
   assert.equal(f.bridge.contexts.size, 0);
 });
+
+test('ability center requires pairing and CSRF, passes only switch fields, and returns honest conflicts', async t => {
+  const f = await fixture(t); const calls = [];
+  f.bridge.abilities = async body => { calls.push(body); if (body.action === 'set') throw Error('ABILITY_BUSY'); return { revision: 0, items: [] }; };
+  assert.equal((await f.request('/api/abilities', { action: 'list' })).response.status, 401);
+  await f.pair(f.info.code);
+  assert.equal((await f.request('/api/abilities', { action: 'set' }, { 'X-Pupu-CSRF': 'wrong' })).response.status, 403);
+  assert.equal(calls.length, 0);
+  const list = await f.request('/api/abilities', { action: 'list', command: 'must-not-forward', id: 'not-an-rpc-id' });
+  assert.equal(list.response.status, 200);
+  assert.equal(calls[0].command, undefined); assert.equal(calls[0].id, undefined);
+  const busy = await f.request('/api/abilities', { action: 'set', abilityId: 'commands', enabled: false, revision: 0, confirmImpact: true });
+  assert.equal(busy.response.status, 409); assert.equal(busy.value.error, 'ABILITY_BUSY');
+  assert.equal(calls[1].abilityId, 'commands');
+});

@@ -272,6 +272,13 @@ class CompanionAttachmentDraft {
 
 /// The presentation only depends on this contract. Model/tool adapters come later.
 abstract class CompanionHarness {
+  Future<Map<String, dynamic>> abilityControl({
+    String action = 'list',
+    String? id,
+    bool? enabled,
+    int? revision,
+    bool confirmImpact = false,
+  }) async => {'revision': 0, 'items': <dynamic>[]};
   Future<Map<String, dynamic>> remoteControl(
     String action, {
     String? url,

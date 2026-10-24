@@ -10,6 +10,7 @@ import 'agent/history_merge.dart';
 import 'pupu/pupu_character.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/memory_page.dart';
+import 'widgets/ability_center.dart';
 import 'widgets/pupu_icon.dart';
 import 'widgets/pupu_settings.dart';
 import 'widgets/remote_settings.dart';
@@ -168,6 +169,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// it keeps its own state instead of borrowing the reply text.
   bool _taskView = false;
   bool _memoryView = false;
+  bool _abilityView = false;
+  bool _returnToAbility = false;
   bool _taskFinishedExpanded = false;
   bool _taskLoading = false;
   int _taskRequest = 0;
@@ -533,7 +536,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (!_expanded) await _setChat(true, focus: false);
     if (!mounted) return;
-    setState(() => _settings = true);
+    setState(() {
+      if (_abilityView) {
+        _abilityView = false;
+        _returnToAbility = true;
+      }
+      _settings = true;
+    });
     unawaited(_loadFolders());
     unawaited(_loadCommandTrust());
     unawaited(_loadOperationTrust());
@@ -635,12 +644,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _settingsAction(String text) {
+    if (text == '能力中心') {
+      _openAbilityCenter();
+      return;
+    }
     if (_working) {
       _toast('请等当前任务完成后再设置。');
       return;
     }
     setState(() {
       _settings = false;
+      _returnToAbility = false;
       _detailFromSettings = true;
     });
     unawaited(_send(text));
@@ -927,11 +941,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _closeOrReturn({bool stopVoice = true}) async {
     if (stopVoice) unawaited(_cancelVoice());
+    if (_returnToAbility) {
+      setState(() {
+        _returnToAbility = false;
+        _settings = false;
+        _memoryView = false;
+        _taskView = false;
+        _abilityView = true;
+        _detailTitle = '能力中心';
+      });
+      return;
+    }
     if (_settings) {
       setState(() => _settings = false);
       return;
     }
-    if ((_taskView || _memoryView) && _conversation != null) {
+    if ((_taskView || _memoryView || _abilityView) && _conversation != null) {
       // These pages manage app data. Leaving them must never cancel a chat
       // turn, clear its draft, or call the model-detail exit path.
       final saved = _conversation!;
@@ -940,9 +965,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _reply = saved.reply;
         _lastMessage = saved.message;
         _conversation = null;
+        _returnToAbility = false;
         _detailTitle = null;
         _taskView = false;
         _memoryView = false;
+        _abilityView = false;
         _detailFromSettings = false;
       });
       return;
@@ -979,6 +1006,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _detailTitle = null;
       _taskView = false;
       _memoryView = false;
+      _abilityView = false;
       _settings = _detailFromSettings;
       _detailFromSettings = false;
       _partial = '';
@@ -1089,6 +1117,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A stale shortcut callback must not open a detail page or replace a live
     // collaboration/background turn. Typed messages retain their queue path.
     if (preset != null && !fromQueue && _working) return;
+    if (const [
+          '我的能力',
+          '你的能力',
+          '能力中心',
+        ].contains((preset ?? _input.text).trim()) &&
+        !_harness.sensitiveInput) {
+      if (preset == null) _clearComposer();
+      _openAbilityCenter();
+      return;
+    }
     unawaited(_cancelVoice());
     // A quick action carries its own text. It must not consume what the user is still composing
     // around their own message — not the text, not the caret, and not the staged attachments.
@@ -1157,12 +1195,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _detailFromSettings = false;
       _taskView = false;
       _memoryView = false;
+      _abilityView = false;
     }
     if (title != null && !_harness.sensitiveInput) {
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = title;
       _taskView = false;
       _memoryView = false;
+      _abilityView = false;
     }
     // No capability dialog here. It claimed "this model cannot see images" up front, which is
     // wrong the moment a vision model is configured and read as a general statement about what the
@@ -1563,7 +1603,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _partial = '';
         _turnMessages.clear();
         _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
-        if ((_taskView || _memoryView) && _conversation != null) {
+        if ((_taskView || _memoryView || _abilityView) &&
+            _conversation != null) {
           _conversation = (reply: _conversation!.reply, message: _lastMessage);
         }
         if (event.remoteUser && heading.isNotEmpty) {
@@ -1601,7 +1642,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _mood = PupuMood.idle;
       if (reply == null || reply.isEmpty) return;
       _reply = reply;
-      if ((_taskView || _memoryView) && _conversation != null) {
+      if ((_taskView || _memoryView || _abilityView) && _conversation != null) {
         _conversation = (reply: reply, message: _lastMessage);
       }
       _turnMessages
@@ -2076,9 +2117,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _viewingTask = selected.kind == 'task';
         _thread = messages;
         _conversation = null;
+        _returnToAbility = false;
         _detailTitle = null;
         _taskView = false;
         _memoryView = false;
+        _abilityView = false;
         _lastMessage = messages.where((m) => m.role == 'user').lastOrNull?.text;
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
@@ -2118,10 +2161,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         await _harness.leaveDetail();
         _viewingTask = false;
         _conversation = null;
+        _returnToAbility = false;
         _detailTitle = null;
         _clearComposer();
         _taskView = false;
         _memoryView = false;
+        _abilityView = false;
       }
       await _loadHistory();
       if (!mounted) return;
@@ -2459,6 +2504,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   );
 
   Widget _messageBody() {
+    if (_abilityView) {
+      return AbilityCenter(
+        harness: _harness,
+        onManage: (target) {
+          if (target == 'memory') {
+            _openMemoryPage();
+          } else if (target == 'tasks') {
+            unawaited(_openTaskPage());
+          } else {
+            setState(() {
+              _abilityView = false;
+              _settings = true;
+            });
+          }
+          _returnToAbility = true;
+        },
+      );
+    }
     if (_settings) {
       return PupuSettings(
         remoteSettings: RemoteSettings(harness: _harness),
@@ -2486,7 +2549,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_memoryView && _conversation != null) {
       return MemoryPage(harness: _harness);
     }
-    if ((_taskView || _memoryView) && _conversation != null) {
+    if ((_taskView || _memoryView || _abilityView) && _conversation != null) {
       return SingleChildScrollView(
         key: const ValueKey('task-page-scroll'),
         child: _taskPageBody(),
@@ -2621,6 +2684,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Quick entries that have a structured page open it directly instead of asking the model to
   /// describe the same thing in prose. Everything else still goes through _send.
   void _activateChip(String text) {
+    if (text == '我的能力' || text == '你的能力' || text == '能力中心') {
+      _openAbilityCenter();
+      return;
+    }
     if (text == '查看记忆') {
       _openMemoryPage();
       return;
@@ -2632,6 +2699,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_send(text));
   }
 
+  void _openAbilityCenter() {
+    ++_viewRevision;
+    setState(() {
+      _settings = false;
+      _conversation ??= (reply: _reply, message: _lastMessage);
+      _detailTitle = '能力中心';
+      _returnToAbility = false;
+      _taskView = false;
+      _memoryView = false;
+      _abilityView = true;
+    });
+  }
+
   void _openMemoryPage() {
     ++_viewRevision;
     setState(() {
@@ -2640,6 +2720,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _detailTitle = '记忆';
       _taskView = false;
       _memoryView = true;
+      _abilityView = false;
     });
   }
 
@@ -2656,6 +2737,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _detailTitle = '任务';
       _taskView = true;
       _memoryView = false;
+      _abilityView = false;
       _taskFinishedExpanded = false;
       _taskLoading = false;
       _taskItems = const [];
@@ -3031,7 +3113,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           SizedBox(height: _expanded ? 12 : 8),
           Expanded(child: _messageBody()),
-          if (!_settings && !_taskView && !_memoryView)
+          if (!_settings && !_taskView && !_memoryView && !_abilityView)
             ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(
                 dragDevices: {
@@ -3066,7 +3148,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               child: PupuQuickAction(
                                 label: text,
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
-                                onPressed: _working
+                                onPressed: _working && text != '我的能力'
                                     ? null
                                     : _notice != null
                                     ? _dismissNotice
@@ -3078,9 +3160,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
             ),
-          if (!_settings && !_taskView && !_memoryView)
+          if (!_settings && !_taskView && !_memoryView && !_abilityView)
             const SizedBox(height: 10),
-          if (!_settings && !_taskView && !_memoryView && _quotes.isNotEmpty)
+          if (!_settings &&
+              !_taskView &&
+              !_memoryView &&
+              !_abilityView &&
+              _quotes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Wrap(
@@ -3104,6 +3190,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (!_settings &&
               !_taskView &&
               !_memoryView &&
+              !_abilityView &&
               _pendingAttachments.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -3131,7 +3218,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ],
               ),
             ),
-          if (!_settings && !_taskView && !_memoryView)
+          if (!_settings && !_taskView && !_memoryView && !_abilityView)
             PupuInputSurface(
               enabled:
                   _previewSession == null && !_viewingTask && !_historyLoading,

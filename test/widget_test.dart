@@ -218,7 +218,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'hello');
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
-      await tester.tap(find.text('我的能力'));
+      await tester.enterText(find.byType(TextField), '授权文件夹');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
       expect(find.byTooltip('返回聊天'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '继续聊');
@@ -288,7 +289,8 @@ void main() {
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
-    await tester.tap(find.text('我的能力'));
+    await tester.enterText(find.byType(TextField), '授权文件夹');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
     await tester.tap(find.byTooltip('返回聊天'));
     await tester.pump();
@@ -352,7 +354,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('我的能力'));
       await tester.pump();
-      expect(harness.last, '我的能力');
+      expect(harness.last, isNull);
+      expect(
+        find.byKey(const ValueKey('ability-center-scroll')),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('返回聊天'));
       await tester.pump();
       await tester.tap(find.byTooltip('设置'));

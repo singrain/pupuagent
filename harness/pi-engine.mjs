@@ -424,7 +424,7 @@ export class PiEngine {
       ...(this.scheduler?.tools({ sessionId }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
     const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory'].includes(tool.name)) : candidates;
     const selected = (options.notification || options.repairWorkspace) ? available.filter(tool => tool.name.startsWith('file_') || tool.name.startsWith('codex_task') || ['run_command','notify_codex','report_task_state'].includes(tool.name)) : available;
-    const tools = [...selected];
+    const tools = this.store.abilities?.tools(selected) ?? [...selected];
     tools.push(capabilityHelp(() => tools, () => this.capabilityContext(config, { ...options, files })));
     return tools;
   }
@@ -483,7 +483,7 @@ export class PiEngine {
     const persona = stripStaleCapabilityClaims(this.store.character.persona);
     let runtimeToolDefinitions;
     let currentRecallQuery = message;
-    let recalledMemories = probe ? [] : this.store.recallMemories(message);
+    let recalledMemories = probe || this.store.abilities?.enabled('memory') === false ? [] : this.store.recallMemories(message);
     const userMessages = new Set([message]);
     const prompt = () => {
       if (probe) return 'Reply with OK only. Do not use tools.';
@@ -605,7 +605,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (!probe) {
         const recent = context.filter(m => m.role === 'user').slice(-4).map(m => typeof m.content === 'string' ? m.content : (m.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n')).join('\n').slice(-4000);
         currentRecallQuery = `${message.slice(0, 2000)}\n${recent}`;
-        recalledMemories = this.store.recallMemories(currentRecallQuery);
+        recalledMemories = this.store.abilities?.enabled('memory') === false ? [] : this.store.recallMemories(currentRecallQuery);
       }
       return [{ role: 'system', content: loader.getSystemPrompt(), timestamp: Date.now(),
         toolsAdded: customTools.map(({ name, description, parameters }) => ({ name, description, parameters })) },

@@ -63,3 +63,13 @@ dialog::backdrop { background:#15293666 }
 #permissionList { max-height:60vh; overflow:auto; margin-bottom:16px }
 #permissionList article { border:1px solid var(--border); border-radius:12px; padding:12px; margin:10px 0; overflow-wrap:anywhere }
 #permissionList small { display:block; white-space:pre-wrap; color:var(--secondary); margin-bottom:10px }
+
+/* Ability cards share rounded controls and keep the phone header within its viewport. */
+header { height:auto; min-height:72px; flex-wrap:wrap }
+header button { font-size:13px; padding:8px 10px }
+#abilityList article { padding:14px; margin:12px 0; border:1px solid var(--border); border-radius:12px; background:var(--panel) }
+#abilityList h3 { margin:0 0 8px; font-size:16px }
+#abilityList p { font-size:14px; line-height:1.5 }
+#abilityList small { display:block; color:var(--secondary); margin:8px 0 }
+#abilityList button { margin:4px 8px 0 0 }
+#abilities { max-height:85dvh; overflow:auto }

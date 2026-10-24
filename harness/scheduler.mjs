@@ -18,8 +18,8 @@ export const NOTICE_MAX_AGE_DAYS = 30;
 const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
 
 export class Scheduler {
-  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus } = {}) {
-    this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus;
+  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, canRun = () => true } = {}) {
+    this.canRun = canRun; this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus;
     this.tasks = []; this.events = []; this.running = false;
   }
   async init() {
@@ -145,7 +145,7 @@ export class Scheduler {
   async runDueOnce({ directOnly = false, actionOnly = false } = {}) {
     if (this.running && !directOnly) return;
     await this.reconcileDeliveries();
-    const task = this.tasks.filter(t => t.status === 'pending' && (!directOnly || t.kind !== 'action') && (!actionOnly || t.kind === 'action') && Date.parse(t.nextAttemptAt || t.dueAt) <= this.now()).sort((a,b) => Date.parse(a.dueAt)-Date.parse(b.dueAt))[0];
+    const task = this.tasks.filter(t => t.status === 'pending' && this.canRun(t) && (!directOnly || t.kind !== 'action') && (!actionOnly || t.kind === 'action') && Date.parse(t.nextAttemptAt || t.dueAt) <= this.now()).sort((a,b) => Date.parse(a.dueAt)-Date.parse(b.dueAt))[0];
     if (!task) return;
     const isAction = task.kind === 'action';
     task.status = 'running'; task.attempts = (task.attempts || 0) + 1; delete task.nextAttemptAt;

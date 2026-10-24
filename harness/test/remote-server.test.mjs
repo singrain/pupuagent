@@ -63,6 +63,13 @@ test('real shared server: mobile session, private native prompt round trip, cont
     assert.equal(response.status < 300, true); return response.json();
   };
   csrf = (await api('pair', { code: settings.code })).csrf;
+  const catalog = await api('abilities', { action: 'list' });
+  assert.equal(catalog.items.length, 7);
+  assert.ok(catalog.items.every(item => item.enabled));
+  const closed = await api('abilities', { action: 'set', abilityId: 'network', enabled: false, revision: catalog.revision, confirmImpact: true });
+  assert.equal(closed.items.find(item => item.id === 'network').enabled, false);
+  assert.equal((await rpc('ability_control', { action: 'list' })).revision, closed.revision);
+  await rpc('ability_control', { action: 'set', abilityId: 'network', enabled: true, revision: closed.revision });
   await api('send', { requestId: 'integrated_request_01', sessionId: session.id, message: 'Run the fixture command once.' });
   let approval;
   for (let i = 0; i < 100 && !approval; i++) { approval = (await api('state')).approvals[0]; if (!approval) await delay(30); }
@@ -76,6 +83,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.equal(await readFile(join(root, 'tasks.json'), 'utf8'), beforeTasks);
   await assert.rejects(rpc('list_tasks', { limit: 101 }), /INVALID_TASK_PAGE/);
   assert.equal(commands, 0);
+  const liveAbilities = await rpc('ability_control', { action: 'list' });
+  await assert.rejects(rpc('ability_control', { action: 'set', abilityId: 'commands', enabled: false, revision: liveAbilities.revision, confirmImpact: true }), /ABILITY_BUSY/);
   await api('approval', { id: approval.id, approved: true });
   let state;
   for (let i = 0; i < 100; i++) { state = await api('state'); if (!state.active.length) break; await delay(30); }

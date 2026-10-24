@@ -65,11 +65,12 @@ export class CodexTasks {
     });
   }
   pump() {
-    if (this.closed || this.pumping) return;
+    if (this.closed || this.pumping || this.enabled?.() === false) return;
     this.pumping = true;
     void this.serialize(async () => {
       const jobs=await this.records();
       for(const job of jobs) {
+        if (this.enabled?.() === false) break;
         if(terminal.has(job.status) && !this.active.has(job.id) && job.replyStatus!=='queued') await this.returnResult(job);
         if(job.status!=='queued'||this.active.has(job.id)||this.active.size>=4)continue;
         // Only one writer per Codex conversation; new tasks acquire a key before thread/start.

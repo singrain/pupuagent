@@ -134,6 +134,21 @@ class PiHarness extends CompanionHarness {
   Future<void> initialize() => _initializing ??= _start();
 
   @override
+  Future<Map<String, dynamic>> abilityControl({
+    String action = 'list',
+    String? id,
+    bool? enabled,
+    int? revision,
+    bool confirmImpact = false,
+  }) => _request('ability_control', {
+    'action': action,
+    'abilityId': id,
+    'enabled': enabled,
+    'revision': revision,
+    'confirmImpact': confirmImpact,
+  });
+
+  @override
   Future<Map<String, dynamic>> remoteControl(
     String action, {
     String? url,

@@ -85,39 +85,35 @@ void main() {
     expect(find.byTooltip('停止'), findsOneWidget, reason: 'the turn is running');
 
     await send(tester, '第二条');
-    expect(
-      harness.received,
-      ['第一条'],
-      reason: 'a queued message must not interrupt the running turn',
-    );
+    expect(harness.received, [
+      '第一条',
+    ], reason: 'a queued message must not interrupt the running turn');
     expect(find.textContaining('已排队 1 条'), findsOneWidget);
 
-    harness.replies.removeAt(0).complete(
-      const CompanionReply('第一条的回复', PupuMood.idle),
-    );
+    harness.replies
+        .removeAt(0)
+        .complete(const CompanionReply('第一条的回复', PupuMood.idle));
     await tester.pump();
     await tester.pump();
-    expect(
-      harness.received,
-      ['第一条', '第二条'],
-      reason: 'the queue is handed over in order',
-    );
+    expect(harness.received, [
+      '第一条',
+      '第二条',
+    ], reason: 'the queue is handed over in order');
     // The compact card shows the turn that is running now, so the earlier reply is no
     // longer its visible line. That is the existing compact-card behaviour, not a lost
     // reply; the messages themselves are kept in the thread.
     expect(find.textContaining('第二条'), findsOneWidget);
     expect(find.byTooltip('停止'), findsOneWidget);
 
-    harness.replies.removeAt(0).complete(
-      const CompanionReply('第二条的回复', PupuMood.idle),
-    );
+    harness.replies
+        .removeAt(0)
+        .complete(const CompanionReply('第二条的回复', PupuMood.idle));
     await tester.pump();
     await tester.pump();
-    expect(
-      harness.received,
-      ['第一条', '第二条'],
-      reason: 'nothing may be sent twice',
-    );
+    expect(harness.received, [
+      '第一条',
+      '第二条',
+    ], reason: 'nothing may be sent twice');
     expect(find.byTooltip('发送'), findsOneWidget, reason: 'the queue drained');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -134,9 +130,9 @@ void main() {
     await tester.enterText(find.byType(TextField), '第三条草稿');
     await tester.pump();
 
-    harness.replies.removeAt(0).complete(
-      const CompanionReply('第一条的回复', PupuMood.idle),
-    );
+    harness.replies
+        .removeAt(0)
+        .complete(const CompanionReply('第一条的回复', PupuMood.idle));
     await tester.pump();
     await tester.pump();
     expect(harness.received, ['第一条', '第二条']);
@@ -159,11 +155,9 @@ void main() {
     // Clearly fake; the test never uses a real credential.
     const fakeKey = 'sk-FAKE_REVIEW_ONLY_1234567890';
     await send(tester, fakeKey);
-    expect(
-      harness.received,
-      ['第一条'],
-      reason: 'the second message is queued, not sent yet',
-    );
+    expect(harness.received, [
+      '第一条',
+    ], reason: 'the second message is queued, not sent yet');
 
     await tester.tap(find.byTooltip('展开窗口'));
     await tester.pump();
@@ -178,51 +172,51 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('folding the card neither cancels the turn nor returns the queue', (
-    tester,
-  ) async {
-    final harness = _QueueHarness();
-    await pumpApp(tester, harness);
+  testWidgets(
+    'folding the card neither cancels the turn nor returns the queue',
+    (tester) async {
+      final harness = _QueueHarness();
+      await pumpApp(tester, harness);
 
-    await send(tester, '第一条');
-    await send(tester, '第二条');
+      await send(tester, '第一条');
+      await send(tester, '第二条');
 
-    await tester.tap(find.byTooltip('收起'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(harness.cancelled, isFalse, reason: 'folding is not a cancel');
-    // The default desktop pet is not the island, so an expanded-window button is not a
-    // valid marker here; the chat card and its input being gone is.
-    expect(
-      find.byType(TextField),
-      findsNothing,
-      reason: 'the chat card is folded away',
-    );
+      await tester.tap(find.byTooltip('收起'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(harness.cancelled, isFalse, reason: 'folding is not a cancel');
+      // The default desktop pet is not the island, so an expanded-window button is not a
+      // valid marker here; the chat card and its input being gone is.
+      expect(
+        find.byType(TextField),
+        findsNothing,
+        reason: 'the chat card is folded away',
+      );
 
-    harness.replies.removeAt(0).complete(
-      const CompanionReply('第一条的回复', PupuMood.idle),
-    );
-    await tester.pump();
-    await tester.pump();
-    expect(
-      harness.received,
-      ['第一条', '第二条'],
-      reason: 'a folded card still delivers what the user queued',
-    );
-    expect(harness.cancelled, isFalse);
+      harness.replies
+          .removeAt(0)
+          .complete(const CompanionReply('第一条的回复', PupuMood.idle));
+      await tester.pump();
+      await tester.pump();
+      expect(harness.received, [
+        '第一条',
+        '第二条',
+      ], reason: 'a folded card still delivers what the user queued');
+      expect(harness.cancelled, isFalse);
 
-    // Re-opening the chat shows that nothing was pushed back into the box.
-    await tester.tapAt(const Offset(190, 464));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
-    expect(
-      inputText(tester),
-      '',
-      reason: 'folding must not push queued or already-sent text back into the box',
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-  });
+      // Re-opening the chat shows that nothing was pushed back into the box.
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(
+        inputText(tester),
+        '',
+        reason: 'folding must not push queued or already-sent text back into the box',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('stopping returns only the queued text, never what was sent', (
     tester,
@@ -241,20 +235,17 @@ void main() {
     expect(
       inputText(tester),
       '第三条草稿\n第二条',
-      reason:
-          'the queued text comes back after the draft, and the sent message does not',
+      reason: 'the queued text comes back after the draft, and the sent message does not',
     );
 
-    harness.replies.removeAt(0).complete(
-      const CompanionReply('好，先停在这里。', PupuMood.listen),
-    );
+    harness.replies
+        .removeAt(0)
+        .complete(const CompanionReply('好，先停在这里。', PupuMood.listen));
     await tester.pump();
     await tester.pump();
-    expect(
-      harness.received,
-      ['第一条'],
-      reason: 'a cancelled queue must not be executed afterwards',
-    );
+    expect(harness.received, [
+      '第一条',
+    ], reason: 'a cancelled queue must not be executed afterwards');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -265,14 +256,12 @@ void main() {
     final harness = _QueueHarness();
     await pumpApp(tester, harness);
 
-    await send(tester, '我的能力');
-    expect(harness.received, ['我的能力']);
+    await send(tester, '授权文件夹');
+    expect(harness.received, ['授权文件夹']);
     await send(tester, 'queued question');
-    expect(
-      harness.received,
-      ['我的能力'],
-      reason: 'the second message waits behind the running turn',
-    );
+    expect(harness.received, [
+      '授权文件夹',
+    ], reason: 'the second message waits behind the running turn');
     await tester.enterText(find.byType(TextField), 'unsent draft');
     await tester.pump();
 
@@ -285,11 +274,9 @@ void main() {
       'unsent draft\nqueued question',
       reason: 'both the draft and the queued message survive, in that order',
     );
-    expect(
-      harness.received,
-      ['我的能力'],
-      reason: 'the cancelled queue is not re-sent on its own',
-    );
+    expect(harness.received, [
+      '授权文件夹',
+    ], reason: 'the cancelled queue is not re-sent on its own');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -300,7 +287,7 @@ void main() {
     final harness = _QueueHarness();
     await pumpApp(tester, harness);
 
-    await send(tester, '我的能力');
+    await send(tester, '授权文件夹');
     await tester.enterText(find.byType(TextField), 'only a draft');
     await tester.pump();
 
@@ -310,13 +297,12 @@ void main() {
     expect(
       inputText(tester),
       'only a draft',
-      reason: 'the snapshot clear must not wipe a draft when nothing was queued',
+      reason:
+          'the snapshot clear must not wipe a draft when nothing was queued',
     );
-    expect(
-      harness.received,
-      ['我的能力'],
-      reason: 'nothing extra is sent just because the draft came back',
-    );
+    expect(harness.received, [
+      '授权文件夹',
+    ], reason: 'nothing extra is sent just because the draft came back');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

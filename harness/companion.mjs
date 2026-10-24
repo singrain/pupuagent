@@ -77,6 +77,7 @@ export class Companion {
       const englishReminder = /^remind me in (\d+) (seconds?|minutes?|hours?) to (.+)$/i.exec(text);
       const match = reminder || englishReminder;
       if (match && this.engine.scheduler) {
+        if (this.store.abilities?.enabled('scheduler') === false) return this.view('定时任务已关闭，可以在能力中心重新开启。');
         const multiplier = /^(?:小时|h|hours?)$/i.test(match[2]) ? 3600000 : /^(?:分|分钟|min|mins|minutes?)$/i.test(match[2]) ? 60000 : 1000;
         const dueAt = new Date(Date.now() + Number(match[1]) * multiplier).toISOString();
         const task = await this.engine.scheduler.create({ kind: 'reminder', title: match[3].slice(0, 100), text: match[3], dueAt });
@@ -179,6 +180,7 @@ export class Companion {
         return this.view(`好，只移除了这一条（之前的聊天记录仍保留）：\n• ${removed.text}`);
       } catch (error) { return this.view(String(error?.message || error)); }
     }
+    if (this.store.abilities?.enabled('memory') === false && /^(?:改记忆|修改记忆)/.test(text)) return this.view('长期记忆已关闭，可以在能力中心开启；已有记忆仍可查看或删除。');
     const memoryEdit = /^(?:改记忆|修改记忆)\s*[:：]?\s*(.+?)\s*(?:→|->|=>|改成|改为)\s*(.+)$/.exec(text);
     if (memoryEdit) {
       try {

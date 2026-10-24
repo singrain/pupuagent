@@ -1,3 +1,4 @@
+import { abilityForTool } from './ability-center.mjs';
 import { createHash } from 'node:crypto';
 import { Type, validateToolArguments } from '@earendil-works/pi-ai';
 
@@ -38,7 +39,7 @@ export function capabilityCatalog(tools, context = {}) {
       catch { return false; } // Bad optional docs must not break all chat; CI checks strictly.
     });
     return { name: tool.name, label: tool.label || tool.name, description: tool.description || '',
-      group: groups.find(group => group.match(tool.name))?.id || 'other',
+      group: abilityForTool(tool)?.id || groups.find(group => group.match(tool.name))?.id || 'other',
       parameters: tool.parameters,
       ...(tool.usage ? { usage: { ...tool.usage, examples, ...(examples.length !== (tool.usage.examples || []).length ? { warning: '已省略与当前schema不符的示例，以参数schema为准。' } : {}) } } : {}) };
   });

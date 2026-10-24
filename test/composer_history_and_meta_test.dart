@@ -304,11 +304,11 @@ void main() {
     (tester) async {
       final harness = await _openCard(tester);
       // Entering a detail page is the path that awaits leaveDetail before touching the composer.
-      await tester.enterText(find.byType(TextField), '我的能力');
+      await tester.enterText(find.byType(TextField), '授权文件夹');
       await tester.tap(find.byTooltip('发送'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(harness.sent, contains('我的能力'));
+      expect(harness.sent, contains('授权文件夹'));
 
       await tester.tap(find.byTooltip('添加图片或文件'));
       await tester.pump();
@@ -544,27 +544,30 @@ void main() {
     },
   );
 
-  testWidgets('the collapsed task page closes with the same x as the other pages', (
+  testWidgets(
+    'the collapsed task page closes with the same x as the other pages',
+    (tester) async {
+      final harness = await _openSmall(tester, suggestions: const ['查看任务']);
+      harness.tasks = [
+        const CompanionTask(id: 'a', title: '一条任务', status: 'pending'),
+      ];
+      await tester.tap(find.text('查看任务'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final close = tester.widget<IconButton>(
+        find.ancestor(
+          of: find.byTooltip('返回聊天'),
+          matching: find.byType(IconButton),
+        ),
+      );
+      // The task page used to draw a back arrow here while every other page drew a ×.
+      expect((close.icon as PupuIcon).symbol, PupuSymbol.close);
+    },
+  );
+
+  testWidgets('every task group header stays in the left column', (
     tester,
   ) async {
-    final harness = await _openSmall(tester, suggestions: const ['查看任务']);
-    harness.tasks = [
-      const CompanionTask(id: 'a', title: '一条任务', status: 'pending'),
-    ];
-    await tester.tap(find.text('查看任务'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    final close = tester.widget<IconButton>(
-      find.ancestor(
-        of: find.byTooltip('返回聊天'),
-        matching: find.byType(IconButton),
-      ),
-    );
-    // The task page used to draw a back arrow here while every other page drew a ×.
-    expect((close.icon as PupuIcon).symbol, PupuSymbol.close);
-  });
-
-  testWidgets('every task group header stays in the left column', (tester) async {
     final harness = await _openCard(tester, suggestions: const ['查看任务']);
     harness.tasks = [
       const CompanionTask(id: 'p', title: '待办的事', status: 'pending'),

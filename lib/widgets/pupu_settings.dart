@@ -77,6 +77,12 @@ class PupuSettings extends StatelessWidget {
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('设置模型'),
                 ),
+                PupuNavigationTile(
+                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
+                  title: const Text('能力中心', style: PupuType.label),
+                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                  onTap: () => onAction('能力中心'),
+                ),
               ]),
               _section([
                 const Text('显示模式', style: PupuType.section),

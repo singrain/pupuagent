@@ -4,11 +4,11 @@ let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pen
 let earlierBefore = null;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0;
 function error(message) { $('error').textContent = message; }
-const errors = { PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
+const errors = { ABILITY_BUSY: 'Pupu 正在做任务，完成后再调整开关。', ABILITY_STATE_CHANGED: '另一端修改了能力，请刷新后再试。', ABILITY_CONFIRM_REQUIRED: '请确认关闭影响后重试。', PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
 async function api(path, body) {
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify(body) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('foldersButton').hidden = $('permissionsButton').hidden = true; $('permissions').close(); $('permissionList').replaceChildren(); } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
   return value;
 }
 function inline(parent, source) {
@@ -139,7 +139,7 @@ async function poll() {
   if (polling) return; polling = true;
   try {
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf;
-    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('foldersButton').hidden = $('permissionsButton').hidden = false;
+    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
     $('connection').textContent = '已连接你的 Mac'; error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
       if ($('message').value.trim() === pendingSend.message) $('message').value = '';
@@ -193,3 +193,34 @@ async function permissionList() {
 }
 $('permissionsButton').onclick = async () => { $('permissions').showModal(); try { await permissionList(); } catch (e) { error(e.message); } };
 $('closePermissions').onclick = () => $('permissions').close();
+
+let abilityState = null;
+async function abilityList() {
+  abilityState = await api('abilities', { action: 'list' });
+  $('abilityList').replaceChildren();
+  for (const item of abilityState.items) {
+    const row = document.createElement('article');
+    const title = document.createElement('h3'); title.textContent = item.title;
+    const description = document.createElement('p'); description.textContent = item.description;
+    const status = document.createElement('small'); status.textContent = `${item.status} · ${item.source}`;
+    const toggle = document.createElement('button'); toggle.textContent = item.enabled ? '关闭' : '开启';
+    toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-checked', String(item.enabled));
+    toggle.setAttribute('aria-label', `${item.enabled ? '关闭' : '开启'}${item.title}`);
+    toggle.onclick = async () => {
+      if (item.enabled && !confirm(`关闭${item.title}？\n${item.impact}`)) return;
+      for (const button of $('abilityList').querySelectorAll('button')) button.disabled = true;
+      try { await api('abilities', { action: 'set', abilityId: item.id, enabled: !item.enabled, revision: abilityState.revision, confirmImpact: item.enabled }); await abilityList(); }
+      catch (e) { error(e.message); await abilityList().catch(() => {}); }
+    };
+    row.append(title, description, status, toggle);
+    if (item.manage === 'permissions') {
+      const manage = document.createElement('button'); manage.textContent = '管理权限';
+      manage.onclick = () => { $('abilities').close(); $('permissionsButton').click(); };
+      row.append(manage);
+    }
+    $('abilityList').append(row);
+  }
+}
+$('abilitiesButton').onclick = async () => { $('abilities').showModal(); try { await abilityList(); } catch (e) { error(e.message); } };
+$('refreshAbilities').onclick = () => abilityList().catch(e => error(e.message));
+$('closeAbilities').onclick = () => $('abilities').close();

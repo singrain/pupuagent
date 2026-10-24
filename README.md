@@ -9,6 +9,7 @@ Pupu is an experimental macOS desktop companion built with Flutter and a PI-base
 - A top-of-screen island mode using the same conversations and preferences.
 - Conversational model setup. API keys are stored in the macOS Keychain, separate from chat history.
 - Persistent personality, memory, conversations, and scheduled reminders or actions.
+- A shared Ability Center for desktop and paired web clients, with existing abilities enabled by default and revocable feature switches.
 - Access to user-authorized folders, project commands with approval, web search, and weather tools.
 - On-demand desktop and browser tools. macOS permissions are requested when the corresponding features are used.
 - Optional delegation to existing or new Codex conversations, with results returned to the originating Pupu session.
@@ -74,6 +75,8 @@ Project commands have a separate approval and trust flow. The current working di
 Commands default to Seatbelt isolation. `run_command` can explicitly request `execution: "host"` for macOS services or access beyond the command sandbox. The native host asks separately and displays the exact command, working directory, and broader access. Host mode runs as the signed-in user, without administrator elevation; it does not preserve the sandbox's file restrictions. A failed sandbox command is never automatically rerun outside it. The working directory must still be an authorized folder, and timeout, cancellation, output bounds, and environment-secret filtering still apply.
 
 Native and mobile approval prompts offer **Allow once** and an explicitly named **Always allow** scope. Host-command grants cover different commands started from an approved project root and its subdirectories; they never inherit the old sandbox-folder trust. Routine desktop reads and actions can be trusted for one installed application, independently of changing elements, parameters, windows, or process IDs. Application identity/path, provider, and image-sharing capability remain part of the grant. Scripts, component installation, termination, and unbound global operations retain exact-operation approval. Existing exact grants are not silently widened: selecting the new scope requires explicit consent.
+
+See [Ability Center](docs/ABILITY-CENTER.md) for feature switches, scheduling effects and extension conventions.
 
 See [execution approvals](docs/EXECUTION-APPROVALS.md) for the policy and validation scope. Mac and paired web clients share the native grant store and can revoke entries in Settings / Permissions. Removing a project folder removes its host-command grant. Revocation affects subsequent approvals; **Stop** cancels work already running. macOS privacy and Keychain consent remain controlled by the operating system.
 

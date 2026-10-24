@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { AbilityCenter } from './ability-center.mjs';
 import { RemoteBridge } from './remote.mjs';
 import { AppStore } from './store.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
@@ -16,6 +17,8 @@ import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
+const abilityCenter = new AbilityCenter(root); await abilityCenter.init();
+store.abilities = abilityCenter;
 const engine = new PiEngine(store); await engine.init();
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
@@ -78,9 +81,11 @@ engine.commands = new CommandAccess(engine.files, requestHost);
 engine.desktop = new FullComputerUse(root, requestHost);
 const codexTasks = new CodexTasks(root, { host: requestHost, files: engine.files, inbox: callbacks, resolveSession: id => history.target(id), onActivity: busy => output({ codexActivity: busy }) });
 engine.codexTasks = codexTasks;
+codexTasks.enabled = () => !abilityCenter.changing && abilityCenter.enabled('codex');
 await codexTasks.recover();
 const scheduler = new Scheduler(root, {
   ...scheduledCodexDelivery(new CodexOutbox(root)),
+  canRun: task => !abilityCenter.changing && abilityCenter.enabled('scheduler') && (task.kind !== 'codex_notify' || abilityCenter.enabled('codex')),
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
     return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } });
@@ -96,7 +101,20 @@ let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+function abilityState() {
+  return abilityCenter.list({ pendingTasks: scheduler.tasks.filter(task => task.status === 'pending').length,
+    modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop });
+}
+async function controlAbilities(request) {
+  if (request.action === 'set') await abilityCenter.set({ ...request, id: request.abilityId }, { busy: () => agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0 });
+  else if (request.action !== 'list') throw Error('ABILITY_INVALID');
+  return abilityState();
+}
 function handleRequest(request) {
+  if (request.method === 'ability_control') {
+    controlAbilities(request).then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: error.message })); return;
+  }
   if (request.hostId) {
     const host = hosts.get(request.hostId); if (!host) return;
     host.wait.cancel();          // terminal: a queued callback from this wait must not reject later
@@ -137,7 +155,7 @@ function handleRequest(request) {
   if (request.method === 'remote_control') {
     Promise.resolve().then(async () => {
       if (request.action === 'enable') return remote.enable();
-      if (request.action === 'tunnel') return remote.temporaryURL();
+      if (request.action === 'tunnel') return remote.temporaryURL({ renew: true });
       if (request.action === 'pair') return remote.pairing();
       if (request.action === 'disable') return remote.disable();
       if (request.action === 'url') { const status = remote.setURL(request.url); await remote.persist(); return status; }
@@ -244,6 +262,7 @@ function handleRequest(request) {
     return;
   }
   queue = queue.then(async () => {
+    await abilityCenter.queue.catch(() => {});
     try {
       // Foreground work is real work too. Until now only collaboration deliveries and
       // scheduled runs emitted activity, so a normal user turn never held the App Nap
@@ -363,6 +382,7 @@ remote = new RemoteBridge({
   // turn that starts and finishes between two polls must still be visible on the next poll.
   revision: id => history.revision(id),
   host: requestHost,
+  abilities: controlAbilities,
   dispatch: (request, query = false) => query
     ? (request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
     : handleRequest(request),
@@ -370,12 +390,12 @@ remote = new RemoteBridge({
 input.on('line', line => { let request; try { request = JSON.parse(line); } catch { return; } handleRequest(request); });
 const timer = setInterval(() => {
   if (!ready) return;
-  codexTasks.pump();
+  if (abilityCenter.enabled('codex')) codexTasks.pump();
   // Pure reminders and fixed callback deliveries never wait behind a long model turn.
   void scheduler.runDue({ directOnly: true }).catch(() => {});
   if (tickQueued) return;
   tickQueued = true;
-  queue = queue.then(async () => { await scheduler.runDue({ actionOnly: true }); await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
+  queue = queue.then(async () => { await abilityCenter.queue.catch(() => {}); await scheduler.runDue({ actionOnly: true }); if (!abilityCenter.changing && abilityCenter.enabled('codex')) await callbacks.runNext(); }).catch(() => {}).finally(() => { tickQueued = false; });
 }, 1000);
 let shuttingDown = false;
 async function shutdown() {

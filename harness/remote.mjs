@@ -16,8 +16,8 @@ export class RemoteBridge {
   devices = new Map(); contexts = new Map(); approvals = new Map(); operations = new Map();
   admissions = new Map();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now }) {
-    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock });
+  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now, abilities }) {
+    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock, abilities });
     this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
   }
   async persist() {
@@ -49,7 +49,7 @@ export class RemoteBridge {
     this.enabled = true;
     await this.persist(); return this.pairing();
   }
-  async temporaryURL() { if (!this.enabled) throw failure('REMOTE_DISABLED'); await this.tunnel.start(this.port); this.temporary = true; await this.persist(); return this.status(); }
+  async temporaryURL({ renew = false } = {}) { if (!this.enabled) throw failure('REMOTE_DISABLED'); await this.tunnel.start(this.port, { renew }); this.temporary = true; await this.persist(); return this.status(); }
   pairing() {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
     this.code = String(randomInt(0, 1000000000)).padStart(9, '0') + String(randomInt(0, 1000)).padStart(3, '0');
@@ -205,6 +205,12 @@ export class RemoteBridge {
         if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED');
         this.json(res, 200, { items: value });
       } finally { this.cancelContext(context); }
+      return;
+    }
+    if (url.pathname === '/api/abilities') {
+      if (!this.abilities || !['list', 'set'].includes(body.action)) throw failure('METHOD_NOT_ALLOWED');
+      try { this.json(res, 200, await this.abilities({ action: body.action, abilityId: body.abilityId, enabled: body.enabled, revision: body.revision, confirmImpact: body.confirmImpact })); }
+      catch (error) { throw failure(/^ABILITY_[A-Z_]+$/.test(error.message) ? error.message : 'REQUEST_FAILED', 409); }
       return;
     }
     if (url.pathname === '/api/approval') {
