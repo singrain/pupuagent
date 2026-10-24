@@ -13,7 +13,6 @@ import 'widgets/memory_page.dart';
 import 'widgets/ability_center.dart';
 import 'widgets/pupu_icon.dart';
 import 'widgets/pupu_settings.dart';
-import 'widgets/remote_settings.dart';
 import 'widgets/thinking_indicator.dart';
 import 'ui/pupu_ui.dart';
 
@@ -171,6 +170,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _memoryView = false;
   bool _abilityView = false;
   bool _returnToAbility = false;
+  bool _abilityFromSettings = false;
+  bool _abilityConnection = false;
+  final _folderSettingsKey = GlobalKey();
+  final _commandSettingsKey = GlobalKey();
+  final _operationSettingsKey = GlobalKey();
+  int _settingsNavigation = 0;
+  String? _settingsSection;
   bool _taskFinishedExpanded = false;
   bool _taskLoading = false;
   int _taskRequest = 0;
@@ -180,6 +186,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   int? _taskNextOffset;
   String? _detailTitle;
   int _viewRevision = 0;
+  int _replyEpoch = 0;
   bool _taskHistoryExpanded = false;
   final _notices = <CompanionNotice>[];
   CompanionNotice? get _notice => _notices.isEmpty ? null : _notices.first;
@@ -529,7 +536,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     await _native('cancelSpeechInput');
   }
 
-  Future<void> _openSettings() async {
+  Future<void> _openSettings({String? section}) async {
+    final navigation = ++_settingsNavigation;
     unawaited(_cancelVoice());
     if (_conversation != null && _harness.sensitiveInput) {
       await _closeOrReturn();
@@ -542,11 +550,35 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _returnToAbility = true;
       }
       _settings = true;
+      _settingsSection = section;
     });
-    unawaited(_loadFolders());
-    unawaited(_loadCommandTrust());
-    unawaited(_loadOperationTrust());
     _inputFocus.unfocus();
+    await Future.wait([
+      _loadFolders(),
+      _loadCommandTrust(),
+      _loadOperationTrust(),
+    ]);
+    if (!mounted ||
+        !_settings ||
+        navigation != _settingsNavigation ||
+        section == null) {
+      return;
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_settings || navigation != _settingsNavigation) return;
+    final anchor = switch (section) {
+      'files' => _folderSettingsKey,
+      'commands' => _commandSettingsKey,
+      _ => _operationSettingsKey,
+    };
+    final target = anchor.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: 0,
+        duration: const Duration(milliseconds: 180),
+      );
+    }
   }
 
   Future<void> _loadCommandTrust() async {
@@ -644,8 +676,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _settingsAction(String text) {
-    if (text == '能力中心') {
-      _openAbilityCenter();
+    if (text == '能力中心' || text == '手机远程连接') {
+      _openAbilityCenter(connection: text == '手机远程连接');
       return;
     }
     if (_working) {
@@ -952,6 +984,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
       return;
     }
+    if (_abilityView && _abilityFromSettings) {
+      setState(() {
+        _abilityView = false;
+        _abilityFromSettings = false;
+        _abilityConnection = false;
+        _settings = true;
+        _settingsSection = null;
+        _conversation = null;
+        _detailTitle = null;
+      });
+      return;
+    }
     if (_settings) {
       setState(() => _settings = false);
       return;
@@ -966,6 +1010,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _lastMessage = saved.message;
         _conversation = null;
         _returnToAbility = false;
+        _abilityFromSettings = false;
         _detailTitle = null;
         _taskView = false;
         _memoryView = false;
@@ -988,6 +1033,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final saved = _conversation!;
     ++_viewRevision;
+    ++_replyEpoch;
     // Returning to the chat cancels a running turn, so its queued messages come back —
     // together with the draft that was typed while waiting. Both are captured before
     // the snapshot below clears the box, and a draft is kept even when nothing was
@@ -1167,6 +1213,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     final revision = ++_viewRevision;
+    final replyEpoch = ++_replyEpoch;
     const details = {
       '查看记忆': '记忆',
       '我的记忆': '记忆',
@@ -1259,6 +1306,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       response = await _harness.respond(text);
     } catch (error) {
+      if (!mounted || replyEpoch != _replyEpoch) return;
       // Per-item, with the real reason. The staged bytes and the chips stay exactly as they
       // were: a failure must not throw away what the user chose, and a retry stays a
       // deliberate user action rather than something retried silently behind their back.
@@ -1308,8 +1356,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         );
       });
     }
-    if (!mounted || revision != _viewRevision) {
+    if (!mounted ||
+        replyEpoch != _replyEpoch ||
+        (title != null && revision != _viewRevision)) {
       return;
+    }
+    // Navigation into app-data pages does not invalidate the active chat request.
+    // Keep its saved chat snapshot current while the user reads management pages.
+    if (title == null && _conversation != null) {
+      _conversation = (reply: response.text, message: _lastMessage);
     }
     // Captured before the reply replaces the visible text, so a completed reply
     // respects the same follow state the deltas did.
@@ -1319,7 +1374,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _busy = false;
       _reply = response.text;
       _mood = response.mood;
-      if (_conversation == null &&
+      if ((_conversation == null || title == null) &&
           !_harness.sensitiveInput &&
           (_turnMessages.isEmpty || _turnMessages.last != response.text)) {
         _thread = [..._thread, CompanionMessage('assistant', response.text)];
@@ -2118,6 +2173,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _thread = messages;
         _conversation = null;
         _returnToAbility = false;
+        _abilityFromSettings = false;
         _detailTitle = null;
         _taskView = false;
         _memoryView = false;
@@ -2162,6 +2218,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _viewingTask = false;
         _conversation = null;
         _returnToAbility = false;
+        _abilityFromSettings = false;
         _detailTitle = null;
         _clearComposer();
         _taskView = false;
@@ -2507,16 +2564,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_abilityView) {
       return AbilityCenter(
         harness: _harness,
+        initialConnectionExpanded: _abilityConnection,
         onManage: (target) {
           if (target == 'memory') {
             _openMemoryPage();
           } else if (target == 'tasks') {
             unawaited(_openTaskPage());
           } else {
-            setState(() {
-              _abilityView = false;
-              _settings = true;
-            });
+            final section = target.startsWith('permissions:')
+                ? target.split(':').last
+                : 'operations';
+            unawaited(_openSettings(section: section));
           }
           _returnToAbility = true;
         },
@@ -2524,7 +2582,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (_settings) {
       return PupuSettings(
-        remoteSettings: RemoteSettings(harness: _harness),
+        scrollStorageKey: PageStorageKey(
+          'pupu-settings-${_settingsSection ?? 'general'}',
+        ),
+        folderSectionKey: _folderSettingsKey,
+        commandSectionKey: _commandSettingsKey,
+        operationSectionKey: _operationSettingsKey,
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,
         shortcut: _voiceShortcut,
@@ -2707,12 +2770,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_send(text));
   }
 
-  void _openAbilityCenter() {
+  void _openAbilityCenter({bool connection = false}) {
     ++_viewRevision;
+    final fromSettings = _returnToAbility ? _abilityFromSettings : _settings;
     setState(() {
       _settings = false;
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = '能力中心';
+      _abilityFromSettings = fromSettings;
+      _abilityConnection = connection;
       _returnToAbility = false;
       _taskView = false;
       _memoryView = false;

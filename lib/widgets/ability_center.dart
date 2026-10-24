@@ -6,7 +6,13 @@ import 'pupu_icon.dart';
 import 'remote_settings.dart';
 
 class AbilityCenter extends StatefulWidget {
-  const AbilityCenter({super.key, required this.harness, this.onManage});
+  const AbilityCenter({
+    super.key,
+    required this.harness,
+    this.onManage,
+    this.initialConnectionExpanded = false,
+  });
+  final bool initialConnectionExpanded;
   final CompanionHarness harness;
   final ValueChanged<String>? onManage;
   @override
@@ -17,6 +23,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
   Map<String, dynamic>? _state;
   String? _error;
   bool _busy = false;
+  final _connectionKey = GlobalKey();
+  bool _connectionFocused = false;
   @override
   void initState() {
     super.initState();
@@ -37,7 +45,22 @@ class _AbilityCenterState extends State<AbilityCenter> {
     });
     try {
       final state = await widget.harness.abilityControl();
-      if (mounted) setState(() => _state = state);
+      if (mounted) {
+        setState(() => _state = state);
+        if (widget.initialConnectionExpanded && !_connectionFocused) {
+          _connectionFocused = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final target = _connectionKey.currentContext;
+            if (mounted && target != null && target.mounted) {
+              Scrollable.ensureVisible(
+                target,
+                alignment: 0,
+                duration: const Duration(milliseconds: 180),
+              );
+            }
+          });
+        }
+      }
     } catch (error) {
       if (mounted) setState(() => _error = _failure(error));
     } finally {
@@ -174,8 +197,10 @@ class _AbilityCenterState extends State<AbilityCenter> {
               ],
               const PupuSectionLabel('随身连接'),
               PupuPanel(
+                key: _connectionKey,
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 child: PupuDisclosure(
+                  initiallyExpanded: widget.initialConnectionExpanded,
                   title: const Text('在手机上继续聊天', style: PupuType.label),
                   trailing: const PupuIcon(PupuSymbol.chevronDown, size: 15),
                   children: [RemoteSettings(harness: widget.harness)],
@@ -213,6 +238,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
       '已开启',
     );
     return Padding(
+      key: ValueKey('ability-row-${item['id']}'),
       padding: const EdgeInsets.fromLTRB(14, 14, 10, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -266,7 +292,11 @@ class _AbilityCenterState extends State<AbilityCenter> {
                       Text(item['source'], style: PupuType.caption),
                     if (item['manage'] != null && widget.onManage != null)
                       TextButton(
-                        onPressed: () => widget.onManage!(item['manage']),
+                        onPressed: () => widget.onManage!(
+                          item['manage'] == 'permissions'
+                              ? 'permissions:${item['id']}'
+                              : item['manage'],
+                        ),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(28, 26),
                           padding: const EdgeInsets.symmetric(

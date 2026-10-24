@@ -538,13 +538,16 @@ class PupuDisclosure extends StatelessWidget {
     required this.children,
     this.trailing,
     this.onExpansionChanged,
+    this.initiallyExpanded = false,
   });
+  final bool initiallyExpanded;
   final Widget title;
   final List<Widget> children;
   final Widget? trailing;
   final ValueChanged<bool>? onExpansionChanged;
   @override
   Widget build(BuildContext context) => ExpansionTile(
+    initiallyExpanded: initiallyExpanded,
     title: title,
     trailing: trailing,
     onExpansionChanged: onExpansionChanged,

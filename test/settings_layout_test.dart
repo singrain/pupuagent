@@ -5,25 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/widgets/pupu_settings.dart';
 import 'package:pupu/widgets/remote_settings.dart';
-
-class _SettingsFixture extends PreviewHarness {
-  @override
-  Future<Map<String, dynamic>> remoteControl(
-    String action, {
-    String? url,
-    String? deviceId,
-  }) async => {
-    'enabled': true,
-    'localURL': 'http://127.0.0.1:39431',
-    'publicURL': 'https://pupu-preview.example',
-    'devices': [
-      {'id': 'fixture-device', 'expires': null},
-    ],
-  };
-}
 
 void main() {
   testWidgets(
@@ -84,7 +67,6 @@ void main() {
                     onReloadFolders: () {},
                     onAddFolders: () {},
                     onRemoveFolder: (_) {},
-                    remoteSettings: RemoteSettings(harness: _SettingsFixture()),
                   ),
                 ),
               ),
@@ -93,15 +75,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('取消始终允许'));
+        await tester.ensureVisible(find.text('允许 Pupu 在沙箱外运行这条命令？'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('允许 Pupu 在沙箱外运行这条命令？'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('取消始终允许'));
+        await tester.pumpAndSettle();
         expect(revoked.last, 'fixture-grant');
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('高级连接设置'));
+        await tester.ensureVisible(find.text('手机远程连接'));
         await tester.pumpAndSettle();
-        expect(find.text('保存地址'), findsNothing);
-        expect(find.textContaining('默认永久'), findsOneWidget);
+        expect(find.byType(RemoteSettings), findsNothing);
+        expect(find.text('手机远程连接'), findsOneWidget);
         expect(tester.takeException(), isNull);
         final render =
             boundary.currentContext!.findRenderObject()!

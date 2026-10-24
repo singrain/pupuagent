@@ -2,13 +2,14 @@
 const $ = id => document.getElementById(id);
 let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
 let earlierBefore = null;
+let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0;
 function error(message) { $('error').textContent = message; }
 const errors = { ABILITY_BUSY: 'Pupu 正在做任务，完成后再调整开关。', ABILITY_STATE_CHANGED: '另一端修改了能力，请刷新后再试。', ABILITY_CONFIRM_REQUIRED: '请确认关闭影响后重试。', PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
 async function api(path, body) {
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify(body) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
   return value;
 }
 function inline(parent, source) {
@@ -174,25 +175,40 @@ $('sessions').onchange = async () => { if (runId) { $('sessions').value = curren
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
 $('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; viewGeneration += 1; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error('上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。'); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
-$('foldersButton').onclick = () => $('folders').showModal(); $('closeFolders').onclick = () => $('folders').close();
-$('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); $('folders').close(); } catch(e) { error(e.message); } };
+function closeFolders() { $('folders').close(); if (foldersFromAbilities) { foldersFromAbilities = false; $('abilities').showModal(); } }
+$('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = '返回对话'; $('folders').showModal(); };
+$('closeFolders').onclick = closeFolders;
+$('folders').addEventListener('cancel', event => { event.preventDefault(); closeFolders(); });
+$('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); closeFolders(); } catch(e) { error(e.message); } };
 void poll(); setInterval(poll, 1200);
 
+let permissionExpanded = false;
 async function permissionList() {
   const result = await api('permissions', { action: 'list' });
   $('permissionList').replaceChildren();
   if (!result.items?.length) $('permissionList').textContent = '还没有始终允许的操作。';
-  for (const item of result.items || []) {
+  for (const item of (permissionExpanded ? result.items || [] : (result.items || []).slice(0, 5))) {
     const row = document.createElement('article');
-    const label = document.createElement('p'); label.textContent = item.label;
+    const details = document.createElement('details');
+    const label = document.createElement('summary'); label.textContent = item.label;
     const detail = document.createElement('small'); detail.textContent = item.scope;
     const revoke = document.createElement('button'); revoke.textContent = '取消始终允许';
     revoke.onclick = async () => { revoke.disabled = true; try { await api('permissions', { action: 'revoke', id: item.id }); await permissionList(); } catch (e) { error(e.message); revoke.disabled = false; } };
-    row.append(label, detail, revoke); $('permissionList').append(row);
+    details.append(label, detail, revoke); row.append(details); $('permissionList').append(row);
+  }
+  if ((result.items || []).length > 5) {
+    const more = document.createElement('button'); more.textContent = permissionExpanded ? '收起授权列表' : `查看全部 ${result.items.length} 项授权`;
+    more.onclick = () => { permissionExpanded = !permissionExpanded; permissionList().catch(e => error(e.message)); }; $('permissionList').append(more);
   }
 }
-$('permissionsButton').onclick = async () => { $('permissions').showModal(); try { await permissionList(); } catch (e) { error(e.message); } };
-$('closePermissions').onclick = () => $('permissions').close();
+async function openPermissions(fromAbilities = false) {
+  permissionsFromAbilities = fromAbilities; $('closePermissions').textContent = fromAbilities ? '返回能力中心' : '返回对话';
+  $('permissions').showModal(); try { await permissionList(); } catch (e) { error(e.message); }
+}
+function closePermissions() { $('permissions').close(); if (permissionsFromAbilities) { permissionsFromAbilities = false; $('abilities').showModal(); } }
+$('permissionsButton').onclick = () => openPermissions();
+$('closePermissions').onclick = closePermissions;
+$('permissions').addEventListener('cancel', event => { event.preventDefault(); closePermissions(); });
 
 let abilityState = null;
 async function abilityList() {
@@ -232,7 +248,11 @@ async function abilityList() {
     body.append(title, description, status); row.append(icon, body, toggle);
     if (item.manage === 'permissions') {
       const manage = document.createElement('button'); manage.textContent = '管理权限';
-      manage.onclick = () => { $('abilities').close(); $('permissionsButton').click(); };
+      manage.onclick = () => {
+        $('abilities').close();
+        if (item.id === 'files') { foldersFromAbilities = true; $('closeFolders').textContent = '返回能力中心'; $('folders').showModal(); }
+        else void openPermissions(true);
+      };
       body.append(manage);
     }
     containers.get(item.id).append(row);

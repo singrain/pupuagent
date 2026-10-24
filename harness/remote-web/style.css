@@ -84,3 +84,7 @@ dialog > p { color:var(--secondary); font-size:13px }
   #abilityList .ability-row { padding:14px 10px; gap:9px; grid-template-columns:28px minmax(0,1fr) auto }
 }
 @media(prefers-reduced-motion:reduce) { * { transition:none !important; scroll-behavior:auto !important } }
+
+#permissionList summary { cursor:pointer; font-size:14px; font-weight:500; padding:4px 0; overflow-wrap:anywhere }
+#permissionList details[open] summary { margin-bottom:10px }
+#permissionList small { max-height:45vh; overflow:auto }

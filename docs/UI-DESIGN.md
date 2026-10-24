@@ -58,3 +58,14 @@ management and settings. Visual previews use synthetic data. Verify draft
 retention, selections, navigation, confirmation and running-task states after
 layout changes; a screenshot alone is not behavior acceptance. Do not alter
 permissions, model routing, task state or stored user data to produce a preview.
+
+## Management navigation
+
+An ability page opened from Settings returns to Settings; the same page opened
+from chat returns to chat. Its permission, memory and task children return to
+the ability page before returning to its parent. Deep permission links identify
+the requested section and scroll only after native permission lists have loaded.
+Settings exposes remote access as a navigation link, while the Ability Center
+owns the only connection form. Saved grants show bounded summaries; full scopes
+and revocation remain in explicit details. Long lists can be expanded without
+removing entries or changing the underlying authorization.
