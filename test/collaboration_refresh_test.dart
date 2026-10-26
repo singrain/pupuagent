@@ -7,6 +7,7 @@ import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
 class _IdleHarness extends CompanionHarness {
+  List<CompanionMessage> messages = const [];
   @override
   Future<CompanionReply> respond(String message) async =>
       const CompanionReply('好呀', PupuMood.idle);
@@ -20,7 +21,7 @@ class _IdleHarness extends CompanionHarness {
   Future<List<CompanionMessage>> openSession(
     String id, {
     bool activate = false,
-  }) async => const [];
+  }) async => messages;
 }
 
 class _BackgroundHarness extends _IdleHarness {
@@ -236,9 +237,8 @@ void main() {
       );
       expect(
         find.textContaining('正文', findRichText: true),
-        findsNothing,
-        reason:
-            'only the heading labels the card; the body stays in the session',
+        findsOneWidget,
+        reason: 'the full incoming body is readable in the compact card',
       );
 
       harness.onCollaboration!(
@@ -267,6 +267,60 @@ void main() {
         findsNothing,
         reason: 'the streamed partial is replaced by the final reply',
       );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'full Codex input survives compact expansion and history refresh',
+    (tester) async {
+      final harness = _IdleHarness();
+      await pumpApp(tester, harness);
+      const body = '我是 Codex。\n第一项：保留完整消息。\n第二项：不要丢掉最后一段。';
+      const stored = '[本机协作通知｜发送者：Codex｜回执 full-input]\n$body';
+      const start = CompanionCollaboration(
+        id: 'full-input',
+        sessionId: 'live',
+        phase: 'start',
+        text: body,
+        historyText: stored,
+      );
+      harness.onCollaboration!(start);
+      await tester.pump();
+      final compact = tester.widget<SelectableText>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is SelectableText &&
+              (widget.data?.contains('第二项：') ?? false),
+        ),
+      );
+      expect(compact.data, contains(body));
+      expect(
+        compact.maxLines,
+        isNull,
+        reason: 'the input must not be line-clipped',
+      );
+      // A repeated start must not append the same input again.
+      harness.onCollaboration!(start);
+      harness.messages = const [CompanionMessage('user', stored)];
+      tester.view.physicalSize = const Size(1000, 800);
+      await tester.tap(find.byTooltip('展开窗口'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('第二项：'), findsOneWidget);
+      expect(find.textContaining('回执 full-input'), findsOneWidget);
+      harness.onCollaboration!(
+        const CompanionCollaboration(
+          id: 'full-input',
+          sessionId: 'live',
+          phase: 'done',
+          text: '收到完整内容',
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('第二项：'), findsOneWidget);
+      expect(find.textContaining('收到完整内容', findRichText: true), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

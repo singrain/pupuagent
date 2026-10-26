@@ -1702,9 +1702,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (event.phase == 'start') {
       // A user turn owns the card while it runs; a new collaboration turn waits it out.
       if (_busy) return;
-      final heading = event.remoteUser
-          ? (event.text ?? '').trim()
-          : (event.text ?? '').split('\n').first.trim();
+      if (_collaborationId == event.id) return;
+      final heading = (event.text ?? '').trim();
       setState(() {
         _collaborationId = event.id;
         _collaborationBusy = true;
@@ -1716,8 +1715,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             _conversation != null) {
           _conversation = (reply: _conversation!.reply, message: _lastMessage);
         }
-        if (event.remoteUser && heading.isNotEmpty) {
-          _thread = [..._thread, CompanionMessage('user', heading)];
+        // Both remote chat and collaboration inputs belong in the visible history.
+        // Keep the full body: the first line is often only the sender's identity.
+        if (heading.isNotEmpty) {
+          _thread = [
+            ..._thread,
+            CompanionMessage('user', event.historyText ?? heading),
+          ];
         }
         _mood = PupuMood.think;
       });
@@ -2788,10 +2792,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               padding: const EdgeInsets.only(bottom: 10),
               child: Tooltip(
                 message: _lastMessage!,
-                child: Text(
+                child: SelectableText(
                   tr("你：{0}", [_lastMessage]),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: PupuType.hint,
                 ),
               ),

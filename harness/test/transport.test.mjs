@@ -107,7 +107,8 @@ test('command-line notification is consumed by the running server in the specifi
   child.stdin.write(JSON.stringify({ id: 1, method: 'init', apiKey: 'test-only-secret', roots: [] }) + '\n');
   await initialized;
   const messagePath = join(root, 'message.txt');
-  await (await import('node:fs/promises')).writeFile(messagePath, 'Review by Codex. Please acknowledge.');
+  const fullMessage = '我是 Codex。\nReview the first item.\nPlease preserve the final paragraph.';
+  await (await import('node:fs/promises')).writeFile(messagePath, fullMessage);
   const cli = fileURLToPath(new URL('../../scripts/pupu-cli.mjs', import.meta.url));
   const runCLI = (...args) => promisify(execFile)(process.execPath, [cli, ...args, '--data-root', root]);
   const receipt = JSON.parse((await runCLI('notify', '--session', one.id, '--message-file', messagePath, '--request-id', 'fixed-review')).stdout);
@@ -121,6 +122,11 @@ test('command-line notification is consumed by the running server in the specifi
     await delay(50);
   }
   assert.equal(result.status, 'completed'); assert.equal(result.response, 'ACK Codex');
+  const started = collaborationEvents.find(e => e.id === 'fixed-review' && e.phase === 'start');
+  assert.equal(started.text, fullMessage);
+  const savedInput = (await history.open(one.id)).messages.find(m => m.role === 'user');
+  assert.equal(started.historyText, savedInput.text, 'live input and persisted input must merge as one row');
+  assert.ok(savedInput.text.endsWith(fullMessage));
   assert.ok(collaborationEvents.some(e => e.id === 'fixed-review' && e.phase === 'message' && e.text === 'ACK Codex'));
   assert.equal(collaborationEvents.at(-1).phase, 'done');
   assert.ok(JSON.stringify(bodies[0].messages).includes('发送者：Codex'));

@@ -275,6 +275,7 @@ class PiHarness extends CompanionHarness {
                       sessionId: turn['sessionId'] as String,
                       phase: turn['phase'] as String,
                       text: turn['text'] as String?,
+                      historyText: turn['historyText'] as String?,
                       completed: turn['completed'] == true,
                       remoteUser: remoteUser,
                     ),

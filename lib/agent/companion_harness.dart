@@ -29,6 +29,7 @@ class CompanionCollaboration {
     required this.phase,
     this.completed = false,
     this.text,
+    this.historyText,
     this.remoteUser = false,
   });
   final bool remoteUser;
@@ -38,6 +39,9 @@ class CompanionCollaboration {
   /// `start`, `delta`, `message`, `done` or `failed`.
   final String phase;
   final String? text;
+
+  /// Exact persisted input, including its transport attribution, for history merging.
+  final String? historyText;
 }
 
 /// The foreground user run that guidance may target, as announced by the backend.

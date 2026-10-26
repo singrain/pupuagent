@@ -32,9 +32,13 @@ const callbacks = new CallbackInbox(root, {
     // A collaboration turn is started by an external process rather than by a request
     // from the app, so its phases are announced explicitly. Without these events the
     // exchange is invisible and the card keeps showing the last user-facing reply.
-    output(collaborationEvent(request, 'start', request.message));
+    const input = `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`;
+    const start = collaborationEvent(request, 'start', request.message);
+    // Match the persisted input exactly so a history refresh merges this live row.
+    start.collaboration.historyText = input;
+    output(start);
     try {
-      const reply = await engine.run(store.config, companion.key, `[本机协作通知｜发送者：Codex｜回执 ${request.id}]\n${request.message}`,
+      const reply = await engine.run(store.config, companion.key, input,
         delta => output(collaborationEvent(request, 'delta', delta)), false,
         { onMessage: text => output(collaborationEvent(request, 'message', text)),
           existingSession: session, notification: true, ...(request.mode === 'repair' ? { repairWorkspace: request.workspace } : {}) });
