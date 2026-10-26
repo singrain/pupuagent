@@ -125,8 +125,8 @@ function approvals(items) {
     let choice;
     if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', '目标窗口'); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || '无标题窗口'} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
     const actions = [['取消', false], ['确认这次操作', true]];
-    // Only offer the folder-wide answer when the Mac actually sent a folder to trust; the Mac
-    // stores it in the same list its own “always allow” uses, so it is revocable there.
+    // Only offer the immutable scope supplied by the Mac (app or folder group).
+    // The phone selects consent; it cannot edit or expand that scope.
     if (item.canTrust) actions.push([item.trustLabel || '始终允许此文件夹', true, true]);
     for (const [label, approved, trust] of actions) {
       const b = document.createElement('button'); b.textContent = label;

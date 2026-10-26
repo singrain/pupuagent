@@ -45,6 +45,28 @@ assert(PupuPersistentGrant.retained(existing, roots: ["/fixture/a"]).count == 2)
 assert(PupuPersistentGrant.matchingProjectRoot("/fixture/a/child", roots: ["/fixture/a", "/fixture/a/child"], grants: existing) == "/fixture/a")
 assert(PupuPersistentGrant.matchingProjectRoot("/fixture/another", roots: ["/fixture/a"], grants: existing) == nil)
 assert(PupuPersistentGrant.matchingProjectRoot("/fixture/a/file", roots: ["/fixture/a/file"], grants: existing) == nil)
+let group = PupuPersistentGrant.projects(["/fixture/a", "/fixture/b"])
+assert(group.key == PupuPersistentGrant.projects(["/fixture/b", "/fixture/a", "/fixture/a"]).key)
+let groups = [group.key: group.metadata]
+assert(PupuPersistentGrant.matchingProjects("/fixture/b/sub", roots: ["/fixture/a", "/fixture/b", "/fixture/new"], grants: groups)?.key == group.key)
+assert(PupuPersistentGrant.matchingProjects("/fixture/new", roots: ["/fixture/a", "/fixture/b", "/fixture/new"], grants: groups) == nil)
+assert(PupuPersistentGrant.matchingProjects("/fixture/another", roots: ["/fixture/a", "/fixture/b"], grants: groups) == nil)
+assert(PupuPersistentGrant.retained(groups, roots: ["/fixture/b"]).isEmpty)
+assert(PupuPersistentGrant.matchingProjects("/fixture/b", roots: ["/fixture/b"], grants: groups) == nil)
+let visual = PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/A.app", provider: "fixture", images: true)
+assert(PupuPersistentGrant.saved(app, in: [visual.key: visual.metadata]) != nil)
+assert(PupuPersistentGrant.saved(visual, in: [app.key: app.metadata]) == nil)
+assert(PupuPersistentGrant.routine("run_steps", ["steps": [["click": ["pid": 42]], ["tool": "type_text", "args": ["pid": 42, "text": "PUBLIC"]]]]))
+for tool in ["run_script", "install_extension", "kill_app", "clipboard_read", "page"] {
+  assert(!PupuPersistentGrant.routine(tool, ["pid": 42]))
+  assert(!PupuPersistentGrant.routine("run_steps", ["steps": [[tool: ["pid": 42]]]]))
+  assert(!PupuPersistentGrant.routine("run_steps", ["steps": [["tool": tool, "args": ["pid": 42]]]]))
+}
+assert(!PupuPersistentGrant.routine("run_steps", ["steps": [["tool": "click", "args": ["pid": 42], "run_script": ["script": "PUBLIC"]]]]))
+assert(!PupuPersistentGrant.routine("run_steps", ["steps": [["click": ["target": ["kind": "desktop"]]]]]))
+assert(!PupuPersistentGrant.routine("run_steps", ["steps": []]))
+assert(!PupuPersistentGrant.routine("list_windows", [:]))
+assert(PupuPersistentGrant.routine("list_windows", ["app": "Fixture"]))
 print("Native operation grant scope: passed")
 SWIFT
 swift -module-cache-path "$SWIFT_MODULE_CACHE_PATH" "$fixture"

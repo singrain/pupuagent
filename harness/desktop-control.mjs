@@ -57,12 +57,12 @@ export class DesktopControl extends DesktopAccess {
   tools(provider = '') {
     return [...super.tools(provider), {
       name: 'desktop_open_app', label: '打开应用',
-      description: '用户要求打开或显示某个应用时使用。通过本机确认后由macOS原生打开已安装应用（Finder会打开主文件夹窗口），不使用命令沙箱。只接受bundleId，不接受脚本、路径或网址。打开不授予界面读取或控制权限；后续仍需选择并批准窗口。',
+      description: '用户要求打开或显示某个应用时使用。通过本机确认后由macOS原生打开已安装应用（Finder会打开主文件夹窗口），不使用命令沙箱。只接受bundleId，不接受脚本、路径或网址。仅允许这次打开不授予界面读取或控制权限；用户若已明确始终允许此应用，复用同一应用授权，后续按需选择窗口。',
       parameters: Type.Object({ bundleId: Type.String({ pattern: bundlePattern, maxLength: 160 }) }, { additionalProperties: false }),
       execute: async (_id, args, signal) => {
         if (!new RegExp(bundlePattern).test(args?.bundleId || '') || Object.keys(args).some(key => key !== 'bundleId')) throw new Error('应用标识不正确。');
         signal?.throwIfAborted();
-        const result = await this.ask('desktopOpenApplication', { bundleId: args.bundleId }, signal);
+        const result = await this.ask('desktopOpenApplication', { bundleId: args.bundleId, provider }, signal);
         signal?.throwIfAborted();
         if (result?.opened !== true) throw new Error('未能确认应用已打开，本次不会自动重试。');
         return { content: [{ type: 'text', text: '系统已完成打开应用请求；这不表示已取得任何窗口控制权限。' }], details: {} };

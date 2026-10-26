@@ -95,6 +95,25 @@ cat >> "$fixture" <<'SWIFT'
     assert(approve(.application(bundle: "example.other", path: "/Applications/Other.app", provider: "fixture", images: false)) == .cancel)
     assert(approve(.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "other", images: false)) == .cancel)
     assert(asked == appCount + 3)
+    // The phone offers the exact same immutable folder snapshot and revocation key.
+    operationTrust = [:]
+    let group = PupuPersistentGrant.projects(["/fixture/a", "/fixture/b"])
+    request = ["requestId": "group-one", "_remoteContext": "phone", "command": "git status", "cwd": "/fixture/a"]
+    answer = ["approved": true, "trust": true]
+    assert(approve(group) == .alertSecondButtonReturn)
+    let groupCount = asked
+    request["cwd"] = "/fixture/b/sub"; request["command"] = "git diff"; request["requestId"] = "group-next"
+    assert(approve(group) == .alertSecondButtonReturn); assert(asked == groupCount)
+    operationTrust.removeValue(forKey: group.key)
+    answer = ["approved": false]
+    assert(approve(group) == .cancel); assert(asked == groupCount + 1)
+    // Image consent is a superset of text consent only for the same app/path/provider.
+    let visual = PupuPersistentGrant.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "fixture", images: true)
+    operationTrust = [visual.key: visual.metadata]
+    let imageCount = asked
+    assert(approve(app) == .alertSecondButtonReturn); assert(asked == imageCount)
+    operationTrust = [app.key: app.metadata]
+    assert(approve(visual) == .cancel); assert(asked == imageCount + 1)
     fixtureDefaults.removePersistentDomain(forName: suite)
     print("Native operation approval and cancellation: passed")
   }

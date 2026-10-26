@@ -309,3 +309,16 @@ test('ability center requires pairing and CSRF, passes only switch fields, and r
   assert.equal(busy.response.status, 409); assert.equal(busy.value.error, 'ABILITY_BUSY');
   assert.equal(calls[1].abilityId, 'commands');
 });
+
+test('phone sees the native folder-group scope and cannot expand its roots', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  await f.request('/api/send', { requestId: 'test_request_group01', sessionId: 'fixture-session', message: 'fixture' });
+  const context = f.calls[0].context;
+  const scope = 'Selected roots:\n/fixture/a\n/fixture/b\nNew roots are not included.';
+  const pending = f.bridge.prompt({ context, title: 'Host command', detail: 'Fixture command', canTrust: true,
+    trustLabel: 'Always allow these 2 folders', trustScope: scope });
+  const card = (await f.request('/api/state')).value.approvals[0];
+  assert.equal(card.trustScope, scope); assert.equal(card.trustLabel, 'Always allow these 2 folders');
+  await f.request('/api/approval', { id: card.id, approved: true, trust: true, roots: ['/'], trustScope: 'Everything' });
+  assert.deepEqual(await pending, { approved: true, windowId: undefined, trust: true });
+});

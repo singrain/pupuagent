@@ -45,9 +45,9 @@ textarea { resize:none; flex:1; max-height:180px }
 #approvals { max-height:53vh; overflow:auto }
 .approval { border:1px solid var(--border); border-radius:14px; background:var(--accent-soft); padding:17px; margin:12px 0 }
 .approval pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px ui-monospace,monospace; max-height:210px; overflow:auto; user-select:text }
-.approval button { margin:8px 8px 0 0 }
+.approval button { margin:8px 8px 0 0; max-width:100%; white-space:normal; overflow-wrap:anywhere }
 .approval select { width:100% }
-.approval .scope { font-size:13px; overflow-wrap:anywhere; color:var(--secondary) }
+.approval .scope { white-space:pre-wrap; font-size:13px; overflow-wrap:anywhere; color:var(--secondary) }
 dialog { border:1px solid var(--border); border-radius:18px; max-width:500px; max-height:85dvh; overflow:auto; width:calc(100% - 24px); padding:24px; background:#fcfdfe }
 dialog::backdrop { background:#15293655 }
 dialog h2 { font-size:22px; letter-spacing:-.5px; margin-top:6px }

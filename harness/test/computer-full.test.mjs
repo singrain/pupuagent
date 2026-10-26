@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { catalog, catalogArguments, discover, SanitizingJsonSchemaValidator } from '../computer-catalog.mjs';
-import { FullComputerUse, guardComputerPaths } from '../computer-full.mjs';
+import { FullComputerUse, guardComputerPaths, bindApprovedApps } from '../computer-full.mjs';
 function sample(s) {
   if(s.enum)return s.enum[0];if(s.const!==undefined)return s.const;
   if(s.anyOf||s.oneOf)return sample((s.anyOf||s.oneOf)[0]);
@@ -20,7 +20,7 @@ async function fixture(t, { approve=true, failure=false, images=false }={}) {
   const events=[];
   const access=new FullComputerUse(root,async(name,args)=>{
     events.push({name,args});
-    if(name==='desktopConfirmTool')return {approved:approve,targets:[]};
+    if(name==='desktopConfirmTool')return {approved:approve,targets:[{pid:42,appSelectors:['PUBLIC_APP']},{pid:43,appSelectors:['OTHER_PUBLIC_APP']}]};
     return true;
   },options=>({start:async()=>events.push({name:'start',options}),close:async()=>events.push({name:'close'}),call:async(name,args)=>{
     events.push({name:'dispatch',tool:name,args});if(failure)throw Error('fixture dropped reply');
@@ -92,8 +92,8 @@ test('separate batch approvals retain the named target and clear stale windows w
   ]},goal:'PUBLIC target inheritance'});
   const dispatched=f.events.filter(e=>e.name==='dispatch').map(e=>e.args);
   assert.equal(dispatched.length,4);
-  assert.equal(dispatched[1].app,'PUBLIC_APP');assert.equal(dispatched[1].window,'PUBLIC_WINDOW');
-  assert.equal(dispatched[3].app,'OTHER_PUBLIC_APP');assert.equal(dispatched[3].window,undefined);
+  assert.equal(dispatched[1].app,undefined);assert.equal(dispatched[1].pid,42);assert.equal(dispatched[1].window,'PUBLIC_WINDOW');
+  assert.equal(dispatched[3].app,undefined);assert.equal(dispatched[3].pid,43);assert.equal(dispatched[3].window,undefined);
 });
 test('existing-profile browser grant belongs only to an explicitly approved preparation client',async t=>{
   const f=await fixture(t);
@@ -139,4 +139,13 @@ test('snapshot and capture references retain app targets for app-scoped approval
   access.catalogBindings.set('shared-session',[target]);
   await call.execute('explicit-other',{name:'get_window_state',arguments:{pid:43,window_id:8,session:'shared-session'},goal:'Different explicit app'});
   assert.deepEqual(approvals[3].knownTargets,[],'explicit new app must not inherit old session target');
+});
+
+test('native-approved named actions bind to one process and reject unverified or conflicting selectors', () => {
+  const targets = [{pid:42,appSelectors:['PUBLIC_APP']}];
+  assert.deepEqual(bindApprovedApps({app:'PUBLIC_APP',steps:[{tool:'type_text',args:{app:'PUBLIC_APP',text:'PUBLIC'}}]}, targets),
+    {pid:42,steps:[{tool:'type_text',args:{pid:42,text:'PUBLIC'}}]});
+  assert.throws(() => bindApprovedApps({app:'OTHER'}, targets), /唯一/);
+  assert.throws(() => bindApprovedApps({app:'PUBLIC_APP',pid:99}, targets), /不一致/);
+  assert.throws(() => bindApprovedApps({app:'PUBLIC_APP'}, [...targets,{pid:99,appSelectors:['PUBLIC_APP']}]), /唯一/);
 });

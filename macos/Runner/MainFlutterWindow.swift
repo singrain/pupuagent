@@ -285,9 +285,24 @@ enum PupuComputerTargets {
     let window = (node["window_id"] as? NSNumber)?.intValue ?? (node["windowId"] as? NSNumber)?.intValue
     return (pid != nil || window != nil ? [(pid, window)] : []) + node.values.flatMap { requested($0) }
   }
-  static func capture(_ parameters: [String: Any]) throws -> [[String: Any]] {
+  static func capture(_ parameters: [String: Any], resolveNames: Bool = false) throws -> [[String: Any]] {
     var results = [[String: Any]](); var seen = Set<String>()
-    for (rawPid, window) in requested(parameters) {
+    func namedApps(_ value: Any) -> [String] {
+      if let values = value as? [Any] { return values.flatMap { namedApps($0) } }
+      guard let node = value as? [String: Any] else { return [] }
+      return ((node["app"] as? String).map { [$0] } ?? []) + node.values.flatMap { namedApps($0) }
+    }
+    var namedSelectors: [Int: [String]] = [:]
+    var requestedTargets = requested(parameters)
+    for name in Set(resolveNames ? namedApps(parameters) : []) {
+      let matches = NSWorkspace.shared.runningApplications.filter {
+        !$0.isTerminated && ($0.bundleIdentifier == name || $0.localizedName?.caseInsensitiveCompare(name) == .orderedSame)
+      }
+      guard matches.count == 1, let app = matches.first else { throw CocoaError(.fileNoSuchFile) }
+      requestedTargets.append((Int(app.processIdentifier), nil))
+      namedSelectors[Int(app.processIdentifier), default: []].append(name)
+    }
+    for (rawPid, window) in requestedTargets {
       var pid = rawPid
       if let window = window {
         guard window >= 0, window <= Int(UInt32.max),
@@ -302,6 +317,7 @@ enum PupuComputerTargets {
       let key = "\(pid):\(window ?? -1)"; if !seen.insert(key).inserted { continue }
       var target: [String: Any] = ["pid": pid, "bundleId": app.bundleIdentifier ?? "", "name": app.localizedName ?? "应用", "launchDate": app.launchDate?.timeIntervalSince1970 ?? 0]
       if let window = window { target["windowId"] = window }
+      if let names = namedSelectors[pid] { target["appSelectors"] = names }
       results.append(target)
     }
     return results
@@ -435,12 +451,66 @@ struct PupuPersistentGrant {
       key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
       label: "电脑操作 · \(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)",
       button: "始终允许此应用的读取与操作",
-      detail: "允许 Pupu 读取和操作 \(bundle)（\(path)）的窗口，包括点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容\(images ? "和可用截图" : "")会发送给 \(provider)。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。",
+      detail: "允许 Pupu 读取和操作 \(bundle)（\(path)）的窗口，包括打开应用、点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容\(images ? "和可用截图" : "")会发送给 \(provider)。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。",
       metadata: scope)
+  }
+  // An explicit snapshot, never automatically expanded when a folder is added later.
+  static func projects(_ roots: [String]) -> PupuPersistentGrant {
+    let roots = Array(Set(roots)).sorted()
+    let scope: [String: Any] = ["version": 3, "kind": "host-folders", "roots": roots]
+    return PupuPersistentGrant(key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
+      label: "沙箱外命令 · \(roots.count) 个已选文件夹",
+      button: "始终允许这 \(roots.count) 个文件夹的沙箱外命令",
+      detail: "允许从以下文件夹及子目录发起不同命令，不再因切换工作目录重复询问：\n" + roots.joined(separator: "\n") + "\n命令以你的 macOS 用户权限运行，可访问目录之外的文件、网络和系统服务，并非文件夹沙箱。以后新增文件夹不自动加入；移除其中任何文件夹即撤销这组授权。可在 Mac 设置或网页授权中撤销。",
+      metadata: scope)
+  }
+  static func matchingProjects(_ cwd: String, roots: [String], grants: [String: [String: Any]]) -> PupuPersistentGrant? {
+    for saved in grants.values where saved["kind"] as? String == "host-folders" {
+      guard let selected = saved["roots"] as? [String], !selected.isEmpty,
+            selected.allSatisfy({ roots.contains($0) }),
+            selected.contains(where: { cwd == $0 || cwd.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }) else { continue }
+      let grant = projects(selected)
+      if grants[grant.key] != nil { return grant }
+    }
+    return nil
+  }
+  // Only the image-enabled grant may cover a text-only request, never the reverse.
+  static func saved(_ grant: PupuPersistentGrant, in grants: [String: [String: Any]]) -> [String: Any]? {
+    if let exact = grants[grant.key] { return exact }
+    guard grant.metadata["kind"] as? String == "desktop-app", grant.metadata["images"] as? Bool == false,
+          let bundle = grant.metadata["bundle"] as? String, let path = grant.metadata["path"] as? String,
+          let provider = grant.metadata["provider"] as? String else { return nil }
+    return grants[application(bundle: bundle, path: path, provider: provider, images: true).key]
+  }
+  static func routine(_ name: String, _ parameters: [String: Any]) -> Bool {
+    // Batches are still approved and target-validated step by step by the harness.
+    // Inspect the actual nested action, not just the run_steps wrapper.
+    let ordinary: Set<String> = ["list_windows", "bring_to_front", "set_window_frame", "invoke_menu", "click", "double_click", "right_click", "drag", "type_text", "press_key", "hotkey", "set_value", "scroll", "get_window_state", "verify_state", "zoom", "get_browser_state", "browser_navigate", "browser_click", "browser_type", "browser_dialog", "browser_pointer"]
+    func bounded(_ value: Any) -> Bool {
+      if let list = value as? [Any] { return list.allSatisfy { bounded($0) } }
+      guard let node = value as? [String: Any] else { return true }
+      if node["scope"] as? String == "desktop" || node["kind"] as? String == "desktop" || node["script"] != nil { return false }
+      return node.values.allSatisfy { bounded($0) }
+    }
+    guard bounded(parameters) else { return false }
+    if name == "list_windows", parameters["pid"] == nil && parameters["app"] == nil { return false }
+    if ordinary.contains(name) { return true }
+    guard name == "run_steps", let steps = parameters["steps"] as? [[String: Any]], !steps.isEmpty else { return false }
+    let actions: Set<String> = ["click", "double_click", "right_click", "set_value", "type_text", "press_key", "hotkey", "scroll", "drag"]
+    return steps.allSatisfy { step in
+      if let tool = step["tool"] as? String {
+        return actions.contains(tool) && Set(step.keys).isSubset(of: ["tool", "args", "wait_for", "expect", "timeout_ms"])
+      }
+      let tools = Set(step.keys).subtracting(["wait_for", "expect", "timeout_ms"])
+      return tools.count == 1 && tools.isSubset(of: actions)
+    }
   }
   static func retained(_ grants: [String: [String: Any]], roots: [String]) -> [String: [String: Any]] {
     grants.filter { _, saved in
-      saved["kind"] as? String != "host-project" || (saved["root"] as? String).map { roots.contains($0) } == true
+      if saved["kind"] as? String == "host-folders" {
+        return (saved["roots"] as? [String]).map { !$0.isEmpty && $0.allSatisfy { roots.contains($0) } } == true
+      }
+      return saved["kind"] as? String != "host-project" || (saved["root"] as? String).map { roots.contains($0) } == true
     }
   }
   static func matchingProjectRoot(_ cwd: String, roots: [String], grants: [String: [String: Any]]) -> String? {
@@ -517,7 +587,7 @@ class MainFlutterWindow: NSWindow {
     let exactKey = PupuOperationTrustScope.key(alert.messageText, args: scope)
     let key = trust?.key ?? exactKey
     // Exact v1 grants still work for the exact same invocation. They never become a v2 grant.
-    let saved = exactKey.flatMap { operationTrust[$0] } ?? key.flatMap { operationTrust[$0] }
+    let saved = trust.flatMap { PupuPersistentGrant.saved($0, in: operationTrust) } ?? exactKey.flatMap { operationTrust[$0] }
     if let saved = saved {
       if let choice = choice {
         let windows = choice.remoteOptions()
@@ -721,9 +791,9 @@ class MainFlutterWindow: NSWindow {
         let name = FileManager.default.displayName(atPath: url.path)
         let alert = NSAlert()
         alert.messageText = "允许 Pupu 打开「\(name)」？"
-        alert.informativeText = "应用标识：\(bundle)\n系统将打开或切换到此应用。\(bundle == "com.apple.finder" ? "访达将显示你的主文件夹。" : "")不会执行脚本，也不会因此授权读取或操作窗口；后续仍需单独选择窗口。"
+        alert.informativeText = "应用标识：\(bundle)\n系统将打开或切换到此应用。\(bundle == "com.apple.finder" ? "访达将显示你的主文件夹。" : "")不会执行脚本；仅允许这次打开不会授予窗口读写权限。若选择始终允许，范围包含该应用的日常读取与操作，后续按需选择目标窗口。"
         alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "打开应用")
-        self.showDesktopAlert(alert, args: args) { response in
+        self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: args["provider"] as? String ?? "当前服务商", path: url)) { response in
           guard response == .alertSecondButtonReturn,
                 NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) == url,
                 Bundle(url: url)?.bundleIdentifier == bundle else {
@@ -863,7 +933,7 @@ class MainFlutterWindow: NSWindow {
         do {
           let known = args["knownTargets"] as? [[String: Any]] ?? []
           guard PupuComputerTargets.valid(known) else { throw CocoaError(.fileNoSuchFile) }
-          targets = try PupuComputerTargets.capture(parameters) + known
+          targets = try PupuComputerTargets.capture(parameters, resolveNames: PupuPersistentGrant.routine(name, parameters)) + known
         }
         catch { result(FlutterError(code: "desktop_target", message: "目标应用或窗口已变化，请重新读取并核对。", details: nil)); return }
         let labels = ["list_apps":"查看应用列表", "list_windows":"查看窗口列表", "launch_app":"打开应用或指定目标",
@@ -896,11 +966,10 @@ class MainFlutterWindow: NSWindow {
         alert.addButton(withTitle: "取消并停止"); alert.addButton(withTitle: name == "run_script" ? "批准整段脚本" : "允许这次操作")
         var approvalArgs = args
         approvalArgs["_validatedTargets"] = targets
-        let ordinary: Set<String> = ["list_windows", "bring_to_front", "set_window_frame", "invoke_menu", "click", "double_click", "right_click", "drag", "type_text", "press_key", "hotkey", "set_value", "scroll", "get_window_state", "verify_state", "zoom", "get_browser_state", "browser_navigate", "browser_click", "browser_type", "browser_dialog", "browser_pointer"]
         let bundles = Set(targets.compactMap { $0["bundleId"] as? String }.filter { !$0.isEmpty })
         let grant: PupuPersistentGrant?
         if name == "list_apps" { grant = .inventory(provider: provider) }
-        else if ordinary.contains(name), bundles.count == 1, let bundle = bundles.first,
+        else if PupuPersistentGrant.routine(name, parameters), bundles.count == 1, let bundle = bundles.first,
                 targets.allSatisfy({ $0["bundleId"] as? String == bundle }),
                 parameters["scope"] as? String != "desktop",
                 (parameters["target"] as? [String: Any])?["kind"] as? String != "desktop" {
@@ -1274,7 +1343,10 @@ class MainFlutterWindow: NSWindow {
             var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode]
             if let remote = args["_remoteContext"] { approvalArgs["_remoteContext"] = remote }
             let persistedRoot = PupuPersistentGrant.matchingProjectRoot(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
-            self.showDesktopAlert(alert, args: approvalArgs, trust: (persistedRoot ?? trustRoot).map { .project($0) }, completion: perform)
+            let grant = PupuPersistentGrant.matchingProjects(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
+              ?? (persistedRoot.map { PupuPersistentGrant.project($0) })
+              ?? PupuPersistentGrant.projects(self.fileAccess.paths)
+            self.showDesktopAlert(alert, args: approvalArgs, trust: grant, completion: perform)
           } else if args["_remoteContext"] is String {
             // A folder the user already trusted (from the Mac or from the phone) skips the phone
             // prompt, exactly as it skips the Mac sheet.
