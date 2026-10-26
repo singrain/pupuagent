@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { DesktopControl } from './desktop-control.mjs';
 import { ReadOnlyDriver } from './computer-use.mjs';
-import { temporaryDesktopDiagnostic } from './temporary-desktop-diagnostics.mjs';
 import { catalog, catalogArguments, discover, toPiToolResult, browserTools, SanitizingJsonSchemaValidator } from './computer-catalog.mjs';
 
 export class CatalogDriver extends ReadOnlyDriver {
@@ -203,30 +202,26 @@ export class FullComputerUse extends DesktopControl {
     signal.throwIfAborted();
     if (Date.now() - this.catalogStarted > 600000 || this.catalogOperations >= 60) { this.catalogRevoked = true; await this.closeCatalog(); throw new Error('本次电脑操作额度已结束，请重新发起。'); }
     this.catalogLocked = true; clearTimeout(this.catalogTimer);
-    let dispatched = false, diagnosticStage = 'confirm';
+    let dispatched = false;
     try {
       const explicitTarget = args.pid !== undefined || args.window_id !== undefined || args.target?.pid !== undefined || args.target?.window_id !== undefined;
       const reference = args.target_id || args.capture_id || args.element_token?.split(':')[0] || (!explicitTarget ? args.session : undefined);
       const reply = await this.ask('desktopConfirmTool', { name, goal, provider, arguments: args, imagesSupported, knownTargets: this.catalogBindings.get(reference) || [], componentPlan: name === 'install_extension' && args.confirm === true ? this.catalogInstallPlans.get(args.name) : undefined, knownContext: [args.tab_id, args.target_id, args.session].map(id => this.catalogLabels.get(id)).filter(Boolean).join('\n').slice(0, 2000) }, signal);
       if (reply?.approved !== true) throw new Error('本次电脑操作未获确认。');
       signal.throwIfAborted();
-      diagnosticStage = 'host_validate';
       await this.host('desktopValidateTool', { targets: reply.targets || [] });
       signal.throwIfAborted();
       if (Date.now() - this.catalogStarted > 600000) throw new Error('本次确认已过期。');
       const existingProfile = name === 'browser_prepare' && args.strategy?.kind === 'existing_profile';
       const key = this.catalogClientKeys.get(reference) || (existingProfile || (browserTools.has(name) && this.catalogDrivers.has('browser')) ? 'browser' : 'main');
       let driver = this.catalogDrivers.get(key);
-      if (!driver) { diagnosticStage = 'driver_start'; driver = this.catalogFactory({ existingProfile }); this.catalogDrivers.set(key, driver); await driver.start(signal); }
+      if (!driver) { driver = this.catalogFactory({ existingProfile }); this.catalogDrivers.set(key, driver); await driver.start(signal); }
       signal.throwIfAborted();
       // No legacy page-mutation escape hatch, auto-updater or unrestricted daemon mode.
       this.catalogOperations++;
       const boundArgs = ['run_steps', 'list_windows'].includes(name) ? bindApprovedApps(args, reply.targets || []) : args;
       dispatched = true;
-      diagnosticStage = 'dispatched';
       const raw = await driver.call(name, boundArgs, signal);
-      if (name === 'list_windows') void temporaryDesktopDiagnostic(this.root, { phase: 'catalog_listed', stage: diagnosticStage,
-        windows: Array.isArray(raw.structuredContent) ? raw.structuredContent : raw.structuredContent?.windows, dispatched });
       if (!raw.isError) {
         const ids = new Set();
         const scan = value => {
@@ -241,8 +236,6 @@ export class FullComputerUse extends DesktopControl {
         for (const id of ids) { this.catalogBindings.set(id, reply.targets || []); this.catalogClientKeys.set(id, key); }
       }
       const result = toPiToolResult(raw, name);
-      if (result.isError) void temporaryDesktopDiagnostic(this.root, { phase: 'catalog_failed', stage: diagnosticStage,
-        error: new Error('COMPONENT_ERROR'), dispatched });
       if (name === 'install_extension' && args.confirm !== true && !raw.isError) this.catalogInstallPlans.set(args.name, result.content.filter(c => c.type === 'text').map(c => c.text).join('\n').slice(0, 32000));
       signal.throwIfAborted();
       if (!imagesSupported && result.content.some(c => c.type === 'image')) {
@@ -254,9 +247,12 @@ export class FullComputerUse extends DesktopControl {
       await this.audit({ time: new Date().toISOString(), action: name, status: result.isError ? 'full_tool_refused_or_failed' : 'full_tool_returned' });
       return result;
     } catch (error) {
-      void temporaryDesktopDiagnostic(this.root, { phase: 'catalog_failed', stage: diagnosticStage, error, dispatched });
       this.catalogRevoked = true; await this.closeCatalog();
-      throw new Error(dispatched ? '电脑工具已派发，但结果未确认；已停止本轮控制，不会自动重跑，请先核对实际结果。' : '电脑工具未执行，或尚未获准开始；已停止本轮控制。', { cause: error });
+      const stopped = dispatched ? '电脑工具已派发，但结果未确认；已停止本轮控制，不会自动重跑，请先核对实际结果。' : '电脑工具未执行，或尚未获准开始；已停止本轮控制。';
+      const targetError = !dispatched && ['desktop_app_not_found', 'desktop_app_ambiguous', 'desktop_parameters', 'desktop_target'].includes(error.code);
+      const failure = new Error(targetError ? `${error.message}\n${stopped}` : stopped, { cause: error });
+      if (targetError) failure.code = error.code;
+      throw failure;
     } finally {
       this.catalogLocked = false;
       if (!this.catalogRevoked) {

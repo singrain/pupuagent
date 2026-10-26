@@ -1,7 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
 import { DesktopAccess, ReadOnlyDriver, boundedText, controlArguments, desktopError } from './computer-use.mjs';
-import { temporaryDesktopDiagnostic } from './temporary-desktop-diagnostics.mjs';
 
 const bundlePattern = '^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$';
 const tokenPattern = '^s[0-9a-f]{8}:[0-9]+$';
@@ -78,47 +77,37 @@ export class DesktopControl extends DesktopAccess {
         this.busy = true;
         const owner = new AbortController(); this.owner = owner;
         const signal = parentSignal ? AbortSignal.any([owner.signal, parentSignal]) : owner.signal;
-        let driver, target, retained = false, diagnosticStage = 'authorize';
+        let driver, target, retained = false;
         try {
           target = await this.ask('desktopAuthorize', { bundleId: args.bundleId, provider, control: true, goal: args.goal }, signal);
           signal.throwIfAborted();
           if (!Number.isSafeInteger(target?.pid) || target.pid <= 0) throw new Error('DESKTOP_APP_NOT_RUNNING');
           driver = this.factory(this.root, target.pid);
-          diagnosticStage = 'driver_start';
           await driver.start(signal);
-          diagnosticStage = 'permissions';
           const permissions = await driver.call('check_permissions', {}, signal);
           if (permissions.structuredContent?.accessibility !== true) throw new Error('请先在系统设置中允许 Cua Driver 辅助功能；本次不会自动重试。');
-          diagnosticStage = 'list_windows';
           const listed = await driver.call('list_windows', { pid: target.pid }, signal);
-          void temporaryDesktopDiagnostic(this.root, { phase: 'control_listed', stage: diagnosticStage, pid: target.pid,
-            windows: Array.isArray(listed.structuredContent) ? listed.structuredContent : listed.structuredContent?.windows });
           if (listed.isError) boundedText(listed);
           const records = listed.structuredContent?.windows?.filter(w => w.pid === target.pid && Number.isSafeInteger(w.window_id) && w.window_id >= 0) || [];
           if (!records.length) throw new Error('DESKTOP_NO_READABLE_WINDOW');
           if (records.length > 1 && records.some(w => !w.title?.trim())) throw new Error('DESKTOP_WINDOW_AMBIGUOUS');
-          diagnosticStage = 'select_window';
           const selected = await this.ask('desktopSelectWindow', { pid: target.pid, bundleId: args.bundleId, provider,
             control: true, goal: args.goal, windows: records.map(w => ({ windowId: w.window_id, title: String(w.title?.trim() || '').slice(0, 240) })) }, signal);
           if (!records.some(w => w.window_id === selected?.windowId)) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');
-          diagnosticStage = 'host_validate';
           await this.host('desktopValidateTarget', { pid: target.pid, bundleId: args.bundleId });
           signal.throwIfAborted();
           driver.control = true; // Only after the window-control confirmation, before fresh immutable manifest.
-          diagnosticStage = 'select_window';
           await driver.selectWindow(selected.windowId, signal);
           const active = { id: randomUUID(), pid: target.pid, windowId: selected.windowId, bundleId: args.bundleId,
             goal: args.goal, provider, driver, owner, started: Date.now(), operations: 0, locked: false, calls: new Map(), elements: new Map(), parentSignal };
           active.onAbort = () => { void this.closeControl().catch(() => {}); };
           parentSignal?.addEventListener('abort', active.onAbort, { once: true });
           this.active = active; retained = true;
-          diagnosticStage = 'read_window';
           const result = await this.observe(active, signal);
           signal.throwIfAborted(); this.arm(active);
           await this.audit({ time: new Date().toISOString(), bundleId: active.bundleId, pid: active.pid, windowId: active.windowId, status: 'control_started' });
           return result;
         } catch (error) {
-          void temporaryDesktopDiagnostic(this.root, { phase: 'control_failed', stage: diagnosticStage, pid: target?.pid, error });
           if (retained) await this.closeControl();
           throw desktopError(error);
         } finally {

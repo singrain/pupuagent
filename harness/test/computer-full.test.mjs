@@ -165,3 +165,19 @@ test('localized native denial stops all tool paths using stable codes, while val
   }
   assert.equal(desktopPermissionStopped(new Error('No click action on this element')), false);
 });
+
+test('pre-dispatch target resolution failures retain actionable cause and never launch a driver', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-target-error-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const code of ['desktop_app_not_found', 'desktop_app_ambiguous', 'desktop_parameters', 'desktop_target']) {
+    let launched = false;
+    const access = new FullComputerUse(root, async () => { throw Object.assign(new Error('PUBLIC_TARGET_DETAIL'), { code }); }, () => { launched = true; throw Error('must not launch'); });
+    try {
+      await assert.rejects(access.perform('list_windows', {}, 'fixture', { provider: 'fixture' }), error => {
+        assert.equal(error.code, code); assert.equal(error.cause.code, code);
+        assert.match(error.message, /PUBLIC_TARGET_DETAIL/); assert.match(error.message, /未执行/); return true;
+      });
+      assert.equal(launched, false); assert.equal(access.catalogRevoked, true);
+    } finally { await access.closeControl(); }
+  }
+});

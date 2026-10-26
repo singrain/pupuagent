@@ -277,6 +277,30 @@ enum PupuWindowIdentity {
   }
 }
 
+// BEGIN_APPLICATION_SELECTOR
+enum PupuApplicationSelector {
+  struct Candidate {
+    let pid: Int
+    let bundleId: String
+    let names: [String]
+  }
+  enum Failure: Error { case notFound, ambiguous }
+  static func resolve(_ selector: String, candidates: [Candidate]) throws -> Int {
+    let name = selector.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { throw Failure.notFound }
+    // Stable identity wins over another application's human-readable alias.
+    let exact = candidates.filter { !$0.bundleId.isEmpty && $0.bundleId == name }
+    let matches = exact.isEmpty ? candidates.filter { app in
+      app.names.contains { !$0.isEmpty && $0.caseInsensitiveCompare(name) == .orderedSame }
+    } : exact
+    let pids = Set(matches.map { $0.pid }.filter { $0 > 0 })
+    guard !pids.isEmpty else { throw Failure.notFound }
+    guard pids.count == 1, let pid = pids.first else { throw Failure.ambiguous }
+    return pid
+  }
+}
+// END_APPLICATION_SELECTOR
+
 enum PupuComputerTargets {
   static func requested(_ value: Any) -> [(Int?, Int?)] {
     if let nodes = value as? [Any] { return nodes.flatMap { requested($0) } }
@@ -294,13 +318,20 @@ enum PupuComputerTargets {
     }
     var namedSelectors: [Int: [String]] = [:]
     var requestedTargets = requested(parameters)
-    for name in Set(resolveNames ? namedApps(parameters) : []) {
-      let matches = NSWorkspace.shared.runningApplications.filter {
-        !$0.isTerminated && ($0.bundleIdentifier == name || $0.localizedName?.caseInsensitiveCompare(name) == .orderedSame)
-      }
-      guard matches.count == 1, let app = matches.first else { throw CocoaError(.fileNoSuchFile) }
-      requestedTargets.append((Int(app.processIdentifier), nil))
-      namedSelectors[Int(app.processIdentifier), default: []].append(name)
+    let selectors = Set(resolveNames ? namedApps(parameters) : [])
+    let running = selectors.isEmpty ? [] : NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+    let candidates = running.map { app -> PupuApplicationSelector.Candidate in
+      let info = app.bundleURL.flatMap { Bundle(url: $0)?.infoDictionary }
+      let names = [app.localizedName, info?["CFBundleName"] as? String,
+                   info?["CFBundleDisplayName"] as? String,
+                   app.bundleURL?.deletingPathExtension().lastPathComponent,
+                   app.executableURL?.deletingPathExtension().lastPathComponent].compactMap { $0 }
+      return .init(pid: Int(app.processIdentifier), bundleId: app.bundleIdentifier ?? "", names: names)
+    }
+    for name in selectors {
+      let pid = try PupuApplicationSelector.resolve(name, candidates: candidates)
+      requestedTargets.append((pid, nil))
+      namedSelectors[pid, default: []].append(name)
     }
     for (rawPid, window) in requestedTargets {
       var pid = rawPid
@@ -991,6 +1022,12 @@ class MainFlutterWindow: NSWindow {
           let known = args["knownTargets"] as? [[String: Any]] ?? []
           guard PupuComputerTargets.valid(known) else { throw CocoaError(.fileNoSuchFile) }
           targets = try PupuComputerTargets.capture(parameters, resolveNames: PupuPersistentGrant.routine(name, parameters)) + known
+        }
+        catch PupuApplicationSelector.Failure.notFound {
+          result(FlutterError(code: "desktop_app_not_found", message: PupuNative.text("没有找到与名称匹配的运行中应用，请提供应用标识或重新选择。", locale: uiLocale), details: nil)); return
+        }
+        catch PupuApplicationSelector.Failure.ambiguous {
+          result(FlutterError(code: "desktop_app_ambiguous", message: PupuNative.text("有多个运行中应用匹配这个名称，请提供进程标识或重新选择。", locale: uiLocale), details: nil)); return
         }
         catch { result(FlutterError(code: "desktop_target", message: PupuNative.text("目标应用或窗口已变化，请重新读取并核对。", locale: uiLocale), details: nil)); return }
         let labels = ["list_apps":PupuNative.text("查看应用列表", locale: uiLocale), "list_windows":PupuNative.text("查看窗口列表", locale: uiLocale), "launch_app":PupuNative.text("打开应用或指定目标", locale: uiLocale),

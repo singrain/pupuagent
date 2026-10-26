@@ -4918,5 +4918,21 @@
     "ja": "出典のメッセージは削除済みか利用できません",
     "ko": "원본 메시지가 삭제됐거나 사용할 수 없어요",
     "zh-Hant": "來源訊息已刪除或無法使用"
+  },
+  "没有找到与名称匹配的运行中应用，请提供应用标识或重新选择。": {
+    "en": "No running app matches that name. Provide its app identifier or select it again.",
+    "es": "Ninguna aplicación en ejecución coincide con ese nombre. Indica su identificador o selecciónala de nuevo.",
+    "pt": "Nenhum aplicativo em execução corresponde a esse nome. Informe o identificador ou selecione-o novamente.",
+    "ja": "その名前に一致する実行中のアプリが見つかりません。アプリ識別子を指定するか、選び直してください。",
+    "ko": "해당 이름과 일치하는 실행 중인 앱이 없습니다. 앱 식별자를 입력하거나 다시 선택해 주세요.",
+    "zh-Hant": "找不到與名稱相符的執行中應用程式，請提供應用程式識別碼或重新選擇。"
+  },
+  "有多个运行中应用匹配这个名称，请提供进程标识或重新选择。": {
+    "en": "Multiple running apps match that name. Provide a process ID or select the app again.",
+    "es": "Varias aplicaciones en ejecución coinciden con ese nombre. Indica un ID de proceso o vuelve a seleccionar la aplicación.",
+    "pt": "Vários aplicativos em execução correspondem a esse nome. Informe o ID do processo ou selecione o aplicativo novamente.",
+    "ja": "その名前に一致する実行中のアプリが複数あります。プロセスIDを指定するか、選び直してください。",
+    "ko": "해당 이름과 일치하는 실행 중인 앱이 여러 개입니다. 프로세스 ID를 입력하거나 다시 선택해 주세요.",
+    "zh-Hant": "有多個執行中的應用程式符合這個名稱，請提供程序識別碼或重新選擇。"
   }
 }
