@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Pupu usa el micrófono solo cuando inicias la voz. La grabación termina al soltar o parar.";
+"NSSpeechRecognitionUsageDescription" = "Usa el reconocimiento de Apple para convertir tu voz en texto en el cuadro.";

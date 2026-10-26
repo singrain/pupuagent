@@ -1,15 +1,44 @@
 'use strict';
+function resolveUILocale(raw) {
+  const tag = String(raw || 'en').replaceAll('_', '-').toLowerCase();
+  const language = tag.split('-')[0];
+  if (language === 'zh' && tag.split('-').includes('hans')) return 'zh-Hans';
+  if (language === 'zh') return tag.split('-').includes('hant') || tag.split('-').some(x => ['tw', 'hk', 'mo'].includes(x)) ? 'zh-Hant' : 'zh-Hans';
+  return ['en', 'es', 'pt', 'ja', 'ko'].includes(language) ? language : 'en';
+}
+let uiLocale = typeof navigator === 'object' ? resolveUILocale(navigator.languages?.[0] || navigator.language) : 'zh-Hans';
+let localeMessages = {};
+function tr(source, args = []) {
+  const template = uiLocale === 'zh-Hans' ? source : localeMessages[source]?.[uiLocale] || localeMessages[source]?.en || source;
+  return template.replace(/\{(\d+)\}/g, (whole, index) => index < args.length ? String(args[index] ?? '') : whole);
+}
+async function loadLanguage() {
+  uiLocale = resolveUILocale(navigator.languages?.[0] || navigator.language);
+  const response = await fetch('/localization.json', { credentials: 'same-origin' });
+  if (!response.ok) throw Error('Could not load language resources. Please reload.');
+  localeMessages = await response.json();
+  document.documentElement.lang = uiLocale;
+  document.querySelectorAll('[data-l10n]').forEach(el => { el.textContent = tr(el.dataset.l10n); });
+  document.querySelectorAll('[data-l10n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.l10nPlaceholder); });
+  document.querySelectorAll('[data-l10n-label]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.l10nLabel)); });
+  document.title = tr('Pupu · 随身陪伴');
+  if (typeof $ === 'function') {
+    $('closeFolders').textContent = tr(foldersFromAbilities ? '返回能力中心' : '返回对话');
+    $('closePermissions').textContent = tr(permissionsFromAbilities ? '返回能力中心' : '返回对话');
+  }
+}
+
 const $ = id => document.getElementById(id);
 let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
 let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0;
 function error(message) { $('error').textContent = message; }
-const errors = { ABILITY_BUSY: 'Pupu 正在做任务，完成后再调整开关。', ABILITY_STATE_CHANGED: '另一端修改了能力，请刷新后再试。', ABILITY_CONFIRM_REQUIRED: '请确认关闭影响后重试。', PAIR_CODE_INVALID: '配对码已过期或不正确，请在 Mac 生成新码。', PAIR_RATE_LIMIT: '尝试次数过多，请 10 分钟后再试。', PUPU_BUSY_OR_UNAVAILABLE: 'Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。', APPROVAL_EXPIRED: '这次确认已结束，没有继续执行。', REQUEST_FAILED: '请求未完成，请先刷新核对结果，勿重复执行。' };
+const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。") };
 async function api(path, body) {
-  const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify(body) }) });
+  const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(errors[value.error] || value.error || '暂时没连上 Mac。'); }
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(tr(errors[value.error] || value.error || '暂时没连上 Mac。')); }
   return value;
 }
 function inline(parent, source) {
@@ -95,7 +124,7 @@ async function history(older = false, force = false, follow = false) {
   const previous = older ? [...pane.childNodes] : [];
   pane.replaceChildren(); earlierBefore = data.nextBefore ?? null;
   if (earlierBefore !== null) {
-    const button = document.createElement('button'); button.className = 'load-earlier'; button.textContent = '加载更早的消息';
+    const button = document.createElement('button'); button.className = 'load-earlier'; button.textContent = tr("加载更早的消息");
     button.onclick = async () => { button.disabled = true; try { await history(true); } catch(e) { error(e.message); button.disabled = false; } }; pane.append(button);
   }
   for (const m of data.messages) bubble(m.role, m.text);
@@ -105,7 +134,7 @@ async function history(older = false, force = false, follow = false) {
 async function sessions() {
   const list = await api('query', { method: 'list_sessions' });
   $('sessions').replaceChildren();
-  for (const item of list.items) { const o = document.createElement('option'); o.value = item.id; o.textContent = `${item.kind === 'task' ? '任务 · ' : ''}${item.title}`; $('sessions').append(o); }
+  for (const item of list.items) { const o = document.createElement('option'); o.value = item.id; o.textContent = `${item.kind === 'task' ? tr('任务') + ' · ' : ''}${item.title}`; $('sessions').append(o); }
   if (!list.items.some(s => s.id === current)) current = list.activeId || list.items[0]?.id;
   if (current) $('sessions').value = current;
   await history();
@@ -117,17 +146,17 @@ function approvals(items) {
   $('approvals').dataset.ids = items.map(i => i.id).join(); $('approvals').replaceChildren();
   for (const item of items) {
     const card = document.createElement('article'); card.className = 'approval';
-    const title = document.createElement('strong'); title.textContent = item.title;
+    const title = document.createElement('strong'); title.textContent = tr(item.title);
     const detail = document.createElement('pre'); detail.textContent = item.detail;
     card.append(title, detail);
-    if (item.folder) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = `授权范围：${item.folder}`; card.append(scope); }
+    if (item.folder) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = tr("授权范围：{0}", [item.folder]); card.append(scope); }
     if (item.trustScope) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = item.trustScope; card.append(scope); }
     let choice;
-    if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', '目标窗口'); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || '无标题窗口'} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
-    const actions = [['取消', false], ['确认这次操作', true]];
+    if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', tr("目标窗口")); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || '无标题窗口'} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
+    const actions = [[tr("取消"), false], [tr("确认这次操作"), true]];
     // Only offer the immutable scope supplied by the Mac (app or folder group).
     // The phone selects consent; it cannot edit or expand that scope.
-    if (item.canTrust) actions.push([item.trustLabel || '始终允许此文件夹', true, true]);
+    if (item.canTrust) actions.push([item.trustLabel || tr("始终允许此文件夹"), true, true]);
     for (const [label, approved, trust] of actions) {
       const b = document.createElement('button'); b.textContent = label;
       b.onclick = async () => { for (const btn of card.querySelectorAll('button')) btn.disabled = true; try { await api('approval', { id: item.id, approved, trust: trust === true, windowId: choice ? Number(choice.value) : undefined }); card.remove(); } catch(e) { error(e.message); } };
@@ -141,7 +170,7 @@ async function poll() {
   try {
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf;
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
-    $('connection').textContent = '已连接你的 Mac'; error('');
+    $('connection').textContent = tr("已连接你的 Mac"); error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
       if ($('message').value.trim() === pendingSend.message) $('message').value = '';
       pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); refreshNeeded = true;
@@ -154,7 +183,7 @@ async function poll() {
     for (const event of state.events) {
       if (event.delta) { if (!streaming) streaming = bubble('assistant', ''); render(streaming, (streaming.dataset.raw || '') + event.delta); }
       if (event.assistantMessage) { if (streaming) render(streaming, event.assistantMessage); else bubble('assistant', event.assistantMessage); streaming = null; }
-      if (event.ended) { if (event.error) error('这次请求未完成，请刷新核对进度。'); streaming = null; refreshNeeded = true; }
+      if (event.ended) { if (event.error) error(tr("这次请求未完成，请刷新核对进度。")); streaming = null; refreshNeeded = true; }
     }
     if (stick) $('messages').scrollTop = $('messages').scrollHeight;
     cursor = state.cursor;
@@ -167,42 +196,42 @@ async function poll() {
     if (wasPaired) await sessions();
     else if (changed && stick && !streaming && !(runId && runId === ownRunId) && Date.now() - lastAutoRefresh > 1000) { lastAutoRefresh = Date.now(); await history(false, true, true); }
     else if ((refreshNeeded || state.gap) && stick && !runId) { refreshNeeded = false; await history(); }
-  } catch(e) { $('connection').textContent = '等待重新连接'; if (!$('chat').hidden) error('暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。'); }
+  } catch(e) { $('connection').textContent = tr("等待重新连接"); if (!$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。")); }
   finally { polling = false; }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
-$('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error('先等待当前任务完成，再切换手机上的对话。'); return; } viewGeneration += 1; current = $('sessions').value; await history().catch(e => error(e.message)); };
+$('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error(tr("先等待当前任务完成，再切换手机上的对话。")); return; } viewGeneration += 1; current = $('sessions').value; await history().catch(e => error(e.message)); };
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
-$('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; viewGeneration += 1; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error('上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。'); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
+$('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; viewGeneration += 1; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error(tr("上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。")); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
 function closeFolders() { $('folders').close(); if (foldersFromAbilities) { foldersFromAbilities = false; $('abilities').showModal(); } }
-$('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = '返回对话'; $('folders').showModal(); };
+$('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = tr("返回对话"); $('folders').showModal(); };
 $('closeFolders').onclick = closeFolders;
 $('folders').addEventListener('cancel', event => { event.preventDefault(); closeFolders(); });
 $('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); closeFolders(); } catch(e) { error(e.message); } };
-void poll(); setInterval(poll, 1200);
+
 
 let permissionExpanded = false;
 async function permissionList() {
   const result = await api('permissions', { action: 'list' });
   $('permissionList').replaceChildren();
-  if (!result.items?.length) $('permissionList').textContent = '还没有始终允许的操作。';
+  if (!result.items?.length) $('permissionList').textContent = tr("还没有始终允许的操作。");
   for (const item of (permissionExpanded ? result.items || [] : (result.items || []).slice(0, 5))) {
     const row = document.createElement('article');
     const details = document.createElement('details');
     const label = document.createElement('summary'); label.textContent = item.label;
     const detail = document.createElement('small'); detail.textContent = item.scope;
-    const revoke = document.createElement('button'); revoke.textContent = '取消始终允许';
+    const revoke = document.createElement('button'); revoke.textContent = tr("取消始终允许");
     revoke.onclick = async () => { revoke.disabled = true; try { await api('permissions', { action: 'revoke', id: item.id }); await permissionList(); } catch (e) { error(e.message); revoke.disabled = false; } };
     details.append(label, detail, revoke); row.append(details); $('permissionList').append(row);
   }
   if ((result.items || []).length > 5) {
-    const more = document.createElement('button'); more.textContent = permissionExpanded ? '收起授权列表' : `查看全部 ${result.items.length} 项授权`;
+    const more = document.createElement('button'); more.textContent = permissionExpanded ? tr("收起授权列表") : tr("查看全部 {0} 项授权", [result.items.length]);
     more.onclick = () => { permissionExpanded = !permissionExpanded; permissionList().catch(e => error(e.message)); }; $('permissionList').append(more);
   }
 }
 async function openPermissions(fromAbilities = false) {
-  permissionsFromAbilities = fromAbilities; $('closePermissions').textContent = fromAbilities ? '返回能力中心' : '返回对话';
+  permissionsFromAbilities = fromAbilities; $('closePermissions').textContent = fromAbilities ? tr("返回能力中心") : tr("返回对话");
   $('permissions').showModal(); try { await permissionList(); } catch (e) { error(e.message); }
 }
 function closePermissions() { $('permissions').close(); if (permissionsFromAbilities) { permissionsFromAbilities = false; $('abilities').showModal(); } }
@@ -215,7 +244,7 @@ async function abilityList() {
   abilityState = await api('abilities', { action: 'list' });
   $('abilityList').replaceChildren();
   const containers = new Map();
-  for (const [title, ids] of [['日常陪伴', ['memory', 'network', 'scheduler']], ['电脑与工作', ['files', 'commands', 'desktop', 'codex']], ['更多能力', []]]) {
+  for (const [title, ids] of [[tr("日常陪伴"), ['memory', 'network', 'scheduler']], [tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']], [tr("更多能力"), []]]) {
     const items = abilityState.items.filter(item => ids.length ? ids.includes(item.id) : !['memory','network','scheduler','files','commands','desktop','codex'].includes(item.id));
     if (!items.length) continue;
     const heading = document.createElement('h3'); heading.className = 'ability-section'; heading.textContent = title;
@@ -231,26 +260,26 @@ async function abilityList() {
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     const paths = { memory: 'M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4', files: 'M3 6h7l2 3h9v11H3z', commands: 'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4', network: 'M3 12h18 M12 3c-6 6-6 12 0 18 M12 3c6 6 6 12 0 18 M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18', desktop: 'M3 4h18v13H3z M12 17v4 M8 21h8', scheduler: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 7v5l4 2', codex: 'M8 5l-5 7 5 7 M16 5l5 7-5 7 M14 4l-4 16' };
     shape.setAttribute('d', paths[item.id] || paths.codex); icon.append(shape);
-    const title = document.createElement('h3'); title.textContent = item.title;
+    const title = document.createElement('h3'); title.textContent = tr(item.title);
     const description = document.createElement('p'); description.title = item.description;
-    const purposes = { memory: '记住你的偏好，在需要时想起。', network: '查天气、搜信息、读网页。', scheduler: '按时提醒你，或替你办事。', files: '读取、查找和编辑授权文件。', commands: '运行命令，协助写代码和验证。', desktop: '操作 Mac 上的应用和网页。', codex: '与 Codex 一起完成工作。' };
-    description.textContent = purposes[item.id] || item.description;
-    const status = document.createElement('small'); status.textContent = item.status.replace('已开启 · 使用时检查权限', '已开启') + (item.source === 'Pupu 内置' ? '' : ` · ${item.source}`);
-    const toggle = document.createElement('button'); toggle.textContent = item.enabled ? '关闭' : '开启';
+    const purposes = { memory: tr("记住你的偏好，在需要时想起。"), network: tr("查天气、搜信息、读网页。"), scheduler: tr("按时提醒你，或替你办事。"), files: tr("读取、查找和编辑授权文件。"), commands: tr("运行命令，协助写代码和验证。"), desktop: tr("操作 Mac 上的应用和网页。"), codex: tr("与 Codex 一起完成工作。") };
+    description.textContent = purposes[item.id] || tr(item.description);
+    const status = document.createElement('small'); status.textContent = tr(item.status.replace('已开启 · 使用时检查权限', '已开启')) + (item.source === 'Pupu 内置' ? '' : ` · ${item.source}`);
+    const toggle = document.createElement('button'); toggle.textContent = item.enabled ? tr("停用") : tr("开启");
     toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-checked', String(item.enabled));
-    toggle.setAttribute('aria-label', `${item.enabled ? '关闭' : '开启'}${item.title}`);
+    toggle.setAttribute('aria-label', `${item.enabled ? tr('关闭能力') : tr('开启')}: ${tr(item.title)}`);
     toggle.onclick = async () => {
-      if (item.enabled && !confirm(`关闭${item.title}？\n${item.impact}`)) return;
+      if (item.enabled && !confirm(tr("关闭{0}？\n{1}", [tr(item.title), tr(item.impact)]))) return;
       for (const button of $('abilityList').querySelectorAll('button')) button.disabled = true;
       try { await api('abilities', { action: 'set', abilityId: item.id, enabled: !item.enabled, revision: abilityState.revision, confirmImpact: item.enabled }); await abilityList(); }
       catch (e) { error(e.message); await abilityList().catch(() => {}); }
     };
     body.append(title, description, status); row.append(icon, body, toggle);
     if (item.manage === 'permissions') {
-      const manage = document.createElement('button'); manage.textContent = '管理权限';
+      const manage = document.createElement('button'); manage.textContent = tr("管理权限");
       manage.onclick = () => {
         $('abilities').close();
-        if (item.id === 'files') { foldersFromAbilities = true; $('closeFolders').textContent = '返回能力中心'; $('folders').showModal(); }
+        if (item.id === 'files') { foldersFromAbilities = true; $('closeFolders').textContent = tr("返回能力中心"); $('folders').showModal(); }
         else void openPermissions(true);
       };
       body.append(manage);
@@ -261,3 +290,7 @@ async function abilityList() {
 $('abilitiesButton').onclick = async () => { $('abilities').showModal(); try { await abilityList(); } catch (e) { error(e.message); } };
 $('refreshAbilities').onclick = () => abilityList().catch(e => error(e.message));
 $('closeAbilities').onclick = () => $('abilities').close();
+
+// BROWSER_BOOTSTRAP
+void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));
+window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });

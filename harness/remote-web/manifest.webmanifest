@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Pupu",
   "short_name": "Pupu",
-  "lang": "zh-CN",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

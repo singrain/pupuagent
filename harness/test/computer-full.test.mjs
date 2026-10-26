@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { catalog, catalogArguments, discover, SanitizingJsonSchemaValidator } from '../computer-catalog.mjs';
-import { FullComputerUse, guardComputerPaths, bindApprovedApps } from '../computer-full.mjs';
+import { FullComputerUse, guardComputerPaths, bindApprovedApps, desktopPermissionStopped } from '../computer-full.mjs';
 function sample(s) {
   if(s.enum)return s.enum[0];if(s.const!==undefined)return s.const;
   if(s.anyOf||s.oneOf)return sample((s.anyOf||s.oneOf)[0]);
@@ -148,4 +148,20 @@ test('native-approved named actions bind to one process and reject unverified or
   assert.throws(() => bindApprovedApps({app:'OTHER'}, targets), /唯一/);
   assert.throws(() => bindApprovedApps({app:'PUBLIC_APP',pid:99}, targets), /不一致/);
   assert.throws(() => bindApprovedApps({app:'PUBLIC_APP'}, [...targets,{pid:99,appSelectors:['PUBLIC_APP']}]), /唯一/);
+});
+
+test('localized native denial stops all tool paths using stable codes, while validation can be corrected', async t => {
+  for (const message of ['Not approved', 'No autorizado', 'Não autorizado', '許可されませんでした', '허용되지 않았어요']) {
+    const native = Object.assign(new Error(message), { code: 'desktop_denied' });
+    assert.equal(desktopPermissionStopped(new Error('wrapper', { cause: native })), true);
+    const root = await mkdtemp(join(tmpdir(), 'pupu-localized-denial-')); t.after(() => rm(root, {recursive:true, force:true}));
+    let hostCalls = 0;
+    const access = new FullComputerUse(root, async () => { hostCalls++; throw native; });
+    t.after(() => access.closeControl());
+    const tools = access.tools('fixture');
+    await assert.rejects(tools.find(t => t.name === 'desktop_open_app').execute('open', {bundleId:'example.fixture'}));
+    await assert.rejects(tools.find(t => t.name === 'desktop_list_apps').execute('fallback', {}), /另一条工具路径/);
+    assert.equal(hostCalls, 1);
+  }
+  assert.equal(desktopPermissionStopped(new Error('No click action on this element')), false);
 });

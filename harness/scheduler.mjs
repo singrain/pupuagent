@@ -1,3 +1,4 @@
+import { tr, currentLocale, withLocale } from './localization.mjs';
 import { jsonToolResult as content } from './tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -31,7 +32,7 @@ export class Scheduler {
       if (task.kind === 'action' && task.checkpoint?.sideEffectStarted === false && (task.attempts || 0) < 4) {
         task.status = 'pending'; task.nextAttemptAt = new Date(this.now() + 30000).toISOString(); task.lastRunStatus = 'retrying'; continue;
       }
-      task.status = 'failed'; task.result = '上次执行被中断，未自动重做。你可以重新安排。';
+      task.status = 'failed'; task.result = tr("上次执行被中断，未自动重做。你可以重新安排。");
       this.events.push(this.event(task, task.result));
     }
     await this.save();
@@ -108,7 +109,7 @@ export class Scheduler {
     if (due < this.now() - 1000) throw new Error('任务时间已过去，请查询当前时间后重新计算。');
     if (repeatMinutes != null && (!Number.isInteger(repeatMinutes) || repeatMinutes < 1 || repeatMinutes > 525600)) throw new Error('重复间隔必须是1至525600之间的整数分钟。');
     const task = { id: randomUUID(), kind, title: title.trim(), text: text.trim(), dueAt: new Date(due).toISOString(),
-      repeatMinutes: repeatMinutes || null, status: 'pending', createdAt: new Date(this.now()).toISOString() };
+      repeatMinutes: repeatMinutes || null, locale: currentLocale(), status: 'pending', createdAt: new Date(this.now()).toISOString() };
     if (kind === 'codex_notify') {
       if (!this.prepareDelivery || !this.deliver) throw new Error('尚未绑定可靠的 Codex 通知通道。');
       task.deliveryRoute = await this.prepareDelivery(context);
@@ -147,6 +148,7 @@ export class Scheduler {
     await this.reconcileDeliveries();
     const task = this.tasks.filter(t => t.status === 'pending' && this.canRun(t) && (!directOnly || t.kind !== 'action') && (!actionOnly || t.kind === 'action') && Date.parse(t.nextAttemptAt || t.dueAt) <= this.now()).sort((a,b) => Date.parse(a.dueAt)-Date.parse(b.dueAt))[0];
     if (!task) return;
+    return withLocale(task.locale || currentLocale(), async () => {
     const isAction = task.kind === 'action';
     task.status = 'running'; task.attempts = (task.attempts || 0) + 1; delete task.nextAttemptAt;
     if (isAction) { this.running = true; this.onActivity?.(true); }
@@ -158,8 +160,8 @@ export class Scheduler {
           const receipt = await this.deliver(task, id);
           if (!receipt || !['queued', 'received'].includes(receipt.status) || receipt.id !== id) throw new Error('INVALID_DELIVERY_RECEIPT');
           task.delivery = { requestId: id, status: receipt.status };
-          task.result = receipt.status === 'received' ? 'Codex 已收到这条通知；收到不代表验收通过。' : '通知已进入持久队列，等待 Codex 接收；尚不代表已收到。';
-        } else task.result = task.kind === 'reminder' ? `到时间啦：${task.text}` : `「${task.title}」已完成：\n${await this.execute(task)}`;
+          task.result = receipt.status === 'received' ? tr("Codex 已收到这条通知；收到不代表验收通过。") : tr("通知已进入持久队列，等待 Codex 接收；尚不代表已收到。");
+        } else task.result = task.kind === 'reminder' ? tr("到时间啦：{0}", [task.text]) : tr("「{0}」已完成：\n{1}", [task.title, await this.execute(task)]);
         task.status = 'completed';
       } catch (error) {
         task.lastError = taskFailure(error);
@@ -169,10 +171,10 @@ export class Scheduler {
         if (retryable && task.attempts < 4) {
           task.status = 'pending'; task.lastRunStatus = 'retrying';
           task.nextAttemptAt = new Date(this.now() + [30000, 120000, 600000][task.attempts - 1]).toISOString();
-          task.result = `这次连接未完成，将在 ${task.nextAttemptAt} 重试（第${task.attempts + 1}/4次）；不会重复已执行的任务动作。`;
+          task.result = tr("这次连接未完成，将在 {0} 重试（第{1}/4次）；不会重复已执行的任务动作。", [task.nextAttemptAt, task.attempts + 1]);
           await this.save(); return;
         }
-        task.status = 'failed'; task.result = `「${task.title}」没能完成：${task.lastError.message}。已执行的操作不会自动重做。`;
+        task.status = 'failed'; task.result = tr("「{0}」没能完成：{1}。已执行的操作不会自动重做。", [task.title, tr(task.lastError.message)]);
       }
       const event = this.event(task, task.result);
       this.events.push(event);
@@ -185,6 +187,7 @@ export class Scheduler {
       await this.save();
       this.notify?.(event);
     } finally { if (isAction) { this.running = false; this.onActivity?.(false); } }
+    });
   }
   async reconcileDeliveries() {
     if (!this.deliveryStatus) return;
@@ -192,7 +195,7 @@ export class Scheduler {
     for (const task of this.tasks.filter(t => t.delivery?.status === 'queued')) {
       try {
         if (await this.deliveryStatus(task) === 'received') {
-          task.delivery.status = 'received'; task.result = 'Codex 已收到这条通知；收到不代表验收通过。'; changed = true;
+          task.delivery.status = 'received'; task.result = tr("Codex 已收到这条通知；收到不代表验收通过。"); changed = true;
         }
       } catch { /* Keep queued evidence; never invent receipt or resend IPC. */ }
     }

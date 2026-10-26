@@ -69,6 +69,19 @@ export function bindApprovedApps(value, targets, parent = '') {
   return result;
 }
 
+// Permission decisions are protocol codes, independent of translated UI copy.
+export function desktopPermissionStopped(error) {
+  const seen = new Set();
+  const codes = new Set(['desktop_denied', 'desktop_cancelled', 'DESKTOP_WINDOW_NOT_APPROVED', 'USER_DECLINED', 'REQUEST_ABORTED', 'ABORT_ERR']);
+  for (let cause = error; cause && !seen.has(cause) && seen.size < 8; cause = cause.cause) {
+    seen.add(cause);
+    if (codes.has(cause.code) || codes.has(cause.message) || cause.name === 'AbortError') return true;
+    // Compatibility for older native hosts that did not return an error code.
+    if (/取消|未获批准|已停止|未获确认/.test(cause.message || '')) return true;
+  }
+  return false;
+}
+
 export class FullComputerUse extends DesktopControl {
   constructor(root, host, factory = options => new CatalogDriver(root, options)) {
     super(root, host); this.catalogFactory = factory;
@@ -85,7 +98,7 @@ export class FullComputerUse extends DesktopControl {
     const legacy = super.tools(provider).map(tool => ({ ...tool, execute: async (...args) => {
       if (this.catalogRevoked) throw new Error('本轮电脑操作已停止，不会换另一条工具路径重试。');
       try { return await tool.execute(...args); } catch (error) {
-        if (/取消|未获批准|已停止|未获确认/.test(error.message)) { this.catalogRevoked = true; await this.closeCatalog(); }
+        if (desktopPermissionStopped(error)) { this.catalogRevoked = true; await this.closeCatalog(); }
         throw error;
       }
     } }));

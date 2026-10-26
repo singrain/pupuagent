@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "音声入力を開始したときだけマイクを使います。離すか停止すると録音を終了します。";
+"NSSpeechRecognitionUsageDescription" = "Apple の音声認識で、話した内容を入力欄の文字に変換します。";

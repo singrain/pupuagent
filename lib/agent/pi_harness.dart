@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -71,12 +73,7 @@ class PiHarness extends CompanionHarness {
       _adopted.clear();
       _interrupted.clear();
       onRun?.call(
-        const CompanionRun(
-          requestId: '',
-          sessionId: null,
-          epoch: 0,
-          phase: 'ended',
-        ),
+        CompanionRun(requestId: '', sessionId: null, epoch: 0, phase: 'ended'),
       );
       onTransportLost?.call();
     }
@@ -103,15 +100,15 @@ class PiHarness extends CompanionHarness {
   String? _stage;
   bool _cancelled = false;
   bool _backgroundBusy = false;
-  List<String> _suggestions = const ['设置模型'];
+  List<String> _suggestions = ['设置模型'];
   String _label = '准备中';
-  String _greeting = '嗨，我是 Pupu。稍等，我正在准备好和你聊天。';
+  String _greeting = tr("嗨，我是 Pupu。稍等，我正在准备好和你聊天。");
   Future<void>? _initializing;
 
   @override
   String get initialReply => _greeting;
   @override
-  String get label => _backgroundBusy ? '执行任务中' : _label;
+  String get label => tr(_backgroundBusy ? '执行任务中' : _label);
   @override
   bool get backgroundBusy => _backgroundBusy;
   @override
@@ -119,7 +116,7 @@ class PiHarness extends CompanionHarness {
 
   /// Staged for the next send only; cleared by the caller staging an empty list after a
   /// successful send, so a retry cannot silently re-send the same bytes.
-  List<CompanionAttachmentDraft> _stagedAttachments = const [];
+  List<CompanionAttachmentDraft> _stagedAttachments = [];
   @override
   void stageAttachments(List<CompanionAttachmentDraft> drafts) {
     _stagedAttachments = List.unmodifiable(drafts);
@@ -182,7 +179,10 @@ class PiHarness extends CompanionHarness {
         paths['node'] as String,
         ['--no-warnings', paths['harness'] as String, paths['data'] as String],
         workingDirectory: paths['data'] as String,
-        environment: {'PI_CODING_AGENT_DIR': '${paths['data']}/pi'},
+        environment: {
+          'PI_CODING_AGENT_DIR': '${paths['data']}/pi',
+          'PUPU_LOCALE': PupuL10n.locale,
+        },
       );
       if (_disposed) {
         _process!.kill();
@@ -338,7 +338,7 @@ class PiHarness extends CompanionHarness {
       _process?.kill();
       _process = null;
       _label = '连接未就绪';
-      _greeting = '我的连接模块暂时没启动起来。请重新打开 Pupu，我会再试一次。';
+      _greeting = tr("我的连接模块暂时没启动起来。请重新打开 Pupu，我会再试一次。");
     }
   }
 
@@ -396,10 +396,10 @@ class PiHarness extends CompanionHarness {
         event['args'],
       );
     } on PlatformException catch (error) {
-      response['error'] = error.message ?? '文件操作失败。';
+      response['error'] = error.message ?? tr("文件操作失败。");
       response['errorCode'] = error.code;
     } catch (_) {
-      response['error'] = '文件操作失败。';
+      response['error'] = tr("文件操作失败。");
     }
     if (commandId != null) _commandIds.remove(commandId);
     if (codexId != null) _codexIds.remove(codexId);
@@ -469,7 +469,7 @@ class PiHarness extends CompanionHarness {
   Future<List<CompanionAttachmentDraft>> _draftsFromNative(
     String method,
   ) async {
-    final raw = await _data.invokeListMethod<Object?>(method) ?? const [];
+    final raw = await _data.invokeListMethod<Object?>(method) ?? [];
     final drafts = <CompanionAttachmentDraft>[];
     for (final item in raw) {
       if (item is! Map) continue;
@@ -605,9 +605,9 @@ class PiHarness extends CompanionHarness {
   void _apply(Map<String, dynamic> result) {
     _sensitive = result['sensitive'] == true;
     _stage = result['stage'] as String?;
-    _suggestions =
-        (result['suggestions'] as List?)?.cast<String>() ?? const ['设置模型'];
-    _label = result['label'] as String? ?? '陪着你';
+    _suggestions = (result['suggestions'] as List?)?.cast<String>() ?? ['设置模型'];
+    _label =
+        result['labelKey'] as String? ?? result['label'] as String? ?? '陪着你';
   }
 
   Future<Map<String, dynamic>> _request(
@@ -619,7 +619,14 @@ class PiHarness extends CompanionHarness {
     if (method == 'send') _activeSend = id;
     final result = Completer<Map<String, dynamic>>();
     _pending[id] = result;
-    _process!.stdin.writeln(jsonEncode({'id': id, 'method': method, ...args}));
+    _process!.stdin.writeln(
+      jsonEncode({
+        'id': id,
+        'method': method,
+        'locale': PupuL10n.locale,
+        ...args,
+      }),
+    );
     try {
       // A live agent may legitimately take many minutes; heartbeat and process
       // exit detect transport loss while the engine owns model/tool deadlines.
@@ -675,16 +682,13 @@ class PiHarness extends CompanionHarness {
       if (!_sensitive && message.trim() == '取消文件授权') {
         await _data.invokeMethod<void>('clearFolders');
         await _request('set_roots', {'roots': <String>[]});
-        return const CompanionReply(
-          '文件夹授权已取消，之后需要重新选择文件夹才能访问。',
-          PupuMood.listen,
-        );
+        return CompanionReply(tr("文件夹授权已取消，之后需要重新选择文件夹才能访问。"), PupuMood.listen);
       }
       if (!_sensitive &&
           RegExp(r'^(?:授权|选择|允许访问)文件夹[。！!]*$').hasMatch(message.trim())) {
         final roots = await _data.invokeListMethod<String>('chooseFolder');
         if (roots == null) {
-          return const CompanionReply('好，暂时不授权文件夹。', PupuMood.listen);
+          return CompanionReply(tr("好，暂时不授权文件夹。"), PupuMood.listen);
         }
         final result = await _request('set_roots', {'roots': roots});
         _apply(result);
@@ -708,22 +712,22 @@ class PiHarness extends CompanionHarness {
         try {
           await _data.invokeMethod<void>('saveKey', message.trim());
         } on PlatformException {
-          return const CompanionReply(
-            '已经连上啦，不过密钥没能保存到钥匙串。本次可以使用，下次打开需要重新提供。',
+          return CompanionReply(
+            tr("已经连上啦，不过密钥没能保存到钥匙串。本次可以使用，下次打开需要重新提供。"),
             PupuMood.listen,
           );
         }
       }
       return CompanionReply(
-        _cancelled ? '好，先停在这里。' : result['text'] as String,
+        _cancelled ? tr("好，先停在这里。") : result['text'] as String,
         PupuMood.values.byName(result['mood'] as String? ?? 'idle'),
         completed: !_cancelled && result['taskCompleted'] == true,
       );
     } catch (_) {
       return CompanionReply(
         _process == null
-            ? '执行连接已断开，已完成的操作不会回滚。请先核对任务进度，再继续；下次发送时我会重新连接。'
-            : '这次请求未完成，请先核对已执行的步骤，避免重复操作。',
+            ? tr("执行连接已断开，已完成的操作不会回滚。请先核对任务进度，再继续；下次发送时我会重新连接。")
+            : tr("这次请求未完成，请先核对已执行的步骤，避免重复操作。"),
         PupuMood.listen,
         completed: false,
       );

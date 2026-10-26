@@ -10,6 +10,10 @@ mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
 cp "$PUPU_ROOT/harness/licenses/cloudflared-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/computer-use-runtime.json" "$PUPU_RESOURCES/pupu-harness/licenses/"
+# Native privacy prompts use the same product translations as Flutter and web.
+for pupu_locale_dir in "$PUPU_ROOT"/macos/Runner/Localization/*.lproj; do
+  /usr/bin/rsync -a "$pupu_locale_dir" "$PUPU_RESOURCES/"
+done
 # Use one embedded runtime, independent of the user's PATH or global PI install.
 if [ ! -f "$PUPU_ROOT/.dev/node-runtime/node" ]; then
   mkdir -p "$PUPU_ROOT/.dev/node-runtime"

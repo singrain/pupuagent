@@ -178,12 +178,12 @@ enum PupuAttachmentLimits {
   static let maxFileBytes = 10 * 1024 * 1024
   static let maxTotalBytes = 20 * 1024 * 1024
   static let maxPdfTextBytes = 8 * 1024 * 1024
-  static let tooMany = "一次最多 5 个文件"
+  static let tooMany = PupuNative.text("一次最多 5 个文件")
 
   /// Everything that can be judged from the size alone, before a byte of the file is read.
   static func refusal(size: Int, total: Int) -> String? {
-    if size > maxFileBytes { return "单个文件超过 10MB（实际 \(size / 1024 / 1024)MB）" }
-    if total + size > maxTotalBytes { return "这一次总共超过 20MB" }
+    if size > maxFileBytes { return PupuNative.text("单个文件超过 10MB（实际 {0}MB）", [String(describing: size / 1024 / 1024)]) }
+    if total + size > maxTotalBytes { return PupuNative.text("这一次总共超过 20MB") }
     return nil
   }
 
@@ -205,13 +205,13 @@ enum PupuAttachmentLimits {
   /// the whole file. Scanned pages carry no text to extract; that stays out of scope.
   static func pdfExtraction(_ data: Data) -> [String: Any] {
     guard let document = PDFDocument(data: data) else {
-      return ["pdfTextError": "本机解析不了这个 PDF（可能已损坏或受保护）"]
+      return ["pdfTextError": PupuNative.text("本机解析不了这个 PDF（可能已损坏或受保护）")]
     }
     guard let text = document.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      return ["pdfTextError": "里面没有可提取的文字（可能是扫描件）"]
+      return ["pdfTextError": PupuNative.text("里面没有可提取的文字（可能是扫描件）")]
     }
     guard text.utf8.count <= maxPdfTextBytes else {
-      return ["pdfTextError": "这个 PDF 的文字太长（超过 8MB），没有内联"]
+      return ["pdfTextError": PupuNative.text("这个 PDF 的文字太长（超过 8MB），没有内联")]
     }
     return ["pdfText": text]
   }
@@ -315,7 +315,7 @@ enum PupuComputerTargets {
       guard let pid = pid, pid > 0, pid <= Int(Int32.max), let app = NSRunningApplication(processIdentifier: pid_t(pid)),
             !app.isTerminated else { throw CocoaError(.fileNoSuchFile) }
       let key = "\(pid):\(window ?? -1)"; if !seen.insert(key).inserted { continue }
-      var target: [String: Any] = ["pid": pid, "bundleId": app.bundleIdentifier ?? "", "name": app.localizedName ?? "应用", "launchDate": app.launchDate?.timeIntervalSince1970 ?? 0]
+      var target: [String: Any] = ["pid": pid, "bundleId": app.bundleIdentifier ?? "", "name": app.localizedName ?? PupuNative.text("应用"), "launchDate": app.launchDate?.timeIntervalSince1970 ?? 0]
       if let window = window { target["windowId"] = window }
       if let names = namedSelectors[pid] { target["appSelectors"] = names }
       results.append(target)
@@ -350,17 +350,18 @@ private final class PupuWindowChoice: NSObject {
   let view = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 100))
   private let picker = NSPopUpButton(frame: NSRect(x: 0, y: 64, width: 460, height: 28))
   private let note = NSTextField(wrappingLabelWithString: "")
+  private let locale: String
   private let pid: Int
   private let windows: [[String: Any]]
   private var outline: NSPanel?
   private var timer: Timer?
   private(set) var approvedWindowId: Int?
-  init(pid: Int, windows: [[String: Any]]) {
-    self.pid = pid; self.windows = windows
+  init(pid: Int, windows: [[String: Any]], locale: String = PupuNative.systemLocale) {
+    self.pid = pid; self.windows = windows; self.locale = locale
     super.init()
     for (index, window) in windows.enumerated() {
       let title = (window["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      picker.addItem(withTitle: "\(index + 1). \(title.isEmpty ? "未提供标题的窗口" : String(title.prefix(240)))")
+      picker.addItem(withTitle: "\(index + 1). \(title.isEmpty ? PupuNative.text("未提供标题的窗口", locale: self.locale) : String(title.prefix(240)))")
     }
     note.frame = NSRect(x: 0, y: 0, width: 460, height: 58)
     note.font = .systemFont(ofSize: 12); note.textColor = .secondaryLabelColor
@@ -376,11 +377,11 @@ private final class PupuWindowChoice: NSObject {
           let id = windows[picker.indexOfSelectedItem]["windowId"] as? Int,
           let raw = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]],
           let (nativeTitle, bounds, onScreen) = PupuWindowIdentity.metadata(raw, pid: pid, windowId: id) else {
-      note.stringValue = "窗口已关闭或无法定位，请取消后重新选择。"; hideOutline(); return
+      note.stringValue = PupuNative.text("窗口已关闭或无法定位，请取消后重新选择。", locale: self.locale); hideOutline(); return
     }
     let driverTitle = (windows[picker.indexOfSelectedItem]["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let title = nativeTitle.isEmpty ? driverTitle : nativeTitle
-    picker.selectedItem?.title = "\(picker.indexOfSelectedItem + 1). \(title.isEmpty ? "无标题窗口（请核对蓝色边框）" : String(title.prefix(240)))"
+    picker.selectedItem?.title = "\(picker.indexOfSelectedItem + 1). \(title.isEmpty ? PupuNative.text("无标题窗口（请核对蓝色边框）", locale: self.locale) : String(title.prefix(240)))"
     if onScreen {
       let frame = PupuWindowIdentity.frame(bounds, primaryTop: NSScreen.screens.first?.frame.maxY ?? 0)
       if outline == nil {
@@ -392,11 +393,11 @@ private final class PupuWindowChoice: NSObject {
         outline = panel
       }
       outline?.setFrame(frame, display: true); outline?.orderFrontRegardless()
-      note.stringValue = "\(title.isEmpty ? "系统未提供标题；请核对屏幕上的蓝色边框。" : "对应窗口已用蓝色边框标出。")\n位置 (\(Int(bounds.minX)), \(Int(bounds.minY)))，大小 \(Int(bounds.width)) × \(Int(bounds.height))；不截图、不读取正文。"
+      note.stringValue = PupuNative.text("{0}\n位置 ({1}, {2})，大小 {3} × {4}；不截图、不读取正文。", [String(describing: title.isEmpty ? PupuNative.text("系统未提供标题；请核对屏幕上的蓝色边框。", locale: self.locale) : PupuNative.text("对应窗口已用蓝色边框标出。", locale: self.locale)), String(describing: Int(bounds.minX)), String(describing: Int(bounds.minY)), String(describing: Int(bounds.width)), String(describing: Int(bounds.height))], locale: self.locale)
       approvedWindowId = id
     } else {
       hideOutline()
-      note.stringValue = title.isEmpty ? "窗口不在当前屏幕且无标题，无法辨认；请先显示目标窗口再重试。" : "窗口不在当前屏幕，可能已隐藏、最小化或位于其他桌面；请按标题核对。"
+      note.stringValue = title.isEmpty ? PupuNative.text("窗口不在当前屏幕且无标题，无法辨认；请先显示目标窗口再重试。", locale: self.locale) : PupuNative.text("窗口不在当前屏幕，可能已隐藏、最小化或位于其他桌面；请按标题核对。", locale: self.locale)
       if !title.isEmpty { approvedWindowId = id }
     }
   }
@@ -406,7 +407,7 @@ private final class PupuWindowChoice: NSObject {
             let raw = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]],
             let (nativeTitle, bounds, _) = PupuWindowIdentity.metadata(raw, pid: pid, windowId: id) else { return nil }
       let title = nativeTitle.isEmpty ? (window["title"] as? String ?? "") : nativeTitle
-      return ["windowId": id, "title": title, "description": "位置 (\(Int(bounds.minX)), \(Int(bounds.minY))) · \(Int(bounds.width)) × \(Int(bounds.height))"]
+      return ["windowId": id, "title": title, "description": PupuNative.text("位置 ({0}, {1}) · {2} × {3}", [String(describing: Int(bounds.minX)), String(describing: Int(bounds.minY)), String(describing: Int(bounds.width)), String(describing: Int(bounds.height))], locale: self.locale)]
     }
   }
   func selectRemote(_ id: Int) -> Bool {
@@ -418,10 +419,43 @@ private final class PupuWindowChoice: NSObject {
   deinit { close() }
 }
 
+// BEGIN_PUPU_LOCALIZATION
+// Product copy is shared with Flutter and the remote web client. Formatting only
+// substitutes explicit arguments; it never rewrites user content or tool payloads.
+enum PupuNative {
+  static var systemLocale: String { resolve(Locale.preferredLanguages.first ?? "en") }
+  static func resolve(_ raw: String) -> String {
+    let parts = raw.replacingOccurrences(of: "_", with: "-").lowercased().split(separator: "-").map(String.init)
+    let language = parts.first ?? "en"
+    if language == "zh", parts.contains("hans") { return "zh-Hans" }
+    if language == "zh" { return parts.contains("hant") || parts.contains(where: { ["tw", "hk", "mo"].contains($0) }) ? "zh-Hant" : "zh-Hans" }
+    return ["en", "es", "pt", "ja", "ko"].contains(language) ? language : "en"
+  }
+  static let messages: [String: [String: String]] = {
+    guard let path = Bundle.main.resourceURL?.appendingPathComponent("pupu-harness/remote-web/localization.json"),
+          let data = try? Data(contentsOf: path),
+          let value = try? JSONSerialization.jsonObject(with: data) as? [String: [String: String]] else { return [:] }
+    return value
+  }()
+  static func text(_ source: String, _ args: [String] = [], locale: String = systemLocale) -> String {
+    let tag = resolve(locale)
+    let template = tag == "zh-Hans" ? source : messages[source]?[tag] ?? messages[source]?["en"] ?? source
+    let pattern = try! NSRegularExpression(pattern: "\\{([0-9]+)\\}")
+    var result = template
+    for match in pattern.matches(in: template, range: NSRange(template.startIndex..., in: template)).reversed() {
+      guard let range = Range(match.range(at: 1), in: template), let index = Int(template[range]), index < args.count,
+            let destination = Range(match.range, in: result) else { continue }
+      result.replaceSubrange(destination, with: args[index])
+    }
+    return result
+  }
+}
+// END_PUPU_LOCALIZATION
+
 // BEGIN_OPERATION_TRUST_SCOPE
 struct PupuOperationTrustScope {
   static func key(_ title: String, args: [String: Any]) -> String? {
-    let ignored: Set<String> = ["requestId", "commandId", "_remoteContext", "goal", "reason"]
+    let ignored: Set<String> = ["requestId", "commandId", "_remoteContext", "_locale", "_operation", "goal", "reason"]
     let scope = args.filter { !ignored.contains($0.key) }
     let object: [String: Any] = ["title": title, "scope": scope]
     guard JSONSerialization.isValidJSONObject(object),
@@ -436,32 +470,32 @@ struct PupuPersistentGrant {
   let button: String
   let detail: String
   let metadata: [String: Any]
-  static func project(_ root: String) -> PupuPersistentGrant {
+  static func project(_ root: String, locale: String = PupuNative.systemLocale) -> PupuPersistentGrant {
     let scope: [String: Any] = ["version": 2, "kind": "host-project", "root": root]
     return PupuPersistentGrant(
       key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
-      label: "沙箱外命令 · \(URL(fileURLWithPath: root).lastPathComponent)",
-      button: "始终允许此项目的沙箱外命令",
-      detail: "允许从 \(root) 及其子目录发起不同命令，不再逐条询问。命令以你的 macOS 用户权限运行，可以访问项目目录之外的文件、网络和系统服务；不是仅限项目目录的沙箱。可随时在 Mac 设置或网页授权中撤销。",
+      label: PupuNative.text("沙箱外命令 · {0}", [String(describing: URL(fileURLWithPath: root).lastPathComponent)], locale: locale),
+      button: PupuNative.text("始终允许此项目的沙箱外命令", locale: locale),
+      detail: PupuNative.text("允许从 {0} 及其子目录发起不同命令，不再逐条询问。命令以你的 macOS 用户权限运行，可以访问项目目录之外的文件、网络和系统服务；不是仅限项目目录的沙箱。可随时在 Mac 设置或网页授权中撤销。", [String(describing: root)], locale: locale),
       metadata: scope)
   }
-  static func application(bundle: String, path: String, provider: String, images: Bool) -> PupuPersistentGrant {
+  static func application(bundle: String, path: String, provider: String, images: Bool, locale: String = PupuNative.systemLocale) -> PupuPersistentGrant {
     let scope: [String: Any] = ["version": 2, "kind": "desktop-app", "bundle": bundle, "path": path, "provider": provider, "images": images]
     return PupuPersistentGrant(
       key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
-      label: "电脑操作 · \(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)",
-      button: "始终允许此应用的读取与操作",
-      detail: "允许 Pupu 读取和操作 \(bundle)（\(path)）的窗口，包括打开应用、点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容\(images ? "和可用截图" : "")会发送给 \(provider)。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。",
+      label: PupuNative.text("电脑操作 · {0}", [String(describing: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)], locale: locale),
+      button: PupuNative.text("始终允许此应用的读取与操作", locale: locale),
+      detail: PupuNative.text("允许 Pupu 读取和操作 {0}（{1}）的窗口，包括打开应用、点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容{2}会发送给 {3}。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。", [String(describing: bundle), String(describing: path), String(describing: images ? PupuNative.text("和可用截图", locale: locale) : ""), String(describing: PupuNative.text(provider, locale: locale))], locale: locale),
       metadata: scope)
   }
   // An explicit snapshot, never automatically expanded when a folder is added later.
-  static func projects(_ roots: [String]) -> PupuPersistentGrant {
+  static func projects(_ roots: [String], locale: String = PupuNative.systemLocale) -> PupuPersistentGrant {
     let roots = Array(Set(roots)).sorted()
     let scope: [String: Any] = ["version": 3, "kind": "host-folders", "roots": roots]
     return PupuPersistentGrant(key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
-      label: "沙箱外命令 · \(roots.count) 个已选文件夹",
-      button: "始终允许这 \(roots.count) 个文件夹的沙箱外命令",
-      detail: "允许从以下文件夹及子目录发起不同命令，不再因切换工作目录重复询问：\n" + roots.joined(separator: "\n") + "\n命令以你的 macOS 用户权限运行，可访问目录之外的文件、网络和系统服务，并非文件夹沙箱。以后新增文件夹不自动加入；移除其中任何文件夹即撤销这组授权。可在 Mac 设置或网页授权中撤销。",
+      label: PupuNative.text("沙箱外命令 · {0} 个已选文件夹", [String(describing: roots.count)], locale: locale),
+      button: PupuNative.text("始终允许这 {0} 个文件夹的沙箱外命令", [String(describing: roots.count)], locale: locale),
+      detail: PupuNative.text("允许从以下文件夹及子目录发起不同命令，不再因切换工作目录重复询问：\n", locale: locale) + roots.joined(separator: "\n") + PupuNative.text("\n命令以你的 macOS 用户权限运行，可访问目录之外的文件、网络和系统服务，并非文件夹沙箱。以后新增文件夹不自动加入；移除其中任何文件夹即撤销这组授权。可在 Mac 设置或网页授权中撤销。", locale: locale),
       metadata: scope)
   }
   static func matchingProjects(_ cwd: String, roots: [String], grants: [String: [String: Any]]) -> PupuPersistentGrant? {
@@ -505,6 +539,25 @@ struct PupuPersistentGrant {
       return tools.count == 1 && tools.isSubset(of: actions)
     }
   }
+  func localized(_ locale: String) -> PupuPersistentGrant {
+    switch metadata["kind"] as? String {
+    case "host-project":
+      guard let root = metadata["root"] as? String else { return self }
+      return .project(root, locale: locale)
+    case "host-folders":
+      guard let roots = metadata["roots"] as? [String] else { return self }
+      return .projects(roots, locale: locale)
+    case "desktop-inventory":
+      guard let provider = metadata["provider"] as? String else { return self }
+      return .inventory(provider: provider, locale: locale)
+    case "desktop-app":
+      guard let bundle = metadata["bundle"] as? String, let path = metadata["path"] as? String,
+            let provider = metadata["provider"] as? String else { return self }
+      return .application(bundle: bundle, path: path, provider: provider,
+        images: metadata["images"] as? Bool == true, locale: locale)
+    default: return self
+    }
+  }
   static func retained(_ grants: [String: [String: Any]], roots: [String]) -> [String: [String: Any]] {
     grants.filter { _, saved in
       if saved["kind"] as? String == "host-folders" {
@@ -518,11 +571,11 @@ struct PupuPersistentGrant {
       (cwd == root || cwd.hasPrefix(root.hasSuffix("/") ? root : root + "/")) && grants[project(root).key] != nil
     }.max(by: { $0.count < $1.count })
   }
-  static func inventory(provider: String) -> PupuPersistentGrant {
+  static func inventory(provider: String, locale: String = PupuNative.systemLocale) -> PupuPersistentGrant {
     let scope: [String: Any] = ["version": 2, "kind": "desktop-inventory", "provider": provider]
     return PupuPersistentGrant(key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
-      label: "查看应用列表", button: "始终允许查看应用列表",
-      detail: "允许以后查看正在运行的应用名称和标识，发送给 \(provider)；不因此允许读取窗口正文或操作应用。可在 Mac 设置或网页授权中撤销。", metadata: scope)
+      label: PupuNative.text("查看应用列表", locale: locale), button: PupuNative.text("始终允许查看应用列表", locale: locale),
+      detail: PupuNative.text("允许以后查看正在运行的应用名称和标识，发送给 {0}；不因此允许读取窗口正文或操作应用。可在 Mac 设置或网页授权中撤销。", [String(describing: PupuNative.text(provider, locale: locale))], locale: locale), metadata: scope)
   }
 }
 // END_OPERATION_TRUST_SCOPE
@@ -580,14 +633,17 @@ class MainFlutterWindow: NSWindow {
     return .application(bundle: bundle, path: url.resolvingSymlinksInPath().path, provider: provider, images: images)
   }
   private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, trust: PupuPersistentGrant? = nil, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+    let uiLocale = PupuNative.resolve(args["_locale"] as? String ?? PupuNative.systemLocale)
+    let trust = trust?.localized(uiLocale)
     guard let id = args["requestId"] as? String, !id.isEmpty else { completion(.cancel); return }
     if desktopCancelled.remove(id) != nil { completion(.cancel); return }
     var scope = args
     if let choice = choice { scope["_windowChoices"] = choice.remoteOptions() }
-    let exactKey = PupuOperationTrustScope.key(alert.messageText, args: scope)
+    let exactKey = PupuOperationTrustScope.key(args["_operation"] as? String ?? alert.messageText, args: scope)
+    let legacyKey = PupuOperationTrustScope.key(alert.messageText, args: scope)
     let key = trust?.key ?? exactKey
     // Exact v1 grants still work for the exact same invocation. They never become a v2 grant.
-    let saved = trust.flatMap { PupuPersistentGrant.saved($0, in: operationTrust) } ?? exactKey.flatMap { operationTrust[$0] }
+    let saved = trust.flatMap { PupuPersistentGrant.saved($0, in: operationTrust) } ?? exactKey.flatMap { operationTrust[$0] } ?? legacyKey.flatMap { operationTrust[$0] }
     if let saved = saved {
       if let choice = choice {
         let windows = choice.remoteOptions()
@@ -595,12 +651,12 @@ class MainFlutterWindow: NSWindow {
         if let selected = selected, choice.selectRemote(selected) { completion(.alertSecondButtonReturn); return }
         if windows.count == 1, let only = windows[0]["windowId"] as? Int, choice.selectRemote(only) { completion(.alertSecondButtonReturn); return }
         // A live app grant does not guess which of several windows the user wants.
-        alert.informativeText += "\n你已授权此应用；请仅选择本次任务的目标窗口。"
+        alert.informativeText += PupuNative.text("\n你已授权此应用；请仅选择本次任务的目标窗口。", locale: uiLocale)
       } else { completion(.alertSecondButtonReturn); return }
     }
-    let trustLabel = trust?.button ?? "始终允许此操作（准确参数）"
-    let trustScope = trust?.detail ?? "只对相同操作、参数与目标生效；变化后重新申请。可在设置撤销。macOS 系统权限仍由系统决定。"
-    let summary = (args["command"] as? String).map { "工作目录：\(args["cwd"] as? String ?? "")\n命令：\($0)" }
+    let trustLabel = trust?.button ?? PupuNative.text("始终允许此操作（准确参数）", locale: uiLocale)
+    let trustScope = trust?.detail ?? PupuNative.text("只对相同操作、参数与目标生效；变化后重新申请。可在设置撤销。macOS 系统权限仍由系统决定。", locale: uiLocale)
+    let summary = (args["command"] as? String).map { PupuNative.text("工作目录：{0}\n命令：{1}", [String(describing: args["cwd"] as? String ?? ""), String(describing: $0)]) }
       ?? alert.informativeText
     let savedScope = trust?.detail ?? String(summary.prefix(2000))
     alert.informativeText += "\n\n" + trustScope
@@ -724,6 +780,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: controller)
     dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
     dataChannel?.setMethodCallHandler { call, result in
+      let uiLocale = PupuNative.resolve((call.arguments as? [String: Any])?["_locale"] as? String ?? PupuNative.systemLocale)
       let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "com.personalagent.pupu.model", kSecAttrAccount as String: "current"]
       switch call.method {
@@ -735,7 +792,7 @@ class MainFlutterWindow: NSWindow {
           result(["data": support.path, "harness": resources.appendingPathComponent("pupu-harness/server.mjs").path,
                   "node": resources.appendingPathComponent("pupu-runtime/node").path,
                   "roots": self.fileAccess.paths, "timeZone": TimeZone.current.identifier])
-        } catch { result(FlutterError(code: "storage", message: "无法打开 Pupu 的本地数据。", details: nil)) }
+        } catch { result(FlutterError(code: "storage", message: PupuNative.text("无法打开 Pupu 的本地数据。", locale: uiLocale), details: nil)) }
       case "desktopCancel":
         if let args = call.arguments as? [String: Any], let id = args["requestId"] as? String {
           if let alert = self.desktopAlerts[id] { self.endSheet(alert.window, returnCode: .cancel) }
@@ -748,9 +805,9 @@ class MainFlutterWindow: NSWindow {
       case "desktopPermissionHelp":
         let args = call.arguments as? [String: Any] ?? [:]
         let alert = NSAlert()
-        alert.messageText = "还需要你允许 Cua Driver 读取界面文字"
-        alert.informativeText = "请在系统设置 → 隐私与安全性 → 辅助功能中添加并允许 Cua Driver。只读版本不需要屏幕录制。下面可以同时打开设置并在 Finder 中选中随 Pupu 提供的驱动，方便你把它添加进去。授权完成后再发一次查看请求；本次不会自动重试。"
-        alert.addButton(withTitle: "稍后"); alert.addButton(withTitle: "打开设置并显示驱动")
+        alert.messageText = PupuNative.text("还需要你允许 Cua Driver 读取界面文字", locale: uiLocale)
+        alert.informativeText = PupuNative.text("请在系统设置 → 隐私与安全性 → 辅助功能中添加并允许 Cua Driver。只读版本不需要屏幕录制。下面可以同时打开设置并在 Finder 中选中随 Pupu 提供的驱动，方便你把它添加进去。授权完成后再发一次查看请求；本次不会自动重试。", locale: uiLocale)
+        alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("打开设置并显示驱动", locale: uiLocale))
         self.showDesktopAlert(alert, args: args) { response in
         if response == .alertSecondButtonReturn {
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
@@ -769,12 +826,12 @@ class MainFlutterWindow: NSWindow {
         let args = call.arguments as? [String: Any] ?? [:]
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
         let alert = NSAlert()
-        alert.messageText = "允许 Pupu 查看正在运行的应用名称？"
-        alert.informativeText = "只读取应用名称和标识，不读取窗口正文。结果会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。本次不会截图、点击或输入。"
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "允许本次查看")
+        alert.messageText = PupuNative.text("允许 Pupu 查看正在运行的应用名称？", locale: uiLocale)
+        alert.informativeText = PupuNative.text("只读取应用名称和标识，不读取窗口正文。结果会随对话保存在本机，并发送给你配置的模型服务商（{0}）。本次不会截图、点击或输入。", [String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
+        alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("允许本次查看", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: .inventory(provider: provider)) { response in
           guard response == .alertSecondButtonReturn else {
-            result(FlutterError(code: "desktop_denied", message: "你取消了本次桌面查看。", details: nil)); return
+            result(FlutterError(code: "desktop_denied", message: PupuNative.text("你取消了本次桌面查看。", locale: uiLocale), details: nil)); return
           }
           result(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { app -> [String: Any]? in
             guard let id = app.bundleIdentifier else { return nil }
@@ -786,25 +843,25 @@ class MainFlutterWindow: NSWindow {
               bundle.range(of: "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$", options: .regularExpression) != nil,
               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
               Bundle(url: url)?.bundleIdentifier == bundle else {
-          result(FlutterError(code: "desktop_target", message: "没有找到这个已安装应用，请核对应用名称。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("没有找到这个已安装应用，请核对应用名称。", locale: uiLocale), details: nil)); return
         }
         let name = FileManager.default.displayName(atPath: url.path)
         let alert = NSAlert()
-        alert.messageText = "允许 Pupu 打开「\(name)」？"
-        alert.informativeText = "应用标识：\(bundle)\n系统将打开或切换到此应用。\(bundle == "com.apple.finder" ? "访达将显示你的主文件夹。" : "")不会执行脚本；仅允许这次打开不会授予窗口读写权限。若选择始终允许，范围包含该应用的日常读取与操作，后续按需选择目标窗口。"
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "打开应用")
+        alert.messageText = PupuNative.text("允许 Pupu 打开「{0}」？", [String(describing: name)], locale: uiLocale)
+        alert.informativeText = PupuNative.text("应用标识：{0}\n系统将打开或切换到此应用。{1}不会执行脚本；仅允许这次打开不会授予窗口读写权限。若选择始终允许，范围包含该应用的日常读取与操作，后续按需选择目标窗口。", [String(describing: bundle), String(describing: bundle == "com.apple.finder" ? PupuNative.text("访达将显示你的主文件夹。", locale: uiLocale) : "")], locale: uiLocale)
+        alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("打开应用", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: args["provider"] as? String ?? "当前服务商", path: url)) { response in
           guard response == .alertSecondButtonReturn,
                 NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) == url,
                 Bundle(url: url)?.bundleIdentifier == bundle else {
-            result(FlutterError(code: "desktop_denied", message: "本次未获批准或应用已变化，不会打开。", details: nil)); return
+            result(FlutterError(code: "desktop_denied", message: PupuNative.text("本次未获批准或应用已变化，不会打开。", locale: uiLocale), details: nil)); return
           }
           let config = NSWorkspace.OpenConfiguration()
           config.activates = true
           let completed: (NSRunningApplication?, Error?) -> Void = { app, error in
             DispatchQueue.main.async {
               guard error == nil, let app = app, app.bundleIdentifier == bundle else {
-                result(FlutterError(code: "desktop_open", message: "系统未能确认应用已打开，不会自动重试。", details: nil)); return
+                result(FlutterError(code: "desktop_open", message: PupuNative.text("系统未能确认应用已打开，不会自动重试。", locale: uiLocale), details: nil)); return
               }
               result(["opened": true])
             }
@@ -819,18 +876,18 @@ class MainFlutterWindow: NSWindow {
         guard let args = call.arguments as? [String: Any], let bundle = args["bundleId"] as? String,
               let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
               !app.isTerminated else {
-          result(FlutterError(code: "desktop_target", message: "该应用尚未运行，请先自行打开。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("该应用尚未运行，请先自行打开。", locale: uiLocale), details: nil)); return
         }
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
         let control = args["control"] as? Bool == true
         let alert = NSAlert()
-        alert.messageText = control ? "选择让 Pupu 操作的窗口" : "允许 Pupu 查看「\(app.localizedName ?? bundle)」的窗口列表？"
-        alert.informativeText = "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（\(provider)）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。"
-        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n先列出「\(app.localizedName ?? bundle)」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 \(provider) 并保存在本机对话中。" }
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "选择窗口")
+        alert.messageText = control ? PupuNative.text("选择让 Pupu 操作的窗口", locale: uiLocale) : PupuNative.text("允许 Pupu 查看「{0}」的窗口列表？", [String(describing: app.localizedName ?? bundle)], locale: uiLocale)
+        alert.informativeText = PupuNative.text("先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。", [String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
+        if control { alert.informativeText = PupuNative.text("任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 {2} 并保存在本机对话中。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
+        alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("选择窗口", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: provider, path: app.bundleURL)) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated else {
-            result(FlutterError(code: "desktop_denied", message: "本次界面读取未获批准。", details: nil)); return
+            result(FlutterError(code: "desktop_denied", message: PupuNative.text("本次界面读取未获批准。", locale: uiLocale), details: nil)); return
           }
           self.desktopReadApprovals[app.processIdentifier] = bundle
           result(["pid": Int(app.processIdentifier), "name": app.localizedName ?? bundle])
@@ -843,24 +900,24 @@ class MainFlutterWindow: NSWindow {
               app.bundleIdentifier == bundle,
               let windows = args["windows"] as? [[String: Any]], !windows.isEmpty,
               windows.allSatisfy({ ($0["windowId"] as? Int).map { $0 >= 0 } ?? false }) else {
-          result(FlutterError(code: "desktop_target", message: "原应用或窗口已变化，请重新发起查看。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("原应用或窗口已变化，请重新发起查看。", locale: uiLocale), details: nil)); return
         }
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
         let control = args["control"] as? Bool == true
         let alert = NSAlert()
-        alert.messageText = control ? "选择本次允许操作的窗口" : "选择本次允许读取的窗口"
-        alert.informativeText = "应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只读取下方选定窗口的文字，发送给 \(provider) 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。"
-        if control { alert.informativeText = "任务：\(String((args["goal"] as? String ?? "").prefix(300)))\n应用：\(app.localizedName ?? bundle)，共 \(windows.count) 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 \(provider) 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。" }
-        let choice = PupuWindowChoice(pid: rawPid, windows: windows)
+        alert.messageText = control ? PupuNative.text("选择本次允许操作的窗口", locale: uiLocale) : PupuNative.text("选择本次允许读取的窗口", locale: uiLocale)
+        alert.informativeText = PupuNative.text("应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。", [String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
+        if control { alert.informativeText = PupuNative.text("任务：{0}\n应用：{1}，共 {2} 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 {3} 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
+        let choice = PupuWindowChoice(pid: rawPid, windows: windows, locale: uiLocale)
         alert.accessoryView = choice.view
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: control ? "允许操作选定窗口" : "允许读取选定窗口")
+        alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: control ? PupuNative.text("允许操作选定窗口", locale: uiLocale) : PupuNative.text("允许读取选定窗口", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, choice: choice, trust: self.applicationGrant(bundle, provider: provider, path: app.bundleURL)) { response in
           choice.refresh()
           let chosenId = choice.approvedWindowId
           choice.close()
           guard response == .alertSecondButtonReturn, let chosenId = chosenId, !app.isTerminated,
                 self.desktopReadApprovals[pid_t(rawPid)] == bundle else {
-            result(FlutterError(code: "desktop_denied", message: "你取消了本次窗口读取。", details: nil)); return
+            result(FlutterError(code: "desktop_denied", message: PupuNative.text("你取消了本次窗口读取。", locale: uiLocale), details: nil)); return
           }
           if control { self.desktopControlWindows[pid_t(rawPid)] = chosenId }
           result(["windowId": chosenId])
@@ -881,7 +938,7 @@ class MainFlutterWindow: NSWindow {
         guard let args = call.arguments as? [String: Any], let id = args["threadId"] as? String,
               id.range(of: "^[A-Za-z0-9_-]{1,120}$", options: .regularExpression) != nil,
               let url = URL(string: "codex://threads/\(id)"), NSWorkspace.shared.open(url) else {
-          result(FlutterError(code: "codex_open", message: "无法在客户端打开，Codex对话ID已保留。", details: nil)); return
+          result(FlutterError(code: "codex_open", message: PupuNative.text("无法在客户端打开，Codex对话ID已保留。", locale: uiLocale), details: nil)); return
         }
         result(true)
       case "codexAuthorize":
@@ -890,30 +947,30 @@ class MainFlutterWindow: NSWindow {
               JSONSerialization.isValidJSONObject(args),
               let data = try? JSONSerialization.data(withJSONObject: args, options: [.prettyPrinted, .sortedKeys]), data.count <= 150000,
               let details = String(data: data, encoding: .utf8) else {
-          result(FlutterError(code: "codex_request", message: "Codex请求不正确。", details: nil)); return
+          result(FlutterError(code: "codex_request", message: PupuNative.text("Codex请求不正确。", locale: uiLocale), details: nil)); return
         }
         if kind == "task" || kind == "approval" {
           guard let cwd = args["cwd"] as? String,
                 (try? PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: PupuStorage.support.path, writing: true)) != nil else {
-            result(FlutterError(code: "codex_project", message: "请先授权Codex要使用的项目文件夹。", details: nil)); return
+            result(FlutterError(code: "codex_project", message: PupuNative.text("请先授权Codex要使用的项目文件夹。", locale: uiLocale), details: nil)); return
           }
         }
         let alert = NSAlert()
-        alert.messageText = kind == "configure" ? "连接这个 Codex 程序？" : kind == "approval" ? "Codex 请求进一步操作" : "把这个任务交给 Codex？"
-        alert.informativeText = "请核对下方目标、项目与完整内容。任务和结果会交给本机已登录的 Codex，并保存于两个应用的本地记录。后台任务使用项目写入沙箱，额外权限仍需确认；客户端原对话沿用它自己的权限与审批。恢复 CLI 对话前请先停止其他终端中的同一对话。\(args["desktopNew"] as? Bool == true ? "新对话先在后台执行，完成后在客户端打开，避免两个实例同时接管。" : "")\n取消不会派发；结果未知不自动重发。"
+        alert.messageText = kind == "configure" ? PupuNative.text("连接这个 Codex 程序？", locale: uiLocale) : kind == "approval" ? PupuNative.text("Codex 请求进一步操作", locale: uiLocale) : PupuNative.text("把这个任务交给 Codex？", locale: uiLocale)
+        alert.informativeText = PupuNative.text("请核对下方目标、项目与完整内容。任务和结果会交给本机已登录的 Codex，并保存于两个应用的本地记录。后台任务使用项目写入沙箱，额外权限仍需确认；客户端原对话沿用它自己的权限与审批。恢复 CLI 对话前请先停止其他终端中的同一对话。{0}\n取消不会派发；结果未知不自动重发。", [String(describing: args["desktopNew"] as? Bool == true ? PupuNative.text("新对话先在后台执行，完成后在客户端打开，避免两个实例同时接管。", locale: uiLocale) : "")], locale: uiLocale)
         let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 240))
         preview.isEditable = false; preview.font = .systemFont(ofSize: 13)
         if kind == "task" {
-          preview.string = "项目：\(args["cwd"] as? String ?? "")\n运行方式：\(args["backend"] as? String == "desktop" ? "Codex 客户端" : "Codex 后台")\n对话：\(args["threadId"] as? String ?? "新建")\n\n任务：\n\(args["message"] as? String ?? "")"
+          preview.string = PupuNative.text("项目：{0}\n运行方式：{1}\n对话：{2}\n\n任务：\n{3}", [String(describing: args["cwd"] as? String ?? ""), String(describing: args["backend"] as? String == "desktop" ? PupuNative.text("Codex 客户端", locale: uiLocale) : PupuNative.text("Codex 后台", locale: uiLocale)), String(describing: args["threadId"] as? String ?? PupuNative.text("新建", locale: uiLocale)), String(describing: args["message"] as? String ?? "")], locale: uiLocale)
         } else if kind == "configure" {
-          preview.string = "使用这个已安装的 Codex 程序：\n\(args["binary"] as? String ?? "")"
+          preview.string = PupuNative.text("使用这个已安装的 Codex 程序：\n{0}", [String(describing: args["binary"] as? String ?? "")], locale: uiLocale)
         } else {
-          preview.string = "Codex 请求的具体操作与修改：\n" + details
+          preview.string = PupuNative.text("Codex 请求的具体操作与修改：\n", locale: uiLocale) + details
         }
         let scroll = NSScrollView(frame: preview.frame); scroll.hasVerticalScroller = true; scroll.documentView = preview
         alert.accessoryView = scroll
         let resumeCLI = kind == "task" && args["backend"] as? String == "cli" && args["target"] as? String == "existing"
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: resumeCLI ? "原 CLI 已停止，继续" : "允许这次")
+        alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: resumeCLI ? PupuNative.text("原 CLI 已停止，继续", locale: uiLocale) : PupuNative.text("允许这次", locale: uiLocale))
         self.showDesktopAlert(alert, args: args) { response in
           if kind != "configure", let cwd = args["cwd"] as? String,
              (try? PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: PupuStorage.support.path, writing: true)) == nil {
@@ -927,7 +984,7 @@ class MainFlutterWindow: NSWindow {
               let parameters = args["arguments"] as? [String: Any],
               let data = try? JSONSerialization.data(withJSONObject: parameters, options: [.prettyPrinted, .sortedKeys]),
               data.count <= 100000, let json = String(data: data, encoding: .utf8) else {
-          result(FlutterError(code: "desktop_parameters", message: "电脑操作参数不正确，本次不会执行。", details: nil)); return
+          result(FlutterError(code: "desktop_parameters", message: PupuNative.text("电脑操作参数不正确，本次不会执行。", locale: uiLocale), details: nil)); return
         }
         let targets: [[String: Any]]
         do {
@@ -935,35 +992,35 @@ class MainFlutterWindow: NSWindow {
           guard PupuComputerTargets.valid(known) else { throw CocoaError(.fileNoSuchFile) }
           targets = try PupuComputerTargets.capture(parameters, resolveNames: PupuPersistentGrant.routine(name, parameters)) + known
         }
-        catch { result(FlutterError(code: "desktop_target", message: "目标应用或窗口已变化，请重新读取并核对。", details: nil)); return }
-        let labels = ["list_apps":"查看应用列表", "list_windows":"查看窗口列表", "launch_app":"打开应用或指定目标",
-          "kill_app":"结束应用", "bring_to_front":"切换到目标窗口", "set_window_frame":"移动或调整窗口", "invoke_menu":"操作应用菜单",
-          "click":"点击", "double_click":"双击", "right_click":"右键", "drag":"拖动", "type_text":"输入文字", "press_key":"按键", "hotkey":"按组合键", "set_value":"设置控件值", "scroll":"滚动",
-          "clipboard_read":"读取剪贴板", "clipboard_write":"写入剪贴板", "get_desktop_state":"截图整个桌面", "get_window_state":"读取窗口状态", "verify_state":"检查操作效果", "zoom":"查看窗口截图局部",
-          "get_browser_state":"读取浏览器页面", "browser_prepare":"连接或准备浏览器", "browser_navigate":"打开网页", "browser_click":"点击网页元素", "browser_type":"输入网页内容", "browser_dialog":"处理网页弹窗", "browser_set_input_files":"向网页选择本地文件", "browser_download":"下载文件", "browser_pointer":"操作网页指针", "page":"执行浏览器兼容操作",
-          "run_steps":"执行这一批量步骤", "run_script":"执行下方整段电脑操作脚本", "start_recording":"开始录制操作", "stop_recording":"结束录制", "replay_trajectory":"重放已保存的操作轨迹", "install_extension":"预览或安装指定组件", "install_ffmpeg":"安装 FFmpeg 录制组件", "check_permissions":"检查或请求系统权限"]
-        let label = name == "click" && parameters["action"] as? String == "open" ? "打开指定项目" : labels[name] ?? "执行电脑工具操作"
+        catch { result(FlutterError(code: "desktop_target", message: PupuNative.text("目标应用或窗口已变化，请重新读取并核对。", locale: uiLocale), details: nil)); return }
+        let labels = ["list_apps":PupuNative.text("查看应用列表", locale: uiLocale), "list_windows":PupuNative.text("查看窗口列表", locale: uiLocale), "launch_app":PupuNative.text("打开应用或指定目标", locale: uiLocale),
+          "kill_app":PupuNative.text("结束应用", locale: uiLocale), "bring_to_front":PupuNative.text("切换到目标窗口", locale: uiLocale), "set_window_frame":PupuNative.text("移动或调整窗口", locale: uiLocale), "invoke_menu":PupuNative.text("操作应用菜单", locale: uiLocale),
+          "click":PupuNative.text("点击", locale: uiLocale), "double_click":PupuNative.text("双击", locale: uiLocale), "right_click":PupuNative.text("右键", locale: uiLocale), "drag":PupuNative.text("拖动", locale: uiLocale), "type_text":PupuNative.text("输入文字", locale: uiLocale), "press_key":PupuNative.text("按键", locale: uiLocale), "hotkey":PupuNative.text("按组合键", locale: uiLocale), "set_value":PupuNative.text("设置控件值", locale: uiLocale), "scroll":PupuNative.text("滚动", locale: uiLocale),
+          "clipboard_read":PupuNative.text("读取剪贴板", locale: uiLocale), "clipboard_write":PupuNative.text("写入剪贴板", locale: uiLocale), "get_desktop_state":PupuNative.text("截图整个桌面", locale: uiLocale), "get_window_state":PupuNative.text("读取窗口状态", locale: uiLocale), "verify_state":PupuNative.text("检查操作效果", locale: uiLocale), "zoom":PupuNative.text("查看窗口截图局部", locale: uiLocale),
+          "get_browser_state":PupuNative.text("读取浏览器页面", locale: uiLocale), "browser_prepare":PupuNative.text("连接或准备浏览器", locale: uiLocale), "browser_navigate":PupuNative.text("打开网页", locale: uiLocale), "browser_click":PupuNative.text("点击网页元素", locale: uiLocale), "browser_type":PupuNative.text("输入网页内容", locale: uiLocale), "browser_dialog":PupuNative.text("处理网页弹窗", locale: uiLocale), "browser_set_input_files":PupuNative.text("向网页选择本地文件", locale: uiLocale), "browser_download":PupuNative.text("下载文件", locale: uiLocale), "browser_pointer":PupuNative.text("操作网页指针", locale: uiLocale), "page":PupuNative.text("执行浏览器兼容操作", locale: uiLocale),
+          "run_steps":PupuNative.text("执行这一批量步骤", locale: uiLocale), "run_script":PupuNative.text("执行下方整段电脑操作脚本", locale: uiLocale), "start_recording":PupuNative.text("开始录制操作", locale: uiLocale), "stop_recording":PupuNative.text("结束录制", locale: uiLocale), "replay_trajectory":PupuNative.text("重放已保存的操作轨迹", locale: uiLocale), "install_extension":PupuNative.text("预览或安装指定组件", locale: uiLocale), "install_ffmpeg":PupuNative.text("安装 FFmpeg 录制组件", locale: uiLocale), "check_permissions":PupuNative.text("检查或请求系统权限", locale: uiLocale)]
+        let label = name == "click" && parameters["action"] as? String == "open" ? PupuNative.text("打开指定项目", locale: uiLocale) : labels[name] ?? PupuNative.text("执行电脑工具操作", locale: uiLocale)
         let scope = targets.map { target in
-          "\(target["name"] as? String ?? "应用")（\(target["bundleId"] as? String ?? "")）\((target["windowId"] as? Int).map { " · 窗口 #\($0)" } ?? "")"
+          "\(target["name"] as? String ?? PupuNative.text("应用", locale: uiLocale))（\(target["bundleId"] as? String ?? "")）\((target["windowId"] as? Int).map { PupuNative.text(" · 窗口 #{0}", [String(describing: $0)], locale: uiLocale) } ?? "")"
         }.joined(separator: "\n")
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
         let alert = NSAlert()
-        alert.messageText = "允许 Pupu \(label)？"
-        alert.informativeText = "目的：\(goal)\n\(scope.isEmpty ? "范围见下方完整参数；可能涉及桌面、剪贴板或组件状态。" : scope)\n\(String((args["knownContext"] as? String ?? "").prefix(2000)))\n工具：\(name)。请核对完整目标与内容；批准后执行一次，不会因结果未知自动重跑。读取结果会发送给 \(provider) 并保存在本机对话中。\(args["imagesSupported"] as? Bool == true ? "截图可发送给当前视觉模型。" : "当前模型不支持图像，截图不会作为图像发送给它。")\n本轮最长10分钟，空闲2分钟结束，最多60次工具调用；脚本可能包含多步，批准脚本将执行整段。停止后释放连接。"
+        alert.messageText = PupuNative.text("允许 Pupu {0}？", [String(describing: label)], locale: uiLocale)
+        alert.informativeText = PupuNative.text("目的：{0}\n{1}\n{2}\n工具：{3}。请核对完整目标与内容；批准后执行一次，不会因结果未知自动重跑。读取结果会发送给 {4} 并保存在本机对话中。{5}\n本轮最长10分钟，空闲2分钟结束，最多60次工具调用；脚本可能包含多步，批准脚本将执行整段。停止后释放连接。", [String(describing: goal), String(describing: scope.isEmpty ? PupuNative.text("范围见下方完整参数；可能涉及桌面、剪贴板或组件状态。", locale: uiLocale) : scope), String(describing: String((args["knownContext"] as? String ?? "").prefix(2000))), String(describing: name), String(describing: PupuNative.text(provider, locale: uiLocale)), String(describing: args["imagesSupported"] as? Bool == true ? PupuNative.text("截图可发送给当前视觉模型。", locale: uiLocale) : PupuNative.text("当前模型不支持图像，截图不会作为图像发送给它。", locale: uiLocale))], locale: uiLocale)
         let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 220))
         preview.isEditable = false; preview.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        preview.string = json + ((parameters["script"] as? String).map { "\n\n即将执行的整段脚本：\n" + $0 } ?? "") + ((args["componentPlan"] as? String).map { "\n\n此前组件预览（来源与许可）：\n" + $0 } ?? "")
+        preview.string = json + ((parameters["script"] as? String).map { PupuNative.text("\n\n即将执行的整段脚本：\n", locale: uiLocale) + $0 } ?? "") + ((args["componentPlan"] as? String).map { PupuNative.text("\n\n此前组件预览（来源与许可）：\n", locale: uiLocale) + $0 } ?? "")
         let scroll = NSScrollView(frame: preview.frame); scroll.hasVerticalScroller = true; scroll.documentView = preview
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 220))
         holder.addSubview(scroll)
         var choice: PupuWindowChoice?
         if targets.count == 1, let pid = targets[0]["pid"] as? Int, let id = targets[0]["windowId"] as? Int {
-          let selected = PupuWindowChoice(pid: pid, windows: [["windowId": id, "title": ""]])
+          let selected = PupuWindowChoice(pid: pid, windows: [["windowId": id, "title": ""]], locale: uiLocale)
           choice = selected; holder.setFrameSize(NSSize(width: 500, height: 325))
           selected.view.setFrameOrigin(NSPoint(x: 0, y: 225)); holder.addSubview(selected.view)
         }
         alert.accessoryView = holder
-        alert.addButton(withTitle: "取消并停止"); alert.addButton(withTitle: name == "run_script" ? "批准整段脚本" : "允许这次操作")
+        alert.addButton(withTitle: PupuNative.text("取消并停止", locale: uiLocale)); alert.addButton(withTitle: name == "run_script" ? PupuNative.text("批准整段脚本", locale: uiLocale) : PupuNative.text("允许这次操作", locale: uiLocale))
         var approvalArgs = args
         approvalArgs["_validatedTargets"] = targets
         let bundles = Set(targets.compactMap { $0["bundleId"] as? String }.filter { !$0.isEmpty })
@@ -984,13 +1041,13 @@ class MainFlutterWindow: NSWindow {
         self.showDesktopAlert(alert, args: approvalArgs, trust: grant) { response in
           choice?.close()
           guard response == .alertSecondButtonReturn, PupuComputerTargets.valid(targets) else {
-            result(FlutterError(code: "desktop_denied", message: "操作已取消或目标变化，本轮电脑控制已停止。", details: nil)); return
+            result(FlutterError(code: "desktop_denied", message: PupuNative.text("操作已取消或目标变化，本轮电脑控制已停止。", locale: uiLocale), details: nil)); return
           }
           result(["approved": true, "targets": targets])
         }
       case "desktopValidateTool":
         guard let args = call.arguments as? [String: Any], let targets = args["targets"] as? [[String: Any]], PupuComputerTargets.valid(targets) else {
-          result(FlutterError(code: "desktop_target", message: "电脑操作目标已变化，未继续执行。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("电脑操作目标已变化，未继续执行。", locale: uiLocale), details: nil)); return
         }
         result(true)
       case "desktopConfirmAction":
@@ -1001,76 +1058,76 @@ class MainFlutterWindow: NSWindow {
               let app = NSRunningApplication(processIdentifier: pid_t(rawPid)), !app.isTerminated, app.bundleIdentifier == bundle,
               let action = args["action"] as? String, ["click", "open", "type_text", "press_key", "scroll"].contains(action),
               let element = args["element"] as? String, element.count <= 500 else {
-          result(FlutterError(code: "desktop_target", message: "原窗口控制已结束或目标不正确，本次不会执行。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("原窗口控制已结束或目标不正确，本次不会执行。", locale: uiLocale), details: nil)); return
         }
-        let names = ["click": "点击", "open": "打开文件或文件夹", "type_text": "输入文字", "press_key": "按键", "scroll": "滚动"]
+        let names = ["click": PupuNative.text("点击", locale: uiLocale), "open": PupuNative.text("打开文件或文件夹", locale: uiLocale), "type_text": PupuNative.text("输入文字", locale: uiLocale), "press_key": PupuNative.text("按键", locale: uiLocale), "scroll": PupuNative.text("滚动", locale: uiLocale)]
         let alert = NSAlert()
-        alert.messageText = "允许 Pupu 执行这一步？"
-        alert.informativeText = "应用：\(app.localizedName ?? bundle) · 窗口 #\(windowId)\n操作：\(names[action] ?? action)\n请核对下方目标及内容，确认后立即执行；不会自动重复执行。不想继续可点取消，本次窗口控制会结束。"
+        alert.messageText = PupuNative.text("允许 Pupu 执行这一步？", locale: uiLocale)
+        alert.informativeText = PupuNative.text("应用：{0} · 窗口 #{1}\n操作：{2}\n请核对下方目标及内容，确认后立即执行；不会自动重复执行。不想继续可点取消，本次窗口控制会结束。", [String(describing: app.localizedName ?? bundle), String(describing: windowId), String(describing: names[action] ?? action)], locale: uiLocale)
         let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 145))
         preview.isEditable = false
         preview.font = NSFont.systemFont(ofSize: 13)
-        let extra = action == "type_text" ? "\n输入内容：\n\(String((args["text"] as? String ?? "").prefix(4000)))" : action == "press_key" ? "\n按键：\(args["key"] as? String ?? "")" : action == "scroll" ? "\n方向：\(args["direction"] as? String ?? "")，步数：\(args["amount"] as? Int ?? 3)" : ""
-        preview.string = "目标元素：\(element)\(extra)"
+        let extra = action == "type_text" ? PupuNative.text("\n输入内容：\n{0}", [String(describing: String((args["text"] as? String ?? "").prefix(4000)))], locale: uiLocale) : action == "press_key" ? PupuNative.text("\n按键：{0}", [String(describing: args["key"] as? String ?? "")], locale: uiLocale) : action == "scroll" ? PupuNative.text("\n方向：{0}，步数：{1}", [String(describing: args["direction"] as? String ?? ""), String(describing: args["amount"] as? Int ?? 3)], locale: uiLocale) : ""
+        preview.string = PupuNative.text("目标元素：{0}{1}", [String(describing: element), String(describing: extra)], locale: uiLocale)
         let scroll = NSScrollView(frame: preview.frame)
         scroll.hasVerticalScroller = true; scroll.documentView = preview
         alert.accessoryView = scroll
-        alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "执行这一步")
+        alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("执行这一步", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: args["provider"] as? String ?? "当前服务商", path: app.bundleURL)) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated,
                 self.desktopControlWindows[pid_t(rawPid)] == windowId else {
-            result(FlutterError(code: "desktop_denied", message: "这一步已取消，本次窗口控制已结束，不会执行。", details: nil)); return
+            result(FlutterError(code: "desktop_denied", message: PupuNative.text("这一步已取消，本次窗口控制已结束，不会执行。", locale: uiLocale), details: nil)); return
           }
           result(true)
         }
       case "desktopValidateTarget", "desktopReleaseTarget":
         guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
               rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String else {
-          result(FlutterError(code: "desktop_target", message: "桌面读取目标无效。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("桌面读取目标无效。", locale: uiLocale), details: nil)); return
         }
         let pid = pid_t(rawPid)
         if call.method == "desktopReleaseTarget" { self.desktopReadApprovals.removeValue(forKey: pid); self.desktopControlWindows.removeValue(forKey: pid); result(true); return }
         guard self.desktopReadApprovals[pid] == bundle, let app = NSRunningApplication(processIdentifier: pid),
               !app.isTerminated, app.bundleIdentifier == bundle else {
-          result(FlutterError(code: "desktop_target", message: "原应用已退出或本次授权已失效，请重新确认。", details: nil)); return
+          result(FlutterError(code: "desktop_target", message: PupuNative.text("原应用已退出或本次授权已失效，请重新确认。", locale: uiLocale), details: nil)); return
         }
         result(true)
       case "remoteGrantFolder":
         guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
               let path = args["path"] as? String, path.hasPrefix("/") else {
-          result(FlutterError(code: "folder", message: "远程文件夹请求无效。", details: nil)); return
+          result(FlutterError(code: "folder", message: PupuNative.text("远程文件夹请求无效。", locale: uiLocale), details: nil)); return
         }
         let url = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
         guard url.path != "/", url.path != NSHomeDirectory(), !NSHomeDirectory().hasPrefix(url.path + "/"),
               (try? PupuFileAccess.check(url.path, roots: [url.path], protected: PupuStorage.support.path)) != nil,
               (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-          result(FlutterError(code: "folder", message: "请选择存在的具体文件夹，不能授权整个磁盘、主目录或 Pupu 数据目录。", details: nil)); return
+          result(FlutterError(code: "folder", message: PupuNative.text("请选择存在的具体文件夹，不能授权整个磁盘、主目录或 Pupu 数据目录。", locale: uiLocale), details: nil)); return
         }
-        let alert = NSAlert(); alert.messageText = "允许 Pupu 访问这个 Mac 文件夹？"
-        alert.informativeText = "Mac 路径：\(url.path)\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。移除授权不会删除文件；macOS 隐私权限首次仍需在 Mac 本机开启。"
+        let alert = NSAlert(); alert.messageText = PupuNative.text("允许 Pupu 访问这个 Mac 文件夹？", locale: uiLocale)
+        alert.informativeText = PupuNative.text("Mac 路径：{0}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。移除授权不会删除文件；macOS 隐私权限首次仍需在 Mac 本机开启。", [String(describing: url.path)], locale: uiLocale)
         self.remoteAlert(alert, args: args) { response in
           guard response["approved"] as? Bool == true,
                 url.resolvingSymlinksInPath().path == url.path,
                 (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-            result(FlutterError(code: "folder", message: "文件夹授权已取消或路径变化。", details: nil)); return
+            result(FlutterError(code: "folder", message: PupuNative.text("文件夹授权已取消或路径变化。", locale: uiLocale), details: nil)); return
           }
           do { try self.fileAccess.add([url]); result(self.fileAccess.paths) }
-          catch { result(FlutterError(code: "folder", message: "系统未允许访问此文件夹，请在 Mac 检查权限。", details: nil)) }
+          catch { result(FlutterError(code: "folder", message: PupuNative.text("系统未允许访问此文件夹，请在 Mac 检查权限。", locale: uiLocale), details: nil)) }
         }
       case "chooseFolder":
         self.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
-        panel.title = "让 Pupu 访问文件夹"
-        panel.message = "可按住 Command 多选；新授权会保留已有文件夹。"
-        panel.prompt = "授权文件夹"
+        panel.title = PupuNative.text("让 Pupu 访问文件夹", locale: uiLocale)
+        panel.message = PupuNative.text("可按住 Command 多选；新授权会保留已有文件夹。", locale: uiLocale)
+        panel.prompt = PupuNative.text("授权文件夹", locale: uiLocale)
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.begin { response in
           guard response == .OK, !panel.urls.isEmpty else { result(nil); return }
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
-          catch { result(FlutterError(code: "folder", message: "所选文件夹没能全部完成授权，已有授权保持不变。", details: nil)) }
+          catch { result(FlutterError(code: "folder", message: PupuNative.text("所选文件夹没能全部完成授权，已有授权保持不变。", locale: uiLocale), details: nil)) }
         }
       case "chooseAttachments":
         // Same native-panel pattern as folder selection. Binaries are read here and returned
@@ -1100,7 +1157,7 @@ class MainFlutterWindow: NSWindow {
           // is exactly the memory blow-up this is meant to prevent. The thresholds themselves live
           // in PupuAttachmentLimits, shared with the pasteboard path.
           guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else {
-            chosen.append(["name": name, "reason": "读不了这个文件"])
+            chosen.append(["name": name, "reason": PupuNative.text("读不了这个文件", locale: uiLocale)])
             continue
           }
           if let refusal = PupuAttachmentLimits.refusal(size: size, total: total) {
@@ -1108,7 +1165,7 @@ class MainFlutterWindow: NSWindow {
             continue
           }
           guard let data = try? Data(contentsOf: url), data.count == size else {
-            chosen.append(["name": name, "reason": "读取失败或内容大小异常"])
+            chosen.append(["name": name, "reason": PupuNative.text("读取失败或内容大小异常", locale: uiLocale)])
             continue
           }
           let mime = PupuAttachmentLimits.mime(forExtension: url.pathExtension)
@@ -1147,7 +1204,7 @@ class MainFlutterWindow: NSWindow {
           // must be refused without first pulling the whole thing into memory. Reading first and
           // judging afterwards is the bug this replaces.
           guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else {
-            chosen.append(["name": name, "reason": "读不了这个文件"])
+            chosen.append(["name": name, "reason": PupuNative.text("读不了这个文件", locale: uiLocale)])
             continue
           }
           if let refusal = PupuAttachmentLimits.refusal(size: size, total: total) {
@@ -1155,7 +1212,7 @@ class MainFlutterWindow: NSWindow {
             continue
           }
           guard let data = try? Data(contentsOf: url), data.count == size else {
-            chosen.append(["name": name, "reason": "读取失败或内容大小异常"])
+            chosen.append(["name": name, "reason": PupuNative.text("读取失败或内容大小异常", locale: uiLocale)])
             continue
           }
           let mime = PupuAttachmentLimits.mime(forExtension: url.pathExtension)
@@ -1176,12 +1233,12 @@ class MainFlutterWindow: NSWindow {
           // there is nothing to measure beforehand, and the same limits are applied to it here.
           seen += 1
           if seen > PupuAttachmentLimits.maxFiles {
-            chosen.append(["name": "剪贴板图片.png", "reason": PupuAttachmentLimits.tooMany])
+            chosen.append(["name": PupuNative.text("剪贴板图片.png", locale: uiLocale), "reason": PupuAttachmentLimits.tooMany])
           } else if let refusal = PupuAttachmentLimits.refusal(size: png.count, total: total) {
-            chosen.append(["name": "剪贴板图片.png", "reason": refusal])
+            chosen.append(["name": PupuNative.text("剪贴板图片.png", locale: uiLocale), "reason": refusal])
           } else {
             total += png.count
-            chosen.append(["name": "剪贴板图片.png", "mime": "image/png", "bytesBase64": png.base64EncodedString()])
+            chosen.append(["name": PupuNative.text("剪贴板图片.png", locale: uiLocale), "mime": "image/png", "bytesBase64": png.base64EncodedString()])
           }
         }
         result(chosen)
@@ -1191,12 +1248,12 @@ class MainFlutterWindow: NSWindow {
         // allows idle system sleep — this reduces the chance of App Nap, it does not
         // promise that work continues while the machine is asleep.
         guard let payload = call.arguments as? [String: Any], let id = payload["id"] as? String else {
-          result(FlutterError(code: "activity", message: "缺少任务标识。", details: nil)); return
+          result(FlutterError(code: "activity", message: PupuNative.text("缺少任务标识。", locale: uiLocale), details: nil)); return
         }
         if payload["active"] as? Bool == true {
           if self.activityTokens[id] == nil {
             self.activityTokens[id] = ProcessInfo.processInfo.beginActivity(
-              options: .userInitiatedAllowingIdleSystemSleep, reason: "Pupu 正在执行任务")
+              options: .userInitiatedAllowingIdleSystemSleep, reason: PupuNative.text("Pupu 正在执行任务", locale: uiLocale))
           }
         } else if let token = self.activityTokens.removeValue(forKey: id) {
           ProcessInfo.processInfo.endActivity(token)
@@ -1206,7 +1263,7 @@ class MainFlutterWindow: NSWindow {
         result(self.fileAccess.paths)
       case "removeFolder":
         guard let path = call.arguments as? String else {
-          result(FlutterError(code: "folder", message: "请选择要移除的授权文件夹。", details: nil)); return
+          result(FlutterError(code: "folder", message: PupuNative.text("请选择要移除的授权文件夹。", locale: uiLocale), details: nil)); return
         }
         self.fileAccess.remove(path); self.pruneCommandTrust(); result(self.fileAccess.paths)
       case "clearFolders":
@@ -1230,12 +1287,15 @@ class MainFlutterWindow: NSWindow {
         result(true)
       case "operationTrust":
         self.pruneCommandTrust()
-        guard let args = call.arguments as? [String: Any], let action = args["action"] as? String else { result(FlutterError(code: "permissions", message: "授权请求不正确。", details: nil)); return }
+        guard let args = call.arguments as? [String: Any], let action = args["action"] as? String else { result(FlutterError(code: "permissions", message: PupuNative.text("授权请求不正确。", locale: uiLocale), details: nil)); return }
         if action == "revoke", let id = args["id"] as? String {
           var grants = self.operationTrust; grants.removeValue(forKey: id); self.operationTrust = grants
-        } else if action != "list" { result(FlutterError(code: "permissions", message: "授权操作不正确。", details: nil)); return }
+        } else if action != "list" { result(FlutterError(code: "permissions", message: PupuNative.text("授权操作不正确。", locale: uiLocale), details: nil)); return }
         result(self.operationTrust.keys.sorted().map { id -> [String: Any] in
-          ["id": id, "label": self.operationTrust[id]?["label"] as? String ?? "已允许的操作", "scope": self.operationTrust[id]?["scope"] as? String ?? ""]
+          let saved = self.operationTrust[id] ?? [:]
+          let view = PupuPersistentGrant(key: id, label: saved["label"] as? String ?? PupuNative.text("已允许的操作", locale: uiLocale),
+            button: "", detail: saved["scope"] as? String ?? "", metadata: saved).localized(uiLocale)
+          return ["id": id, "label": view.label, "scope": view.detail]
         })
       case "runCommand":
         // These bounds must match the harness tool schema and the command worker:
@@ -1246,24 +1306,24 @@ class MainFlutterWindow: NSWindow {
               let command = args["command"] as? String, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               command.utf8.count <= 8000, let cwd = args["cwd"] as? String,
               let reason = args["reason"] as? String, reason.count <= 300 else {
-          result(FlutterError(code: "command", message: "命令请求不正确。", details: nil)); return
+          result(FlutterError(code: "command", message: PupuNative.text("命令请求不正确。", locale: uiLocale), details: nil)); return
         }
         if let rawTimeout = args["timeoutSeconds"], !(rawTimeout is NSNull),
            !((rawTimeout as? Int).map { (1...600).contains($0) } ?? false) {
-          result(FlutterError(code: "command", message: "命令超时必须是 1 到 600 之间的整数秒。", details: nil)); return
+          result(FlutterError(code: "command", message: PupuNative.text("命令超时必须是 1 到 600 之间的整数秒。", locale: uiLocale), details: nil)); return
         }
         let mode = args["execution"] as? String ?? "sandbox"
-        guard ["sandbox", "host"].contains(mode) else { result(FlutterError(code: "command", message: "命令执行方式不正确。", details: nil)); return }
+        guard ["sandbox", "host"].contains(mode) else { result(FlutterError(code: "command", message: PupuNative.text("命令执行方式不正确。", locale: uiLocale), details: nil)); return }
         let outside = mode == "host"
         let support = PupuStorage.support.path
         do {
           let directory = try PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: support, writing: true)
           guard (try directory.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw CocoaError(.fileReadInvalidFileName) }
           let alert = NSAlert()
-          alert.messageText = outside ? "允许 Pupu 在沙箱外运行这条命令？" : "允许 Pupu 运行这条命令？"
-          alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n命令可读取普通文件、访问网络，包括推送代码；只允许写入当前已授权文件夹。隐私凭据和 Pupu 数据受保护。子进程同样受限，不会自动以无限制方式重试。"
+          alert.messageText = outside ? PupuNative.text("允许 Pupu 在沙箱外运行这条命令？", locale: uiLocale) : PupuNative.text("允许 Pupu 运行这条命令？", locale: uiLocale)
+          alert.informativeText = PupuNative.text("目的：{0}\n工作目录：{1}\n\n命令可读取普通文件、访问网络，包括推送代码；只允许写入当前已授权文件夹。隐私凭据和 Pupu 数据受保护。子进程同样受限，不会自动以无限制方式重试。", [String(describing: reason), String(describing: directory.path)], locale: uiLocale)
           if outside {
-            alert.informativeText = "目的：\(reason)\n工作目录：\(directory.path)\n\n以你的 macOS 用户权限运行，不是管理员提权。可访问该用户可访问的文件、网络和系统服务；原文件夹沙箱限制不再生效。系统隐私权限仍可能要求在 Mac 确认。不会自动在沙箱外重试。"
+            alert.informativeText = PupuNative.text("目的：{0}\n工作目录：{1}\n\n以你的 macOS 用户权限运行，不是管理员提权。可访问该用户可访问的文件、网络和系统服务；原文件夹沙箱限制不再生效。系统隐私权限仍可能要求在 Mac 确认。不会自动在沙箱外重试。", [String(describing: reason), String(describing: directory.path)], locale: uiLocale)
           }
           let commandView = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 130))
           commandView.string = command; commandView.isEditable = false
@@ -1271,15 +1331,15 @@ class MainFlutterWindow: NSWindow {
           let scroll = NSScrollView(frame: commandView.frame)
           scroll.hasVerticalScroller = true; scroll.documentView = commandView
           alert.accessoryView = scroll
-          alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "运行")
-          if !outside { alert.addButton(withTitle: "始终允许此文件夹") }
+          alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("运行", locale: uiLocale))
+          if !outside { alert.addButton(withTitle: PupuNative.text("始终允许此文件夹", locale: uiLocale)) }
           let trustRoot = self.fileAccess.paths.filter { directory.path == $0 || directory.path.hasPrefix($0 + "/") }.max(by: { $0.count < $1.count })
           self.pruneCommandTrust()
           self.commandAlerts[id] = alert
-          if !outside, let root = trustRoot { alert.informativeText += "\n始终允许范围：\(root)" }
+          if !outside, let root = trustRoot { alert.informativeText += PupuNative.text("\n始终允许范围：{0}", [String(describing: root)], locale: uiLocale) }
           let perform: (NSApplication.ModalResponse) -> Void = { response in
             self.commandAlerts.removeValue(forKey: id)
-            guard self.desktopCancelled.remove(id) == nil, response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { result(["cancelled": true, "output": "用户取消了命令，未执行。"]); return }
+            guard self.desktopCancelled.remove(id) == nil, response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { result(["cancelled": true, "output": PupuNative.text("用户取消了命令，未执行。", locale: uiLocale)]); return }
             // Revalidate current grants after approval, not only before the prompt.
             do {
               _ = try PupuFileAccess.check(directory.path, roots: self.fileAccess.paths, protected: support, writing: true)
@@ -1323,8 +1383,8 @@ class MainFlutterWindow: NSWindow {
                   self.commandPipes.removeValue(forKey: id)
                   if let value = value { result(value) }
                   else {
-                    let reason = process.terminationReason == .uncaughtSignal ? "信号" : "退出码"
-                    result(FlutterError(code: "command", message: "命令工作进程未返回完整结果（\(reason) \(process.terminationStatus)）。命令可能已经执行，请先核对结果，勿自动重试。", details: nil))
+                    let reason = process.terminationReason == .uncaughtSignal ? PupuNative.text("信号", locale: uiLocale) : PupuNative.text("退出码", locale: uiLocale)
+                    result(FlutterError(code: "command", message: PupuNative.text("命令工作进程未返回完整结果（{0} {1}）。命令可能已经执行，请先核对结果，勿自动重试。", [String(describing: reason), String(describing: process.terminationStatus)], locale: uiLocale), details: nil))
                   }
                 }
               }
@@ -1335,12 +1395,12 @@ class MainFlutterWindow: NSWindow {
               // above and is out of scope here, so that part still relies on the OS reclaiming it
               // (the process never started).
               self.commandPipes.removeValue(forKey: id)
-              result(FlutterError(code: "command", message: "命令启动失败，请检查工作目录授权与系统权限。", details: nil))
+              result(FlutterError(code: "command", message: PupuNative.text("命令启动失败，请检查工作目录授权与系统权限。", locale: uiLocale), details: nil))
             }
           }
           let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
           if outside {
-            var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode]
+            var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode, "_locale": uiLocale, "_operation": "runCommand"]
             if let remote = args["_remoteContext"] { approvalArgs["_remoteContext"] = remote }
             let persistedRoot = PupuPersistentGrant.matchingProjectRoot(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
             let grant = PupuPersistentGrant.matchingProjects(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
@@ -1364,9 +1424,9 @@ class MainFlutterWindow: NSWindow {
           }
           else if let root = trustRoot, trusted.contains(root) { perform(.alertSecondButtonReturn) }
           else { self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true); alert.beginSheetModal(for: self, completionHandler: perform) }
-        } catch { result(FlutterError(code: "command", message: "命令工作目录未授权或不可用。", details: nil)) }
+        } catch { result(FlutterError(code: "command", message: PupuNative.text("命令工作目录未授权或不可用。", locale: uiLocale), details: nil)) }
       case "fileOp":
-        guard let args = call.arguments as? [String: Any] else { result(FlutterError(code: "file", message: "文件请求不正确。", details: nil)); return }
+        guard let args = call.arguments as? [String: Any] else { result(FlutterError(code: "file", message: PupuNative.text("文件请求不正确。", locale: uiLocale), details: nil)); return }
         let roots = self.fileAccess.paths
         let support = PupuStorage.support.resolvingSymlinksInPath().path
         self.fileQueue.async {
@@ -1376,7 +1436,7 @@ class MainFlutterWindow: NSWindow {
           } catch {
             let error = error as NSError
             let code = error.domain == NSCocoaErrorDomain && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(error.code) ? "ENOENT" : "file"
-            DispatchQueue.main.async { result(FlutterError(code: code, message: "文件操作失败（\(error.domain):\(error.code)）：请检查文件夹授权、路径和文件状态。", details: nil)) }
+            DispatchQueue.main.async { result(FlutterError(code: code, message: PupuNative.text("文件操作失败（{0}:{1}）：请检查文件夹授权、路径和文件状态。", [String(describing: error.domain), String(describing: error.code)], locale: uiLocale), details: nil)) }
           }
         }
       case "getKey":
@@ -1390,12 +1450,12 @@ class MainFlutterWindow: NSWindow {
           DispatchQueue.main.async {
             if status == errSecItemNotFound { result(nil) }
             else if status == errSecSuccess { result(key) }
-            else { result(FlutterError(code: "keychain", message: "暂时无法读取密钥，请完成系统钥匙串授权。", details: nil)) }
+            else { result(FlutterError(code: "keychain", message: PupuNative.text("暂时无法读取密钥，请完成系统钥匙串授权。", locale: uiLocale), details: nil)) }
           }
         }
       case "saveKey":
         guard let key = call.arguments as? String, let bytes = key.data(using: .utf8) else {
-          result(FlutterError(code: "keychain", message: "密钥格式不正确。", details: nil)); return
+          result(FlutterError(code: "keychain", message: PupuNative.text("密钥格式不正确。", locale: uiLocale), details: nil)); return
         }
         var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
         if status == errSecItemNotFound {
@@ -1404,7 +1464,7 @@ class MainFlutterWindow: NSWindow {
           item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
           status = SecItemAdd(item as CFDictionary, nil)
         }
-        result(status == errSecSuccess ? nil : FlutterError(code: "keychain", message: "密钥未能保存。", details: nil))
+        result(status == errSecSuccess ? nil : FlutterError(code: "keychain", message: PupuNative.text("密钥未能保存。", locale: uiLocale), details: nil))
       default: result(FlutterMethodNotImplemented)
       }
     }
@@ -1416,7 +1476,7 @@ class MainFlutterWindow: NSWindow {
         result(self.displaySettings())
       case "setDisplayMode":
         guard let mode = call.arguments as? String, ["desktop", "island"].contains(mode) else {
-          result(FlutterError(code: "DISPLAY_MODE", message: "显示模式不正确", details: nil)); return
+          result(FlutterError(code: "DISPLAY_MODE", message: PupuNative.text("显示模式不正确"), details: nil)); return
         }
         self.speechInput.cancel()
         if mode != self.displayMode {
@@ -1507,7 +1567,7 @@ class MainFlutterWindow: NSWindow {
         guard let value = call.arguments as? String, let url = URL(string: value),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
               url.host != nil, url.user == nil, url.password == nil else {
-          result(FlutterError(code: "INVALID_LINK", message: "无法打开这个链接", details: nil)); return
+          result(FlutterError(code: "INVALID_LINK", message: PupuNative.text("无法打开这个链接"), details: nil)); return
         }
         NSWorkspace.shared.open(url)
         result(nil)
@@ -1517,7 +1577,7 @@ class MainFlutterWindow: NSWindow {
         guard let args = call.arguments as? [String: Any], let shortcut = args["shortcut"] as? String,
               ["control", "option", "controlOption", "controlShift", "commandOption", "off"].contains(shortcut),
               let longPress = args["longPress"] as? Bool else {
-          result(FlutterError(code: "VOICE_SETTINGS", message: "快捷键设置不正确", details: nil)); return
+          result(FlutterError(code: "VOICE_SETTINGS", message: PupuNative.text("快捷键设置不正确"), details: nil)); return
         }
         self.speechInput.cancel()
         self.voiceShortcut = shortcut; self.longPressVoice = longPress
@@ -1870,15 +1930,15 @@ class MainFlutterWindow: NSWindow {
   private func installMenu() {
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     statusItem?.button?.title = "pupu"
-    statusItem?.button?.toolTip = "你的桌面小伙伴"
+    statusItem?.button?.toolTip = PupuNative.text("你的桌面小伙伴")
     let menu = NSMenu()
-    for (title, action) in [("找 pupu 聊聊", #selector(openChat)), ("设置", #selector(openSettings)), ("隐藏 pupu", #selector(toggleVisible)), ("把 pupu 带回角落", #selector(returnHome))] {
+    for (title, action) in [(PupuNative.text("找 pupu 聊聊"), #selector(openChat)), (PupuNative.text("设置"), #selector(openSettings)), (PupuNative.text("隐藏 pupu"), #selector(toggleVisible)), (PupuNative.text("把 pupu 带回角落"), #selector(returnHome))] {
       let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
       item.target = self
       menu.addItem(item)
     }
     menu.addItem(.separator())
-    let quit = NSMenuItem(title: "退出 pupu", action: #selector(quitApp), keyEquivalent: "q")
+    let quit = NSMenuItem(title: PupuNative.text("退出 pupu"), action: #selector(quitApp), keyEquivalent: "q")
     quit.target = self
     menu.addItem(quit)
     statusItem?.menu = menu
@@ -1889,7 +1949,7 @@ class MainFlutterWindow: NSWindow {
   /// then hide a window the user is looking at.
   private func syncVisibilityMenu() {
     statusItem?.menu?.items
-      .first { $0.action == #selector(toggleVisible) }?.title = isVisible ? "隐藏 pupu" : "显示 pupu"
+      .first { $0.action == #selector(toggleVisible) }?.title = isVisible ? PupuNative.text("隐藏 pupu") : PupuNative.text("显示 pupu")
   }
 
   @objc private func openChat() {
@@ -1977,7 +2037,7 @@ final class PupuSpeechInput {
         guard let self = self, self.token == current else { completion(false); return }
         guard status == .authorized else {
           self.cancel()
-          completion(FlutterError(code: "SPEECH_PERMISSION", message: "请在系统隐私设置中允许 Pupu 使用语音识别。", details: nil))
+          completion(FlutterError(code: "SPEECH_PERMISSION", message: PupuNative.text("请在系统隐私设置中允许 Pupu 使用语音识别。"), details: nil))
           return
         }
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
@@ -1985,7 +2045,7 @@ final class PupuSpeechInput {
             guard let self = self, self.token == current else { completion(false); return }
             guard granted else {
               self.cancel()
-              completion(FlutterError(code: "MIC_PERMISSION", message: "请在系统隐私设置中允许 Pupu 使用麦克风。", details: nil))
+              completion(FlutterError(code: "MIC_PERMISSION", message: PupuNative.text("请在系统隐私设置中允许 Pupu 使用麦克风。"), details: nil))
               return
             }
             self.begin(current: current, completion: completion)
@@ -1997,11 +2057,12 @@ final class PupuSpeechInput {
 
   private func begin(current: UUID, completion: @escaping FlutterResult) {
     let language = Locale.preferredLanguages.first ?? Locale.current.identifier
-    let locale = Locale(identifier: language.hasPrefix("zh") ? "zh-CN" : language)
+    let tag = PupuNative.resolve(language)
+    let locale = Locale(identifier: tag == "zh-Hant" ? "zh-TW" : tag == "zh-Hans" ? "zh-CN" : language)
     guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable,
           recognizer.supportsOnDeviceRecognition else {
       cancel()
-      completion(FlutterError(code: "SPEECH_UNAVAILABLE", message: "当前语言的系统离线语音识别不可用，请检查系统语音资源和麦克风。", details: nil))
+      completion(FlutterError(code: "SPEECH_UNAVAILABLE", message: PupuNative.text("当前语言的系统离线语音识别不可用，请检查系统语音资源和麦克风。"), details: nil))
       return
     }
     self.recognizer = recognizer
@@ -2010,14 +2071,14 @@ final class PupuSpeechInput {
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else {
       cancel()
-      completion(FlutterError(code: "MIC_UNAVAILABLE", message: "没有可用的麦克风，请检查系统声音输入。", details: nil))
+      completion(FlutterError(code: "MIC_UNAVAILABLE", message: PupuNative.text("没有可用的麦克风，请检查系统声音输入。"), details: nil))
       return
     }
     let buffer = SFSpeechAudioBufferRecognitionRequest()
     buffer.shouldReportPartialResults = true
     buffer.requiresOnDeviceRecognition = true
     buffer.taskHint = .dictation
-    buffer.contextualStrings = ["Pupu", "噗噗"]
+    buffer.contextualStrings = ["Pupu", PupuNative.text("噗噗")]
     engine = audio
     request = buffer
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { samples, _ in
@@ -2035,7 +2096,7 @@ final class PupuSpeechInput {
           let wasRecording = self.recording
           let id = self.sessionID
           self.cancel()
-          if wasRecording { self.event?(["id": id, "error": "语音识别已停止，请重试。已识别的文字会保留。"] ) }
+          if wasRecording { self.event?(["id": id, "error": PupuNative.text("语音识别已停止，请重试。已识别的文字会保留。")] ) }
         }
       }
     }
@@ -2048,7 +2109,7 @@ final class PupuSpeechInput {
       completion(true)
     } catch {
       cancel()
-      completion(FlutterError(code: "MIC_START", message: "麦克风未能启动，请检查输入设备后重试。", details: nil))
+      completion(FlutterError(code: "MIC_START", message: PupuNative.text("麦克风未能启动，请检查输入设备后重试。"), details: nil))
     }
   }
 

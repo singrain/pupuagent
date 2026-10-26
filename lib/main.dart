@@ -1,8 +1,11 @@
+import 'l10n/pupu_localizations.dart';
+
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'agent/companion_harness.dart';
 import 'agent/pi_harness.dart';
@@ -16,17 +19,64 @@ import 'widgets/pupu_settings.dart';
 import 'widgets/thinking_indicator.dart';
 import 'ui/pupu_ui.dart';
 
-void main() => runApp(const PupuApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await PupuL10n.initialize();
+  runApp(const PupuApp());
+}
 
-class PupuApp extends StatelessWidget {
+class PupuApp extends StatefulWidget {
   const PupuApp({super.key, this.harness});
   final CompanionHarness? harness;
+  @override
+  State<PupuApp> createState() => _PupuAppState();
+}
+
+class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    setState(() => PupuL10n.followSystem(locales ?? []));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'pupu',
     theme: PupuTheme.light(),
-    home: CompanionDesktop(harness: harness),
+    locale: switch (PupuL10n.locale) {
+      'zh-Hans' => const Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hans',
+      ),
+      'zh-Hant' => const Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hant',
+      ),
+      final language => Locale(language),
+    },
+    supportedLocales: const [
+      Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
+      Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      Locale('en'),
+      Locale('es'),
+      Locale('pt'),
+      Locale('ja'),
+      Locale('ko'),
+    ],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: CompanionDesktop(harness: widget.harness),
   );
 }
 
@@ -160,7 +210,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   List<String> _commandTrustedFolders = [];
   List<Map<String, dynamic>> _trustedOperations = [];
   double _press = 0;
-  String _reply = '嗨，我是 pupu。点点我，或者跟我说句话。';
+  String _reply = tr("嗨，我是 pupu。点点我，或者跟我说句话。");
   String? _lastMessage;
   ({String reply, String? message})? _conversation;
 
@@ -181,7 +231,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _taskLoading = false;
   int _taskRequest = 0;
   String? _taskError;
-  List<CompanionTask> _taskItems = const [];
+  List<CompanionTask> _taskItems = [];
   int _taskTotal = 0;
   int? _taskNextOffset;
   String? _detailTitle;
@@ -281,7 +331,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             draft.status = delivered ? 'sent' : 'failed';
             draft.reason = delivered
                 ? null
-                : (entry['reason'] as String? ?? '没有确认送达');
+                : (entry['reason'] as String? ?? tr("没有确认送达"));
           }
         }
       });
@@ -427,7 +477,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } on MissingPluginException {
       if (mounted) setState(() => _displayMode = mode);
     } on PlatformException {
-      _toast('显示模式未能切换，请重试。');
+      _toast(tr("显示模式未能切换，请重试。"));
     }
   }
 
@@ -463,7 +513,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         });
       }
     } on PlatformException {
-      _toast('设置没能保存，请重试。');
+      _toast(tr("设置没能保存，请重试。"));
     }
   }
 
@@ -481,7 +531,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _startVoice() async {
     if (_harness.sensitiveInput || _viewingTask || _historyLoading || _busy) {
-      _toast('请先回到普通聊天再使用语音。');
+      _toast(tr("请先回到普通聊天再使用语音。"));
       return;
     }
     if (_voiceListening) return;
@@ -511,7 +561,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (started != true) {
         setState(() => _voiceListening = false);
         _voiceSession = null;
-        _toast('语音输入未启动，请检查麦克风和语音识别权限。');
+        _toast(tr("语音输入未启动，请检查麦克风和语音识别权限。"));
       }
     } on MissingPluginException {
       if (mounted) setState(() => _voiceListening = false);
@@ -519,7 +569,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted || revision != _voiceRevision) return;
       setState(() => _voiceListening = false);
       _voiceSession = null;
-      _toast(error.message ?? '语音暂时不可用，请检查系统权限。');
+      _toast(error.message ?? tr("语音暂时不可用，请检查系统权限。"));
     }
   }
 
@@ -589,7 +639,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } on MissingPluginException {
       /* Preview has no native permissions. */
     } on PlatformException {
-      if (mounted) _toast('暂时无法读取命令授权。');
+      if (mounted) _toast(tr("暂时无法读取命令授权。"));
     }
   }
 
@@ -607,7 +657,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } on MissingPluginException {
       /* Preview has no native permissions. */
     } on PlatformException {
-      if (mounted) _toast('暂时无法读取操作授权。');
+      if (mounted) _toast(tr("暂时无法读取操作授权。"));
     }
   }
 
@@ -617,7 +667,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           .invokeMethod<void>('operationTrust', {'action': 'revoke', 'id': id});
       await _loadOperationTrust();
     } on PlatformException {
-      if (mounted) _toast('操作授权更新失败，请重试。');
+      if (mounted) _toast(tr("操作授权更新失败，请重试。"));
     }
   }
 
@@ -627,7 +677,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           .invokeMethod<void>('revokeCommandTrust', path);
       unawaited(_loadCommandTrust());
     } on PlatformException {
-      if (mounted) _toast('命令授权更新失败，请重试。');
+      if (mounted) _toast(tr("命令授权更新失败，请重试。"));
     }
   }
 
@@ -641,7 +691,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final roots = await _harness.listFolders();
       if (mounted) setState(() => _folders = roots);
     } catch (_) {
-      if (mounted) setState(() => _foldersError = '暂时无法读取授权，请重试。');
+      if (mounted) setState(() => _foldersError = tr("暂时无法读取授权，请重试。"));
     } finally {
       if (mounted) setState(() => _foldersBusy = false);
     }
@@ -649,7 +699,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _changeFolders({String? remove}) async {
     if (_foldersBusy || _busy || _harness.backgroundBusy) {
-      _toast('请等当前任务完成后再设置。');
+      _toast(tr("请等当前任务完成后再设置。"));
       return;
     }
     setState(() {
@@ -669,7 +719,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final roots = await _harness.listFolders();
         if (mounted) setState(() => _folders = roots);
       } catch (_) {}
-      if (mounted) setState(() => _foldersError = '授权更新未完成，请重试；如仍失败，请重启 Pupu。');
+      if (mounted) {
+        setState(() => _foldersError = tr("授权更新未完成，请重试；如仍失败，请重启 Pupu。"));
+      }
     } finally {
       if (mounted) setState(() => _foldersBusy = false);
     }
@@ -681,7 +733,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (_working) {
-      _toast('请等当前任务完成后再设置。');
+      _toast(tr("请等当前任务完成后再设置。"));
       return;
     }
     setState(() {
@@ -790,7 +842,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   // Recently sent messages, recalled with ↑/↓ in the composer. Only the tail is kept —
   // this is a convenience, not a scrollable log.
-  List<String> _historyFeed = const [];
+  List<String> _historyFeed = [];
   int _historyIndex = -1;
   String _historyDraft = '';
   bool _applyingHistory = false;
@@ -798,7 +850,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// The generic companion word is decoration, not status, so it is dropped from the header;
   /// a real state reported by the harness still shows.
-  String get _headerLabel => _harness.label == '陪着你' ? '' : _harness.label;
+  String get _headerLabel =>
+      _harness.label == tr('陪着你') ? '' : tr(_harness.label);
 
   List<String> _recentSent() {
     final sent = <String>[];
@@ -847,7 +900,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// messages. One place to get right beats a reset scattered over every call site.
   void _endHistoryBrowsing() {
     _historyIndex = -1;
-    _historyFeed = const [];
+    _historyFeed = [];
     _historyDraft = '';
   }
 
@@ -980,7 +1033,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _memoryView = false;
         _taskView = false;
         _abilityView = true;
-        _detailTitle = '能力中心';
+        _detailTitle = tr("能力中心");
       });
       return;
     }
@@ -1086,7 +1139,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!mounted) return;
     if (attachments.isNotEmpty) {
       setState(() => _pendingAttachments.addAll(attachments));
-      _toast('已把剪贴板里的 ${attachments.length} 个文件放到待发送。');
+      _toast(tr("已把剪贴板里的 {0} 个文件放到待发送。", [attachments.length]));
     }
     if (text.isEmpty) return;
     final value = _input.value;
@@ -1105,7 +1158,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _clearActiveAttachments() {
     final match = _sessions.where((s) => s.id == _activeSessionId).toList();
     if (match.isEmpty) {
-      _toast('先打开一个会话，再来清理它的附件。');
+      _toast(tr("先打开一个会话，再来清理它的附件。"));
       return;
     }
     unawaited(_clearAttachments(match.first));
@@ -1116,20 +1169,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('清除本会话附件'),
-            content: const Text(
-              '会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。'
-              '服务商侧已上传的内容不在本次范围内。'
-              '另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。',
+            title: Text(tr("清除本会话附件")),
+            content: Text(
+              tr(
+                "会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。服务商侧已上传的内容不在本次范围内。另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。",
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
+                child: Text(tr("取消")),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('清除'),
+                child: Text(tr("清除")),
               ),
             ],
           ),
@@ -1144,10 +1197,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Report what actually happened. "已清除" on a session with nothing to clear was a claim the
       // result could not back up, and a partial clear has to say so rather than look complete.
       final message = cleared == 0
-          ? '这个会话没有可清除的附件。'
+          ? tr("这个会话没有可清除的附件。")
           : partial
-          ? '清除了 $cleared 处附件，但有些内容读不出来，可能还有残留。'
-          : '已清除 $cleared 处附件（回收约 ${result['reclaimedBytes']} 字节）。';
+          ? tr("清除了 {0} 处附件，但有些内容读不出来，可能还有残留。", [cleared])
+          : tr("已清除 {0} 处附件（回收约 {1} 字节）。", [cleared, result['reclaimedBytes']]);
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
@@ -1155,7 +1208,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // The backend distinguishes busy / read-only / not-found, so the reason is shown as-is
       // instead of being flattened into one vague sentence.
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('没能清除：$error')));
+          .showSnackBar(SnackBar(content: Text(tr("没能清除：{0}", [error]))));
     }
   }
 
@@ -1163,11 +1216,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A stale shortcut callback must not open a detail page or replace a live
     // collaboration/background turn. Typed messages retain their queue path.
     if (preset != null && !fromQueue && _working) return;
-    if (const [
-          '我的能力',
-          '你的能力',
-          '能力中心',
-        ].contains((preset ?? _input.text).trim()) &&
+    if (['我的能力', '你的能力', '能力中心'].contains((preset ?? _input.text).trim()) &&
         !_harness.sensitiveInput) {
       if (preset == null) _clearComposer();
       _openAbilityCenter();
@@ -1178,7 +1227,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // around their own message — not the text, not the caret, and not the staged attachments.
     final fromComposer = preset == null;
     final typed = (preset ?? _input.text).trim();
-    if (const ['查看记忆', '我的记忆', '你记住了什么'].contains(typed) &&
+    if (['查看记忆', '我的记忆', '你记住了什么'].contains(typed) &&
         !_harness.sensitiveInput) {
       if (preset == null) _clearComposer();
       _openMemoryPage();
@@ -1246,7 +1295,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (title != null && !_harness.sensitiveInput) {
       _conversation ??= (reply: _reply, message: _lastMessage);
-      _detailTitle = title;
+      _detailTitle = title == '连接大脑' ? title : tr(title);
       _taskView = false;
       _memoryView = false;
       _abilityView = false;
@@ -1271,7 +1320,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _showCompleted = false;
       _partial = '';
       _turnMessages.clear();
-      _lastMessage = _displayText(text);
+      // Built-in quick actions display their translated label while retaining the
+      // existing action identifier on the wire. Typed and queued text stays exact.
+      _lastMessage =
+          preset != null && !fromQueue && PupuL10n.messages.containsKey(text)
+          ? tr(text)
+          : _displayText(text);
       _mood = PupuMood.think;
       if (title == null && !_harness.sensitiveInput && !fromQueue) {
         _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
@@ -1310,7 +1364,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Per-item, with the real reason. The staged bytes and the chips stay exactly as they
       // were: a failure must not throw away what the user chose, and a retry stays a
       // deliberate user action rather than something retried silently behind their back.
-      _harness.stageAttachments(const []);
+      _harness.stageAttachments([]);
       if (mounted) {
         setState(() {
           // Only the drafts that were actually part of this send. Marking every pending attachment
@@ -1337,8 +1391,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // The reply's own completion state is deliberately NOT consulted here: completion is a task
     // state, and a turn can finish while an attachment never reached the model. Per-item delivery
     // arrives separately through onAttachmentResult.
-    _harness.stageAttachments(const []);
-    _harness.stageAttachments(const []);
+    _harness.stageAttachments([]);
+    _harness.stageAttachments([]);
     if (mounted) {
       setState(() {
         // Statuses come from the backend's per-item result, not from the turn's completion state.
@@ -1348,7 +1402,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         for (final draft in sending) {
           if (draft.status != 'sent') {
             draft.status = 'failed';
-            draft.reason ??= '没有确认送达（任务完成不代表附件已被接收）';
+            draft.reason ??= tr("没有确认送达（任务完成不代表附件已被接收）");
           }
         }
         _pendingAttachments.removeWhere(
@@ -1420,9 +1474,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// What the thread may show for a sent message. Key-shaped text is replaced so a
   /// pasted credential never becomes visible history, whichever path sent it.
   String _displayText(String text) =>
-      (_harness.sensitiveInput && !['取消设置', '设置模型', '更换模型'].contains(text)) ||
+      (_harness.sensitiveInput && !PupuL10n.isSetupControl(text)) ||
           RegExp(r'^sk-[\w-]{10,}').hasMatch(text)
-      ? '密钥已安全提交'
+      ? tr("密钥已安全提交")
       : text;
 
   /// Stopping a turn also cancels whatever was queued behind it, but the text goes
@@ -1657,7 +1711,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _showCompleted = false;
         _partial = '';
         _turnMessages.clear();
-        _lastMessage = heading.isEmpty ? 'Codex 发来一条协作消息' : heading;
+        _lastMessage = heading.isEmpty ? tr("Codex 发来一条协作消息") : heading;
         if ((_taskView || _memoryView || _abilityView) &&
             _conversation != null) {
           _conversation = (reply: _conversation!.reply, message: _lastMessage);
@@ -1771,7 +1825,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     width: _petWidth,
                     height: _petHeight,
                     child: Semantics(
-                      label: 'pupu，点击聊天，拖动移动',
+                      label: tr("pupu，点击聊天，拖动移动"),
                       button: true,
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
@@ -1867,7 +1921,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         children: [
           Semantics(
             key: const ValueKey('island-header'),
-            label: 'Pupu 灵动岛，点击聊天，长按语音输入',
+            label: tr("Pupu 灵动岛，点击聊天，长按语音输入"),
             button: true,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
@@ -1912,16 +1966,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         child: Center(
                           child: Tooltip(
                             message: _voiceListening
-                                ? '正在听'
+                                ? tr("正在听")
                                 : _notice != null
-                                ? '有新消息'
+                                ? tr("有新消息")
                                 : _working
-                                ? '正在忙'
+                                ? tr("正在忙")
                                 : _showCompleted
-                                ? '这轮已完成'
+                                ? tr("这轮已完成")
                                 : _chat
-                                ? '收起'
-                                : '点击聊天',
+                                ? tr("收起")
+                                : tr("点击聊天"),
                             child: _working
                                 ? const SizedBox(
                                     width: 12,
@@ -2066,7 +2120,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _loadHistory(loadMessages: false);
     } catch (_) {
       if (!mounted) return;
-      _toast('这个名字没改成，请重试。');
+      _toast(tr("这个名字没改成，请重试。"));
     }
   }
 
@@ -2099,7 +2153,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       if (mounted && revision == _historyRevision) {
         setState(
-          () => _historyError = _sessions.isEmpty ? '暂时无法读取会话' : '会话列表更新失败',
+          () => _historyError = _sessions.isEmpty
+              ? tr("暂时无法读取会话")
+              : tr("会话列表更新失败"),
         );
       }
     }
@@ -2127,7 +2183,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           });
         }
       } catch (_) {
-        if (mounted) setState(() => _historyError = '这段会话暂时没打开，请重试。');
+        if (mounted) setState(() => _historyError = tr("这段会话暂时没打开，请重试。"));
       } finally {
         if (mounted) {
           setState(() => _historyLoading = false);
@@ -2181,18 +2237,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _lastMessage = messages.where((m) => m.role == 'user').lastOrNull?.text;
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
-            '新对话开始啦，想聊什么？';
+            tr("新对话开始啦，想聊什么？");
         _writeComposer(_sessionDrafts[selected.id] ?? '');
         // Restored together with the text, so the chips match the draft they belong to.
         _quotes
           ..clear()
-          ..addAll(_sessionQuotes[selected.id] ?? const []);
+          ..addAll(_sessionQuotes[selected.id] ?? []);
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
       _scrollToLatest();
     } catch (_) {
-      if (mounted) setState(() => _historyError = '这段会话暂时没打开，请重试。');
+      if (mounted) setState(() => _historyError = tr("这段会话暂时没打开，请重试。"));
     } finally {
       if (mounted) setState(() => _historyLoading = false);
     }
@@ -2241,17 +2297,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。'),
+          content: Text(tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。")),
           duration: const Duration(seconds: 3),
           persist: false,
           action: SnackBarAction(
-            label: '撤销',
+            label: tr("撤销"),
             onPressed: () => _restoreSession(session.id),
           ),
         ),
       );
     } catch (_) {
-      if (mounted) setState(() => _historyError = '这段会话没能删除，请重试。');
+      if (mounted) setState(() => _historyError = tr("这段会话没能删除，请重试。"));
     } finally {
       if (mounted) setState(() => _historyLoading = false);
     }
@@ -2267,7 +2323,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _harness.restoreSession(id);
       await _loadHistory(loadMessages: false);
     } catch (_) {
-      if (mounted) setState(() => _historyError = '这段会话没能恢复，请重试。');
+      if (mounted) setState(() => _historyError = tr("这段会话没能恢复，请重试。"));
     } finally {
       if (mounted) setState(() => _historyLoading = false);
     }
@@ -2318,7 +2374,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         children: [
           if (!session.isDefault)
             IconButton(
-              tooltip: '删除会话',
+              tooltip: tr("删除会话"),
               onPressed: _busy || _historyLoading || _harness.backgroundBusy
                   ? null
                   : () => _deleteSession(session),
@@ -2334,17 +2390,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ],
       ),
       subtitle: session.isDefault
-          ? const Text(
-              '默认会话',
+          ? Text(
+              tr("默认会话"),
               style: TextStyle(fontSize: 10, color: PupuColors.muted),
             )
           : session.kind == 'task'
-          ? const Text(
+          ? Text(
               // Deliberately constant: whether the *current* turn is running says
               // nothing about a completed historical task, so labelling rows from
               // global busy marked every old record as in progress. The running
               // indication belongs to the browse hint, which is about this view.
-              '任务记录 · 只读',
+              tr("任务记录 · 只读"),
               style: TextStyle(fontSize: 10, color: PupuColors.muted),
             )
           : null,
@@ -2395,15 +2451,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ? null
                       : () => _selectSession(null),
                   icon: const PupuIcon(PupuSymbol.compose, size: 17),
-                  label: const Text(
-                    '新对话',
+                  label: Text(
+                    tr("新对话"),
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                   ),
                 ),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(22, 24, 16, 10),
-                child: Text('一起聊过的', style: PupuType.caption),
+                child: Text(tr("一起聊过的"), style: PupuType.caption),
               ),
               if (_historyError != null)
                 Padding(
@@ -2419,9 +2475,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   children: [
                     if (_sessions.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text('聊起来后，会话会保存在这里。', style: PupuType.hint),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(tr("聊起来后，会话会保存在这里。"), style: PupuType.hint),
                       ),
                     ..._sessions
                         .where((s) => s.kind != 'task')
@@ -2430,7 +2486,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: Tooltip(
-                          message: _taskHistoryExpanded ? '收起任务记录' : '展开任务记录',
+                          message: _taskHistoryExpanded
+                              ? tr("收起任务记录")
+                              : tr("展开任务记录"),
                           child: TextButton.icon(
                             onPressed: () => setState(
                               () =>
@@ -2451,7 +2509,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               size: 17,
                             ),
                             label: Text(
-                              '任务记录 · ${_sessions.where((s) => s.kind == 'task').length}',
+                              tr("任务记录 · {0}", [
+                                _sessions.where((s) => s.kind == 'task').length,
+                              ]),
                               style: const TextStyle(fontSize: 12),
                             ),
                           ),
@@ -2468,7 +2528,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: const Text('设置', style: PupuType.label),
+                  title: Text(tr("设置"), style: PupuType.label),
                   onTap: _openSettings,
                 ),
               ),
@@ -2498,12 +2558,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             _notice != null ||
                             _conversation != null)
                           IconButton(
-                            tooltip: '返回聊天',
+                            tooltip: tr("返回聊天"),
                             onPressed: _closeOrReturn,
                             icon: const PupuIcon(PupuSymbol.close, size: 16),
                           ),
                         IconButton(
-                          tooltip: '回到桌面',
+                          tooltip: tr("回到桌面"),
                           onPressed: () => _setExpanded(false),
                           icon: const PupuIcon(PupuSymbol.collapse, size: 16),
                         ),
@@ -2520,13 +2580,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    const Text(
-                      '我在这里，慢慢来。',
+                    Text(
+                      tr("我在这里，慢慢来。"),
                       style: TextStyle(color: PupuColors.muted, fontSize: 11),
                     ),
                     const SizedBox(width: 10),
                     Semantics(
-                      label: 'pupu，大窗口里的小伙伴',
+                      label: tr("pupu，大窗口里的小伙伴"),
                       button: true,
                       child: GestureDetector(
                         onTap: _focusInput,
@@ -2629,7 +2689,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _notice?.text ??
         (live
             ? (liveText.isEmpty
-                  ? (_harness.sensitiveInput ? '我正在验证连接…' : '唔，让我想一下…')
+                  ? (_harness.sensitiveInput ? tr("我正在验证连接…") : tr("唔，让我想一下…"))
                   : liveText)
             : _reply);
     final thinking =
@@ -2665,7 +2725,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       : CrossAxisAlignment.start,
                   children: [
                     Text(
-                      user ? '你' : 'Pupu',
+                      user ? tr("你") : 'Pupu',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
@@ -2720,10 +2780,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 _notice!.title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
             ),
           if (_notice == null && _lastMessage != null)
@@ -2732,7 +2789,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               child: Tooltip(
                 message: _lastMessage!,
                 child: Text(
-                  '你：$_lastMessage',
+                  tr("你：{0}", [_lastMessage]),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: PupuType.hint,
@@ -2776,7 +2833,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() {
       _settings = false;
       _conversation ??= (reply: _reply, message: _lastMessage);
-      _detailTitle = '能力中心';
+      _detailTitle = tr("能力中心");
       _abilityFromSettings = fromSettings;
       _abilityConnection = connection;
       _returnToAbility = false;
@@ -2791,7 +2848,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() {
       _settings = false;
       _conversation ??= (reply: _reply, message: _lastMessage);
-      _detailTitle = '记忆';
+      _detailTitle = tr("记忆");
       _taskView = false;
       _memoryView = true;
       _abilityView = false;
@@ -2808,13 +2865,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() {
       _settings = false;
       _conversation ??= (reply: _reply, message: _lastMessage);
-      _detailTitle = '任务';
+      _detailTitle = tr("任务");
       _taskView = true;
       _memoryView = false;
       _abilityView = false;
       _taskFinishedExpanded = false;
       _taskLoading = false;
-      _taskItems = const [];
+      _taskItems = [];
       _taskTotal = 0;
       _taskNextOffset = null;
       _taskError = null;
@@ -2866,8 +2923,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _taskLoading = false;
         _taskError = error is UnimplementedError
-            ? '这条只读任务接口后端还没接通，所以现在看不到列表。'
-            : '任务列表没取到，稍后再试。';
+            ? tr("这条只读任务接口后端还没接通，所以现在看不到列表。")
+            : tr("任务列表没取到，稍后再试。");
       });
     }
   }
@@ -2881,35 +2938,37 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   };
 
   Widget _taskStatusChip(CompanionTask task) => switch (task.status) {
-    'running' => const PupuBadge('运行中', tone: PupuTone.information),
-    'pending' => const PupuBadge('待执行'),
-    'completed' => const PupuBadge('已完成', tone: PupuTone.success),
-    'failed' => const PupuBadge('失败', tone: PupuTone.error),
-    'cancelled' => const PupuBadge('已取消'),
-    null => const PupuBadge('未知'),
-    _ => PupuBadge('未知：${task.status}'),
+    'running' => PupuBadge(tr("运行中"), tone: PupuTone.information),
+    'pending' => PupuBadge(tr("待执行")),
+    'completed' => PupuBadge(tr("已完成"), tone: PupuTone.success),
+    'failed' => PupuBadge(tr("失败"), tone: PupuTone.error),
+    'cancelled' => PupuBadge(tr("已取消")),
+    null => PupuBadge(tr("未知")),
+    _ => PupuBadge(tr("未知：{0}", [task.status])),
   };
 
   Widget _taskCard(CompanionTask task) {
     final title = (task.title ?? task.text ?? '').trim();
     final meta = <String>[
-      if (task.dueAt != null) '时间 ${companionTimeLabel(task.dueAt!)}',
-      if (task.repeatMinutes != null) '每 ${task.repeatMinutes} 分钟',
+      if (task.dueAt != null) tr("时间 {0}", [companionTimeLabel(task.dueAt!)]),
+      if (task.repeatMinutes != null) tr("每 {0} 分钟", [task.repeatMinutes]),
       if (task.nextAttemptAt != null && task.nextAttemptAt != task.dueAt)
-        '下次 ${companionTimeLabel(task.nextAttemptAt!)}',
-      if (task.attempts != null) '尝试 ${task.attempts} 次',
+        tr("下次 {0}", [companionTimeLabel(task.nextAttemptAt!)]),
+      if (task.attempts != null) tr("尝试 {0} 次", [task.attempts]),
       if (task.deliveryStatus != null)
-        '投递 ${switch (task.deliveryStatus) {
-          'queued' => '已排队',
-          'received' => '已接收',
-          _ => task.deliveryStatus,
-        }}',
+        tr("投递 {0}", [
+          switch (task.deliveryStatus) {
+            'queued' => tr("已排队"),
+            'received' => tr("已接收"),
+            _ => task.deliveryStatus,
+          },
+        ]),
       if (task.kind != null)
         switch (task.kind) {
-          'reminder' => '提醒',
-          'action' => '执行任务',
-          'codex_notify' => '协作通知',
-          _ => '类型 ${task.kind}',
+          'reminder' => tr("提醒"),
+          'action' => tr("执行任务"),
+          'codex_notify' => tr("协作通知"),
+          _ => tr("类型 {0}", [task.kind]),
         },
     ];
     final result = task.result?.trim();
@@ -2924,7 +2983,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             children: [
               Expanded(
                 child: Text(
-                  title.isEmpty ? '未命名任务' : title,
+                  title.isEmpty ? tr("未命名任务") : title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -2947,7 +3006,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                task.resultTruncated ? '$result…（已截断）' : result,
+                task.resultTruncated ? tr("{0}…（已截断）", [result]) : result,
                 maxLines: 8,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -2965,7 +3024,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _taskPageBody() {
     const hint = PupuType.hint;
     if (_taskLoading && _taskItems.isEmpty) {
-      return const Text('正在读取任务列表…', style: hint);
+      return Text(tr("正在读取任务列表…"), style: hint);
     }
     if (_taskError != null) {
       return PupuHint(
@@ -2975,34 +3034,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       );
     }
     if (_taskItems.isEmpty) {
-      return const Text('当前没有定时任务。直接跟我说要提醒什么就行。', style: hint);
+      return Text(tr("当前没有定时任务。直接跟我说要提醒什么就行。"), style: hint);
     }
     final children = <Widget>[
-      const Padding(
-        padding: EdgeInsets.only(bottom: 8),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
         // scope 'current' is the live set: pending arrangements plus the records the store
         // retains. Only archived records are left out.
-        child: Text('待执行的安排与保留的记录，不含归档记录。', style: hint),
+        child: Text(tr("待执行的安排与保留的记录，不含归档记录。"), style: hint),
       ),
     ];
     if (!_taskItems.any(
       (task) => ['running', 'pending'].contains(task.status),
     )) {
       children.add(
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(vertical: 18),
           child: Text(
-            '当前没有待执行任务',
+            tr("当前没有待执行任务"),
             style: TextStyle(fontSize: 14, color: PupuColors.secondary),
           ),
         ),
       );
     }
-    for (final group in const [
-      ('running', '运行中'),
-      ('pending', '待执行'),
-      ('other', '其他'),
-      ('finished', '已结束'),
+    for (final group in [
+      ('running', tr("运行中")),
+      ('pending', tr("待执行")),
+      ('other', tr("其他")),
+      ('finished', tr("已结束")),
     ]) {
       final items = _taskItems
           .where(
@@ -3037,7 +3096,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 color: PupuColors.secondary,
               ),
               label: Text(
-                '已结束 · ${items.length}',
+                tr("已结束 · {0}", [items.length]),
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -3070,18 +3129,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         padding: const EdgeInsets.only(top: 3),
         child: Row(
           children: [
-            Text('共 $_taskTotal 条', style: hint),
+            Text(tr("共 {0} 条", [_taskTotal]), style: hint),
             const SizedBox(width: 8),
             TextButton(
               onPressed: _taskLoading ? null : () => unawaited(_loadTasks()),
-              child: const Text('刷新'),
+              child: Text(tr("刷新")),
             ),
             if (_taskNextOffset != null)
               TextButton(
                 onPressed: _taskLoading
                     ? null
                     : () => unawaited(_loadTasks(offset: _taskNextOffset!)),
-                child: const Text('加载更多'),
+                child: Text(tr("加载更多")),
               ),
           ],
         ),
@@ -3113,7 +3172,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         border: _expanded ? null : Border.all(color: PupuColors.border),
         boxShadow: _expanded
             ? null
-            : const [
+            : [
                 BoxShadow(
                   color: Color(0x100E2945),
                   blurRadius: 24,
@@ -3150,36 +3209,36 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 const SizedBox(width: 16),
                 Text(
                   _notice == null
-                      ? (_detailTitle ??
+                      ? ((_detailTitle == null ? null : tr(_detailTitle!)) ??
                             (_previewSession != null
-                                ? '浏览中 · 任务继续运行'
+                                ? tr("浏览中 · 任务继续运行")
                                 : _viewingTask
                                 // The turn keeps running while the card shows a task record, so
                                 // say so: without this the switch looked like an interruption
                                 // even though nothing was cancelled.
                                 ? (_busy || _harness.backgroundBusy
-                                      ? '任务记录 · 仍在进行'
-                                      : '任务记录')
+                                      ? tr("任务记录 · 仍在进行")
+                                      : tr("任务记录"))
                                 : _headerLabel))
-                      : (_notice!.kind == 'reminder' ? '到点提醒' : '任务结果'),
+                      : (_notice!.kind == 'reminder' ? tr("到点提醒") : tr("任务结果")),
                   style: PupuType.caption,
                 ),
                 IconButton(
-                  tooltip: '设置',
+                  tooltip: tr("设置"),
                   onPressed: _openSettings,
                   icon: const PupuIcon(PupuSymbol.settings, size: 17),
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
-                  tooltip: '展开窗口',
+                  tooltip: tr("展开窗口"),
                   onPressed: () => _setExpanded(!_expanded),
                   icon: const PupuIcon(PupuSymbol.expand, size: 17),
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
                   tooltip: _settings || _notice != null || _conversation != null
-                      ? '返回聊天'
-                      : '收起',
+                      ? tr("返回聊天")
+                      : tr("收起"),
                   onPressed: _closeOrReturn,
                   icon: PupuIcon(
                     // One × for every page that closes back to the chat. The task list used to
@@ -3226,7 +3285,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             (text) => Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: PupuQuickAction(
-                                label: text,
+                                label: tr(text),
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
                                 onPressed: _working && text != '我的能力'
                                     ? null
@@ -3256,7 +3315,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   for (var i = 0; i < _quotes.length; i++)
                     Chip(
                       label: Text(
-                        '引用：${_singleLine(_quotes[i].text, 42)}',
+                        tr("引用：{0}", [_singleLine(_quotes[i].text, 42)]),
                         style: const TextStyle(fontSize: 11),
                       ),
                       onDeleted: () => setState(() => _quotes.removeAt(i)),
@@ -3283,9 +3342,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       visualDensity: VisualDensity.compact,
                       label: Text(
                         draft.isFailed
-                            ? '${draft.name}：${draft.reason ?? '发送失败'}'
+                            ? '${draft.name}：${draft.reason ?? tr('发送失败')}'
                             : draft.status == 'sending'
-                            ? '${draft.name}（发送中）'
+                            ? tr("{0}（发送中）", [draft.name])
                             : draft.name,
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -3312,7 +3371,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     // so nothing is sent without the user seeing it first. Disabled while
                     // browsing history or a task record, unlike the text field's own guard.
                     IconButton(
-                      tooltip: '添加图片或文件',
+                      tooltip: tr("添加图片或文件"),
                       visualDensity: VisualDensity.compact,
                       icon: const PupuIcon(PupuSymbol.attachment, size: 18),
                       onPressed:
@@ -3356,31 +3415,35 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               // the user reported the switch as looking like an interruption, and this
                               // is the line they actually see while a task record is open.
                               ? ((_busy || _harness.backgroundBusy)
-                                    ? '正在浏览；任务仍在进行，完成后可在此继续对话'
-                                    : '正在浏览；任务完成后可在此继续对话')
+                                    ? tr("正在浏览；任务仍在进行，完成后可在此继续对话")
+                                    : tr("正在浏览；任务完成后可在此继续对话"))
                               : _viewingTask
-                              ? '这是任务记录，请从左侧选择对话'
+                              ? tr("这是任务记录，请从左侧选择对话")
                               : _harness.sensitiveInput
-                              ? '在这里安全粘贴密钥…'
+                              ? tr("在这里安全粘贴密钥…")
                               : _voiceListening
-                              ? '正在听…松开或点麦克风结束'
+                              ? tr("正在听…松开或点麦克风结束")
                               : _busy || _harness.backgroundBusy
                               ? (_steerRefusal != null
-                                    ? '引导被拒绝（$_steerRefusal）：文字保留在输入框'
+                                    ? tr("引导被拒绝（{0}）：文字保留在输入框", [_steerRefusal])
                                     : _guidance.isNotEmpty
-                                    ? '已引导 ${_guidance.length} 条，等待采纳'
+                                    ? tr("已引导 {0} 条，等待采纳", [_guidance.length])
                                     : _canSteer
                                     ? (_queued.isEmpty
-                                          ? '我还在忙：回车排队，⌘回车当场引导'
-                                          : '已排队 ${_queued.length} 条，⌘回车可当场引导')
+                                          ? tr("我还在忙：回车排队，⌘回车当场引导")
+                                          : tr("已排队 {0} 条，⌘回车可当场引导", [
+                                              _queued.length,
+                                            ]))
                                     : (_queued.isEmpty
-                                          ? '我还在忙，回车可以把消息排队'
-                                          : '已排队 ${_queued.length} 条，回车继续排'))
+                                          ? tr("我还在忙，回车可以把消息排队")
+                                          : tr("已排队 {0} 条，回车继续排", [
+                                              _queued.length,
+                                            ])))
                               : _collaborationBusy
-                              ? '正在处理 Codex 的协作消息…'
+                              ? tr("正在处理 Codex 的协作消息…")
                               : _guidance.isNotEmpty
-                              ? '已引导 ${_guidance.length} 条，等待采纳'
-                              : '跟 pupu 说句话…',
+                              ? tr("已引导 {0} 条，等待采纳", [_guidance.length])
+                              : tr("跟 pupu 说句话…"),
                           hintStyle: const TextStyle(
                             fontSize: 13,
                             color: PupuColors.muted,
@@ -3403,7 +3466,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                     ),
                     IconButton(
-                      tooltip: _voiceListening ? '结束语音输入' : '语音输入',
+                      tooltip: _voiceListening ? tr("结束语音输入") : tr("语音输入"),
                       onPressed: _voiceListening ? _endVoice : _startVoice,
                       icon: PupuIcon(
                         _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
@@ -3413,7 +3476,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       visualDensity: VisualDensity.compact,
                     ),
                     IconButton(
-                      tooltip: _busy || _harness.backgroundBusy ? '停止' : '发送',
+                      tooltip: _busy || _harness.backgroundBusy
+                          ? tr("停止")
+                          : tr("发送"),
                       onPressed: _busy || _harness.backgroundBusy
                           ? _stopTurn
                           : () => _send(),
@@ -3471,7 +3536,7 @@ String companionTimeLabel(DateTime at, {DateTime? now}) {
     current.day,
   ).difference(DateTime.utc(local.year, local.month, local.day)).inDays;
   if (days == 0) return clock;
-  if (days == 1) return '昨天 $clock';
+  if (days == 1) return tr("昨天 {0}", [clock]);
   return '${local.month}/${local.day} $clock';
 }
 
@@ -3548,7 +3613,7 @@ class _MessageMetaState extends State<_MessageMeta> {
                     children: [
                       Semantics(
                         button: true,
-                        label: '复制这条消息',
+                        label: tr("复制这条消息"),
                         child: MouseRegion(
                           cursor: SystemMouseCursors.click,
                           child: GestureDetector(

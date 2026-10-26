@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "讓 Pupu 在你主動使用語音輸入時聽到你的話，松開或停止後結束錄音。";
+"NSSpeechRecognitionUsageDescription" = "使用 Apple 系統語音識別把你說的話轉換為輸入框里的文字。";

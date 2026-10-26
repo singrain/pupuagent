@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -46,7 +48,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       );
       if (!mounted) return;
       setState(() {
-        if (action == 'tunnel') _notice = '新的连接地址已生成，请复制到手机打开。';
+        if (action == 'tunnel') _notice = tr("新的连接地址已生成，请复制到手机打开。");
         _state = {
           ...value,
           if (value['code'] == null && action != 'disable')
@@ -60,8 +62,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         setState(() {
           if (action == 'tunnel') _state['publicURL'] = null;
           _error = action == 'tunnel'
-              ? '临时链接生成失败，旧临时链接已停止，请重试。'
-              : '远程连接设置未完成，请稍后重试。';
+              ? tr("临时链接生成失败，旧临时链接已停止，请重试。")
+              : tr("远程连接设置未完成，请稍后重试。");
         });
       }
     } finally {
@@ -70,10 +72,15 @@ class _RemoteSettingsState extends State<RemoteSettings> {
   }
 
   String _expiry(dynamic value) {
-    if (value == null) return '永久登录 · 可随时撤销';
-    if (value is! num) return '登录期限未知';
+    if (value == null) return tr("永久登录 · 可随时撤销");
+    if (value is! num) return tr("登录期限未知");
     final time = DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
-    return '${time.month}/${time.day} ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')} 到期';
+    return tr("{0}/{1} {2}:{3} 到期", [
+      time.month,
+      time.day,
+      time.hour.toString().padLeft(2, '0'),
+      time.minute.toString().padLeft(2, '0'),
+    ]);
   }
 
   @override
@@ -87,8 +94,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         SwitchListTile(
           shape: PupuTheme.controlShape,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          title: const Text('手机远程连接', style: PupuType.section),
-          subtitle: const Text('用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。', style: _hint),
+          title: Text(tr("手机远程连接"), style: PupuType.section),
+          subtitle: Text(tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"), style: _hint),
           value: enabled,
           onChanged: _busy
               ? null
@@ -103,7 +110,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         if (_notice != null) PupuHint(_notice!),
         if (enabled) ...[
           const SizedBox(height: 12),
-          const Text('连接地址', style: PupuType.section),
+          Text(tr("连接地址"), style: PupuType.section),
           const SizedBox(height: 6),
           if (publicURL != null)
             SelectableText(
@@ -116,23 +123,25 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             children: [
               TextButton(
                 onPressed: _busy ? null : () => _load('tunnel'),
-                child: Text(publicURL == null ? '生成手机临时链接' : '重新获取临时链接'),
+                child: Text(
+                  publicURL == null ? tr("生成手机临时链接") : tr("重新获取临时链接"),
+                ),
               ),
               if (publicURL != null)
                 TextButton.icon(
                   onPressed: () =>
                       Clipboard.setData(ClipboardData(text: publicURL)),
                   icon: const PupuIcon(PupuSymbol.copy, size: 14),
-                  label: const Text('复制连接地址'),
+                  label: Text(tr("复制连接地址")),
                 ),
             ],
           ),
-          const Text(
-            '在手机打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。',
+          Text(
+            tr("在手机打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。"),
             style: _hint,
           ),
           const SizedBox(height: 16),
-          const Text('一次性配对码 · 5 分钟有效', style: PupuType.section),
+          Text(tr("一次性配对码 · 5 分钟有效"), style: PupuType.section),
           if (_state['code'] != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -147,22 +156,22 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             ),
           TextButton(
             onPressed: _busy ? null : () => _load('pair'),
-            child: const Text('生成新的配对码'),
+            child: Text(tr("生成新的配对码")),
           ),
-          const Text(
-            '手机配对时可选择「永久」或「24 小时」，默认永久。永久登录可随时在下方撤销；清除浏览器数据后需要重新配对。',
+          Text(
+            tr("手机配对时可选择「永久」或「24 小时」，默认永久。永久登录可随时在下方撤销；清除浏览器数据后需要重新配对。"),
             style: _hint,
           ),
           if (devices.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text('已连接的设备', style: PupuType.section),
+            Text(tr("已连接的设备"), style: PupuType.section),
             for (final device in devices)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 leading: const PupuIcon(PupuSymbol.phone, size: 20),
                 title: Text(
-                  '手机浏览器 · ${device['id'].toString().substring(0, 8)}',
+                  tr("手机浏览器 · {0}", [device['id'].toString().substring(0, 8)]),
                   style: const TextStyle(fontSize: 12),
                 ),
                 subtitle: Text(_expiry(device['expires']), style: _hint),
@@ -170,13 +179,13 @@ class _RemoteSettingsState extends State<RemoteSettings> {
                   onPressed: _busy
                       ? null
                       : () => _load('revoke', deviceId: device['id'] as String),
-                  child: const Text('撤销'),
+                  child: Text(tr("撤销")),
                 ),
               ),
           ],
           const SizedBox(height: 12),
-          const Text(
-            'Mac 需要保持联网、运行 Pupu 且不进入睡眠。首次系统隐私权限仍需在 Mac 开启。',
+          Text(
+            tr("Mac 需要保持联网、运行 Pupu 且不进入睡眠。首次系统隐私权限仍需在 Mac 开启。"),
             style: _hint,
           ),
           const SizedBox(height: 8),
@@ -187,16 +196,16 @@ class _RemoteSettingsState extends State<RemoteSettings> {
               duration: const Duration(milliseconds: 160),
               child: const PupuIcon(PupuSymbol.chevronRight, size: 16),
             ),
-            title: const Text('高级连接设置', style: TextStyle(fontSize: 12)),
+            title: Text(tr("高级连接设置"), style: const TextStyle(fontSize: 12)),
             children: [
-              const Text('已有固定域名时，在这里保存 HTTPS 地址。使用临时链接无需填写。', style: _hint),
+              Text(tr("已有固定域名时，在这里保存 HTTPS 地址。使用临时链接无需填写。"), style: _hint),
               const SizedBox(height: 8),
               TextField(
                 controller: _url,
                 style: PupuType.body,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'https://…',
-                  labelText: '自定义连接地址',
+                  labelText: tr("自定义连接地址"),
                   isDense: true,
                 ),
               ),
@@ -204,12 +213,12 @@ class _RemoteSettingsState extends State<RemoteSettings> {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: _busy ? null : () => _load('url'),
-                  child: const Text('保存地址'),
+                  child: Text(tr("保存地址")),
                 ),
               ),
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
-                child: Text('本机测试地址', style: _hint),
+                child: Text(tr("本机测试地址"), style: _hint),
               ),
               Align(
                 alignment: Alignment.centerLeft,
@@ -222,7 +231,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           TextButton(
             onPressed: _busy ? null : () => _load('status'),
-            child: const Text('刷新连接状态'),
+            child: Text(tr("刷新连接状态")),
           ),
         ],
       ],

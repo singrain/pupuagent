@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import '../agent/companion_harness.dart';
@@ -33,9 +35,11 @@ class _AbilityCenterState extends State<AbilityCenter> {
 
   String _failure(Object error) {
     final text = error.toString();
-    if (text.contains('ABILITY_BUSY')) return 'Pupu 正在做任务，完成后再调整开关；当前任务会继续。';
-    if (text.contains('ABILITY_STATE_CHANGED')) return '另一端修改了能力设置，请刷新后再试。';
-    return '能力设置未完成，请刷新核对后重试。';
+    if (text.contains('ABILITY_BUSY')) {
+      return tr("Pupu 正在做任务，完成后再调整开关；当前任务会继续。");
+    }
+    if (text.contains('ABILITY_STATE_CHANGED')) return tr("另一端修改了能力设置，请刷新后再试。");
+    return tr("能力设置未完成，请刷新核对后重试。");
   }
 
   Future<void> _load() async {
@@ -73,16 +77,16 @@ class _AbilityCenterState extends State<AbilityCenter> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('关闭${item['title']}？'),
-          content: Text(item['impact'] as String),
+          title: Text(tr("关闭{0}？", [tr(item['title'])])),
+          content: Text(tr(item['impact'] as String)),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('保留开启'),
+              child: Text(tr("保留开启")),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('关闭能力'),
+              child: Text(tr("关闭能力")),
             ),
           ],
         ),
@@ -123,10 +127,10 @@ class _AbilityCenterState extends State<AbilityCenter> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PupuPageHeader(
-                title: '能力中心',
-                subtitle: '让 Pupu 按你的习惯帮忙。权限会在用到时单独确认。',
+                title: tr("能力中心"),
+                subtitle: tr("让 Pupu 按你的习惯帮忙。权限会在用到时单独确认。"),
                 action: IconButton(
-                  tooltip: '刷新能力',
+                  tooltip: tr("刷新能力"),
                   onPressed: _busy ? null : _load,
                   icon: const PupuIcon(PupuSymbol.refresh, size: 16),
                 ),
@@ -138,10 +142,10 @@ class _AbilityCenterState extends State<AbilityCenter> {
                 ),
               if (_error != null) PupuHint(_error!, tone: PupuTone.error),
               if (_state != null && (_state!['items'] as List).isEmpty)
-                const PupuHint('当前连接未提供能力目录，请确认后台已更新后刷新。'),
-              for (final group in const [
-                ('日常陪伴', ['memory', 'network', 'scheduler']),
-                ('电脑与工作', ['files', 'commands', 'desktop', 'codex']),
+                PupuHint(tr("当前连接未提供能力目录，请确认后台已更新后刷新。")),
+              for (final group in [
+                (tr("日常陪伴"), ['memory', 'network', 'scheduler']),
+                (tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']),
               ]) ...[
                 if ((_state?['items'] as List? ?? []).any(
                   (item) => group.$2.contains(item['id']),
@@ -164,7 +168,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
               ],
               // New adapters remain visible even before they have a curated group.
               if ((_state?['items'] as List? ?? []).any(
-                (item) => !const [
+                (item) => ![
                   'memory',
                   'network',
                   'scheduler',
@@ -174,13 +178,13 @@ class _AbilityCenterState extends State<AbilityCenter> {
                   'codex',
                 ].contains(item['id']),
               )) ...[
-                const PupuSectionLabel('更多能力'),
+                PupuSectionLabel(tr("更多能力")),
                 PupuPanel(
                   padding: EdgeInsets.zero,
                   child: Column(
                     children: [
                       for (final raw in (_state?['items'] as List? ?? []).where(
-                        (item) => !const [
+                        (item) => ![
                           'memory',
                           'network',
                           'scheduler',
@@ -195,13 +199,13 @@ class _AbilityCenterState extends State<AbilityCenter> {
                   ),
                 ),
               ],
-              const PupuSectionLabel('随身连接'),
+              PupuSectionLabel(tr("随身连接")),
               PupuPanel(
                 key: _connectionKey,
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 child: PupuDisclosure(
                   initiallyExpanded: widget.initialConnectionExpanded,
-                  title: const Text('在手机上继续聊天', style: PupuType.label),
+                  title: Text(tr("在手机上继续聊天"), style: PupuType.label),
                   trailing: const PupuIcon(PupuSymbol.chevronDown, size: 15),
                   children: [RemoteSettings(harness: widget.harness)],
                 ),
@@ -222,20 +226,20 @@ class _AbilityCenterState extends State<AbilityCenter> {
     _ => PupuSymbol.spark,
   };
   String _purpose(Map<String, dynamic> item) => switch (item['id']) {
-    'memory' => '记住你的偏好，在需要时想起。',
-    'network' => '查天气、搜信息、读网页。',
-    'scheduler' => '按时提醒你，或替你办事。',
-    'files' => '读取、查找和编辑授权文件。',
-    'commands' => '运行命令，协助写代码和验证。',
-    'desktop' => '操作 Mac 上的应用和网页。',
-    'codex' => '与 Codex 一起完成工作。',
-    _ => item['description'] as String,
+    'memory' => tr("记住你的偏好，在需要时想起。"),
+    'network' => tr("查天气、搜信息、读网页。"),
+    'scheduler' => tr("按时提醒你，或替你办事。"),
+    'files' => tr("读取、查找和编辑授权文件。"),
+    'commands' => tr("运行命令，协助写代码和验证。"),
+    'desktop' => tr("操作 Mac 上的应用和网页。"),
+    'codex' => tr("与 Codex 一起完成工作。"),
+    _ => tr(item['description'] as String),
   };
   Widget _row(Map<String, dynamic> item) {
     final enabled = item['enabled'] == true;
     final status = (item['status'] as String).replaceAll(
       '已开启 · 使用时检查权限',
-      '已开启',
+      tr("已开启"),
     );
     return Padding(
       key: ValueKey('ability-row-${item['id']}'),
@@ -263,10 +267,10 @@ class _AbilityCenterState extends State<AbilityCenter> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item['title'], style: PupuType.section),
+                Text(tr(item['title']), style: PupuType.section),
                 const SizedBox(height: 5),
                 Tooltip(
-                  message: item['description'],
+                  message: _purpose(item),
                   child: Text(
                     _purpose(item),
                     maxLines: 2,
@@ -306,10 +310,10 @@ class _AbilityCenterState extends State<AbilityCenter> {
                         ),
                         child: Text(
                           item['manage'] == 'memory'
-                              ? '查看记忆'
+                              ? tr("查看记忆")
                               : item['manage'] == 'tasks'
-                              ? '查看任务'
-                              : '管理权限',
+                              ? tr("查看任务")
+                              : tr("管理权限"),
                           style: PupuType.caption.copyWith(
                             color: PupuColors.accent,
                           ),
@@ -322,7 +326,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
           ),
           const SizedBox(width: 6),
           Semantics(
-            label: '${item['title']}开关',
+            label: tr("{0}开关", [tr(item['title'])]),
             child: Transform.scale(
               scale: 0.82,
               alignment: Alignment.topRight,

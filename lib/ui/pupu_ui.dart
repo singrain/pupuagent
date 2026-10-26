@@ -24,7 +24,14 @@ abstract final class PupuColors {
 
 abstract final class PupuType {
   static const fontFamily = '.AppleSystemUIFont';
-  static const fallback = ['PingFang SC', 'Helvetica Neue', 'Arial'];
+  static const fallback = [
+    'PingFang SC',
+    'PingFang TC',
+    'Hiragino Sans',
+    'Apple SD Gothic Neo',
+    'Helvetica Neue',
+    'Arial',
+  ];
   static const caption = TextStyle(
     fontFamily: fontFamily,
     fontFamilyFallback: fallback,
@@ -123,7 +130,14 @@ abstract final class PupuTheme {
       useMaterial3: true,
       colorScheme: scheme,
       fontFamily: '.AppleSystemUIFont',
-      fontFamilyFallback: const ['PingFang SC', 'Helvetica Neue', 'Arial'],
+      fontFamilyFallback: const [
+        'PingFang SC',
+        'PingFang TC',
+        'Hiragino Sans',
+        'Apple SD Gothic Neo',
+        'Helvetica Neue',
+        'Arial',
+      ],
       textTheme: const TextTheme(
         bodyLarge: PupuType.chat,
         bodyMedium: PupuType.body,

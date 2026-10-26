@@ -5,6 +5,17 @@ source "$(dirname "$0")/dev-env.sh"
 source_file="$PUPU_ROOT/macos/Runner/MainFlutterWindow.swift"
 fixture="$PUPU_ROOT/.dev/tmp/operation-trust-test.swift"
 printf 'import Foundation\nimport CryptoKit\n' > "$fixture"
+cat >> "$fixture" <<'SWIFT'
+enum PupuNative {
+  static let systemLocale = "zh-Hans"
+  static func resolve(_ raw: String) -> String { raw }
+  static func text(_ source: String, _ args: [String] = [], locale: String = systemLocale) -> String {
+    var result = source
+    for (index, value) in args.enumerated() { result = result.replacingOccurrences(of: "{\(index)}", with: value) }
+    return result
+  }
+}
+SWIFT
 sed -n '/^\/\/ BEGIN_OPERATION_TRUST_SCOPE$/,/^\/\/ END_OPERATION_TRUST_SCOPE$/p' "$source_file" >> "$fixture"
 cat >> "$fixture" <<'SWIFT'
 func key(_ args: [String: Any], _ title: String = "Host command") -> String {

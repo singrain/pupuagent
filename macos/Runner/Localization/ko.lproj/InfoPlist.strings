@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "음성 입력을 시작할 때만 마이크를 사용해요. 놓거나 중지하면 녹음이 종료돼요.";
+"NSSpeechRecognitionUsageDescription" = "Apple 음성 인식으로 말한 내용을 입력창의 텍스트로 변환해요.";

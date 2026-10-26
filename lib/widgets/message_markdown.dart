@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -73,7 +75,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
         top: 2,
         right: 2,
         child: IconButton(
-          tooltip: _copied ? '已复制' : '复制代码',
+          tooltip: _copied ? tr("已复制") : tr("复制代码"),
           onPressed: _copy,
           icon: PupuIcon(
             _copied ? PupuSymbol.check : PupuSymbol.copy,
@@ -237,7 +239,7 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
                     blockSpacing: 12,
                   ),
               imageBuilder: (uri, title, alt) =>
-                  Text(alt ?? title ?? '图片', style: body),
+                  Text(alt ?? title ?? tr("图片"), style: body),
               onTapLink: (text, href, title) {
                 final uri = Uri.tryParse(href ?? '');
                 if (uri != null &&
@@ -271,16 +273,19 @@ class _QuoteAffordance extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: PupuColors.panel,
     elevation: 2,
-    borderRadius: const BorderRadius.all(Radius.circular(10)),
+    borderRadius: BorderRadius.all(Radius.circular(10)),
     child: InkWell(
-      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      borderRadius: BorderRadius.all(Radius.circular(10)),
       onTap: onPressed,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('引用', style: TextStyle(fontSize: 12, color: PupuColors.text)),
+            Text(
+              tr("引用"),
+              style: TextStyle(fontSize: 12, color: PupuColors.text),
+            ),
           ],
         ),
       ),

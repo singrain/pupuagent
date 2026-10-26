@@ -322,3 +322,16 @@ test('phone sees the native folder-group scope and cannot expand its roots', asy
   await f.request('/api/approval', { id: card.id, approved: true, trust: true, roots: ['/'], trustScope: 'Everything' });
   assert.deepEqual(await pending, { approved: true, windowId: undefined, trust: true });
 });
+
+test('phone locale reaches only its own native approval context and does not alter retry identity', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  const body = { requestId: 'test_request_locale01', sessionId: 'fixture-session', message: 'PUBLIC message', locale: 'es-MX' };
+  assert.equal((await f.request('/api/send', body)).response.status, 202);
+  assert.equal(f.calls[0].request.locale, 'es');
+  const args = f.bridge.context.run(f.calls[0].context, () => f.bridge.hostArgs({ requestId: 'fixture' }));
+  assert.equal(args._locale, 'es');
+  assert.equal(f.bridge.hostArgs({ requestId: 'other' })._locale, undefined);
+  const replay = await f.request('/api/send', { ...body, locale: 'ja-JP' });
+  assert.equal(replay.value.duplicate, true);
+  assert.equal(f.calls.length, 1);
+});

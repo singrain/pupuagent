@@ -1,3 +1,4 @@
+import { tr } from './localization.mjs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
@@ -36,7 +37,7 @@ export async function taskSessionTitles(root) {
     const pointer = await readJson(join(root, file), null);
     if (!pointer?.path) continue;
     const task = [...live, ...archived].find(item => `task-session-${item.id}.json` === file);
-    titles.set(resolve(pointer.path), task?.title || '定时任务');
+    titles.set(resolve(pointer.path), task?.title || tr('定时任务'));
   }
   return titles;
 }
@@ -72,7 +73,7 @@ export class SessionHistory {
     visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
     return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
-        title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || '新对话',
+        title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || tr('新对话'),
         kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount })) };
   }

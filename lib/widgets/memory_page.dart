@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -53,7 +55,7 @@ class _MemoryPageState extends State<MemoryPage> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
-        _error = '记忆暂时没读到，请重试。';
+        _error = tr("记忆暂时没读到，请重试。");
       });
     }
   }
@@ -81,7 +83,7 @@ class _MemoryPageState extends State<MemoryPage> {
       );
       if (mounted) await _load();
     } catch (error) {
-      if (mounted) setState(() => _error = '没能保存：$error');
+      if (mounted) setState(() => _error = tr("没能保存：{0}", [error]));
     } finally {
       if (mounted) setState(() => _mutating = false);
     }
@@ -95,7 +97,7 @@ class _MemoryPageState extends State<MemoryPage> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('修改记忆'),
+        title: Text(tr("修改记忆")),
         content: SizedBox(
           width: 360,
           child: Column(
@@ -106,15 +108,15 @@ class _MemoryPageState extends State<MemoryPage> {
                 minLines: 2,
                 maxLines: 5,
                 maxLength: 500,
-                decoration: const InputDecoration(labelText: '记住的内容'),
+                decoration: InputDecoration(labelText: tr("记住的内容")),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: scope,
                 maxLength: 120,
-                decoration: const InputDecoration(
-                  labelText: '适用项目',
-                  hintText: '留空表示全局',
+                decoration: InputDecoration(
+                  labelText: tr("适用项目"),
+                  hintText: tr("留空表示全局"),
                 ),
               ),
             ],
@@ -123,7 +125,7 @@ class _MemoryPageState extends State<MemoryPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(tr("取消")),
           ),
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: text,
@@ -131,7 +133,7 @@ class _MemoryPageState extends State<MemoryPage> {
               onPressed: value.text.trim().isEmpty
                   ? null
                   : () => Navigator.pop(context, true),
-              child: const Text('保存'),
+              child: Text(tr("保存")),
             ),
           ),
         ],
@@ -157,16 +159,16 @@ class _MemoryPageState extends State<MemoryPage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('忘记这条记忆？'),
-        content: const Text('会删除这条记忆、旧版本和检索索引。历史聊天仍保留；不会自动从旧聊天重新记住。'),
+        title: Text(tr("忘记这条记忆？")),
+        content: Text(tr("会删除这条记忆、旧版本和检索索引。历史聊天仍保留；不会自动从旧聊天重新记住。")),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(tr("取消")),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('忘记'),
+            child: Text(tr("忘记")),
           ),
         ],
       ),
@@ -181,7 +183,7 @@ class _MemoryPageState extends State<MemoryPage> {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('记忆来源'),
+          title: Text(tr("记忆来源")),
           content: SizedBox(
             width: 420,
             child: SingleChildScrollView(
@@ -193,19 +195,19 @@ class _MemoryPageState extends State<MemoryPage> {
                     Text(
                       source['available'] == true
                           ? source['text'] as String
-                          : source['reason'] as String? ?? '来源不可用',
+                          : tr(source['reason'] as String? ?? '来源不可用'),
                     ),
                     if ((source['versions'] as List? ?? []).length > 1) ...[
                       const SizedBox(height: 12),
                       ExpansionTile(
-                        title: const Text('修改记录'),
+                        title: Text(tr("修改记录")),
                         tilePadding: EdgeInsets.zero,
                         children: [
                           for (final version in source['versions'] as List)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: Text(
-                                '${version['supersededBy'] == null ? '当前' : '已替代'}：${version['text']}',
+                                '${version['supersededBy'] == null ? tr("当前") : tr("已替代")}：${version['text']}',
                                 style: PupuType.hint,
                               ),
                             ),
@@ -214,7 +216,7 @@ class _MemoryPageState extends State<MemoryPage> {
                     ],
                     if (source['sessionId'] != null) ...[
                       const SizedBox(height: 12),
-                      Text('来自历史对话的原始消息', style: PupuType.caption),
+                      Text(tr("来自历史对话的原始消息"), style: PupuType.caption),
                     ],
                   ],
                 ),
@@ -224,13 +226,13 @@ class _MemoryPageState extends State<MemoryPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
+              child: Text(tr("关闭")),
             ),
           ],
         ),
       );
     } catch (_) {
-      if (mounted) setState(() => _error = '来源没能读到，请重试。');
+      if (mounted) setState(() => _error = tr("来源没能读到，请重试。"));
     }
   }
 
@@ -238,18 +240,18 @@ class _MemoryPageState extends State<MemoryPage> {
   Widget build(BuildContext context) => ListView(
     key: const ValueKey('memory-page'),
     children: [
-      const Text('我记住的事', style: PupuType.title),
+      Text(tr("我记住的事"), style: PupuType.title),
       const SizedBox(height: 8),
-      const Text('只保存你明确让我记住的内容。称呼和回答语言默认常驻，可自行取消。', style: PupuType.hint),
+      Text(tr("只保存你明确让我记住的内容。称呼和回答语言默认常驻，可自行取消。"), style: PupuType.hint),
       const SizedBox(height: 6),
-      const Text(
-        '常驻最多 4 条，并有内容长度限制；在适用范围内每轮都会提供给 Pupu。普通记忆按需查找。',
+      Text(
+        tr("常驻最多 4 条，并有内容长度限制；在适用范围内每轮都会提供给 Pupu。普通记忆按需查找。"),
         style: PupuType.hint,
       ),
       const SizedBox(height: 14),
       TextField(
         controller: _query,
-        decoration: const InputDecoration(hintText: '查找记忆或项目'),
+        decoration: InputDecoration(hintText: tr("查找记忆或项目")),
         onChanged: (_) {
           _debounce?.cancel();
           _debounce = Timer(const Duration(milliseconds: 250), _load);
@@ -261,13 +263,13 @@ class _MemoryPageState extends State<MemoryPage> {
         Text(_error!, style: PupuType.hint.copyWith(color: PupuColors.error)),
         Align(
           alignment: Alignment.centerLeft,
-          child: TextButton(onPressed: _load, child: const Text('重试')),
+          child: TextButton(onPressed: _load, child: Text(tr("重试"))),
         ),
       ],
       if (!_loading && _error == null && _items.isEmpty)
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(vertical: 16),
-          child: Text('没有找到记忆。你可以说「记住……」。', style: PupuType.hint),
+          child: Text(tr("没有找到记忆。你可以说「记住……」。"), style: PupuType.hint),
         ),
       for (final item in _items)
         Padding(
@@ -286,7 +288,7 @@ class _MemoryPageState extends State<MemoryPage> {
                   SelectableText(item['text'] as String, style: PupuType.body),
                   const SizedBox(height: 6),
                   Text(
-                    '${item['scope'] == 'global' ? '全局' : item['scope']}${item['kind'] == 'profile' ? ' · 基础偏好' : ''} · ${item['source'] == null ? '旧版记忆，来源未知' : '有来源'}${item['pinned'] == true ? ' · 已常驻' : ''}${item['createdAt'] is String ? ' · ${DateTime.tryParse(item['createdAt'] as String)?.toLocal().toString().split(' ').first ?? '时间未知'}' : ''}',
+                    '${item['scope'] == 'global' ? tr("全局") : item['scope']}${item['kind'] == 'profile' ? tr(" · 基础偏好") : ''} · ${item['source'] == null ? tr("旧版记忆，来源未知") : tr("有来源")}${item['pinned'] == true ? tr(" · 已常驻") : ''}${item['createdAt'] is String ? ' · ${DateTime.tryParse(item['createdAt'] as String)?.toLocal().toString().split(' ').first ?? tr("时间未知")}' : ''}',
                     style: PupuType.caption,
                   ),
                   Wrap(
@@ -294,11 +296,11 @@ class _MemoryPageState extends State<MemoryPage> {
                     children: [
                       TextButton(
                         onPressed: _mutating ? null : () => _source(item),
-                        child: const Text('来源'),
+                        child: Text(tr("来源")),
                       ),
                       TextButton(
                         onPressed: _mutating ? null : () => _edit(item),
-                        child: const Text('修改'),
+                        child: Text(tr("修改")),
                       ),
                       TextButton(
                         onPressed: _mutating
@@ -308,11 +310,13 @@ class _MemoryPageState extends State<MemoryPage> {
                                 'pin',
                                 pinned: item['pinned'] != true,
                               ),
-                        child: Text(item['pinned'] == true ? '取消常驻' : '设为常驻'),
+                        child: Text(
+                          item['pinned'] == true ? tr("取消常驻") : tr("设为常驻"),
+                        ),
                       ),
                       TextButton(
                         onPressed: _mutating ? null : () => _forget(item),
-                        child: const Text('忘记'),
+                        child: Text(tr("忘记")),
                       ),
                     ],
                   ),

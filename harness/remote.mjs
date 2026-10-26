@@ -1,3 +1,4 @@
+import { resolveLocale, withLocale } from './localization.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
@@ -80,8 +81,8 @@ export class RemoteBridge {
   }
   close() { this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
   deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
-  newContext(device, runId = null) {
-    const key = randomBytes(24).toString('hex'); this.contexts.set(key, { deviceId: device.id, runId }); return key;
+  newContext(device, runId = null, locale = null) {
+    const key = randomBytes(24).toString('hex'); this.contexts.set(key, { deviceId: device.id, runId, locale }); return key;
   }
   cancelActive(runId) {
     for (const [key, context] of this.contexts) if (!runId || context.runId === runId) this.cancelContext(key);
@@ -91,7 +92,7 @@ export class RemoteBridge {
     for (const entry of this.approvals.values()) if (entry.context === key) entry.finish({ approved: false });
   }
   // Host receives an opaque context only through its private stdin pipe. Web clients cannot manufacture one.
-  hostArgs(args) { const key = this.context.getStore(); if (key && (!this.contexts.has(key) || !this.deviceById(this.contexts.get(key).deviceId))) throw failure('REMOTE_AUTH_EXPIRED'); return key ? { ...args, _remoteContext: key } : args; }
+  hostArgs(args) { const key = this.context.getStore(); if (key && (!this.contexts.has(key) || !this.deviceById(this.contexts.get(key).deviceId))) throw failure('REMOTE_AUTH_EXPIRED'); return key ? { ...args, _remoteContext: key, _locale: this.contexts.get(key).locale || undefined } : args; }
   async prompt(payload) {
     const context = this.contexts.get(payload.context);
     if (!context || !this.deviceById(context.deviceId)) throw failure('REMOTE_AUTH_EXPIRED');
@@ -148,6 +149,7 @@ export class RemoteBridge {
     const staticFiles = {
       '/': ['index.html', 'text/html; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+      '/localization.json': ['localization.json', 'application/json; charset=utf-8'],
       '/style.css': ['style.css', 'text/css; charset=utf-8'],
       '/pupu.png': ['pupu.png', 'image/png'],
       '/favicon.ico': ['favicon.ico', 'image/vnd.microsoft.icon'],
@@ -199,7 +201,7 @@ export class RemoteBridge {
     const body = await this.body(req);
     if (url.pathname === '/api/permissions') {
       if (!['list', 'revoke'].includes(body.action) || (body.action === 'revoke' && !/^[a-f0-9]{64}$/.test(body.id || ''))) throw failure('INVALID_PERMISSION_ACTION');
-      const context = this.newContext(device);
+      const context = this.newContext(device, null, resolveLocale(body.locale));
       try {
         const value = await this.context.run(context, () => this.host('operationTrust', { action: body.action, id: body.id }));
         if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED');
@@ -229,7 +231,7 @@ export class RemoteBridge {
     if (url.pathname === '/api/query') {
       if (!['list_sessions', 'open_session'].includes(body.method) || (body.method === 'open_session' && typeof body.sessionId !== 'string')) throw failure('METHOD_NOT_ALLOWED');
       if (body.before !== undefined && (!Number.isSafeInteger(body.before) || body.before < 0)) throw failure('INVALID_HISTORY_CURSOR');
-      const value = await this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false }, true);
+      const value = await withLocale(body.locale, () => this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false }, true));
       if (body.method === 'open_session') {
         const end = body.before === undefined ? value.messages.length : Math.min(body.before, value.messages.length);
         const start = Math.max(0, end - 60);
@@ -248,11 +250,11 @@ export class RemoteBridge {
       const runId = `remote_${randomBytes(16).toString('hex')}`;
       if (url.pathname === '/api/send' && (typeof body.message !== 'string' || !body.message.trim() || body.message.length > 30000 || typeof body.sessionId !== 'string')) throw failure('INVALID_MESSAGE');
       if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !body.path.startsWith('/') || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
-      const context = this.newContext(device, runId);
+      const context = this.newContext(device, runId, resolveLocale(body.locale));
       this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, ended: false });
       const admission = this.persist(); this.admissions.set(key, admission);
       try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
-      const request = url.pathname === '/api/send' ? { method: 'remote_send', id: runId, message: body.message, sessionId: body.sessionId } : { method: 'remote_folder', id: runId, path: body.path };
+      const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: body.message, sessionId: body.sessionId } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
       this.context.run(context, () => this.dispatch(request));
       this.json(res, 202, { runId }); return;
     }

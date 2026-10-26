@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -37,9 +39,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
 
   @override
   Widget build(BuildContext context) {
-    final label = widget.verifying
-        ? '\u6211\u6b63\u5728\u9a8c\u8bc1\u8fde\u63a5'
-        : '\u5514\uff0c\u8ba9\u6211\u60f3\u4e00\u4e0b';
+    final label = widget.verifying ? tr("我正在验证连接") : tr("唔，让我想一下");
     return Semantics(
       label: '$label\u2026',
       excludeSemantics: true,

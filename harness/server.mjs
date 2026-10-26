@@ -1,3 +1,4 @@
+import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
 import { AbilityCenter } from './ability-center.mjs';
 import { RemoteBridge } from './remote.mjs';
@@ -58,6 +59,7 @@ let sleeping = false, lifecycleVersion = 0;
 const hostWaits = new Set();
 function requestHost(method, args) {
   args = remote?.hostArgs(args) ?? args;
+  args = { ...args, _locale: remote?.context.getStore() ? args?._locale : undefined, _operation: method };
   const hostId = ++hostSequence;
   return new Promise((resolve, reject) => {
     const wait = createPausableDeadline({
@@ -111,6 +113,9 @@ async function controlAbilities(request) {
   return abilityState();
 }
 function handleRequest(request) {
+  return withLocale(request.locale, () => handleLocalizedRequest(request));
+}
+function handleLocalizedRequest(request) {
   if (request.method === 'ability_control') {
     controlAbilities(request).then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: error.message })); return;
@@ -272,6 +277,7 @@ function handleRequest(request) {
       if (cancelled.delete(request.id)) { output({ id: request.id, result: companion.view('好，先停在这里。') }); return; }
       let result;
       if (request.method === 'init') {
+        setSystemLocale(request.locale || currentLocale());
         await engine.files.setRoots(request.roots || []); engine.timeZone = request.timeZone || 'Asia/Shanghai'; scheduler.timeZone = engine.timeZone;
         result = await companion.init(request.apiKey);
         // Capability travels with the init reply, computed in one place (the engine), so the
@@ -282,7 +288,7 @@ function handleRequest(request) {
         ready = true;
         await remote.restore().catch(() => {});
       } else if (request.method === 'set_roots') {
-        await engine.files.setRoots(request.roots || []); result = companion.view('文件夹已授权，现在可以让我操作里面的文件啦。');
+        await engine.files.setRoots(request.roots || []); result = companion.view(tr("文件夹已授权，现在可以让我操作里面的文件啦。"));
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);

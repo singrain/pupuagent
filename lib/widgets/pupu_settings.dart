@@ -1,3 +1,5 @@
+import '../l10n/pupu_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import 'pupu_icon.dart';
@@ -73,30 +75,33 @@ class PupuSettings extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const PupuPageHeader(title: '设置', subtitle: '把 Pupu 调整成你习惯的样子。'),
-              const PupuSectionLabel('连接与能力'),
+              PupuPageHeader(
+                title: tr("设置"),
+                subtitle: tr("把 Pupu 调整成你习惯的样子。"),
+              ),
+              PupuSectionLabel(tr("连接与能力")),
               _section([
                 PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: const Text('设置模型', style: PupuType.label),
+                  title: Text(tr("设置模型"), style: PupuType.label),
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('设置模型'),
                 ),
                 PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.grid, size: 17),
-                  title: const Text('能力中心', style: PupuType.label),
+                  title: Text(tr("能力中心"), style: PupuType.label),
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('能力中心'),
                 ),
               ], compact: true),
-              const PupuSectionLabel('陪伴方式'),
+              PupuSectionLabel(tr("陪伴方式")),
               _section([
-                const Text('显示模式', style: PupuType.section),
+                Text(tr("显示模式"), style: PupuType.section),
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'desktop', label: Text('桌面宠物')),
-                    ButtonSegment(value: 'island', label: Text('灵动岛')),
+                  segments: [
+                    ButtonSegment(value: 'desktop', label: Text(tr("桌面宠物"))),
+                    ButtonSegment(value: 'island', label: Text(tr("灵动岛"))),
                   ],
                   selected: {displayMode},
                   showSelectedIcon: false,
@@ -107,17 +112,17 @@ class PupuSettings extends StatelessWidget {
                   onSelectionChanged: (value) => onDisplayMode(value.first),
                 ),
                 const SizedBox(height: 8),
-                const Text('灵动岛常驻屏幕顶部，点击展开聊天。', style: PupuType.hint),
+                Text(tr("灵动岛常驻屏幕顶部，点击展开聊天。"), style: PupuType.hint),
               ]),
               _section([
-                const Text('语音输入', style: PupuType.section),
+                Text(tr("语音输入"), style: PupuType.section),
                 const SizedBox(height: 8),
-                const Text(
-                  '按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。',
+                Text(
+                  tr("按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。"),
                   style: PupuType.hint,
                 ),
                 const SizedBox(height: 10),
-                const Text('长按快捷键', style: PupuType.hint),
+                Text(tr("长按快捷键"), style: PupuType.hint),
                 PupuSelect<String>(
                   icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
                   value: shortcut,
@@ -125,7 +130,7 @@ class PupuSettings extends StatelessWidget {
                       .map(
                         (e) => DropdownMenuItem(
                           value: e.key,
-                          child: Text(e.value),
+                          child: Text(tr(e.value)),
                         ),
                       )
                       .toList(),
@@ -137,31 +142,31 @@ class PupuSettings extends StatelessWidget {
                   shape: PupuTheme.controlShape,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   dense: true,
-                  title: const Text('长按 Pupu 使用语音输入', style: PupuType.hint),
+                  title: Text(tr("长按 Pupu 使用语音输入"), style: PupuType.hint),
                   value: longPress,
                   onChanged: onLongPress,
                 ),
                 TextButton(
                   onPressed: onKeyboardSettings,
-                  child: const Text('打开 Mac 语音识别权限', style: PupuType.hint),
+                  child: Text(tr("打开 Mac 语音识别权限"), style: PupuType.hint),
                 ),
               ]),
               _section([
                 PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.phone, size: 17),
-                  title: const Text('手机远程连接', style: PupuType.label),
-                  subtitle: const Text('在能力中心管理连接和设备', style: PupuType.caption),
+                  title: Text(tr("手机远程连接"), style: PupuType.label),
+                  subtitle: Text(tr("在能力中心管理连接和设备"), style: PupuType.caption),
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('手机远程连接'),
                 ),
               ], compact: true),
-              const PupuSectionLabel('权限与数据'),
+              PupuSectionLabel(tr("权限与数据")),
               _section([
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        '已授权文件夹',
+                        tr("已授权文件夹"),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -171,20 +176,20 @@ class PupuSettings extends StatelessWidget {
                     TextButton.icon(
                       onPressed: foldersBusy ? null : onAddFolders,
                       icon: const PupuIcon(PupuSymbol.plus, size: 16),
-                      label: const Text('添加', style: PupuType.hint),
+                      label: Text(tr("添加"), style: PupuType.hint),
                     ),
                   ],
                 ),
-                const Text('移除只取消访问权限，不会删除文件。', style: PupuType.hint),
+                Text(tr("移除只取消访问权限，不会删除文件。"), style: PupuType.hint),
                 if (foldersBusy)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: LinearProgressIndicator(minHeight: 2),
                   ),
                 if (!foldersBusy && folders.isEmpty && foldersError == null)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Text('还没有授权文件夹', style: PupuType.hint),
+                    child: Text(tr("还没有授权文件夹"), style: PupuType.hint),
                   ),
                 for (final path in folders)
                   Padding(
@@ -219,7 +224,7 @@ class PupuSettings extends StatelessWidget {
                           ),
                         ),
                         IconButton(
-                          tooltip: '移除授权：$path',
+                          tooltip: tr("移除授权：{0}", [path]),
                           onPressed: foldersBusy
                               ? null
                               : () => onRemoveFolder(path),
@@ -236,13 +241,13 @@ class PupuSettings extends StatelessWidget {
                   ),
               ], anchor: folderSectionKey),
               _section([
-                const Text('沙箱内命令', style: PupuType.section),
+                Text(tr("沙箱内命令"), style: PupuType.section),
                 const SizedBox(height: 8),
-                const Text('允许的文件夹内可直接运行沙箱命令；沙箱外操作单独确认。', style: PupuType.hint),
+                Text(tr("允许的文件夹内可直接运行沙箱命令；沙箱外操作单独确认。"), style: PupuType.hint),
                 if (trustedCommandFolders.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 10),
-                    child: Text('沙箱内命令尚未设置始终允许', style: PupuType.hint),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(tr("沙箱内命令尚未设置始终允许"), style: PupuType.hint),
                   ),
                 for (final path in trustedCommandFolders)
                   ListTile(
@@ -257,21 +262,21 @@ class PupuSettings extends StatelessWidget {
                       onPressed: onRevokeCommandTrust == null
                           ? null
                           : () => onRevokeCommandTrust!(path),
-                      child: const Text('撤销', style: PupuType.hint),
+                      child: Text(tr("撤销"), style: PupuType.hint),
                     ),
                   ),
               ], anchor: commandSectionKey),
               _section([
-                const Text('始终允许的操作', style: PupuType.section),
+                Text(tr("始终允许的操作"), style: PupuType.section),
                 const SizedBox(height: 8),
-                const Text(
-                  'Mac 与手机共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。',
+                Text(
+                  tr("Mac 与手机共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。"),
                   style: PupuType.hint,
                 ),
                 if (trustedOperations.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 10),
-                    child: Text('尚未始终允许任何操作', style: PupuType.hint),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(tr("尚未始终允许任何操作"), style: PupuType.hint),
                   ),
                 if (trustedOperations.isNotEmpty)
                   _OperationGrants(
@@ -280,18 +285,19 @@ class PupuSettings extends StatelessWidget {
                   ),
               ], anchor: operationSectionKey),
               _section([
-                const Text('附件', style: PupuType.section),
+                Text(tr("附件"), style: PupuType.section),
                 const SizedBox(height: 8),
-                const Text(
-                  '会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，'
-                  '图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。',
+                Text(
+                  tr(
+                    "会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。",
+                  ),
                   style: PupuType.hint,
                 ),
                 const SizedBox(height: 6),
                 if (onClearAttachments != null)
                   TextButton(
                     onPressed: onClearAttachments,
-                    child: const Text('清除本会话附件', style: PupuType.hint),
+                    child: Text(tr("清除本会话附件"), style: PupuType.hint),
                   ),
               ]),
             ],
@@ -327,7 +333,7 @@ class _OperationGrantsState extends State<_OperationGrants> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(item['label'] as String? ?? '已允许的操作'),
+        title: Text(item['label'] as String? ?? tr("已允许的操作")),
         content: SizedBox(
           width: 480,
           child: SingleChildScrollView(
@@ -340,7 +346,7 @@ class _OperationGrantsState extends State<_OperationGrants> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('返回'),
+            child: Text(tr("返回")),
           ),
           TextButton(
             onPressed: widget.onRevoke == null
@@ -349,7 +355,7 @@ class _OperationGrantsState extends State<_OperationGrants> {
                     Navigator.pop(context);
                     widget.onRevoke!(item['id'] as String);
                   },
-            child: const Text('取消始终允许'),
+            child: Text(tr("取消始终允许")),
           ),
         ],
       ),
@@ -364,7 +370,7 @@ class _OperationGrantsState extends State<_OperationGrants> {
         PupuNavigationTile(
           leading: const PupuIcon(PupuSymbol.check, size: 15),
           title: Text(
-            item['label'] as String? ?? '已允许的操作',
+            item['label'] as String? ?? tr("已允许的操作"),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: PupuType.label,
@@ -384,7 +390,9 @@ class _OperationGrantsState extends State<_OperationGrants> {
           child: TextButton(
             onPressed: () => setState(() => _expanded = !_expanded),
             child: Text(
-              _expanded ? '收起授权列表' : '查看全部 ${widget.items.length} 项授权',
+              _expanded
+                  ? tr("收起授权列表")
+                  : tr("查看全部 {0} 项授权", [widget.items.length]),
             ),
           ),
         ),

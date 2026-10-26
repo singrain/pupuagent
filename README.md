@@ -7,6 +7,7 @@ Pupu is an experimental macOS desktop companion built with Flutter and a PI-base
 - A draggable desktop character with edge peeking, animation, and a typing pose while working.
 - A compact chat card and a resizable conversation window with session history, renaming, Markdown rendering, selection, and message copying.
 - A top-of-screen island mode using the same conversations and preferences.
+- Interfaces in Simplified/Traditional Chinese, English, Spanish, Portuguese, Japanese, and Korean, following the Mac or browser language.
 - Conversational model setup. API keys are stored in the macOS Keychain, separate from chat history.
 - Persistent personality, memory, conversations, and scheduled reminders or actions.
 - A shared Ability Center for desktop and paired web clients, with existing abilities enabled by default and revocable feature switches.
