@@ -575,6 +575,11 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       })) : [];
     const codexTools = !probe ? (this.codexTasks?.tools(manager.getSessionId()) || []).filter(tool => (!options.taskId && !options.notification && !options.repairWorkspace) || tool.name !== 'codex_configure').map(tool => ({ ...tool, execute: async (...args) => { armTimeout(305000); try { return await tool.execute(...args); } finally { armTimeout(this.responseTimeoutMs); } } })) : [];
     const customTools = this.collectTools(config, { key, options: { ...options, probe }, files, commands, sessionId: manager.getSessionId(), manager, userMessages, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools });
+    if (!options.taskId && !options.notification && !options.repairWorkspace) for (const tool of customTools) {
+      if (!['run_command', 'codex_task'].includes(tool.name)) continue;
+      const execute = tool.execute;
+      tool.execute = (...args) => { this.desktop?.assertAlternativeAllowed?.(tool.name); return execute(...args); };
+    }
     if (options.taskRuntime) for (const tool of customTools) {
       const execute = tool.execute;
       tool.execute = async (id, args, signal, ...rest) => {

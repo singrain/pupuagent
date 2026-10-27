@@ -1,3 +1,4 @@
+import { batchFailure, recoveryTarget, effectKey, stepAction } from './desktop-outcome.mjs';
 import { scheduledContext } from './scheduled-execution.mjs';
 import { desktopState, desktopStopError, taskSuspension, driverDisconnected } from './desktop-state.mjs';
 import { jsonToolResult } from './tool-result.mjs';
@@ -25,6 +26,11 @@ export class CatalogDriver extends ReadOnlyDriver {
     if (!this.client) throw new Error('电脑工具连接已结束。');
     return this.client.callTool({ name, arguments: clean }, undefined, { signal, timeout: 180000 });
   }
+}
+
+function stepTarget(args) {
+  const action = stepAction(args)?.args || {};
+  return { pid: action.pid ?? args.pid, window_id: action.window_id ?? args.window_id };
 }
 
 const writePaths = new Set(['output_dir', 'destination_root', 'screenshot_out_file', 'debug_image_out']);
@@ -89,8 +95,23 @@ export class FullComputerUse extends DesktopControl {
     super(root, host); this.catalogFactory = factory;
     this.catalogDrivers = new Map(); this.beginRun();
   }
-  beginRun() { this.catalogInstallPlans = new Map(); this.catalogClientKeys = new Map(); this.catalogLabels = new Map(); this.catalogBindings = new Map(); this.catalogCalls = new Map(); this.controlCalls?.clear(); this.controlStop = null; this.catalogDispatched = false; this.catalogRevoked = false; this.catalogStop = null; this.catalogController = null; this.catalogRequestRunning = false; }
-  state() { return this.catalogStop || { version: 1, phase: 'ready', reason: null, canRenew: false, dispatched: false, result: 'not_dispatched' }; }
+  beginRun() { this.catalogReturnedSteps = new WeakMap(); this.catalogRecovery = null; this.catalogLastOutcome = null; this.catalogFailedEffects = new Map(); this.catalogInstallPlans = new Map(); this.catalogClientKeys = new Map(); this.catalogLabels = new Map(); this.catalogBindings = new Map(); this.catalogCalls = new Map(); this.controlCalls?.clear(); this.controlStop = null; this.catalogDispatched = false; this.catalogRevoked = false; this.catalogStop = null; this.catalogController = null; this.catalogRequestRunning = false; }
+  state() {
+    const state = this.catalogStop || (this.catalogRecovery ? { version: 1, phase: 'recovering', reason: this.catalogRecovery.outcome.reason, canRenew: false, dispatched: true, result: 'returned' } : { version: 1, phase: 'ready', reason: null, canRenew: false, dispatched: false, result: 'not_dispatched' });
+    return { ...state, dispatchScope: 'component_request', ...(this.catalogLastOutcome ? { outcome: this.catalogLastOutcome } : {}) };
+  }
+  assertAlternativeAllowed(name) {
+    if (['run_command', 'codex_task'].includes(name) && (this.catalogStop && !this.catalogStop.canRenew || this.catalogRecovery || this.catalogRequestRunning)) throw desktopStopError(this.state(), '电脑操作尚未安全恢复，不能换命令或 Codex 路径重试。');
+  }
+  async validateRecovery() {
+    const recovery = this.catalogRecovery; if (!recovery) return;
+    const value = await this.host('desktopValidateTool', { targets: [recovery.target], _desktopRecovery: true, authorizationRevision: recovery.revision });
+    if (value?.recoveryValid !== true) throw Object.assign(new Error('Recovery target or permission could not be validated.'), { code: 'desktop_target' });
+  }
+  recoveryRead(name, args) {
+    const recovery = this.catalogRecovery;
+    return recovery && ['get_window_state', 'verify_state'].includes(name) && args.pid === recovery.target.pid && args.window_id === recovery.target.windowId;
+  }
   async stopCatalog(reason, options) {
     // Never replace a sticky stop with a later timer callback.
     if (this.catalogStop && !(options?.dispatched && this.catalogStop.canRenew)) return;
@@ -113,6 +134,7 @@ export class FullComputerUse extends DesktopControl {
   async closeControl() { await Promise.all([super.closeControl(), this.closeCatalog()]); }
   tools(provider = '', { files, imagesSupported = false } = {}) {
     const legacy = super.tools(provider).map(tool => ({ ...tool, execute: async (...args) => {
+      if (this.catalogRecovery) throw desktopStopError(this.state(), '请先在原授权窗口重新观察，不会改走其他电脑操作路径。');
       if (this.catalogStop?.canRenew && tool.name === 'desktop_begin_control') await this.renewLease();
       if (this.catalogStop) throw desktopStopError(this.catalogStop, '本轮电脑操作已停止，不会换另一条工具路径重试。');
       try { return await tool.execute(...args); } catch (error) {
@@ -150,6 +172,7 @@ export class FullComputerUse extends DesktopControl {
           "desktop_tools查schema，不能凭旧会话猜参数。",
           "填写具体goal和arguments，由本机检查已有授权；没有可复用授权时申请确认；缺系统权限等实际使用时处理。",
           "纯文字模型不能声称看见截图。调用返回不等于效果已证实，按实际窗口或verify_state核验。",
+          "run_steps优先填写已观察到的pid/window_id。失败按desktopOutcome区分动作与验证，recovering只能回读recoveryTarget；已返回动作不可重放，无法核实身份则等待用户。",
           "取消或结果未知就停止，不换旧通道重放。"
         ],
         "examples": [
@@ -188,6 +211,12 @@ export class FullComputerUse extends DesktopControl {
       const ephemeral = value => value && typeof value === 'object' && Object.entries(value).some(([key, entry]) => ['element_token', 'element_index', 'target_id', 'capture_id', 'snapshot_id'].includes(key) || ephemeral(entry));
       if (ephemeral(args)) return jsonToolResult({ status: 'stable_target_required', actionPerformed: false, next: 'Scheduled recovery cannot reuse snapshot tokens across new drivers. Use desktop_begin_control plus desktop_control_step (fresh unique element), or run_steps with stable app/window and role/name selectors. No action was dispatched and no consent was consumed.' });
     }
+    if (this.catalogRecovery && !this.recoveryRead(input.name, args)) throw desktopStopError(this.state(), '需要先重新观察原窗口，不能重放动作或切换目标。');
+    if (input.name === 'run_steps') {
+      const target = { pid: stepTarget(args).pid, windowId: stepTarget(args).window_id };
+      const key = effectKey(args, target);
+      if (key && this.catalogFailedEffects.has(key)) return { ...jsonToolResult({ status: 'returned_action_not_replayed', actionPerformed: false, nextStep: 'observe_or_continue_with_a_different_authorized_action' }), isError: true };
+    }
     if (input.name === 'install_extension' && args.confirm === true && !this.catalogInstallPlans.has(args.name)) throw new Error('安装前须先用install_extension预览具体组件、来源和许可，再由用户确认。');
     if (input.name === 'run_steps') return this.runSteps(args, input.goal, options);
     return this.perform(input.name, args, input.goal, options);
@@ -195,7 +224,8 @@ export class FullComputerUse extends DesktopControl {
   async runSteps(args, goal, options) {
     // Every step stays in the upstream run_steps implementation for selectors/waits/checks,
     // but separate host approvals prevent a batch from silently bypassing per-step consent.
-    const results = [];
+    const results = [], completedEffects = [];
+    let opaqueCompleted = false;
     let target = Object.fromEntries(['app', 'window', 'pid', 'window_id'].filter(k => args[k] !== undefined).map(k => [k, args[k]]));
     for (const step of args.steps) {
       const action = step.args || Object.entries(step).find(([key, value]) =>
@@ -209,14 +239,24 @@ export class FullComputerUse extends DesktopControl {
       if (results.length < args.steps.length - 1) delete single.observe;
       try {
         const result = await this.perform('run_steps', single, `${goal}（第${results.length + 1}/${args.steps.length}步）`, options);
-        results.push(result); if (result.isError) break;
+        results.push(result);
+        const effect = this.catalogReturnedSteps.get(result); if (effect) completedEffects.push(effect);
+        else if (!result.isError && stepAction(single)) opaqueCompleted = true;
+        if (result.isError) break;
       } catch (error) {
         // Preserve durable suspension instead of presenting a partial batch as a reply.
         if (taskSuspension(error)) throw error;
-        results.push({ content: [{ type: 'text', text: `前${results.length}步已返回，不会重放；下一步中止：${error.message}` }], isError: true }); break;
+        results.push({ content: [{ type: 'text', text: `前${results.length}步已返回，不会重放；下一步中止：${error.message}` }], details: { desktop: this.state(), desktopOutcome: this.catalogLastOutcome }, isError: true }); break;
       }
     }
-    return { content: results.flatMap(r => r.content), details: { steps: results.map(r => r.details) }, ...(results.some(r => r.isError) ? { isError: true } : {}) };
+    if (results.some(r => r.isError)) {
+      for (const { key, target } of completedEffects) this.catalogFailedEffects.set(key, target);
+      if (opaqueCompleted && this.catalogRecovery) {
+        this.catalogRecovery.canContinue = false;
+        results.at(-1).content.unshift({ type: 'text', text: JSON.stringify({ canContinueAfterObservation: false, reason: 'earlier_returned_action_identity_unavailable', nextStep: 'observe_only_then_request_user_review' }) });
+      }
+    }
+    return { content: results.flatMap(r => r.content), details: { steps: results.map(r => r.details), batch: { completedSteps: results.filter(r => !r.isError).length, failedStep: results.findIndex(r => r.isError), unattemptedSteps: args.steps.length - results.length } }, ...(results.some(r => r.isError) ? { isError: true } : {}) };
   }
   async perform(name, args, goal, { provider, signal: parent, imagesSupported }) {
     if (this.catalogStop) throw desktopStopError(this.catalogStop);
@@ -228,8 +268,10 @@ export class FullComputerUse extends DesktopControl {
     signal.throwIfAborted();
     if (Date.now() - this.catalogStarted > 600000 || this.catalogOperations >= 60) { await this.stopCatalog(this.catalogOperations >= 60 ? 'operation_limit' : 'lease_expired'); throw desktopStopError(this.catalogStop, '本次电脑操作额度已结束，请重新发起。'); }
     this.catalogLocked = true; clearTimeout(this.catalogTimer);
-    let dispatched = false;
+    let dispatched = false, requestReturned = false;
     try {
+      await this.validateRecovery();
+      const recoveringRead = this.catalogRecovery;
       const explicitTarget = args.pid !== undefined || args.window_id !== undefined || args.target?.pid !== undefined || args.target?.window_id !== undefined;
       const reference = args.target_id || args.capture_id || args.element_token?.split(':')[0] || (!explicitTarget ? args.session : undefined);
       const reply = await this.ask('desktopConfirmTool', { name, goal, provider, arguments: args, imagesSupported, knownTargets: this.catalogBindings.get(reference) || [], componentPlan: name === 'install_extension' && args.confirm === true ? this.catalogInstallPlans.get(args.name) : undefined, knownContext: [args.tab_id, args.target_id, args.session].map(id => this.catalogLabels.get(id)).filter(Boolean).join('\n').slice(0, 2000) }, signal);
@@ -237,12 +279,18 @@ export class FullComputerUse extends DesktopControl {
       signal.throwIfAborted();
       await this.host('desktopValidateTool', { targets: reply.targets || [] });
       signal.throwIfAborted();
+      await this.validateRecovery();
       if (Date.now() - this.catalogStarted > 600000) throw new Error('本次确认已过期。');
       const existingProfile = name === 'browser_prepare' && args.strategy?.kind === 'existing_profile';
       const key = this.catalogClientKeys.get(reference) || (existingProfile || (browserTools.has(name) && this.catalogDrivers.has('browser')) ? 'browser' : 'main');
       let driver = this.catalogDrivers.get(key);
       if (!driver) { driver = this.catalogFactory({ existingProfile }); this.catalogDrivers.set(key, driver); await driver.start(signal); }
       signal.throwIfAborted();
+      if (!scheduledContext.getStore() && name === 'run_steps') {
+        for (const [key, target] of this.catalogFailedEffects) {
+          if ((reply.targets || []).some(t => t.pid === target.pid && t.launchDate === target.launchDate && (t.windowId === undefined || t.windowId === target.windowId)) && effectKey(args, target) === key) return { ...jsonToolResult({ status: 'returned_action_not_replayed', actionPerformed: false, nextStep: 'observe_or_continue_with_a_different_authorized_action' }), isError: true };
+        }
+      }
       // No legacy page-mutation escape hatch, auto-updater or unrestricted daemon mode.
       const scheduled = scheduledContext.getStore();
       if (scheduled && name === 'run_script') {
@@ -254,7 +302,10 @@ export class FullComputerUse extends DesktopControl {
       this.catalogOperations++;
       const boundArgs = ['run_steps', 'list_windows'].includes(name) ? bindApprovedApps(args, reply.targets || []) : args;
       dispatched = true; this.catalogDispatched = true;
-      const raw = await driver.call(name, boundArgs, signal);
+      const raw = await driver.call(name, recoveringRead && name === 'get_window_state' ? { ...boundArgs, include_screenshot: false } : boundArgs, signal);
+      requestReturned = true;
+      await this.validateRecovery();
+      if (!scheduledContext.getStore() && raw.isError) this.catalogLastOutcome = batchFailure(name, boundArgs, raw);
       if (!raw.isError) {
         const ids = new Set();
         const scan = value => {
@@ -284,7 +335,30 @@ export class FullComputerUse extends DesktopControl {
         result.content.push({ type: 'text', text: '截图未发送：当前模型不支持图像；仅可使用实际返回的文字和capture_id，不要声称看到了图像。' });
       }
       result.details = { ...result.details, hostDispatch: 'returned', effectVerified: false };
-      if (result.isError) await this.stopCatalog('tool_failed', { dispatched: true, returned: true });
+      if (result.isError) {
+        if (!scheduledContext.getStore()) {
+          const outcome = this.catalogLastOutcome;
+          const target = outcome.recoverable && recoveryTarget(boundArgs, raw, reply.targets || []);
+          if (target && /^[a-f0-9]{64}$/.test(reply.authorizationRevision || '')) {
+            const key = effectKey(boundArgs, target);
+            if (outcome.action === 'returned' && key) this.catalogFailedEffects.set(key, target);
+            this.catalogRecovery = { target, revision: reply.authorizationRevision, outcome, canContinue: outcome.action === 'not_dispatched' || !!key };
+            await this.validateRecovery();
+          } else {
+            if (outcome.recoverable) Object.assign(outcome, { recoverable: false, nextStep: 'request_target_confirmation', recoveryBlocked: target ? 'host_authorization_revision_missing' : 'original_target_identity_unavailable' });
+            await this.stopCatalog(outcome.reason, { dispatched: true, returned: true });
+          }
+          result.details.desktopOutcome = outcome;
+          result.content = result.content.filter(c => c.type !== 'text' || c.text !== 'Action executed.');
+          result.content.unshift({ type: 'text', text: JSON.stringify({ desktopOutcome: outcome, nextStep: this.catalogRecovery ? 'observe_original_target' : 'stop', ...(this.catalogRecovery ? { recoveryTarget: { pid: target.pid, window_id: target.windowId }, canContinueAfterObservation: this.catalogRecovery.canContinue } : {}) }) });
+        } else await this.stopCatalog('tool_failed', { dispatched: true, returned: true });
+      } else if (recoveringRead && recoveringRead.canContinue && (name === 'get_window_state' && /^s[0-9a-f]{8}$/.test(raw.structuredContent?.snapshot_id || '') || name === 'verify_state' && raw.structuredContent?.stable === true && raw.structuredContent?.status === 'satisfied' && args.expect?.some(p => p.element?.selector?.label_contains && ['exists','selected','value_equals'].some(key => p.element[key] !== undefined)))) {
+        this.catalogRecovery = null;
+      }
+      if (!scheduledContext.getStore() && !result.isError && name === 'run_steps') {
+        const target = recoveryTarget(boundArgs, raw, reply.targets || []), key = effectKey(boundArgs, target);
+        if (key) this.catalogReturnedSteps.set(result, { key, target });
+      }
       result.details.desktop = this.state();
       await this.audit({ time: new Date().toISOString(), action: name, status: result.isError ? 'full_tool_refused_or_failed' : 'full_tool_returned' });
       if (!result.isError) await scheduledContext.getStore()?.returnedDispatch();
@@ -292,6 +366,7 @@ export class FullComputerUse extends DesktopControl {
     } catch (error) {
       const suspended = taskSuspension(error);
       if (suspended) { await this.closeCatalog(); throw suspended; }
+      if (!scheduledContext.getStore()) this.catalogLastOutcome = { version: 1, componentRequest: requestReturned ? 'returned' : dispatched ? 'unknown' : 'not_dispatched', action: dispatched ? 'unknown' : 'not_dispatched', verification: 'unknown', phase: null, reason: driverDisconnected(error) ? 'transport_unknown' : desktopPermissionStopped(error) ? 'permission_stopped' : 'result_unknown', nextStep: 'stop', recoverable: false };
       await this.stopCatalog(driverDisconnected(error) ? 'driver_disconnected' : dispatched ? 'result_unknown' : desktopPermissionStopped(error) ? (parent?.aborted ? 'aborted' : 'user_denied') : 'pre_dispatch_failed', { dispatched });
       const stopped = dispatched ? '电脑工具已派发，但结果未确认；已停止本轮控制，不会自动重跑，请先核对实际结果。' : '电脑工具未执行，或尚未获准开始；已停止本轮控制。';
       const targetError = !dispatched && ['desktop_app_not_found', 'desktop_app_ambiguous', 'desktop_parameters', 'desktop_target'].includes(error.code);

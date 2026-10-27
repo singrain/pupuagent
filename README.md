@@ -153,3 +153,5 @@ Do not commit application data, conversation exports, API keys, developer-specif
 Read the [UI system](docs/ui-system.md) before changing interface styles. Shared tokens, theme and reusable panels, hints, badges, input surfaces and quick actions live in `lib/ui/pupu_ui.dart`. Reuse them in feature widgets; add exceptions to the specification instead of introducing another local palette or interaction style. `test/ui_system_test.dart` exercises hover, disabled controls and multiline focus, and renders compact/expanded component previews. The phone web stylesheet uses the corresponding semantic color variables with larger touch targets.
 
 Scheduled desktop actions retain approvals and checkpoints across waits. See [scheduled desktop execution](docs/SCHEDULED-DESKTOP.md) for approval binding, conservative recovery, budgets, and current limitations.
+
+Foreground desktop batches distinguish action dispatch from failed observations. See [desktop failure recovery](docs/DESKTOP-FAILURE-RECOVERY.md) for evidence requirements, replay prevention, and deployment limitations.

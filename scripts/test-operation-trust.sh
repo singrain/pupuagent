@@ -18,6 +18,11 @@ enum PupuNative {
 SWIFT
 sed -n '/^\/\/ BEGIN_OPERATION_TRUST_SCOPE$/,/^\/\/ END_OPERATION_TRUST_SCOPE$/p' "$source_file" >> "$fixture"
 cat >> "$fixture" <<'SWIFT'
+assert(PupuRecoveryAuthority.valid(expected: "fixture", current: "fixture", sessionAvailable: true, locked: false))
+assert(!PupuRecoveryAuthority.valid(expected: "fixture", current: "revoked", sessionAvailable: true, locked: false))
+assert(!PupuRecoveryAuthority.valid(expected: "fixture", current: "fixture", sessionAvailable: true, locked: true))
+assert(!PupuRecoveryAuthority.valid(expected: nil, current: "fixture", sessionAvailable: true, locked: false))
+assert(!PupuRecoveryAuthority.valid(expected: "fixture", current: "fixture", sessionAvailable: false, locked: false))
 func key(_ args: [String: Any], _ title: String = "Host command") -> String {
   guard let value = PupuOperationTrustScope.key(title, args: args) else { fatalError("Missing key") }
   return value

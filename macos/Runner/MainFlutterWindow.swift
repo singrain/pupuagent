@@ -609,6 +609,15 @@ struct PupuPersistentGrant {
       detail: PupuNative.text("允许以后查看正在运行的应用名称和标识，发送给 {0}；不因此允许读取窗口正文或操作应用。可在 Mac 设置或网页授权中撤销。", [String(describing: PupuNative.text(provider, locale: locale))], locale: locale), metadata: scope)
   }
 }
+// The recovery check has no UI and grants no new operation. Missing session or
+// revision evidence fails closed; native target identity is checked separately.
+struct PupuRecoveryAuthority {
+  static func valid(expected: String?, current: String?, sessionAvailable: Bool, locked: Bool) -> Bool {
+    guard sessionAvailable, !locked, let expected = expected, !expected.isEmpty,
+          let current = current else { return false }
+    return expected == current
+  }
+}
 // END_OPERATION_TRUST_SCOPE
 
 class MainFlutterWindow: NSWindow {
@@ -1142,13 +1151,22 @@ class MainFlutterWindow: NSWindow {
           guard PupuComputerTargets.valid(targets) else {
             result(FlutterError(code: "desktop_target", message: PupuNative.text("原窗口控制已结束或目标不正确，本次不会执行。", locale: uiLocale), details: nil)); return
           }
-          result(["approved": true, "targets": targets])
+          result(["approved": true, "targets": targets, "authorizationRevision": PupuOperationTrustScope.key("desktop-grants", args: ["grants": self.operationTrust]) ?? ""])
         }
       case "desktopValidateTool":
+        let recoveryArgs = call.arguments as? [String: Any] ?? [:]
+        if recoveryArgs["_desktopRecovery"] as? Bool == true {
+          let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+          guard PupuRecoveryAuthority.valid(expected: recoveryArgs["authorizationRevision"] as? String,
+                current: PupuOperationTrustScope.key("desktop-grants", args: ["grants": self.operationTrust]),
+                sessionAvailable: session != nil, locked: session?["CGSSessionScreenIsLocked"] as? Bool ?? false) else {
+            result(FlutterError(code: "desktop_target", message: PupuNative.text("原窗口控制已结束或目标不正确，本次不会执行。", locale: uiLocale), details: nil)); return
+          }
+        }
         guard let args = call.arguments as? [String: Any], let targets = args["targets"] as? [[String: Any]], PupuComputerTargets.valid(targets) else {
           result(FlutterError(code: "desktop_target", message: PupuNative.text("电脑操作目标已变化，未继续执行。", locale: uiLocale), details: nil)); return
         }
-        result(true)
+        if recoveryArgs["_desktopRecovery"] as? Bool == true { result(["recoveryValid": true]) } else { result(true) }
       case "desktopConfirmAction":
         guard let args = call.arguments as? [String: Any], let rawPid = args["pid"] as? Int,
               rawPid > 0, rawPid <= Int(Int32.max), let bundle = args["bundleId"] as? String,
