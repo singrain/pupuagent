@@ -18,6 +18,8 @@ Pupu is an experimental macOS desktop companion built with Flutter and a PI-base
 
 This is a macOS demo. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
 
+The current pilot release supports **Apple Silicon Macs running macOS 15 or later**. Intel Macs are not supported by the bundled runtimes. The pilot uses ad-hoc signing and is not notarized; see [pilot installation and limitations](docs/PILOT-GUIDE.md). Building a bundle successfully is not a substitute for testing on a clean target Mac.
+
 ## Development
 
 Requirements: macOS, Xcode with its command-line tools, a compatible Flutter SDK, and Node.js for installing harness dependencies. Tool versions are pinned in the project configuration and lockfiles where applicable.

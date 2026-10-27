@@ -1,2 +1,8 @@
 #include "../../Flutter/Flutter-Release.xcconfig"
 #include "Warnings.xcconfig"
+
+// Bundled runtime support floor. Release builds currently ship arm64 runtimes.
+MACOSX_DEPLOYMENT_TARGET = 15.0
+ARCHS = arm64
+SWIFT_SERIALIZE_DEBUGGING_OPTIONS = NO
+OTHER_SWIFT_FLAGS = $(inherited) -file-prefix-map "$(SRCROOT)/..=/pupu" -debug-prefix-map "$(SRCROOT)/..=/pupu"

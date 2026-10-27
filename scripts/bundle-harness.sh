@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 source "$(dirname "$0")/dev-env.sh"
-PUPU_APP="$PUPU_ROOT/build/macos/Build/Products/Release/pupu.app"
+PUPU_APP="${PUPU_APP:-$PUPU_ROOT/build/macos/Build/Products/Release/pupu.app}"
+[[ "$PUPU_APP" = /* && -d "$PUPU_APP/Contents/MacOS" ]] || { echo 'Expected an existing absolute application bundle path' >&2; exit 1; }
 PUPU_RESOURCES="$PUPU_APP/Contents/Resources"
 mkdir -p "$PUPU_RESOURCES/pupu-harness" "$PUPU_RESOURCES/pupu-runtime"
 cp "$PUPU_ROOT"/harness/*.mjs "$PUPU_ROOT/harness/character.json" "$PUPU_ROOT/harness/package.json" "$PUPU_RESOURCES/pupu-harness/"
