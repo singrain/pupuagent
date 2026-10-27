@@ -181,7 +181,6 @@ export function desktopError(error) {
     DESKTOP_READ_ONLY: '当前只支持查看界面文字，不能执行这个动作。',
     DESKTOP_BUSY: '我正在查看另一个窗口，请稍后再试。',
     DESKTOP_APP_NOT_RUNNING: '该应用尚未运行，请先自行打开。',
-    DESKTOP_WINDOW_AMBIGUOUS: '该应用有多个窗口，但组件没有提供完整标题，暂时无法可靠确认目标。请先只保留要查看的窗口，再发起查看。',
     DESKTOP_NO_READABLE_WINDOW: '没有找到可读取的窗口，请先打开需要查看的窗口。',
     DESKTOP_NO_VISIBLE_WINDOW: '没有可确认的在屏窗口，请先恢复或打开目标窗口，再重新选择。',
     DESKTOP_WINDOW_NOT_APPROVED: '本次窗口没有获得批准，请重新选择。',

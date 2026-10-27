@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { catalog, catalogArguments, discover, SanitizingJsonSchemaValidator } from '../computer-catalog.mjs';
-import { FullComputerUse, guardComputerPaths, bindApprovedApps, desktopPermissionStopped } from '../computer-full.mjs';
+import { CatalogDriver, FullComputerUse, guardComputerPaths, bindApprovedApps, desktopPermissionStopped } from '../computer-full.mjs';
 function sample(s) {
   if(s.enum)return s.enum[0];if(s.const!==undefined)return s.const;
   if(s.anyOf||s.oneOf)return sample((s.anyOf||s.oneOf)[0]);
@@ -15,6 +15,18 @@ function sample(s) {
   if(type==='boolean')return false;
   return 'PUBLIC';
 }
+test('full catalog discovery preserves the caller visibility choice through dispatch', async t => {
+  const f = await fixture(t);
+  for (const on_screen_only of [false, true]) {
+    const args = { pid: 42, on_screen_only };
+    await f.call.execute(`visibility-${on_screen_only}`, { name: 'list_windows', arguments: args, goal: 'PUBLIC_FIXTURE' });
+    const dispatched = f.events.filter(event => event.name === 'dispatch').at(-1);
+    assert.equal(dispatched.args.on_screen_only, on_screen_only);
+    let request;
+    await CatalogDriver.prototype.call.call({ client: { callTool: async value => { request = value; return { content: [] }; } } }, 'list_windows', dispatched.args);
+    assert.deepEqual(request, { name: 'list_windows', arguments: args });
+  }
+});
 async function fixture(t, { approve=true, failure=false, images=false }={}) {
   const root=await mkdtemp(join(tmpdir(),'pupu-full-cua-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const events=[];
