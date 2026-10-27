@@ -15,9 +15,14 @@ mkdir -p "$pilot_work/staging" "$pilot_work/delivery"
 /usr/bin/xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Release \
   -derivedDataPath "$pilot_work/derived" -destination 'platform=macOS,arch=arm64' \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES MACOSX_DEPLOYMENT_TARGET=15.0 \
+  SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO \
+  "OTHER_SWIFT_FLAGS=\$(inherited) -file-prefix-map \"$PUPU_ROOT=/pupu\" -debug-prefix-map \"$PUPU_ROOT=/pupu\"" \
   FLUTTER_BUILD_DIR="$pilot_work/flutter" \
   > "$pilot_work/build.log" 2>&1
 export PUPU_APP="$pilot_work/derived/Build/Products/Release/pupu.app"
+# Preserve matching dSYM files in private derived output, outside the DMG.
+# Debug symbol table entries retain object paths even with prefix mapping.
+/usr/bin/strip -S -x "$PUPU_APP/Contents/MacOS/pupu"
 "$PUPU_ROOT/scripts/bundle-harness.sh" > "$pilot_work/bundle.log" 2>&1
 /usr/bin/codesign --verify --deep --strict "$PUPU_APP"
 /usr/bin/python3 scripts/verify-pilot.py "$PUPU_APP" "$pilot_work/delivery/manifest.json"

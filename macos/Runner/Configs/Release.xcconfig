@@ -5,4 +5,4 @@
 MACOSX_DEPLOYMENT_TARGET = 15.0
 ARCHS = arm64
 SWIFT_SERIALIZE_DEBUGGING_OPTIONS = NO
-OTHER_SWIFT_FLAGS = $(inherited) -file-prefix-map "$(SRCROOT)/..=/pupu" -debug-prefix-map "$(SRCROOT)/..=/pupu"
+OTHER_SWIFT_FLAGS = $(inherited) -file-prefix-map "$(SRCROOT)=/pupu/macos" -debug-prefix-map "$(SRCROOT)=/pupu/macos"
