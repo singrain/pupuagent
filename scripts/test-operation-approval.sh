@@ -27,6 +27,9 @@ final class PupuWindowChoice {
 final class FixtureWindow: NSWindow {
   let suite = "pupu.fixture.operation-approval.\(UUID().uuidString)"
   lazy var fixtureDefaults = UserDefaults(suiteName: suite)!
+  struct FixtureAccess { var paths: [String] = [] }
+  let fileAccess = FixtureAccess()
+  var taskDeferredReplies: [String: [String: Any]] = [:]
   var desktopCancelled = Set<String>()
   var desktopAlerts: [String: NSAlert] = [:]
   var answer: [String: Any] = [:]
@@ -44,6 +47,27 @@ SWIFT
 sed -n '/^  private var operationTrust:/,/^  private var commandAlerts:/p' "$source_file" | sed '$d;s/UserDefaults.standard/fixtureDefaults/g' >> "$fixture"
 cat >> "$fixture" <<'SWIFT'
   func check() {
+    let scheduled: [String: Any] = ["requestId": "scheduled-fixture", "_scheduledTask": ["id": "fixture", "version": "v1"], "_operation": "fixture-scheduled", "command": "true", "cwd": "/fixture"]
+    func probe(_ args: [String: Any], trusted: Bool = false) -> NSApplication.ModalResponse {
+      let alert = NSAlert(); alert.messageText = "Fixture scheduled"
+      var response: NSApplication.ModalResponse = .cancel
+      showDesktopAlert(alert, args: args, scheduledTrusted: trusted) { response = $0 }
+      return response
+    }
+    assert(probe(scheduled) == .cancel)
+    let pending = taskDeferredReplies.removeValue(forKey: "scheduled-fixture")!
+    assert(pending["alreadyApproved"] as? Bool == false)
+    var approved = scheduled
+    approved["_taskDecision"] = ["scopeKey": pending["scopeKey"]!, "basis": "user", "approved": true]
+    assert(probe(approved) == .alertSecondButtonReturn)
+    assert(operationTrust.isEmpty); assert(asked == 0)
+    assert(probe(scheduled, trusted: true) == .cancel)
+    let trusted = taskDeferredReplies.removeValue(forKey: "scheduled-fixture")!
+    assert(trusted["alreadyApproved"] as? Bool == true)
+    approved["_taskDecision"] = ["scopeKey": trusted["scopeKey"]!, "basis": "trusted", "approved": true]
+    assert(probe(approved, trusted: false) == .cancel) // revoked between probe and dispatch
+    taskDeferredReplies.removeAll()
+
     var request: [String: Any] = ["requestId": "one", "_remoteContext": "fixture", "command": "true", "cwd": "/fixture", "execution": "host"]
     func approve(_ trust: PupuPersistentGrant? = nil) -> NSApplication.ModalResponse {
       let alert = NSAlert(); alert.messageText = "Host command"

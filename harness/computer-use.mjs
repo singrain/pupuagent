@@ -1,3 +1,4 @@
+import { taskSuspension } from './desktop-state.mjs';
 import { jsonToolResult } from './tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
@@ -174,6 +175,8 @@ export function boundedText(result, max = 16000) {
 }
 
 export function desktopError(error) {
+  if (taskSuspension(error)) return taskSuspension(error);
+  if (error.desktop) return error;
   const messages = {
     DESKTOP_INVALID_APP: '应用标识无效，请重新选择应用。',
     DESKTOP_NOT_CONNECTED: '桌面组件连接已结束，请重新发起查看。',

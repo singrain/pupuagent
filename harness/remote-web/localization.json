@@ -4880,83 +4880,195 @@
     "zh-Hant": "預設會話"
   },
   "停用": {
-    "zh-Hant": "停用",
     "en": "Disable",
     "es": "Desactivar",
-    "pt": "Desativar",
     "ja": "無効にする",
-    "ko": "끄기"
+    "ko": "끄기",
+    "pt": "Desativar",
+    "zh-Hant": "停用"
   },
   "定时任务": {
     "en": "Scheduled task",
     "es": "Tarea programada",
-    "pt": "Tarefa agendada",
     "ja": "予約タスク",
     "ko": "예약 작업",
+    "pt": "Tarefa agendada",
     "zh-Hant": "定時任務"
   },
   "来源已删除": {
     "en": "Source was deleted",
     "es": "El origen se eliminó",
-    "pt": "A origem foi excluída",
     "ja": "出典は削除されました",
     "ko": "출처가 삭제됐어요",
+    "pt": "A origem foi excluída",
     "zh-Hant": "來源已刪除"
   },
   "来源对话已删除或不可用": {
     "en": "Source chat was deleted or is unavailable",
     "es": "El chat de origen se eliminó o no está disponible",
-    "pt": "A conversa de origem foi excluída ou está indisponível",
     "ja": "出典の会話は削除済みか利用できません",
     "ko": "원본 대화가 삭제됐거나 사용할 수 없어요",
+    "pt": "A conversa de origem foi excluída ou está indisponível",
     "zh-Hant": "來源對話已刪除或無法使用"
   },
   "来源消息已删除或不可用": {
     "en": "Source message was deleted or is unavailable",
     "es": "El mensaje de origen se eliminó o no está disponible",
-    "pt": "A mensagem de origem foi excluída ou está indisponível",
     "ja": "出典のメッセージは削除済みか利用できません",
     "ko": "원본 메시지가 삭제됐거나 사용할 수 없어요",
+    "pt": "A mensagem de origem foi excluída ou está indisponível",
     "zh-Hant": "來源訊息已刪除或無法使用"
   },
   "没有找到与名称匹配的运行中应用，请提供应用标识或重新选择。": {
     "en": "No running app matches that name. Provide its app identifier or select it again.",
     "es": "Ninguna aplicación en ejecución coincide con ese nombre. Indica su identificador o selecciónala de nuevo.",
-    "pt": "Nenhum aplicativo em execução corresponde a esse nome. Informe o identificador ou selecione-o novamente.",
     "ja": "その名前に一致する実行中のアプリが見つかりません。アプリ識別子を指定するか、選び直してください。",
     "ko": "해당 이름과 일치하는 실행 중인 앱이 없습니다. 앱 식별자를 입력하거나 다시 선택해 주세요.",
+    "pt": "Nenhum aplicativo em execução corresponde a esse nome. Informe o identificador ou selecione-o novamente.",
     "zh-Hant": "找不到與名稱相符的執行中應用程式，請提供應用程式識別碼或重新選擇。"
   },
   "有多个运行中应用匹配这个名称，请提供进程标识或重新选择。": {
     "en": "Multiple running apps match that name. Provide a process ID or select the app again.",
     "es": "Varias aplicaciones en ejecución coinciden con ese nombre. Indica un ID de proceso o vuelve a seleccionar la aplicación.",
-    "pt": "Vários aplicativos em execução correspondem a esse nome. Informe o ID do processo ou selecione o aplicativo novamente.",
     "ja": "その名前に一致する実行中のアプリが複数あります。プロセスIDを指定するか、選び直してください。",
     "ko": "해당 이름과 일치하는 실행 중인 앱이 여러 개입니다. 프로세스 ID를 입력하거나 다시 선택해 주세요.",
+    "pt": "Vários aplicativos em execução correspondem a esse nome. Informe o ID do processo ou selecione o aplicativo novamente.",
     "zh-Hant": "有多個執行中的應用程式符合這個名稱，請提供程序識別碼或重新選擇。"
   },
   "没有可确认的在屏窗口，请先恢复或打开目标窗口，再重新选择。": {
     "en": "No on-screen window can be confirmed. Restore or open the target window, then select it again.",
     "es": "No se puede confirmar ninguna ventana en pantalla. Restaura o abre la ventana de destino y vuelve a seleccionarla.",
-    "pt": "Não é possível confirmar uma janela na tela. Restaure ou abra a janela de destino e selecione-a novamente.",
     "ja": "確認できる画面上のウィンドウがありません。対象を復元または開いてから選び直してください。",
     "ko": "화면에서 확인할 수 있는 창이 없습니다. 대상 창을 복원하거나 연 뒤 다시 선택해 주세요.",
+    "pt": "Não é possível confirmar uma janela na tela. Restaure ou abra a janela de destino e selecione-a novamente.",
     "zh-Hant": "沒有可確認的螢幕上視窗，請先還原或開啟目標視窗，再重新選擇。"
   },
   "应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入。": {
     "en": "App: {0}, {1} windows. Only text from the selected window will be read, sent to {2} and saved in this Mac’s conversation. No screenshots, clicks or typing.",
     "es": "Aplicación: {0}, {1} ventanas. Solo se leerá el texto de la ventana elegida, se enviará a {2} y se guardará en la conversación de este Mac. Sin capturas, clics ni escritura.",
-    "pt": "Aplicativo: {0}, {1} janelas. Apenas o texto da janela selecionada será lido, enviado a {2} e salvo na conversa deste Mac. Sem capturas, cliques ou digitação.",
     "ja": "アプリ：{0}、ウィンドウ数：{1}。選んだウィンドウの文字のみを読み取り、{2} に送信してこのMacの会話に保存します。撮影、クリック、入力は行いません。",
     "ko": "앱: {0}, 창 {1}개. 선택한 창의 텍스트만 읽어 {2}에 전송하고 이 Mac의 대화에 저장합니다. 스크린샷, 클릭, 입력은 하지 않습니다.",
+    "pt": "Aplicativo: {0}, {1} janelas. Apenas o texto da janela selecionada será lido, enviado a {2} e salvo na conversa deste Mac. Sem capturas, cliques ou digitação.",
     "zh-Hant": "應用程式：{0}，共 {1} 個視窗。只讀取下方所選視窗的文字，傳送給 {2} 並儲存在本機對話中。不擷取畫面、不點擊、不輸入。"
   },
   "请核对所选窗口的位置、大小或蓝色边框后再允许；没有标题也可以选择。": {
     "en": "Check the selected window’s position, size or blue outline before allowing. Untitled windows can also be selected.",
     "es": "Comprueba la posición, el tamaño o el borde azul de la ventana antes de permitir. También puedes elegir ventanas sin título.",
-    "pt": "Confira a posição, o tamanho ou o contorno azul da janela antes de permitir. Janelas sem título também podem ser selecionadas.",
     "ja": "許可する前に、位置、大きさ、青い枠で対象を確認してください。タイトルがないウィンドウも選べます。",
     "ko": "허용하기 전에 선택한 창의 위치, 크기 또는 파란 테두리를 확인해 주세요. 제목이 없는 창도 선택할 수 있습니다.",
+    "pt": "Confira a posição, o tamanho ou o contorno azul da janela antes de permitir. Janelas sem título também podem ser selecionadas.",
     "zh-Hant": "請核對所選視窗的位置、大小或藍色邊框後再允許；沒有標題也可以選擇。"
+  },
+  "任务额度已用完": {
+    "en": "Task budget exhausted",
+    "es": "Presupuesto de la tarea agotado",
+    "ja": "タスクの上限に達しました",
+    "ko": "작업 한도 소진",
+    "pt": "Limite da tarefa esgotado",
+    "zh-Hant": "任務額度已用完"
+  },
+  "停止任务": {
+    "en": "Stop task",
+    "es": "Detener tarea",
+    "ja": "タスクを停止",
+    "ko": "작업 중지",
+    "pt": "Parar tarefa",
+    "zh-Hant": "停止任務"
+  },
+  "在这台手机确认任务": {
+    "en": "Approve tasks on this phone",
+    "es": "Autorizar tareas en este teléfono",
+    "ja": "このスマートフォンでタスクを承認",
+    "ko": "이 휴대폰에서 작업 승인",
+    "pt": "Autorizar tarefas neste celular",
+    "zh-Hant": "在這台手機確認任務"
+  },
+  "查看并确认": {
+    "en": "Review and approve",
+    "es": "Revisar y autorizar",
+    "ja": "確認して承認",
+    "ko": "검토 및 승인",
+    "pt": "Revisar e autorizar",
+    "zh-Hant": "檢視並確認"
+  },
+  "环境恢复后继续": {
+    "en": "Continue when ready",
+    "es": "Continuar cuando esté listo",
+    "ja": "準備ができたら続行",
+    "ko": "준비 후 계속",
+    "pt": "Continuar quando estiver pronto",
+    "zh-Hant": "環境恢復後繼續"
+  },
+  "目标不可用；恢复后重新查找并观察，不会重做已返回动作。": {
+    "en": "Target unavailable. Locate and observe it again when ready; returned actions will not be repeated.",
+    "es": "Destino no disponible. Se localizará y observará de nuevo; no se repetirán las acciones con resultado.",
+    "ja": "対象を利用できません。復旧後に再検出・再観察し、結果を受信した操作は繰り返しません。",
+    "ko": "대상을 사용할 수 없습니다. 복구 후 다시 찾고 관찰하며 결과가 반환된 동작은 반복하지 않습니다.",
+    "pt": "Destino indisponível. Será localizado e observado novamente; ações com resultado não serão repetidas.",
+    "zh-Hant": "目標無法使用；恢復後重新尋找並觀察，不會重做已傳回動作。"
+  },
+  "确认已过期，请刷新任务列表。": {
+    "en": "Approval expired. Refresh the task list.",
+    "es": "La autorización ha caducado. Actualiza la lista de tareas.",
+    "ja": "承認の有効期限が切れました。タスク一覧を更新してください。",
+    "ko": "승인이 만료되었습니다. 작업 목록을 새로 고치세요.",
+    "pt": "A autorização expirou. Atualize a lista de tarefas.",
+    "zh-Hant": "確認已過期，請重新整理任務列表。"
+  },
+  "等待授权": {
+    "en": "Waiting for approval",
+    "es": "Esperando autorización",
+    "ja": "承認待ち",
+    "ko": "승인 대기 중",
+    "pt": "Aguardando autorização",
+    "zh-Hant": "等待授權"
+  },
+  "等待环境恢复": {
+    "en": "Waiting for the Mac or window",
+    "es": "Esperando al Mac o a la ventana",
+    "ja": "Macまたはウインドウの準備待ち",
+    "ko": "Mac 또는 윈도 준비 대기 중",
+    "pt": "Aguardando o Mac ou a janela",
+    "zh-Hant": "等待環境恢復"
+  },
+  "等待目标窗口": {
+    "en": "Waiting for the target window",
+    "es": "Esperando la ventana de destino",
+    "ja": "対象ウインドウ待ち",
+    "ko": "대상 윈도 대기 중",
+    "pt": "Aguardando a janela de destino",
+    "zh-Hant": "等待目標視窗"
+  },
+  "等待解锁 Mac": {
+    "en": "Waiting for Mac unlock",
+    "es": "Esperando a que se desbloquee el Mac",
+    "ja": "Macのロック解除待ち",
+    "ko": "Mac 잠금 해제 대기 중",
+    "pt": "Aguardando o desbloqueio do Mac",
+    "zh-Hant": "等待解鎖 Mac"
+  },
+  "解锁后可继续；已执行的操作不会重做。": {
+    "en": "Continue after unlocking. Completed actions will not be repeated.",
+    "es": "Continúa tras desbloquear. No se repetirán las acciones realizadas.",
+    "ja": "ロック解除後に続行できます。実行済みの操作は繰り返しません。",
+    "ko": "잠금 해제 후 계속할 수 있습니다. 완료된 동작은 반복하지 않습니다.",
+    "pt": "Continue após desbloquear. As ações concluídas não serão repetidas.",
+    "zh-Hant": "解鎖後可繼續；已執行的操作不會重做。"
+  },
+  "重新获取确认": {
+    "en": "Request approval again",
+    "es": "Solicitar autorización de nuevo",
+    "ja": "承認を再リクエスト",
+    "ko": "승인 다시 요청",
+    "pt": "Solicitar autorização novamente",
+    "zh-Hant": "重新取得確認"
+  },
+  "需要核对结果": {
+    "en": "Result needs verification",
+    "es": "Es necesario verificar el resultado",
+    "ja": "結果の確認が必要です",
+    "ko": "결과 확인 필요",
+    "pt": "O resultado precisa ser verificado",
+    "zh-Hant": "需要核對結果"
   }
 }

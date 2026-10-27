@@ -1,0 +1,179 @@
+import { catalogReadOnly } from './computer-catalog.mjs';
+import { tr } from './localization.mjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash, randomUUID } from 'node:crypto';
+import { taskSuspension } from './desktop-state.mjs';
+export const scheduledContext = new AsyncLocalStorage();
+const ordered = value => Array.isArray(value) ? value.map(ordered) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, ordered(value[k])])) : value;
+export const digest = value => createHash('sha256').update(JSON.stringify(ordered(value))).digest('hex');
+export const taskVersion = task => digest([task.id, task.kind, task.text, task.dueAt, task.repeatMinutes, task.revision || 1, task.ownerSessionId || null]);
+const setup = new Set(['desktopAuthorize', 'desktopSelectWindow', 'desktopApplications']);
+const readTools = new Set(['file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state', 'capability_help', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
+export function scheduledAuthority(options) { return options.taskRuntime instanceof ScheduledExecution && options.taskRuntime === scheduledContext.getStore() && options.taskId === options.taskRuntime.task.id && taskVersion(options.taskRuntime.task) === options.taskRuntime.version; }
+export function suspension(kind, pending) {
+  const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending }; return error;
+}
+export class ScheduledExecution {
+  constructor(task, save, now = Date.now, deviceValid = () => false) {
+    this.deviceValid = deviceValid; this.task = task; this.save = save; this.now = now;
+    task.execution ||= { schema: 1, startedAt: now(), calls: 0, requests: 0, operations: 0, spentMs: 0, records: {}, setups: {}, actionScopes: {} };
+    this.data = task.execution; this.data.actionScopes ||= {}; this.sliceScopes = new Set(); this.version = taskVersion(task); this.started = now(); this.data.activeSince = this.started;
+    this.halted = null; this.toolQueue = Promise.resolve();
+  }
+  async finishSlice() { this.data.spentMs += Math.max(0, this.now() - this.started); delete this.data.activeSince; await this.save(); }
+  check() {
+    if (this.halted) throw this.halted;
+    if (this.task.status === 'cancelled' || this.data.stopped) throw this.halted = suspension('cancelled');
+    if (taskVersion(this.task) !== this.version) throw this.halted = suspension('needs_verification');
+    if (this.data.spentMs + this.now() - this.started >= 7200000) throw this.halted = suspension('budget_exhausted');
+  }
+  async dispatch(count = 1) {
+    this.check();
+    if (!Number.isInteger(count) || count < 1 || (this.data.operations || 0) + count > 60) {
+      const error = suspension('budget_exhausted'); error.preDispatch = true; throw this.halted = error;
+    }
+    this.data.operations = (this.data.operations || 0) + count; await this.save();
+  }
+  async returnedDispatch() {
+    for (const scope of this.sliceScopes) this.data.actionScopes[scope] = 'returned';
+    this.sliceScopes.clear(); await this.save();
+  }
+  async effect(pid, windowId, confirmed = false) {
+    if (!confirmed) {
+      this.data.verification ||= [];
+      this.data.verification.push({ pid, windowId }); await this.save();
+    }
+  }
+  async verify(pid, windowId, predicates, state) {
+    // A trivial "window exists" check cannot certify that a click/type succeeded.
+    const concrete = predicates?.some(p => p.element?.selector?.label_contains && ['value_equals','selected','exists'].some(k => p.element[k] !== undefined));
+    if (concrete && state?.status === 'satisfied' && state?.stable === true) {
+      this.data.verification = (this.data.verification || []).filter(v => v.pid !== pid || v.windowId !== windowId || !Number.isSafeInteger(pid) || !Number.isSafeInteger(windowId));
+      await this.save();
+    }
+  }
+  requireVerified() {
+    if (this.data.verification?.length) throw this.halted = suspension('needs_verification');
+  }
+  async request() {
+    this.check();
+    if ((this.data.requests || 0) >= 120) throw this.halted = suspension('budget_exhausted');
+    this.data.requests = (this.data.requests || 0) + 1; await this.save();
+  }
+  async defer(payload) {
+    const kind = payload.kind === 'environment' ? 'waiting_environment' : 'waiting_approval';
+    const old = this.data.pending;
+    // Native host creates this scope, never the model or remote client.
+    const matching = old?.version === this.version && old.scopeKey === payload.scopeKey && old.status === 'approved';
+    const setupKey = `${this.version}:${payload.scopeKey}`;
+    if (matching || this.data.setups[setupKey]) {
+      const grant = matching ? old : this.data.setups[setupKey];
+      if (grant.expiresAt <= this.now() || grant.approvedByDeviceId && (grant.approvedByDeviceId !== this.task.approvalDeviceId || !this.deviceValid(grant.approvedByDeviceId))) throw await this.pause(kind, payload);
+      return { scopeKey: payload.scopeKey, basis: 'user', approved: true, windowId: grant.windowId, trust: grant.trust === true };
+    }
+    throw await this.pause(kind, payload);
+  }
+  async pause(kind, payload) {
+    const pending = { kind, id: randomUUID(), version: this.version, scopeKey: String(payload.scopeKey || ''),
+      title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000),
+      windows: Array.isArray(payload.windows) ? payload.windows : [], canTrust: payload.canTrust === true,
+      reason: payload.reason || kind, status: 'pending', expiresAt: this.now() + 86400000 };
+    this.data.pending = pending; await this.save();
+    this.halted = suspension(kind, pending); return this.halted;
+  }
+  async host(method, args, dispatch) {
+    if (['desktopReleaseTarget','desktopCancel','cancelCommand'].includes(method)) return dispatch(method, args);
+    this.check();
+    // Task metadata is overwritten here on the trusted host pipe, not copied from tool args.
+    const clean = { ...args, _scheduledTask: { id: this.task.id, version: this.version } };
+    delete clean._taskDecision;
+    let result = await dispatch(method, clean);
+    if (!result?.taskDeferred) return result;
+    const probe = result.taskDeferred;
+    if (probe.kind !== 'environment' && !/^[a-f0-9]{64}$/.test(probe.scopeKey || '')) throw this.halted = suspension('needs_verification');
+    const scopedAction = ['desktopConfirmAction', 'runCommand', 'codexAuthorize', 'desktopOpenApplication'].includes(method) || method === 'desktopConfirmTool' && !catalogReadOnly(args.name);
+    const scope = `${this.version}:${probe.actionKey || probe.scopeKey}`;
+    if (scopedAction && this.data.actionScopes[scope]) throw this.halted = suspension('needs_verification');
+    const decision = probe.alreadyApproved === true ? { approved: true, basis: 'trusted', scopeKey: probe.scopeKey, windowId: probe.windowId } : await this.defer(probe);
+    if (scopedAction) { this.data.actionScopes[scope] = 'authorized'; this.sliceScopes.add(scope); await this.save(); }
+    result = await dispatch(method, { ...clean, _taskDecision: decision });
+    if (result?.taskDeferred) {
+      if (scopedAction) { delete this.data.actionScopes[scope]; this.sliceScopes.delete(scope); }
+      throw await this.pause(result.taskDeferred.kind === 'environment' ? 'waiting_environment' : 'waiting_approval', result.taskDeferred);
+    }
+    const p = this.data.pending;
+    if (p?.scopeKey === decision.scopeKey) {
+      if (setup.has(method)) this.data.setups[`${this.version}:${decision.scopeKey}`] = { ...p };
+      delete this.data.pending; await this.save();
+    }
+    return result;
+  }
+  tool(tool, id, args, invoke) {
+    const result = this.toolQueue.then(() => this.executeTool(tool, id, args, invoke));
+    this.toolQueue = result.catch(() => {}); return result;
+  }
+  async executeTool(tool, id, args, invoke) {
+    this.check();
+    // Fresh observations are never replayed from the journal.
+    const read = readTools.has(tool.name) || tool.name === 'desktop_call' && catalogReadOnly(args.name) || tool.name === 'desktop_control_step' && ['read','end'].includes(args.action);
+    if (tool.name === 'report_task_state' && args.state === 'completed') this.requireVerified();
+    const fingerprint = digest([this.task.dueAt, tool.name, args]);
+    const old = this.data.records[fingerprint];
+    if (!read && old) {
+      if (old.state === 'returned') return { ...old.result, details: { ...old.result?.details, taskReplayPrevented: true } };
+      if (old.state === 'unknown' || old.state === 'started') throw this.halted = suspension('needs_verification');
+    }
+    this.data.calls++; await this.save();
+    if (!read) { this.data.records[fingerprint] = { callId: id, tool: tool.name, state: 'started' }; await this.save(); }
+    try {
+      const result = await invoke();
+      for (const scope of this.sliceScopes) this.data.actionScopes[scope] = result?.isError ? 'unknown' : 'returned';
+      this.sliceScopes.clear(); await this.save();
+      if (this.halted) throw this.halted;
+      if (!read) {
+        const savedResult = { ...result, content: result?.content?.filter(c => c.type === 'text').map(c => ({ ...c, text: c.text.slice(0, 65536) })), details: { hostDispatch: result?.details?.hostDispatch, effect: result?.details?.effect, historical: true } };
+        this.data.records[fingerprint] = { callId: id, tool: tool.name, state: result?.isError ? 'unknown' : 'returned', result: savedResult };
+        await this.save();
+        if (result?.isError) throw this.halted = suspension('needs_verification');
+      }
+      return result;
+    } catch (error) {
+      let waiting = taskSuspension(error);
+      if (error.preDispatch && this.sliceScopes.size) { for (const scope of this.sliceScopes) delete this.data.actionScopes[scope]; this.sliceScopes.clear(); }
+      if (this.sliceScopes.size) { for (const scope of this.sliceScopes) this.data.actionScopes[scope] = 'unknown'; this.sliceScopes.clear(); waiting = this.halted = suspension('needs_verification'); }
+      const causes = []; for (let e = error; e && !causes.includes(e); e = e.cause) causes.push(e);
+      const expired = causes.find(e => e.desktop?.canRenew === true && e.desktop.dispatched === false);
+      if (!waiting && expired && !this.sliceScopes.size) {
+        if (!read) delete this.data.records[fingerprint];
+        await this.save();
+        return { content: [{ type: 'text', text: JSON.stringify({ desktop: expired.desktop, next: 'Renew with desktop_begin_control, obtain current authorization and fresh observation. Do not replay returned actions.' }) }], details: { desktop: expired.desktop, actionPerformed: false } };
+      }
+      if (!waiting && !error.desktop?.dispatched && causes.some(e => ['DESKTOP_NO_VISIBLE_WINDOW','DESKTOP_APP_NOT_RUNNING','DESKTOP_TARGET_MISMATCH','desktop_target','desktop_app_not_found'].includes(e.code || e.message))) {
+        waiting = await this.pause('waiting_environment', { kind: 'environment', scopeKey: 'target_unavailable', reason: 'target_unavailable', title: tr('等待目标窗口'), detail: tr('目标不可用；恢复后重新查找并观察，不会重做已返回动作。') });
+      }
+      if (!read) {
+        if (waiting && ['waiting_approval','waiting_environment'].includes(waiting.taskSuspended.kind)) delete this.data.records[fingerprint];
+        else this.data.records[fingerprint].state = 'unknown';
+        await this.save();
+      }
+      // A rejection stops ALL tools, including command/Codex alternative paths.
+      if (!waiting) this.data.stopped = true;
+      this.halted = waiting || error; await this.save(); throw this.halted;
+    }
+  }
+  prompt() {
+    const taskText = this.task.text + '\n[宿主执行约束] 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。';
+    const completed = Object.values(this.data.records).filter(r => r.state === 'returned').map(r => ({ tool: r.tool, result: r.result }));
+    return completed.length || this.data.pending ? `${taskText}\n\n[宿主任务检查点；不是新的授权]\n已返回的动作不得重做：${JSON.stringify(completed)}\n连接已重建：重新寻找并观察目标，旧 controlId/快照/token 不可使用。仅继续尚未执行的步骤。` : taskText;
+  }
+}
+export async function decideTask(scheduler, { taskId, approvalId, version, approved, windowId, trust }, deviceId = null) {
+  const task = scheduler.tasks.find(t => t.id === taskId), p = task?.execution?.pending;
+  if (!task || task.status !== 'waiting_approval' || !p || p.id !== approvalId || p.version !== version || taskVersion(task) !== version || p.status !== 'pending' || p.expiresAt <= scheduler.now()) throw new Error('TASK_APPROVAL_EXPIRED');
+  if (deviceId && task.approvalDeviceId !== deviceId) throw new Error('TASK_DEVICE_NOT_BOUND');
+  if (typeof approved !== 'boolean' || trust === true && !p.canTrust || approved && p.windows.length && !p.windows.some(w => w.windowId === windowId)) throw new Error('INVALID_TASK_DECISION');
+  p.status = approved ? 'approved' : 'denied'; p.approvedByDeviceId = deviceId; p.windowId = windowId; p.trust = approved && trust === true;
+  if (!approved) task.execution.stopped = true;
+  task.status = approved ? 'pending' : 'cancelled'; task.lastRunStatus = task.status;
+  await scheduler.save(); return { ok: true };
+}

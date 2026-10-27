@@ -9,6 +9,7 @@ export const catalog = (await import(pathToFileURL(join(base, 'dist/generated/cu
 export const { CORE_TOOLS, TOOL_GROUPS } = await import(pathToFileURL(join(base, 'dist/tool-groups.js')));
 export const { toPiToolResult } = await import(pathToFileURL(join(base, 'dist/tool-result.js')));
 const byName = new Map(catalog.tools.map(tool => [tool.name, tool]));
+export function catalogReadOnly(name) { return byName.get(name)?.annotations?.readOnlyHint === true; }
 export function catalogArguments(name, args) {
   const tool = byName.get(name);
   if (!tool || !args || Array.isArray(args) || typeof args !== 'object') throw new Error('未知电脑工具或参数不是对象，请先查询 desktop_tools。');

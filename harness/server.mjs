@@ -1,3 +1,4 @@
+import { ScheduledExecution, scheduledContext } from './scheduled-execution.mjs';
 import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
 import { AbilityCenter } from './ability-center.mjs';
@@ -62,6 +63,10 @@ const hosts = new Map(); let hostSequence = 0;
 let sleeping = false, lifecycleVersion = 0;
 const hostWaits = new Set();
 function requestHost(method, args) {
+  const task = scheduledContext.getStore();
+  return task ? task.host(method, args, requestHostDirect) : requestHostDirect(method, args);
+}
+function requestHostDirect(method, args) {
   args = remote?.hostArgs(args) ?? args;
   args = { ...args, _locale: remote?.context.getStore() ? args?._locale : undefined, _operation: method };
   const hostId = ++hostSequence;
@@ -94,7 +99,10 @@ const scheduler = new Scheduler(root, {
   canRun: task => !abilityCenter.changing && abilityCenter.enabled('scheduler') && (task.kind !== 'codex_notify' || abilityCenter.enabled('codex')),
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
-    return engine.run(store.config, companion.key, task.text, () => {}, false, { taskId: task.id, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } });
+    const runtime = new ScheduledExecution(task, () => scheduler.save(), Date.now, id => !!remote?.deviceById(id));
+    await scheduler.save();
+    try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
+    finally { await runtime.finishSlice(); }
   }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
 });
 await scheduler.init(); engine.scheduler = scheduler;
@@ -131,6 +139,17 @@ function handleLocalizedRequest(request) {
     hosts.delete(request.hostId);
     if (request.error) { const error = new Error(request.error); error.code = request.errorCode; host.reject(error); }
     else host.resolve(request.value);
+    return;
+  }
+  if (request.method === 'task_environment') { scheduler.resumeUnlocked().then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message })); return; }
+  if (request.method === 'task_approval') {
+    Promise.resolve().then(async () => {
+      if (request.action === 'decide') return scheduler.decision(request.decision);
+      if (request.action === 'cancel') return scheduler.cancel(request.taskId);
+      if (request.action === 'refresh') return scheduler.refreshApproval(request.taskId);
+      if (request.action === 'retry_environment') return scheduler.retryEnvironment(request.taskId);
+      throw new Error('INVALID_TASK_ACTION');
+    }).then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message }));
     return;
   }
   if (request.method === 'list_tasks') {
@@ -385,6 +404,7 @@ function handleLocalizedRequest(request) {
 }
 const remotePort = Number(process.env.PUPU_REMOTE_PORT ?? 39431);
 remote = new RemoteBridge({
+  tasks: scheduler,
   root, port: Number.isInteger(remotePort) && remotePort >= 0 && remotePort <= 65535 ? remotePort : 39431,
   folders: () => engine.files.roots,
   available: () => ready && !agentBusy && !activeRun && !companion.pending && !!store.config && !!companion.key,

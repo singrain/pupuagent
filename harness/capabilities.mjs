@@ -14,8 +14,8 @@ const groups = [
   { id: 'discovery', label: '能力与用法查询', match: name => name === 'capability_help' },
 ];
 export function interactionContext(options = {}) {
-  return { transport: options.remoteUser === true ? 'paired-web' : 'mac-app',
-    approvalSource: options.remoteUser === true ? 'native-host-via-paired-web' : 'native-host-local',
+  return { transport: options.taskId ? 'scheduled-task' : options.remoteUser === true ? 'paired-web' : 'mac-app',
+    approvalSource: options.taskId ? 'durable-task-approval:mac-or-explicitly-bound-device' : options.remoteUser === true ? 'native-host-via-paired-web' : 'native-host-local',
     systemPermissions: 'macOS-local' };
 }
 export function capabilityMode(options = {}) {

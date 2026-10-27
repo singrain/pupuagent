@@ -1,3 +1,5 @@
+import { taskSuspension } from './desktop-state.mjs';
+import { decideTask, taskVersion } from './scheduled-execution.mjs';
 import { tr, currentLocale, withLocale } from './localization.mjs';
 import { jsonToolResult as content } from './tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -28,11 +30,19 @@ export class Scheduler {
     this.tasks = saved.tasks; this.events = saved.events;
     // Never repeat a potentially side-effecting action interrupted by termination.
     for (const task of this.tasks.filter(t => t.status === 'running')) {
+      if (task.execution?.activeSince) {
+        task.execution.spentMs += Math.max(0, this.now() - task.execution.activeSince);
+        delete task.execution.activeSince;
+      }
+      if (task.execution?.pending?.status === 'pending' && !Object.values(task.execution.records).some(r => ['started', 'unknown'].includes(r.state))) {
+        task.status = task.execution.pending.kind; continue;
+      }
       if (['reminder', 'codex_notify'].includes(task.kind)) { task.status = 'pending'; continue; }
-      if (task.kind === 'action' && task.checkpoint?.sideEffectStarted === false && (task.attempts || 0) < 4) {
+      const uncertain = task.execution && (Object.values(task.execution.records || {}).some(r => ['started', 'unknown'].includes(r.state)) || Object.values(task.execution.actionScopes || {}).some(s => ['authorized', 'unknown'].includes(s)));
+      if (!uncertain && task.kind === 'action' && task.checkpoint?.sideEffectStarted === false && (task.attempts || 0) < 4) {
         task.status = 'pending'; task.nextAttemptAt = new Date(this.now() + 30000).toISOString(); task.lastRunStatus = 'retrying'; continue;
       }
-      task.status = 'failed'; task.result = tr("上次执行被中断，未自动重做。你可以重新安排。");
+      task.status = task.execution ? 'needs_verification' : 'failed'; if (task.execution) task.execution.stopped = true; task.result = tr("上次执行被中断，未自动重做。你可以重新安排。");
       this.events.push(this.event(task, task.result));
     }
     await this.save();
@@ -43,7 +53,7 @@ export class Scheduler {
     const group = t => t.status === 'running' ? 0 : t.status === 'pending' ? 1 : 2;
     const date = t => Number.isFinite(Date.parse(t.dueAt)) ? Date.parse(t.dueAt) : Infinity;
     const tasks = [...this.tasks].sort((a, b) => group(a) - group(b) || (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) || String(a.id).localeCompare(String(b.id)));
-    const fields = ['id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
+    const fields = ['approvalDeviceId', 'revision', 'id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
     return { now: new Date(this.now()).toISOString(), scope: 'current', total: tasks.length,
       nextOffset: offset + limit < tasks.length ? offset + limit : null,
       tasks: tasks.slice(offset, offset + limit).map(task => {
@@ -54,6 +64,7 @@ export class Scheduler {
           projected.result = task.result.slice(0, 2000);
           projected.resultTruncated = task.result.length > 2000;
         } else projected.resultTruncated = false;
+        if (task.execution?.pending) projected.approval = { ...task.execution.pending };
         return projected;
       }),
     };
@@ -69,7 +80,7 @@ export class Scheduler {
       return Number.isFinite(created) && created < cutoff;
     });
     const fresh = this.events.filter(event => !expired.includes(event));
-    const finished = this.tasks.filter(task => !['pending', 'running'].includes(task.status));
+    const finished = this.tasks.filter(task => !['pending', 'running', 'waiting_approval', 'waiting_environment', 'needs_verification', 'budget_exhausted'].includes(task.status));
     const obsoleteTasks = finished.length > TASK_HISTORY_LIMIT ? finished.slice(0, finished.length - TASK_HISTORY_LIMIT) : [];
     const obsoleteEvents = [...expired, ...(fresh.length > EVENT_HISTORY_LIMIT ? fresh.slice(0, fresh.length - EVENT_HISTORY_LIMIT) : [])];
     if (!obsoleteTasks.length && !obsoleteEvents.length) return false;
@@ -109,7 +120,7 @@ export class Scheduler {
     if (due < this.now() - 1000) throw new Error('任务时间已过去，请查询当前时间后重新计算。');
     if (repeatMinutes != null && (!Number.isInteger(repeatMinutes) || repeatMinutes < 1 || repeatMinutes > 525600)) throw new Error('重复间隔必须是1至525600之间的整数分钟。');
     const task = { id: randomUUID(), kind, title: title.trim(), text: text.trim(), dueAt: new Date(due).toISOString(),
-      repeatMinutes: repeatMinutes || null, locale: currentLocale(), status: 'pending', createdAt: new Date(this.now()).toISOString() };
+      repeatMinutes: repeatMinutes || null, locale: currentLocale(), revision: 1, ownerSessionId: context.sessionId || null, status: 'pending', createdAt: new Date(this.now()).toISOString() };
     if (kind === 'codex_notify') {
       if (!this.prepareDelivery || !this.deliver) throw new Error('尚未绑定可靠的 Codex 通知通道。');
       task.deliveryRoute = await this.prepareDelivery(context);
@@ -118,8 +129,30 @@ export class Scheduler {
   }
   async cancel(id) {
     const task = this.tasks.find(t => t.id === id);
-    if (!task || task.status !== 'pending') throw new Error('没有找到待执行任务；正在执行的任务请用停止按钮中止。');
-    task.status = 'cancelled'; await this.save(); return task;
+    if (!task || !['pending', 'waiting_approval', 'waiting_environment', 'needs_verification', 'budget_exhausted'].includes(task.status)) throw new Error('没有找到待执行任务；正在执行的任务请用停止按钮中止。');
+    task.status = 'cancelled'; if (task.execution) task.execution.stopped = true; await this.save(); return task;
+  }
+  async decision(input, deviceId = null) { return decideTask(this, input, deviceId); }
+  async bindDevice(id, deviceId) {
+    const task = this.tasks.find(t => t.id === id);
+    if (!task || task.status === 'running' || task.status === 'cancelled') throw new Error('TASK_NOT_WAITING');
+    task.approvalDeviceId = deviceId; await this.save(); return { ok: true };
+  }
+  async retryEnvironment(id) {
+    const task = this.tasks.find(t => t.id === id);
+    if (!task || task.status !== 'waiting_environment' || task.execution?.stopped) throw new Error('TASK_NOT_WAITING');
+    delete task.execution.pending; task.status = 'pending'; await this.save(); return { ok: true };
+  }
+  async refreshApproval(id) {
+    const task = this.tasks.find(t => t.id === id);
+    if (!task || task.status !== 'waiting_approval' || task.execution?.stopped) throw new Error('TASK_NOT_WAITING');
+    delete task.execution.pending; task.status = 'pending'; await this.save(); return { ok: true };
+  }
+  async resumeUnlocked() {
+    for (const task of this.tasks.filter(t => t.status === 'waiting_environment' && t.execution?.pending?.reason === 'screen_locked' && !t.execution.stopped)) {
+      delete task.execution.pending; task.status = 'pending';
+    }
+    await this.save(); return { ok: true };
   }
   list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, nextAttemptAt, lastError, delivery }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, nextAttemptAt, lastError, delivery })); }
   // Browsing the archive: counts first, then the most recently archived tasks. The
@@ -164,6 +197,13 @@ export class Scheduler {
         } else task.result = task.kind === 'reminder' ? tr("到时间啦：{0}", [task.text]) : tr("「{0}」已完成：\n{1}", [task.title, await this.execute(task)]);
         task.status = 'completed';
       } catch (error) {
+        const paused = taskSuspension(error);
+        if (paused) {
+          task.status = paused.taskSuspended.kind;
+          task.lastRunStatus = task.status;
+          // Waiting is durable and releases the engine; never manufacture completion.
+          await this.save(); return;
+        }
         task.lastError = taskFailure(error);
         const retryable = task.kind === 'codex_notify'
           ? !/ROUTE|INVALID_|CONFLICT|NOT_BOUND|ENOENT|EACCES|EPERM|ABORT|STOP|AUTH/.test(String(error.code || error.message))

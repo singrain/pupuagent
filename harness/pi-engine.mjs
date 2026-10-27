@@ -1,3 +1,4 @@
+import { scheduledAuthority } from './scheduled-execution.mjs';
 import { languageInstruction } from './localization.mjs';
 import { jsonToolResult } from './tool-result.mjs';
 import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from './capabilities.mjs';
@@ -417,13 +418,14 @@ export class PiEngine {
     const { files = this.files, commands = this.commands, sessionId = 'capability-overview', options = {}, key = '' } = context;
     if (options.probe) return [];
     const foreground = !options.taskId && !options.notification && !options.repairWorkspace;
-    const desktop = foreground ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
+    const desktopAllowed = foreground || scheduledAuthority(options);
+    const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
     const candidates = [...codex, ...this.memoryTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []),
       ...(this.scheduler?.tools({ sessionId }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
-    const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory'].includes(tool.name)) : candidates;
+    const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel'].includes(tool.name)) : candidates;
     const selected = (options.notification || options.repairWorkspace) ? available.filter(tool => tool.name.startsWith('file_') || tool.name.startsWith('codex_task') || ['run_command','notify_codex','report_task_state'].includes(tool.name)) : available;
     const tools = this.store.abilities?.tools(selected) ?? [...selected];
     tools.push(capabilityHelp(() => tools, () => this.capabilityContext(config, { ...options, files })));
@@ -459,6 +461,7 @@ export class PiEngine {
   }
   async run(config, key, message, onDelta = () => {}, probe = false, options = {}) {
     this.lastRunCompleted = false;
+    if (options.taskRuntime && !scheduledAuthority(options)) throw new Error('INVALID_TASK_CONTEXT');
     const model = await this.model(config, key);
     const root = this.store.root;
     let files = this.files, commands = this.commands;
@@ -468,7 +471,7 @@ export class PiEngine {
       commands = this.commands ? new CommandAccess(files, this.commands.host) : undefined;
     }
     const sessions = join(root, 'sessions');
-    const continuation = !probe ? createTaskContinuation({ originalIntent: message }) : null;
+    const continuation = !probe ? createTaskContinuation({ originalIntent: message, onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null }) : null;
     await mkdir(sessions, { recursive: true });
     const activePath = join(root, options.taskId ? `task-session-${options.taskId}.json` : 'active-session.json');
     const targeted = options.existingSession;
@@ -560,10 +563,10 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     if (!probe) {
       try { await outbox.route(); collaborationTools = outbox.tools(manager.getSessionId(), options.taskId ? { taskId: options.taskId } : {}); } catch { /* No valid host-bound destination. */ }
     }
-    // Desktop reads require a foreground user's per-call confirmation. Never expose this new
-    // capability to scheduled/collaboration/probe runs, even though file tools stay unchanged.
-    if (!probe && !options.taskId && !options.notification && !options.repairWorkspace) this.desktop?.beginRun?.();
-    const desktopTools = !probe && !options.taskId && !options.notification && !options.repairWorkspace
+    // Scheduled desktop calls use the same tools behind a host-created durable runtime.
+    // Collaboration/probe text cannot opt itself into scheduled authority.
+    if (!probe && (scheduledAuthority(options) || !options.taskId && !options.notification && !options.repairWorkspace)) this.desktop?.beginRun?.();
+    const desktopTools = !probe && (scheduledAuthority(options) || !options.taskId && !options.notification && !options.repairWorkspace)
       ? (this.desktop?.tools(config.provider, { files, imagesSupported: this.supportsImages(config) }) || []).map(tool => ({ ...tool,
         execute: async (...args) => {
           armTimeout(tool.name === 'desktop_call' ? 485000 : 305000);
@@ -572,6 +575,13 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       })) : [];
     const codexTools = !probe ? (this.codexTasks?.tools(manager.getSessionId()) || []).filter(tool => (!options.taskId && !options.notification && !options.repairWorkspace) || tool.name !== 'codex_configure').map(tool => ({ ...tool, execute: async (...args) => { armTimeout(305000); try { return await tool.execute(...args); } finally { armTimeout(this.responseTimeoutMs); } } })) : [];
     const customTools = this.collectTools(config, { key, options: { ...options, probe }, files, commands, sessionId: manager.getSessionId(), manager, userMessages, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools });
+    if (options.taskRuntime) for (const tool of customTools) {
+      const execute = tool.execute;
+      tool.execute = async (id, args, signal, ...rest) => {
+        try { return await options.taskRuntime.tool(tool, id, args, () => execute(id, args, signal, ...rest)); }
+        catch (error) { void session.abort(); throw error; }
+      };
+    }
     runtimeToolDefinitions = customTools;
     // A retry of an action may resume this exact session only while no side-effecting
     // tool has even started. Never replay the original action after an uncertain write.
@@ -786,6 +796,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
       if (options.taskId && !this.lastRunCompleted) throw new Error('TASK_INCOMPLETE');
+      options.taskRuntime?.requireVerified();
       // Delivery is confirmed the moment the provider accepted the payload, not only when the run
       // ends cleanly: continuing to require a clean ending turned delivered attachments into
       // failures whenever a turn ended through continuation, truncation or an abort. Still never
@@ -794,6 +805,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       confirmDelivery();
       return text;
     } catch (error) {
+      if (options.taskRuntime?.halted) throw options.taskRuntime.halted;
       if (continuation?.haltReason) {
         if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
         // A host-only audit must not replace or append to an answer the user

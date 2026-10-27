@@ -486,7 +486,7 @@ enum PupuNative {
 // BEGIN_OPERATION_TRUST_SCOPE
 struct PupuOperationTrustScope {
   static func key(_ title: String, args: [String: Any]) -> String? {
-    let ignored: Set<String> = ["requestId", "commandId", "_remoteContext", "_locale", "_operation", "goal", "reason"]
+    let ignored: Set<String> = ["requestId", "commandId", "_remoteContext", "_locale", "_operation", "goal", "reason", "_scheduledTask", "_taskDecision"]
     let scope = args.filter { !ignored.contains($0.key) }
     let object: [String: Any] = ["title": title, "scope": scope]
     guard JSONSerialization.isValidJSONObject(object),
@@ -637,6 +637,7 @@ class MainFlutterWindow: NSWindow {
   // (not a FileHandle), so casting it produced nil and the sleep/wake frames were silently
   // never written at all. Keyed by the same command id as the process.
   private var commandPipes: [String: Pipe] = [:]
+  private var taskDeferredReplies: [String: [String: Any]] = [:]
   private var desktopAlerts: [String: NSAlert] = [:]
   private var desktopCancelled = Set<String>()
   private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], folder: String? = nil, canTrust: Bool = false, trustLabel: String? = nil, trustScope: String? = nil, completion: @escaping ([String: Any]) -> Void) {
@@ -663,18 +664,42 @@ class MainFlutterWindow: NSWindow {
           Bundle(url: url)?.bundleIdentifier == bundle else { return nil }
     return .application(bundle: bundle, path: url.resolvingSymlinksInPath().path, provider: provider, images: images)
   }
-  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, trust: PupuPersistentGrant? = nil, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+  private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, trust: PupuPersistentGrant? = nil, scheduledTrusted: Bool = false, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     let uiLocale = PupuNative.resolve(args["_locale"] as? String ?? PupuNative.systemLocale)
     let trust = trust?.localized(uiLocale)
     guard let id = args["requestId"] as? String, !id.isEmpty else { completion(.cancel); return }
     if desktopCancelled.remove(id) != nil { completion(.cancel); return }
     var scope = args
     if let choice = choice { scope["_windowChoices"] = choice.remoteOptions() }
+    let actionKey = PupuOperationTrustScope.key(args["_operation"] as? String ?? alert.messageText, args: scope)
+    if args["_scheduledTask"] is [String: Any] {
+      scope["_grantRevision"] = PupuOperationTrustScope.key("task-grants", args: ["operations": operationTrust, "folders": fileAccess.paths, "commands": UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []])
+    }
     let exactKey = PupuOperationTrustScope.key(args["_operation"] as? String ?? alert.messageText, args: scope)
     let legacyKey = PupuOperationTrustScope.key(alert.messageText, args: scope)
     let key = trust?.key ?? exactKey
     // Exact v1 grants still work for the exact same invocation. They never become a v2 grant.
     let saved = trust.flatMap { PupuPersistentGrant.saved($0, in: operationTrust) } ?? exactKey.flatMap { operationTrust[$0] } ?? legacyKey.flatMap { operationTrust[$0] }
+    if args["_scheduledTask"] is [String: Any] {
+      let decision = args["_taskDecision"] as? [String: Any]
+      if decision?["scopeKey"] as? String != exactKey || decision?["approved"] as? Bool != true || (decision?["basis"] as? String == "trusted" && !scheduledTrusted && saved == nil) {
+        var already = scheduledTrusted || saved != nil
+        var selected: Int? = nil
+        if let choice = choice {
+          let windows = choice.remoteOptions()
+          selected = saved?["windowId"] as? Int
+          if let selectedId = selected, choice.selectRemote(selectedId) { }
+          else if windows.count == 1, let only = windows[0]["windowId"] as? Int, choice.selectRemote(only) { selected = only }
+          else { already = false }
+        }
+        func text(_ view: NSView) -> String { (view as? NSTextView)?.string ?? view.subviews.map { text($0) }.joined(separator: "\n") }
+        var payload: [String: Any] = ["kind": "approval", "scopeKey": exactKey ?? "", "actionKey": actionKey ?? "", "title": alert.messageText,
+          "detail": alert.informativeText + "\n" + (alert.accessoryView.map { text($0) } ?? "") + "\n" + (trust?.detail ?? ""),
+          "windows": choice?.remoteOptions() ?? [], "canTrust": key != nil, "alreadyApproved": already]
+        if let selected = selected { payload["windowId"] = selected }
+        taskDeferredReplies[id] = payload; completion(.cancel); return
+      }
+    }
     if let saved = saved {
       if let choice = choice {
         let windows = choice.remoteOptions()
@@ -705,6 +730,26 @@ class MainFlutterWindow: NSWindow {
         var grants = self.operationTrust; grants[key] = saved; self.operationTrust = grants
       }
       completion(response == .alertThirdButtonReturn ? .alertSecondButtonReturn : response)
+    }
+    if args["_scheduledTask"] is [String: Any] {
+      if let decision = args["_taskDecision"] as? [String: Any],
+         let exactKey = exactKey, decision["scopeKey"] as? String == exactKey,
+         decision["approved"] as? Bool == true {
+        if let choice = choice {
+          guard let selected = decision["windowId"] as? Int, choice.selectRemote(selected) else { completion(.cancel); return }
+        }
+        finish(decision["trust"] as? Bool == true ? .alertThirdButtonReturn : .alertSecondButtonReturn)
+        return
+      }
+      var payload: [String: Any] = ["kind": "approval", "scopeKey": exactKey ?? "", "actionKey": actionKey ?? "", "title": alert.messageText,
+        "detail": summary + "\n\n" + trustScope, "windows": choice?.remoteOptions() ?? [], "canTrust": key != nil]
+      if let accessory = alert.accessoryView {
+        func text(_ view: NSView) -> String { (view as? NSTextView)?.string ?? view.subviews.map { text($0) }.joined(separator: "\n") }
+        payload["detail"] = summary + "\n" + text(accessory) + "\n" + trustScope
+      }
+      taskDeferredReplies[id] = payload
+      completion(.cancel)
+      return
     }
     if args["_remoteContext"] is String {
       self.remoteAlert(alert, args: args, windows: choice?.remoteOptions() ?? [], trustLabel: key == nil ? nil : trustLabel, trustScope: trustScope) { response in
@@ -737,6 +782,7 @@ class MainFlutterWindow: NSWindow {
   // so the Dart/Node layers are never judged by a clock gap alone. Lock screen is not
   // wired here on purpose — lock screen is not sleep.
   private var sleepObserver: Any?
+  private var unlockObserver: NSObjectProtocol?
   private var wakeObserver: Any?
   private var sleepGeneration = 0
   // Whether the machine is currently asleep, as last told by the native side. Needed so a worker
@@ -810,7 +856,19 @@ class MainFlutterWindow: NSWindow {
     setFrame(NSRect(x: visible.maxX - 390, y: visible.minY + 20, width: 380, height: 524), display: true)
     RegisterGeneratedPlugins(registry: controller)
     dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
-    dataChannel?.setMethodCallHandler { call, result in
+    dataChannel?.setMethodCallHandler { call, rawResult in
+      let incoming = call.arguments as? [String: Any] ?? [:]
+      let pendingId = incoming["requestId"] as? String ?? incoming["commandId"] as? String ?? ""
+      let result: FlutterResult = { value in
+        if let pending = self.taskDeferredReplies.removeValue(forKey: pendingId) { rawResult(["taskDeferred": pending]) }
+        else { rawResult(value) }
+      }
+      if incoming["_scheduledTask"] is [String: Any],
+         ["desktopAuthorize", "desktopSelectWindow", "desktopConfirmAction", "desktopConfirmTool", "desktopOpenApplication"].contains(call.method),
+         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true {
+        result(["taskDeferred": ["kind": "environment", "reason": "screen_locked", "scopeKey": "screen_locked", "title": PupuNative.text("等待解锁 Mac"), "detail": PupuNative.text("解锁后可继续；已执行的操作不会重做。")]])
+        return
+      }
       let uiLocale = PupuNative.resolve((call.arguments as? [String: Any])?["_locale"] as? String ?? PupuNative.systemLocale)
       let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "com.personalagent.pupu.model", kSecAttrAccount as String: "current"]
@@ -1078,8 +1136,11 @@ class MainFlutterWindow: NSWindow {
         } else { grant = nil }
         self.showDesktopAlert(alert, args: approvalArgs, trust: grant) { response in
           choice?.close()
-          guard response == .alertSecondButtonReturn, PupuComputerTargets.valid(targets) else {
+          guard response == .alertSecondButtonReturn else {
             result(FlutterError(code: "desktop_denied", message: PupuNative.text("操作已取消或目标变化，本轮电脑控制已停止。", locale: uiLocale), details: nil)); return
+          }
+          guard PupuComputerTargets.valid(targets) else {
+            result(FlutterError(code: "desktop_target", message: PupuNative.text("原窗口控制已结束或目标不正确，本次不会执行。", locale: uiLocale), details: nil)); return
           }
           result(["approved": true, "targets": targets])
         }
@@ -1112,9 +1173,11 @@ class MainFlutterWindow: NSWindow {
         alert.accessoryView = scroll
         alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("执行这一步", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: args["provider"] as? String ?? "当前服务商", path: app.bundleURL)) { response in
-          guard response == .alertSecondButtonReturn, !app.isTerminated,
-                self.desktopControlWindows[pid_t(rawPid)] == windowId else {
+          guard response == .alertSecondButtonReturn else {
             result(FlutterError(code: "desktop_denied", message: PupuNative.text("这一步已取消，本次窗口控制已结束，不会执行。", locale: uiLocale), details: nil)); return
+          }
+          guard !app.isTerminated, self.desktopControlWindows[pid_t(rawPid)] == windowId else {
+            result(FlutterError(code: "desktop_target", message: PupuNative.text("原窗口控制已结束或目标不正确，本次不会执行。", locale: uiLocale), details: nil)); return
           }
           result(true)
         }
@@ -1440,6 +1503,7 @@ class MainFlutterWindow: NSWindow {
           if outside {
             var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode, "_locale": uiLocale, "_operation": "runCommand"]
             if let remote = args["_remoteContext"] { approvalArgs["_remoteContext"] = remote }
+            for key in ["_scheduledTask", "_taskDecision"] { if let value = args[key] { approvalArgs[key] = value } }
             let persistedRoot = PupuPersistentGrant.matchingProjectRoot(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
             let grant = PupuPersistentGrant.matchingProjects(directory.path, roots: self.fileAccess.paths, grants: self.operationTrust)
               ?? (persistedRoot.map { PupuPersistentGrant.project($0) })
@@ -1459,6 +1523,10 @@ class MainFlutterWindow: NSWindow {
                 else { perform(.alertSecondButtonReturn) }
               }
             }
+          }
+          else if args["_scheduledTask"] is [String: Any] {
+            var taskArgs = args; taskArgs["requestId"] = id
+            self.showDesktopAlert(alert, args: taskArgs, scheduledTrusted: trustRoot.map { trusted.contains($0) } ?? false, completion: perform)
           }
           else if let root = trustRoot, trusted.contains(root) { perform(.alertSecondButtonReturn) }
           else { self.ignoresMouseEvents = false; NSApp.activate(ignoringOtherApps: true); alert.beginSheetModal(for: self, completionHandler: perform) }
@@ -1671,6 +1739,9 @@ class MainFlutterWindow: NSWindow {
         "at": Int(Date().timeIntervalSince1970 * 1000),
         "generation": self.sleepGeneration,
       ])
+    }
+    unlockObserver = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+      self?.dataChannel?.invokeMethod("taskEnvironmentReady", arguments: nil)
     }
     wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -2042,6 +2113,7 @@ class MainFlutterWindow: NSWindow {
     if let monitor = pointerMonitor { NSEvent.removeMonitor(monitor) }
     if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
     if let observer = sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    if let observer = unlockObserver { DistributedNotificationCenter.default().removeObserver(observer) }
     if let observer = wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     // Release every activity we still hold: a window that closes mid-task must not leave
     // the process napping-suppressed, and nothing may leak across launches.

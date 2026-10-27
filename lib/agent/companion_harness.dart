@@ -147,8 +147,10 @@ class CompanionTask {
     this.result,
     this.resultTruncated = false,
     this.deliveryStatus,
+    this.approval,
   });
   final String id;
+  final Map<String, dynamic>? approval;
   final String? kind,
       title,
       text,
@@ -169,6 +171,10 @@ class CompanionTask {
     'completed',
     'failed',
     'cancelled',
+    'waiting_approval',
+    'waiting_environment',
+    'needs_verification',
+    'budget_exhausted',
   };
 
   factory CompanionTask.fromJson(Map<String, dynamic> data) => CompanionTask(
@@ -185,6 +191,9 @@ class CompanionTask {
     result: data['result'] as String?,
     resultTruncated: data['resultTruncated'] == true,
     deliveryStatus: data['deliveryStatus'] as String?,
+    approval: data['approval'] is Map
+        ? Map<String, dynamic>.from(data['approval'] as Map)
+        : null,
   );
 }
 
@@ -372,6 +381,11 @@ abstract class CompanionHarness {
   ///
   /// The default throws rather than answering with an empty page: a backend that does not have
   /// this interface is not a backend with no tasks, and the page must be able to say the former.
+  Future<void> taskAction(
+    String action, {
+    String? taskId,
+    Map<String, dynamic>? decision,
+  }) async => throw UnimplementedError('task_approval');
   Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
       throw UnimplementedError('list_tasks');
   Future<List<Map<String, dynamic>>> listMemories({String query = ''}) async =>

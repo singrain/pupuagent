@@ -22,7 +22,7 @@ void main() {
         find.descendant(
           of: find.byKey(const ValueKey('compact-body')),
           matching: find.byType(Scrollable),
-        ),
+        ).first,
       )
       .position;
 

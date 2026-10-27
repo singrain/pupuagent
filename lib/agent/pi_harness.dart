@@ -158,6 +158,9 @@ class PiHarness extends CompanionHarness {
 
   Future<void> _start() async {
     _data.setMethodCallHandler((call) async {
+      if (call.method == 'taskEnvironmentReady') {
+        return _request('task_environment', {});
+      }
       if (call.method == 'remoteApproval') {
         return _request('remote_approval', {
           'payload': Map<String, dynamic>.from(call.arguments as Map),
@@ -780,6 +783,19 @@ class PiHarness extends CompanionHarness {
       'text': text,
       'scope': scope,
       'pinned': pinned,
+    });
+  }
+
+  @override
+  Future<void> taskAction(
+    String action, {
+    String? taskId,
+    Map<String, dynamic>? decision,
+  }) async {
+    await _request('task_approval', {
+      'action': action,
+      'taskId': taskId,
+      'decision': decision,
     });
   }
 

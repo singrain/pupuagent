@@ -1,12 +1,17 @@
+import { Scheduler } from '../scheduler.mjs';
+import { ScheduledExecution, digest } from '../scheduled-execution.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RemoteBridge } from '../remote.mjs';
 
-async function fixture(t) {
+async function fixture(t, tasks) {
   const calls = [];
-  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => ['/fixture/project'], revision: id => id === 'fixture-session' ? '10:20' : null, dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
+  const bridge = new RemoteBridge({ tasks, port: 0, available: () => true, folders: () => ['/fixture/project'], revision: id => id === 'fixture-session' ? '10:20' : null, dispatch: (request, query) => { calls.push({ request, query, context: bridge.context.getStore() }); return query ? { items: [] } : undefined; } });
   const info = await bridge.enable();
   t.after(() => bridge.disable());
   const base = info.localURL;
@@ -334,4 +339,25 @@ test('phone locale reaches only its own native approval context and does not alt
   const replay = await f.request('/api/send', { ...body, locale: 'ja-JP' });
   assert.equal(replay.value.duplicate, true);
   assert.equal(f.calls.length, 1);
+});
+
+test('scheduled approvals use an explicit paired-device binding, offered windows, and durable single-use decisions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-remote-task-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const tasks = new Scheduler(root); await tasks.init();
+  const task = await tasks.create({ kind: 'action', title: 'PUBLIC', text: 'PUBLIC', dueAt: new Date().toISOString() });
+  const runtime = new ScheduledExecution(task, () => tasks.save());
+  await assert.rejects(runtime.host('desktopSelectWindow', {}, async () => ({ taskDeferred: { scopeKey: digest('PUBLIC'), title: 'PUBLIC', detail: 'PUBLIC', windows: [{ windowId: 7 }, { windowId: 8 }], canTrust: false } })));
+  task.status = 'waiting_approval'; await tasks.save(); const p = task.execution.pending;
+  const f = await fixture(t, tasks); await f.pair(f.info.code);
+  let state = (await f.request('/api/state')).value;
+  assert.equal(state.scheduledTasks[0].approval, null);
+  const decision = { taskId: task.id, approvalId: p.id, version: p.version, approved: true, windowId: 7 };
+  assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 400);
+  assert.equal((await f.request('/api/task', { action: 'bind', taskId: task.id })).response.status, 200);
+  state = (await f.request('/api/state')).value; assert.equal(state.scheduledTasks[0].approval.id, p.id);
+  assert.equal((await f.request('/api/task', { action: 'decide', decision: { ...decision, windowId: 9 } })).response.status, 400);
+  assert.equal((await f.request('/api/task', { action: 'decide', decision: { ...decision, version: 'forged' } })).response.status, 400);
+  assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 200);
+  assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 400);
+  await f.bridge.revoke(); assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 401);
 });

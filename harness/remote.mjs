@@ -17,8 +17,8 @@ export class RemoteBridge {
   devices = new Map(); contexts = new Map(); approvals = new Map(); operations = new Map();
   admissions = new Map();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now, abilities }) {
-    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock, abilities });
+  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
+    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock, abilities, tasks });
     this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
   }
   async persist() {
@@ -195,10 +195,20 @@ export class RemoteBridge {
       const asked = String(url.searchParams.get('session') || '');
       const session = /^[\w-]+$/.test(asked) ? { id: asked, revision: await this.revision(asked) } : null;
       const approvals = [...this.approvals.values()].filter(a => a.deviceId === device.id).map(({ finish, deviceId, context, ...rest }) => rest);
-      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
+      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.tasks?.listTasks({ limit: 100 }).tasks.filter(t => ['waiting_approval','waiting_environment','needs_verification','budget_exhausted'].includes(t.status)).map(t => ({ ...t, approval: t.approval && t.approvalDeviceId === device.id ? t.approval : null, boundHere: t.approvalDeviceId === device.id })), folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req);
+    if (url.pathname === '/api/task') {
+      if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');
+      if (body.action === 'bind') await this.tasks.bindDevice(body.taskId, device.id);
+      else if (body.action === 'decide') await this.tasks.decision(body.decision, device.id);
+      else if (body.action === 'cancel') await this.tasks.cancel(body.taskId);
+      else if (body.action === 'refresh') await this.tasks.refreshApproval(body.taskId);
+      else if (body.action === 'retry_environment') await this.tasks.retryEnvironment(body.taskId);
+      else throw failure('INVALID_TASK_ACTION');
+      this.json(res, 200, { ok: true }); return;
+    }
     if (url.pathname === '/api/permissions') {
       if (!['list', 'revoke'].includes(body.action) || (body.action === 'revoke' && !/^[a-f0-9]{64}$/.test(body.id || ''))) throw failure('INVALID_PERMISSION_ACTION');
       const context = this.newContext(device, null, resolveLocale(body.locale));

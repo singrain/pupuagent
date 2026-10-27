@@ -1,3 +1,5 @@
+import { scheduledContext } from './scheduled-execution.mjs';
+import { desktopState, desktopStopError, taskSuspension, driverDisconnected } from './desktop-state.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
 import { DesktopAccess, ReadOnlyDriver, boundedText, controlArguments, desktopError } from './computer-use.mjs';
@@ -25,7 +27,7 @@ export function snapshotElements(result) {
 export class DesktopControl extends DesktopAccess {
   constructor(root, host, factory = (root, pid) => new ReadOnlyDriver(root, pid)) {
     super(root, host, factory);
-    this.active = null; this.owner = null; this.closing = null;
+    this.controlCalls = new Map(); this.controlStop = null; this.active = null; this.owner = null; this.closing = null;
   }
   async closeControl() {
     this.owner?.abort();
@@ -45,7 +47,7 @@ export class DesktopControl extends DesktopAccess {
   }
   arm(active) {
     clearTimeout(active.timer);
-    active.timer = setTimeout(() => { if (this.active === active) void this.closeControl().catch(() => {}); }, 120000);
+    active.timer = setTimeout(() => { if (this.active === active) { this.controlStop = desktopState('idle_expired'); void this.closeControl().catch(() => {}); } }, 120000);
     active.timer.unref?.();
   }
   async observe(active, signal) {
@@ -99,10 +101,10 @@ export class DesktopControl extends DesktopAccess {
           driver.control = true; // Only after the window-control confirmation, before fresh immutable manifest.
           await driver.selectWindow(selected.windowId, signal);
           const active = { id: randomUUID(), pid: target.pid, windowId: selected.windowId, bundleId: args.bundleId,
-            goal: args.goal, provider, driver, owner, started: Date.now(), operations: 0, locked: false, calls: new Map(), elements: new Map(), parentSignal };
+            goal: args.goal, provider, driver, owner, started: Date.now(), operations: 0, locked: false, calls: this.controlCalls, elements: new Map(), parentSignal };
           active.onAbort = () => { void this.closeControl().catch(() => {}); };
           parentSignal?.addEventListener('abort', active.onAbort, { once: true });
-          this.active = active; retained = true;
+          this.controlStop = null; this.active = active; retained = true;
           const result = await this.observe(active, signal);
           signal.throwIfAborted(); this.arm(active);
           await this.audit({ time: new Date().toISOString(), bundleId: active.bundleId, pid: active.pid, windowId: active.windowId, status: 'control_started' });
@@ -130,8 +132,8 @@ export class DesktopControl extends DesktopAccess {
         const allowedKeys = ['controlId', 'action', ...(args.action === 'type_text' ? ['elementToken', 'text'] : args.action === 'press_key' ? ['elementToken', 'key'] : args.action === 'scroll' ? ['elementToken', 'direction', 'amount'] : ['click', 'open'].includes(args.action) ? ['elementToken'] : [])];
         if (Object.keys(args).some(key => !allowedKeys.includes(key))) throw new Error('操作参数不正确，不会执行。');
         const active = this.active;
-        if (!active || active.id !== args.controlId) throw new Error('本次窗口操作已结束，请重新确认窗口后再继续。');
-        if (Date.now() - active.started > 600000 || active.operations >= 60) { await this.closeControl(); throw new Error('本次窗口操作额度已结束，请重新确认；不会自动重跑。'); }
+        if (!active || active.id !== args.controlId) throw desktopStopError(this.controlStop || desktopState('released'), '本次窗口操作已结束，请重新确认窗口后再继续。');
+        if (Date.now() - active.started > 600000 || active.operations >= 60) { this.controlStop = desktopState(active.operations >= 60 ? 'operation_limit' : 'lease_expired'); await this.closeControl(); throw desktopStopError(this.controlStop, '本次窗口操作额度已结束，请重新确认；不会自动重跑。'); }
         if (active.locked) throw new Error('当前窗口已有操作进行中，请等待结果。');
         const fingerprint = createHash('sha256').update(JSON.stringify(args)).digest('hex');
         if (active.calls.has(callId)) {
@@ -157,6 +159,7 @@ export class DesktopControl extends DesktopAccess {
       if (args.action === 'read') return await this.observe(active, signal);
       const element = active.elements.get(args.elementToken);
       const invalid = message => { const error = new Error(message); error.preDispatchValidation = true; throw error; };
+      if (element !== undefined && [...active.elements.values()].filter(value => value === element).length > 1) invalid('目标元素存在同名候选，请重新观察并明确目标。');
       if (element === undefined) invalid('没有执行动作：元素不是本窗口最新快照中的元素，请先read刷新，不会猜测或按坐标执行。');
       if (/AXMenu|AXApplication|AXWindow/i.test(element)) throw new Error('本次仅允许操作窗口内容，不操作系统菜单、应用菜单或窗口本身。');
       if (args.action === 'click' && !/actions=\[[^\]]*\bpress\b/.test(element)) invalid('没有执行点击：该元素未提供press动作。文本框请直接用type_text输入；其他元素请read刷新并选择支持press的目标。');
@@ -175,7 +178,7 @@ export class DesktopControl extends DesktopAccess {
       if (this.active !== active) throw new Error('本次操作已停止。');
       await this.host('desktopValidateTarget', { pid: active.pid, bundleId: active.bundleId });
       if (Date.now() - active.started > 600000) throw new Error('本次窗口操作已过期，请重新确认。');
-      signal.throwIfAborted(); active.operations++;
+      signal.throwIfAborted(); await scheduledContext.getStore()?.dispatch(); active.operations++;
       dispatched = true;
       const result = await active.driver.call(dispatchName, raw, signal);
       boundedText(result); // Error or unexpected image cannot silently become a success.
@@ -184,14 +187,18 @@ export class DesktopControl extends DesktopAccess {
       await this.host('desktopValidateTarget', { pid: active.pid, bundleId: active.bundleId });
       await this.audit({ time: new Date().toISOString(), bundleId: active.bundleId, pid: active.pid, windowId: active.windowId,
         action: args.action, status: 'action_returned_and_observed' });
+      await scheduledContext.getStore()?.returnedDispatch();
       const effect = ['confirmed', 'unverifiable', 'failed'].includes(result.structuredContent?.effect) ? result.structuredContent.effect : 'unverifiable';
+      await scheduledContext.getStore()?.effect(active.pid, active.windowId, effect === 'confirmed');
       return { ...observed, details: { ...observed.details, effect }, content: [{ type: 'text', text: `动作请求已返回（驱动效果标记：${effect}），下面是重新读取的界面；请据此核对效果，未变化不等于成功。\n` + observed.content[0].text }] };
     } catch (error) {
       await this.audit({ time: new Date().toISOString(), bundleId: active.bundleId, pid: active.pid, windowId: active.windowId,
         action: args.action, status: dispatched ? 'action_unverified' : 'action_not_dispatched' });
+      if (taskSuspension(error)) { await this.closeControl().catch(() => {}); throw taskSuspension(error); }
       if (!dispatched && error.preDispatchValidation) throw error;
+      this.controlStop = desktopState(driverDisconnected(error) ? 'driver_disconnected' : dispatched ? 'result_unknown' : parentSignal?.aborted ? 'aborted' : 'user_denied', { dispatched });
       await this.closeControl().catch(() => {});
-      if (dispatched) throw new Error('动作可能已发生，但结果尚未确认。本次控制已结束，不会自动重跑；请先检查窗口结果。', { cause: error });
+      if (dispatched) { const failure = desktopStopError(this.controlStop, '动作可能已发生，但结果尚未确认。本次控制已结束，不会自动重跑；请先检查窗口结果。'); failure.cause = error; throw failure; }
       throw desktopError(error);
     } finally {
       active.locked = false;

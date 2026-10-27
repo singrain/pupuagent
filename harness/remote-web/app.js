@@ -165,10 +165,50 @@ function approvals(items) {
     $('approvals').append(card);
   }
 }
+let scheduledRevision = null;
+function scheduledTasks(items = []) {
+  // Polling must not replace the user's open window selection every second.
+  const revision = JSON.stringify(items.map(task => ({ ...task, expired: !!task.approval && task.approval.expiresAt <= Date.now() })));
+  if (revision === scheduledRevision) return;
+  scheduledRevision = revision;
+  const root = $('scheduledTasks'); root.replaceChildren();
+  for (const task of items) {
+    const card = document.createElement('article'); card.className = 'approval';
+    const title = document.createElement('strong'); title.textContent = `${task.title || ''} · ${tr(task.status === 'waiting_environment' ? "等待环境恢复" : task.status === 'waiting_approval' ? "等待授权" : task.status === 'needs_verification' ? "需要核对结果" : "任务额度已用完")}`; card.append(title);
+    const button = (label, action, disabled = false) => {
+      const b = document.createElement('button'); b.textContent = label; b.disabled = disabled;
+      b.onclick = async () => { b.disabled = true; try { await action(); card.remove(); } catch (e) { error(e.message); b.disabled = false; } }; card.append(b); return b;
+    };
+    button(tr("停止任务"), () => api('task', { action: 'cancel', taskId: task.id }));
+    if (task.status === 'waiting_approval' && task.approval?.expiresAt <= Date.now()) {
+      button(tr("重新获取确认"), () => api('task', { action: 'refresh', taskId: task.id }));
+    } else if (task.status === 'waiting_environment') {
+      button(tr("环境恢复后继续"), () => api('task', { action: 'retry_environment', taskId: task.id }));
+    } else if (task.status === 'waiting_approval' && !task.boundHere) {
+      button(tr("在这台手机确认任务"), () => api('task', { action: 'bind', taskId: task.id }));
+    } else if (task.approval) {
+      const p = task.approval;
+      const detail = document.createElement('pre'); detail.textContent = p.detail; card.append(detail);
+      let choice;
+      const actions = [];
+      if (p.windows.length) {
+        choice = document.createElement('select');
+        if (p.windows.length > 1) { const empty = document.createElement('option'); empty.value = ''; empty.textContent = tr("目标窗口"); choice.append(empty); }
+        for (const w of p.windows) { const o = document.createElement('option'); o.value = String(w.windowId); o.textContent = `${w.title || tr("未提供标题的窗口")} · #${w.windowId} ${w.description || ''}`; choice.append(o); }
+        choice.onchange = () => actions.forEach(b => b.disabled = !choice.value);
+        card.append(choice);
+      }
+      const decide = (approved, trust = false) => api('task', { action: 'decide', decision: { taskId: task.id, approvalId: p.id, version: p.version, approved, trust, windowId: choice && choice.value ? Number(choice.value) : undefined } });
+      actions.push(button(tr("确认这次操作"), () => decide(true), choice && !choice.value));
+      if (p.canTrust) actions.push(button(tr("始终允许此操作（准确参数）"), () => decide(true, true), choice && !choice.value));
+    }
+    root.append(card);
+  }
+}
 async function poll() {
   if (polling) return; polling = true;
   try {
-    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf;
+    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; scheduledTasks(state.scheduledTasks || []);
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
     $('connection').textContent = tr("已连接你的 Mac"); error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {

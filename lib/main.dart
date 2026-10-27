@@ -290,6 +290,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         setState(() {
           if (_working) _showCompleted = false;
         });
+        if (_taskView && !_taskLoading) unawaited(_loadTasks());
         if (!_busy &&
             !_harness.backgroundBusy &&
             _previewSession != null &&
@@ -2935,19 +2936,124 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// status lands in 其他 and is labelled with its raw value rather than being guessed.
   String _taskGroupOf(CompanionTask task) => switch (task.status) {
     'running' => 'running',
-    'pending' => 'pending',
+    'pending' || 'waiting_approval' || 'waiting_environment' => 'pending',
     _ => 'other',
   };
 
   Widget _taskStatusChip(CompanionTask task) => switch (task.status) {
     'running' => PupuBadge(tr("运行中"), tone: PupuTone.information),
     'pending' => PupuBadge(tr("待执行")),
+    'waiting_approval' => PupuBadge(tr("等待授权"), tone: PupuTone.information),
+    'waiting_environment' => PupuBadge(tr("等待环境恢复")),
+    'needs_verification' => PupuBadge(tr("需要核对结果")),
+    'budget_exhausted' => PupuBadge(tr("任务额度已用完")),
     'completed' => PupuBadge(tr("已完成"), tone: PupuTone.success),
     'failed' => PupuBadge(tr("失败"), tone: PupuTone.error),
     'cancelled' => PupuBadge(tr("已取消")),
     null => PupuBadge(tr("未知")),
     _ => PupuBadge(tr("未知：{0}", [task.status])),
   };
+
+  Future<void> _reviewTask(CompanionTask task) async {
+    final approval = task.approval;
+    if (approval == null) return;
+    final windows = (approval['windows'] as List? ?? [])
+        .whereType<Map>()
+        .toList();
+    int? selected = windows.length == 1
+        ? windows.first['windowId'] as int?
+        : null;
+    final decision = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(approval['title'] as String? ?? tr("等待授权")),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(task.title ?? task.text ?? '', style: PupuType.section),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    approval['detail'] as String? ?? '',
+                    style: PupuType.body,
+                  ),
+                  if (windows.isNotEmpty)
+                    DropdownButton<int>(
+                      isExpanded: true,
+                      value: selected,
+                      hint: Text(tr("目标窗口")),
+                      items: windows
+                          .map(
+                            (w) => DropdownMenuItem<int>(
+                              value: w['windowId'] as int,
+                              child: Text(
+                                '${w['title'] ?? ''} · #${w['windowId']} ${w['description'] ?? ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => update(() => selected = value),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(tr("返回")),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, {'approved': false}),
+              child: Text(tr("停止任务")),
+            ),
+            TextButton(
+              onPressed: windows.isNotEmpty && selected == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, {
+                      'approved': true,
+                      'windowId': selected,
+                    }),
+              child: Text(tr("确认这次操作")),
+            ),
+            if (approval['canTrust'] == true)
+              TextButton(
+                onPressed: windows.isNotEmpty && selected == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, {
+                        'approved': true,
+                        'trust': true,
+                        'windowId': selected,
+                      }),
+                child: Text(tr("始终允许此操作（准确参数）")),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (decision == null) return;
+    try {
+      await _harness.taskAction(
+        'decide',
+        decision: {
+          'taskId': task.id,
+          'approvalId': approval['id'],
+          'version': approval['version'],
+          ...decision,
+        },
+      );
+      await _loadTasks();
+    } catch (_) {
+      if (mounted) _toast(tr("确认已过期，请刷新任务列表。"));
+    }
+  }
 
   Widget _taskCard(CompanionTask task) {
     final title = (task.title ?? task.text ?? '').trim();
@@ -3004,6 +3110,44 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               padding: const EdgeInsets.only(top: 5),
               child: Text(meta.join(' · '), style: PupuType.hint),
             ),
+          if (task.status == 'waiting_approval' && task.approval != null)
+            TextButton(
+              onPressed: () => unawaited(_reviewTask(task)),
+              child: Text(tr("查看并确认")),
+            ),
+          if (['waiting_approval', 'waiting_environment'].contains(task.status))
+            TextButton(
+              onPressed: () async {
+                await _harness.taskAction('cancel', taskId: task.id);
+                await _loadTasks();
+              },
+              child: Text(tr("停止任务")),
+            ),
+          if (task.status == 'waiting_approval' &&
+              (task.approval?['expiresAt'] as num? ?? double.infinity) <=
+                  DateTime.now().millisecondsSinceEpoch)
+            TextButton(
+              onPressed: () async {
+                await _harness.taskAction('refresh', taskId: task.id);
+                await _loadTasks();
+              },
+              child: Text(tr("重新获取确认")),
+            ),
+          if (task.status == 'waiting_environment')
+            TextButton(
+              onPressed: () async {
+                try {
+                  await _harness.taskAction(
+                    'retry_environment',
+                    taskId: task.id,
+                  );
+                  await _loadTasks();
+                } catch (_) {
+                  if (mounted) _toast(tr("确认已过期，请刷新任务列表。"));
+                }
+              },
+              child: Text(tr("环境恢复后继续")),
+            ),
           if (result != null && result.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -3047,7 +3191,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ),
     ];
     if (!_taskItems.any(
-      (task) => ['running', 'pending'].contains(task.status),
+      (task) => [
+        'running',
+        'pending',
+        'waiting_approval',
+        'waiting_environment',
+        'needs_verification',
+        'budget_exhausted',
+      ].contains(task.status),
     )) {
       children.add(
         Padding(
