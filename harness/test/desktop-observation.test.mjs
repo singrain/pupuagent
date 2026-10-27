@@ -86,7 +86,7 @@ test('driver disconnect and cancelled permission never become observation recove
 test('a previously returned opaque-token action cannot be replayed after a later precondition failure',async t=>{
  const f=fixture(t,[{content:[]},failed()]);
  const result=await f.call.execute('opaque-partial',{...batch(),arguments:{steps:[{click:{pid:42,window_id:7,element_token:'s00000001:1'}},action]}});
- assert.match(JSON.stringify(result),/earlier_returned_action_identity_unavailable/);await f.read();assert.equal(f.access.state().phase,'recovering');
+ assert.match(JSON.stringify(result),/earlier_returned_action_identity_unavailable/);await assert.rejects(f.read());assert.equal(f.access.state().phase,'needs_user_review');assert.doesNotMatch(JSON.stringify(result),/observe_original_target/);
  await assert.rejects(f.call.execute('replay',batch()));assert.equal(f.events.filter(e=>e.driver==='run_steps').length,2);
 });
 test('declining a recovery read prevents dispatch and stops all alternative write routes',async t=>{
@@ -94,4 +94,15 @@ test('declining a recovery read prevents dispatch and stops all alternative writ
  f.access.host=async(name,args)=>name==='desktopConfirmTool'?{approved:false}:host(name,args);
  await assert.rejects(f.read());assert.equal(f.events.filter(e=>e.driver).length,1);assert.equal(f.access.state().reason,'user_denied');
  assert.throws(()=>f.access.assertAlternativeAllowed('codex_task'));
+});
+
+test('opaque returned action is terminal needs_user_review, not an infinite observation loop',async t=>{
+ const f=fixture(t,[failed('expect','unexpected_state')]);
+ const result=await f.call.execute('opaque-expect',batch({click:{pid:42,window_id:7,element_token:'s00000001:1'},expect:[{name:'PUBLIC'}]}));
+ assert.equal(f.access.state().phase,'needs_user_review');assert.equal(f.access.state().canRenew,false);assert.equal(f.access.catalogDrivers.size,0);assert.equal(f.access.catalogController.signal.aborted,true);
+ assert.equal(f.access.state().outcome.action,'returned');assert.equal(f.access.state().outcome.nextStep,'request_user_review');
+ assert.doesNotMatch(JSON.stringify(result),/observe_original_target/);
+ for(let i=0;i<3;i++)await assert.rejects(f.call.execute('read-'+i,{name:'get_window_state',arguments:{pid:42,window_id:7},goal:'PUBLIC'}),e=>e.desktop.phase==='needs_user_review');
+ await assert.rejects(f.access.renewLease());assert.equal(f.events.filter(e=>e.driver).length,1);
+ for(const name of ['run_command','codex_task'])assert.throws(()=>f.access.assertAlternativeAllowed(name));
 });
