@@ -937,8 +937,9 @@ class MainFlutterWindow: NSWindow {
         let control = args["control"] as? Bool == true
         let alert = NSAlert()
         alert.messageText = control ? PupuNative.text("选择本次允许操作的窗口", locale: uiLocale) : PupuNative.text("选择本次允许读取的窗口", locale: uiLocale)
-        alert.informativeText = PupuNative.text("应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。", [String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
+        alert.informativeText = PupuNative.text("应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入。", [String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
         if control { alert.informativeText = PupuNative.text("任务：{0}\n应用：{1}，共 {2} 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 {3} 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
+        alert.informativeText += "\n" + PupuNative.text("请核对所选窗口的位置、大小或蓝色边框后再允许；没有标题也可以选择。", locale: uiLocale)
         let choice = PupuWindowChoice(pid: rawPid, windows: windows, locale: uiLocale)
         alert.accessoryView = choice.view
         alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: control ? PupuNative.text("允许操作选定窗口", locale: uiLocale) : PupuNative.text("允许读取选定窗口", locale: uiLocale))

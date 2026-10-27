@@ -152,7 +152,7 @@ function approvals(items) {
     if (item.folder) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = tr("授权范围：{0}", [item.folder]); card.append(scope); }
     if (item.trustScope) { const scope = document.createElement('p'); scope.className = 'scope'; scope.textContent = item.trustScope; card.append(scope); }
     let choice;
-    if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', tr("目标窗口")); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || '无标题窗口'} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
+    if (item.windows.length) { choice = document.createElement('select'); choice.setAttribute('aria-label', tr("目标窗口")); for (const w of item.windows) { const o = document.createElement('option'); o.value = w.windowId; o.textContent = `${w.title || tr("未提供标题的窗口")} · #${w.windowId}${w.description ? ' · ' + w.description : ''}`; choice.append(o); } card.append(choice); }
     const actions = [[tr("取消"), false], [tr("确认这次操作"), true]];
     // Only offer the immutable scope supplied by the Mac (app or folder group).
     // The phone selects consent; it cannot edit or expand that scope.

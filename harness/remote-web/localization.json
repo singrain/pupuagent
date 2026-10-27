@@ -4934,5 +4934,29 @@
     "ja": "その名前に一致する実行中のアプリが複数あります。プロセスIDを指定するか、選び直してください。",
     "ko": "해당 이름과 일치하는 실행 중인 앱이 여러 개입니다. 프로세스 ID를 입력하거나 다시 선택해 주세요.",
     "zh-Hant": "有多個執行中的應用程式符合這個名稱，請提供程序識別碼或重新選擇。"
+  },
+  "没有可确认的在屏窗口，请先恢复或打开目标窗口，再重新选择。": {
+    "en": "No on-screen window can be confirmed. Restore or open the target window, then select it again.",
+    "es": "No se puede confirmar ninguna ventana en pantalla. Restaura o abre la ventana de destino y vuelve a seleccionarla.",
+    "pt": "Não é possível confirmar uma janela na tela. Restaure ou abra a janela de destino e selecione-a novamente.",
+    "ja": "確認できる画面上のウィンドウがありません。対象を復元または開いてから選び直してください。",
+    "ko": "화면에서 확인할 수 있는 창이 없습니다. 대상 창을 복원하거나 연 뒤 다시 선택해 주세요.",
+    "zh-Hant": "沒有可確認的螢幕上視窗，請先還原或開啟目標視窗，再重新選擇。"
+  },
+  "应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入。": {
+    "en": "App: {0}, {1} windows. Only text from the selected window will be read, sent to {2} and saved in this Mac’s conversation. No screenshots, clicks or typing.",
+    "es": "Aplicación: {0}, {1} ventanas. Solo se leerá el texto de la ventana elegida, se enviará a {2} y se guardará en la conversación de este Mac. Sin capturas, clics ni escritura.",
+    "pt": "Aplicativo: {0}, {1} janelas. Apenas o texto da janela selecionada será lido, enviado a {2} e salvo na conversa deste Mac. Sem capturas, cliques ou digitação.",
+    "ja": "アプリ：{0}、ウィンドウ数：{1}。選んだウィンドウの文字のみを読み取り、{2} に送信してこのMacの会話に保存します。撮影、クリック、入力は行いません。",
+    "ko": "앱: {0}, 창 {1}개. 선택한 창의 텍스트만 읽어 {2}에 전송하고 이 Mac의 대화에 저장합니다. 스크린샷, 클릭, 입력은 하지 않습니다.",
+    "zh-Hant": "應用程式：{0}，共 {1} 個視窗。只讀取下方所選視窗的文字，傳送給 {2} 並儲存在本機對話中。不擷取畫面、不點擊、不輸入。"
+  },
+  "请核对所选窗口的位置、大小或蓝色边框后再允许；没有标题也可以选择。": {
+    "en": "Check the selected window’s position, size or blue outline before allowing. Untitled windows can also be selected.",
+    "es": "Comprueba la posición, el tamaño o el borde azul de la ventana antes de permitir. También puedes elegir ventanas sin título.",
+    "pt": "Confira a posição, o tamanho ou o contorno azul da janela antes de permitir. Janelas sem título também podem ser selecionadas.",
+    "ja": "許可する前に、位置、大きさ、青い枠で対象を確認してください。タイトルがないウィンドウも選べます。",
+    "ko": "허용하기 전에 선택한 창의 위치, 크기 또는 파란 테두리를 확인해 주세요. 제목이 없는 창도 선택할 수 있습니다.",
+    "zh-Hant": "請核對所選視窗的位置、大小或藍色邊框後再允許；沒有標題也可以選擇。"
   }
 }

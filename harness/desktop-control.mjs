@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
 import { DesktopAccess, ReadOnlyDriver, boundedText, controlArguments, desktopError } from './computer-use.mjs';
+import { windowCandidates } from './window-candidates.mjs';
 
 const bundlePattern = '^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$';
 const tokenPattern = '^s[0-9a-f]{8}:[0-9]+$';
@@ -88,9 +89,8 @@ export class DesktopControl extends DesktopAccess {
           if (permissions.structuredContent?.accessibility !== true) throw new Error('请先在系统设置中允许 Cua Driver 辅助功能；本次不会自动重试。');
           const listed = await driver.call('list_windows', { pid: target.pid }, signal);
           if (listed.isError) boundedText(listed);
-          const records = listed.structuredContent?.windows?.filter(w => w.pid === target.pid && Number.isSafeInteger(w.window_id) && w.window_id >= 0) || [];
-          if (!records.length) throw new Error('DESKTOP_NO_READABLE_WINDOW');
-          if (records.length > 1 && records.some(w => !w.title?.trim())) throw new Error('DESKTOP_WINDOW_AMBIGUOUS');
+          const records = windowCandidates(listed.structuredContent, target.pid);
+          if (!records.length) throw new Error('DESKTOP_NO_VISIBLE_WINDOW');
           const selected = await this.ask('desktopSelectWindow', { pid: target.pid, bundleId: args.bundleId, provider,
             control: true, goal: args.goal, windows: records.map(w => ({ windowId: w.window_id, title: String(w.title?.trim() || '').slice(0, 240) })) }, signal);
           if (!records.some(w => w.window_id === selected?.windowId)) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');

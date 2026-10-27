@@ -5,7 +5,7 @@ cd "$PUPU_ROOT"
 python3 - <<'PY'
 from pathlib import Path
 s=Path('macos/Runner/MainFlutterWindow.swift').read_text()
-helper=s[s.index('enum PupuWindowIdentity {'):s.index('private final class PupuWindowOutline:')]
+helper=s[s.index('enum PupuWindowIdentity {'):s.index('// BEGIN_APPLICATION_SELECTOR')]
 checks='''
 func record(_ pid: Int, _ id: Int, _ layer: Int = 0) -> [String: Any] {
   [kCGWindowOwnerPID as String: pid, kCGWindowNumber as String: id,

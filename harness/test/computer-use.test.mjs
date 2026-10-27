@@ -11,6 +11,8 @@ test('desktop dispatch rejects write tools, discovery, configuration, and unknow
     assert.throws(() => readOnlyArguments(name, { pid: 42 }, 42), /READ_ONLY/);
 });
 test('read-only parameters cannot smuggle screenshots, paths, another app or unlimited walks', () => {
+  assert.deepEqual(readOnlyArguments('list_windows', { pid: 42 }, 42), { pid: 42, on_screen_only: true });
+  assert.throws(() => readOnlyArguments('list_windows', { pid: 42, on_screen_only: false }, 42), /ARGUMENT_DENIED/);
   for (const extra of [{ include_screenshot: true }, { screenshot_out_file: '/tmp/no' }, { max_elements: 999999 }, { session: 'other' }])
     assert.throws(() => readOnlyArguments('get_window_state', { pid: 42, window_id: 1, ...extra }, 42), /ARGUMENT_DENIED/);
   assert.throws(() => readOnlyArguments('get_window_state', { pid: 43, window_id: 1 }, 42), /TARGET_MISMATCH/);
@@ -168,6 +170,6 @@ test('multiple untitled windows cannot be guessed or read before informed approv
       if (name === 'list_windows') return { structuredContent: { windows: [{ pid: 42, window_id: 7, title: '' }, { pid: 42, window_id: 8, title: '' }] } };
       read = true;
     } }));
-  await assert.rejects(access.tools()[1].execute('id', { bundleId: 'test.fixture' }), /多个窗口.*完整标题/);
-  assert.equal(selected, false); assert.equal(read, false); assert.equal(closed, true);
+  await assert.rejects(access.tools()[1].execute('id', { bundleId: 'test.fixture' }), /没有获得批准/);
+  assert.equal(selected, true); assert.equal(read, false); assert.equal(closed, true);
 });

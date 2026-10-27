@@ -7,6 +7,7 @@ import { join, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Type } from '@earendil-works/pi-ai';
+import { windowCandidates } from './window-candidates.mjs';
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -23,7 +24,7 @@ export function readOnlyArguments(name, args, pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0 || args?.pid !== pid) throw new Error('DESKTOP_TARGET_MISMATCH');
   if (name === 'list_windows') {
     if (Object.keys(args).some(key => key !== 'pid')) throw new Error('DESKTOP_ARGUMENT_DENIED');
-    return { pid };
+    return { pid, on_screen_only: true };
   }
   if (Object.keys(args).some(key => !['pid', 'window_id'].includes(key)) ||
       !Number.isSafeInteger(args.window_id) || args.window_id < 0) throw new Error('DESKTOP_ARGUMENT_DENIED');
@@ -182,6 +183,7 @@ export function desktopError(error) {
     DESKTOP_APP_NOT_RUNNING: '该应用尚未运行，请先自行打开。',
     DESKTOP_WINDOW_AMBIGUOUS: '该应用有多个窗口，但组件没有提供完整标题，暂时无法可靠确认目标。请先只保留要查看的窗口，再发起查看。',
     DESKTOP_NO_READABLE_WINDOW: '没有找到可读取的窗口，请先打开需要查看的窗口。',
+    DESKTOP_NO_VISIBLE_WINDOW: '没有可确认的在屏窗口，请先恢复或打开目标窗口，再重新选择。',
     DESKTOP_WINDOW_NOT_APPROVED: '本次窗口没有获得批准，请重新选择。',
     DESKTOP_TARGET_MISMATCH: '窗口或应用发生变化，请重新确认。',
     DESKTOP_RUNTIME_CHANGED: '桌面组件校验未通过，请重新安装或更新 Pupu。',
@@ -261,13 +263,8 @@ export class DesktopAccess {
           if (permissions.structuredContent?.accessibility !== true) throw new Error('Accessibility authorization is missing.');
           const windows = await driver.call('list_windows', { pid: target.pid }, signal);
           if (windows.isError) boundedText(windows);
-          const data = windows.structuredContent;
-          const records = (Array.isArray(data) ? data : data?.windows)?.filter(w =>
-            w.pid === target.pid && Number.isSafeInteger(w.window_id) && w.window_id >= 0);
-          if (!records?.length) throw new Error('DESKTOP_NO_READABLE_WINDOW');
-          if (records.length > 1 && records.some(w => typeof w.title !== 'string' || !w.title.trim())) {
-            throw new Error('DESKTOP_WINDOW_AMBIGUOUS');
-          }
+          const records = windowCandidates(windows.structuredContent, target.pid);
+          if (!records.length) throw new Error('DESKTOP_NO_VISIBLE_WINDOW');
           const selected = await this.ask('desktopSelectWindow', { pid: target.pid, bundleId, provider,
             windows: records.map(w => ({ windowId: w.window_id, title: String(w.title?.trim() || '').slice(0, 240) })) }, signal);
           if (!records.some(w => w.window_id === selected?.windowId)) throw new Error('DESKTOP_WINDOW_NOT_APPROVED');
