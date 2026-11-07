@@ -47,6 +47,28 @@ class _AttachHarness extends CompanionHarness {
 // real backend uses ("prepared" first, then the outcome). Poking results in only after completion
 // would hide the defect this file now guards: "prepared" being painted as a failure before the
 // model had even started replying. It stages a single file so an absence assertion means something.
+// A text-only model and nothing but an image: the one case where filtering the image out leaves
+// neither text nor attachment to send.
+class _ImageOnlyHarness extends _AttachHarness {
+  _ImageOnlyHarness() : super(images: false);
+
+  @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => [
+        CompanionAttachmentDraft(name: 'photo.png', mime: 'image/png', bytesBase64: 'AAA'),
+      ];
+}
+
+// A text-only model and a normal, successful text send: the image is filtered out of the request,
+// so the one thing the user must still be told is that it never went out.
+class _TextOnlyWithImageHarness extends _AttachHarness {
+  _TextOnlyWithImageHarness() : super(images: false);
+
+  @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => [
+        CompanionAttachmentDraft(name: 'photo.png', mime: 'image/png', bytesBase64: 'AAA'),
+      ];
+}
+
 class _GatedHarness extends _AttachHarness {
   _GatedHarness() : super(images: true);
 
@@ -275,6 +297,54 @@ void main() {
         reason: 'the image must not enter a request the model cannot use it in');
     expect(find.textContaining('photo.png'), findsOneWidget,
         reason: 'it is kept, so it is still there once a model that can read it is configured');
+  });
+
+  testWidgets('an image-only send to a text-only model is refused instead of sending nothing', (
+    tester,
+  ) async {
+    final harness = _ImageOnlyHarness();
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Counting an unusable image as a reason to send produced a turn with no text and no
+    // attachment: the composer cleared, nothing arrived, and it read as a message that silently
+    // went nowhere. Nothing goes out now, and the reason sits on the chip it belongs to.
+    expect(harness.sent, isEmpty, reason: 'an empty turn must not be sent');
+    expect(find.textContaining('当前模型不支持图片'), findsWidgets,
+        reason: 'the user is told why, instead of watching a message vanish');
+    expect(find.textContaining('photo.png'), findsOneWidget,
+        reason: 'the file stays staged for a model that can read it');
+  });
+
+  testWidgets('an image left out of a text-only send says so instead of looking queued', (
+    tester,
+  ) async {
+    final harness = _TextOnlyWithImageHarness();
+    await openChat(tester, harness);
+
+    await tester.tap(find.byTooltip('添加图片或文件'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(find.byType(TextField).first, '看看这张');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // The text turn succeeds, which used to leave the image sitting in the composer with no mark
+    // at all: it read as "still about to be sent" while it had already been filtered out.
+    expect(harness.sent, ['看看这张'], reason: 'the text goes out on its own');
+    expect(find.textContaining('当前模型不支持图片'), findsWidgets,
+        reason: 'the image carries the reason it did not go out');
+    expect(find.textContaining('photo.png'), findsOneWidget,
+        reason: 'the file stays available for a model that can read it');
   });
 
   testWidgets('attachments alone can be sent without any text', (tester) async {

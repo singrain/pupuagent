@@ -107,6 +107,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _chat = false;
   bool _expanded = false;
   String _displayMode = 'desktop';
+
+  /// Mirrors the native setting. Default is on, matching the bundle: the app is a normal app until
+  /// the user turns the Dock icon off.
+  bool _dockIcon = true;
   double _islandBarHeight = 24;
   double _islandNotchWidth = 0;
   bool get _island => _displayMode == 'island';
@@ -139,6 +143,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Inline rename: one row at a time, and only in this (large-window) list. No extra
   // affordance is added on purpose — a double-click on the title is the whole gesture.
   String? _renamingSession;
+
+  /// Rows whose delete control is revealed. Hover only, and the control keeps its width while
+  /// hidden so revealing it cannot move the title — the UI contract forbids hover changing layout.
+  final Set<String> _hoveredSessions = {};
   final TextEditingController _renameController = TextEditingController();
   // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
   // single tap wait for the double-tap timeout, which delays ordinary row selection.
@@ -350,6 +358,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_initializeHarness());
     unawaited(_loadVoiceSettings());
     unawaited(_loadDisplaySettings());
+    unawaited(_loadDockIcon());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
       ..repeat();
     _desktop.setMethodCallHandler((call) async {
@@ -455,6 +464,33 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _syncRegions();
     } on MissingPluginException {
       /* Widget preview. */
+    }
+  }
+
+  /// Reads the Dock icon choice from the native side. The value lives in UserDefaults — the same
+  /// place the launch path reads it — so the switch and the app's own startup cannot disagree.
+  Future<void> _loadDockIcon() async {
+    try {
+      final visible = await _desktop.invokeMethod<bool>('getDockIcon');
+      if (!mounted || visible == null) return;
+      setState(() => _dockIcon = visible);
+    } on MissingPluginException {
+      /* Widget preview runs without the Mac shell. */
+    }
+  }
+
+  Future<void> _setDockIcon(bool visible) async {
+    final previous = _dockIcon;
+    setState(() => _dockIcon = visible);
+    try {
+      final applied = await _desktop.invokeMethod<bool>('setDockIcon', visible);
+      if (!mounted) return;
+      if (applied != null && applied != visible) setState(() => _dockIcon = applied);
+    } on MissingPluginException {
+      /* Widget preview. */
+    } on PlatformException {
+      // The native side refused, so the switch goes back to what is actually in effect.
+      if (mounted) setState(() => _dockIcon = previous);
     }
   }
 
@@ -1237,11 +1273,43 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Staged quotes belong to this message, not to the clipboard history: they are
     // folded in at send time and cleared with the composer.
     final text = fromComposer ? _composeWithQuotes(typed) : typed;
+    // An image the configured model cannot read never enters a request. On its own it is not a
+    // reason to send: that produced a turn carrying neither text nor an attachment — the composer
+    // cleared, nothing arrived, and the only trace was an empty user message. When it is the only
+    // thing staged the send is refused instead, and the reason goes on the chip it belongs to.
+    final unsupportedImageIds = <String>{};
+    if (fromComposer && !_harness.imageInputSupported) {
+      for (final draft in _pendingAttachments) {
+        if (draft.status == 'pending' && draft.mime.startsWith('image/')) {
+          unsupportedImageIds.add(draft.id);
+        }
+      }
+    }
     // Attachments alone are a valid send: text is not the only thing a turn can carry, and the
     // engine hands an image-only prompt to the SDK, which supplies its own placeholder block.
     final hasSendableAttachment =
         fromComposer &&
-        _pendingAttachments.any((draft) => draft.status == 'pending');
+        _pendingAttachments.any(
+          (draft) =>
+              draft.status == 'pending' &&
+              !unsupportedImageIds.contains(draft.id),
+        );
+    if (fromComposer &&
+        typed.isEmpty &&
+        !hasSendableAttachment &&
+        unsupportedImageIds.isNotEmpty) {
+      // Only these drafts: an image left out of a send that did carry text belongs to that send's
+      // leftovers, not to a failure, and stays pending for a model that can read it.
+      setState(() {
+        for (final draft in _pendingAttachments) {
+          if (!unsupportedImageIds.contains(draft.id)) continue;
+          draft.status = 'failed';
+          draft.reason = tr("当前模型不支持图片，这张图没有发送。");
+        }
+      });
+      _toast(tr("当前模型不支持图片，补一句文字可以继续。"));
+      return;
+    }
     if ((typed.isEmpty && !hasSendableAttachment) ||
         _historyLoading ||
         _viewingTask ||
@@ -1340,6 +1408,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
     // a failure can leave the exact bytes available for the user to retry deliberately.
+    // Images this model cannot take are left out of the request. They are kept, but they must not
+    // look like they went out: after the turn is over they are marked with the real reason instead
+    // of sitting in the composer as if still waiting to be sent. The bytes stay so a future model
+    // or a deliberate retry can still use them.
+    final unsendableImages = fromComposer && !_harness.imageInputSupported
+        ? _pendingAttachments
+              .where((draft) => draft.mime.startsWith('image/'))
+              .toList()
+        : <CompanionAttachmentDraft>[];
     final sending = fromComposer
         ? _pendingAttachments
               .where(
@@ -1405,6 +1482,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             draft.status = 'failed';
             draft.reason ??= tr("没有确认送达（任务完成不代表附件已被接收）");
           }
+        }
+        for (final draft in unsendableImages) {
+          draft.status = 'failed';
+          draft.reason = tr("当前模型不支持图片，这张图没有发送。");
         }
         _pendingAttachments.removeWhere(
           (draft) => draft.status == 'sent' && sending.contains(draft),
@@ -2334,7 +2415,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Widget _sessionHistoryTile(CompanionSession session) => Padding(
+  Widget _sessionHistoryTile(CompanionSession session) {
+    final hovered = _hoveredSessions.contains(session.id);
+    return MouseRegion(
+      onEnter: (_) {
+        if (hovered) return;
+        setState(() => _hoveredSessions.add(session.id));
+      },
+      onExit: (_) {
+        if (!_hoveredSessions.contains(session.id)) return;
+        setState(() => _hoveredSessions.remove(session.id));
+      },
+      child: _sessionHistoryTileBody(session, hovered),
+    );
+  }
+
+  Widget _sessionHistoryTileBody(CompanionSession session, bool hovered) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
     child: PupuNavigationTile(
       selected: session.id == (_previewSession?.id ?? _selectedSession),
@@ -2378,19 +2474,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!session.isDefault)
-            IconButton(
-              tooltip: tr("删除会话"),
-              onPressed: _busy || _historyLoading || _harness.backgroundBusy
-                  ? null
-                  : () => _deleteSession(session),
-              icon: const PupuIcon(
-                PupuSymbol.trash,
-                size: 14,
-                color: PupuColors.muted,
+            // Hidden until the pointer is on the row. Opacity rather than a conditional child:
+            // the slot stays reserved, so nothing shifts when the icon appears. Pointer events are
+            // off while it is invisible, so a blind click cannot delete a conversation.
+            IgnorePointer(
+              ignoring: !hovered,
+              child: AnimatedOpacity(
+                opacity: hovered ? 1 : 0,
+                duration: const Duration(milliseconds: 120),
+                child: IconButton(
+                  tooltip: tr("删除会话"),
+                  onPressed: _busy || _historyLoading || _harness.backgroundBusy
+                      ? null
+                      : () => _deleteSession(session),
+                  icon: const PupuIcon(
+                    PupuSymbol.trash,
+                    size: 14,
+                    color: PupuColors.muted,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: const EdgeInsets.all(4),
+                ),
               ),
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              padding: const EdgeInsets.all(4),
             ),
         ],
       ),
@@ -2655,6 +2761,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         operationSectionKey: _operationSettingsKey,
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,
+        dockIcon: _dockIcon,
+        onDockIcon: _setDockIcon,
         shortcut: _voiceShortcut,
         longPress: _longPressVoice,
         onShortcut: (value) => _saveVoiceSettings(shortcut: value),

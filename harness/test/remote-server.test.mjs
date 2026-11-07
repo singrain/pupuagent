@@ -13,16 +13,27 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const base = await mkdtemp(join(tmpdir(), 'pupu-remote-server-'));
   const root = join(base, 'app'), project = join(base, 'fixture-project'); await mkdir(root); await mkdir(project);
   await writeFile(join(root, 'tasks.json'), JSON.stringify({ tasks: [{ id: 'fixture-task', kind: 'reminder', title: 'Future fixture', text: 'fixture only', dueAt: '2099-01-01T00:00:00Z', status: 'pending', checkpoint: { private: true } }], events: [] }));
-  let requests = 0;
+  let requests = 0, firstSystem;
   const provider = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw); requests++;
     const system = body.messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+    // Runtime facts moved to the tail of the user turn so the request prefix stays cacheable;
+    // what matters is that the model still receives them, not which role carries them.
+    const textOf = content => typeof content === 'string' ? content
+      : (Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : JSON.stringify(content));
+    const everything = body.messages.map(m => textOf(m.content)).join('\n');
     const audit = body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state';
     if (!audit) {
-      assert.match(system, /"transport":"paired-web"/);
-      assert.match(system, /native-host-via-paired-web/);
-      assert.match(system, /不能说网页确认不算授权/);
+      assert.match(everything, /"transport":"paired-web"/);
+      assert.match(everything, /native-host-via-paired-web/);
+      assert.match(everything, /不能说网页确认不算授权/);
+      // The system prompt is the request prefix. DeepSeek's cache is decided by the first token
+      // that differs, so anything volatile in here — a clock reading, a per-message memory recall —
+      // re-bills the whole conversation at miss price on every call. Identity across requests is
+      // therefore the property under test, not a nicety.
+      if (firstSystem === undefined) firstSystem = system;
+      else assert.equal(system, firstSystem, 'system prompt changed between requests');
     }
     const hasCommand = body.messages.some(m => m.role === 'tool');
     const delta = audit ? { role: 'assistant', tool_calls: [{ index: 0, id: 'completion', type: 'function', function: { name: 'report_task_state', arguments: JSON.stringify({ state: 'completed', reason: 'fixture finished' }) } }] }

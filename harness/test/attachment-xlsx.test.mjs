@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {inlineTextAttachments, undeliverableAttachments} from '../pi-engine.mjs';
+
+// Excel workbooks are carried the same way Word documents are: the desktop app reads the cells out
+// of the file and the engine only carries what it was given. These guard both halves — cells that
+// were read get inlined, and a workbook with nothing readable is explained per item.
+
+const SHEET_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function sheetItem(extra = {}) {
+  return {
+    id: 'att-sheet',
+    name: '10月买量汇总.xlsx',
+    mime: SHEET_MIME,
+    bytesBase64: Buffer.from('PK\u0003\u0004 sheet bytes', 'utf8').toString('base64'),
+    ...extra,
+  };
+}
+
+test('an Excel workbook contributes the cells that were read out of it', () => {
+  const body = '国家\t消耗\tCPI\n墨西哥\t1309.86\t0.0532\n巴西\t2061.78\t0.0514';
+  const inline = inlineTextAttachments([sheetItem({xlsxText: body})]);
+  assert.equal(inline.length, 1);
+  assert.match(inline[0].text, /\.xlsx（Excel 提取的文字）/);
+  assert.ok(inline[0].text.includes('墨西哥\t1309.86'), 'the cells travel with the message');
+});
+
+test('a workbook named .xlsx is recognised even without the exact mime', () => {
+  const inline = inlineTextAttachments([sheetItem({mime: 'application/octet-stream', xlsxText: 'A1\tB1'})]);
+  assert.equal(inline.length, 1, 'the extension alone is enough to carry the text');
+});
+
+test('a workbook with nothing readable is explained, not silently dropped', () => {
+  const refused = undeliverableAttachments(
+    [sheetItem({xlsxTextError: '本机解析不了这个 Excel 文件（可能已损坏或加密）'})],
+    false,
+  );
+  assert.equal(refused.length, 1);
+  assert.match(refused[0].reason, /Excel/);
+  assert.match(refused[0].reason, /损坏/);
+});
+
+test('the same workbook is never both delivered and refused', () => {
+  const item = sheetItem({xlsxText: 'A1', xlsxTextError: '不该同时出现'});
+  const inline = inlineTextAttachments([item]);
+  const refused = undeliverableAttachments([item], false);
+  assert.equal(inline.length + refused.length, 1);
+});

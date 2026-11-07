@@ -5,6 +5,7 @@ import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
 import { interruptionType } from './run-interruption.mjs';
+import { stripTurnContext } from './turn-context.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -105,7 +106,9 @@ export class SessionHistory {
         return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
       }
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
-      return [{ id: e.id, role: e.message.role, text: contentText(e.message.content), createdAt: e.timestamp }];
+      // The per-turn context block rides along in the user message so the request prefix stays
+      // cacheable; it is internal, so it must not appear as something the user typed.
+      return [{ id: e.id, role: e.message.role, text: stripTurnContext(contentText(e.message.content)), createdAt: e.timestamp }];
     })
       .filter(m => m.text.trim());
     });

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +83,10 @@ void main() {
       await tester.pump();
       expect(harness.active, 'one');
       expect(find.text('第一段回复'), findsOneWidget);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await _hoverDelete(tester, mouse, 0);
       await tester.tap(find.byTooltip('删除会话').first);
       await tester.pump();
       expect(harness.active, 'two');
@@ -99,6 +104,7 @@ void main() {
       await tester.pump();
       expect(harness.lastSession, 'one');
       expect(find.text('新的回复'), findsOneWidget);
+      await _hoverDelete(tester, mouse, 0);
       await tester.tap(find.byTooltip('删除会话').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -245,6 +251,69 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'the delete control waits for hover and cannot be hit while hidden',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 524);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const desktop = MethodChannel('pupu/desktop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, (call) async {
+            if (call.method == 'setExpanded') {
+              tester.view.physicalSize = call.arguments == true
+                  ? const Size(1000, 720)
+                  : const Size(380, 524);
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktop, null),
+      );
+      final harness = _HistoryHarness();
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      await tester.tap(find.byTooltip('展开窗口'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      final title = find.text('旧会话');
+      expect(find.byTooltip('删除会话'), findsWidgets);
+      final button = find.byTooltip('删除会话').first;
+      // AnimatedOpacity builds a FadeTransition, not an Opacity, so read the target value here.
+      double fade() => tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(of: button, matching: find.byType(AnimatedOpacity))
+                .first,
+          )
+          .opacity;
+
+      // Hidden, and a click aimed at where it sits must not delete anything: the slot is reserved
+      // but inert, so a stray click falls through to the row instead of wiping a conversation.
+      expect(fade(), 0);
+      final titleBefore = tester.getRect(title);
+      await tester.tapAt(tester.getCenter(button));
+      await tester.pump();
+      expect(harness.deleted, isEmpty);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(title));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fade(), 1);
+      // The UI contract forbids hover changing layout: revealing the icon must not shift the title.
+      expect(tester.getRect(title), titleBefore);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
 
 class _HistoryHarness extends CompanionHarness {
@@ -323,4 +392,18 @@ class _StreamingHarness extends _HistoryHarness {
   final pending = Completer<CompanionReply>();
   @override
   Future<CompanionReply> respond(String message) => pending.future;
+}
+
+/// The delete control is revealed by hover and ignores clicks while hidden, so a test that wants
+/// to use it has to move the mouse over the row first — the same thing a person does.
+///
+/// One mouse pointer has to serve the whole test: adding a second one while the first is still
+/// attached trips the framework's mouse tracker.
+Future<void> _hoverDelete(
+  WidgetTester tester,
+  TestGesture mouse,
+  int index,
+) async {
+  await mouse.moveTo(tester.getCenter(find.byTooltip('删除会话').at(index)));
+  await tester.pump(const Duration(milliseconds: 160));
 }

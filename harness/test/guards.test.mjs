@@ -52,6 +52,17 @@ test('connection failures are translated into messages a user can act on', () =>
   assert.match(friendlyError(new Error('401 unauthorized')), /密钥没有通过验证/);
   assert.match(friendlyError(new Error('MODEL_NOT_FOUND')), /没有找到这个模型/);
   assert.match(friendlyError(new Error('429 rate limit exceeded')), /限流或额度不足/);
+  // DeepSeek answers an empty prepaid balance with 402, not 429. It used to fall through to the
+  // generic "couldn't connect" line, which sends the user looking for a network problem.
+  assert.match(friendlyError(new Error('402 Insufficient Balance')), /余额不够/);
+  // The SDK keeps the HTTP status on the error object; a wrapped message may lose the digits.
+  const bare402 = Object.assign(new Error('Payment Required'), { status: 402 });
+  assert.match(friendlyError(bare402), /余额不够/);
+  const bare429 = Object.assign(new Error('Too Many Requests'), { status: 429 });
+  assert.match(friendlyError(bare429), /限流或额度不足/);
+  assert.doesNotMatch(friendlyError(new Error('402 Insufficient Balance')), /网络或服务暂时不可用/);
+  // 402 must win over the auth branch: both mention the account, only one is fixed by topping up.
+  assert.doesNotMatch(friendlyError(new Error('402 Insufficient Balance')), /密钥没有通过验证/);
   assert.match(friendlyError(new Error('socket hang up')), /网络或服务暂时不可用/);
   // A missing error object must still produce a usable sentence, never "undefined".
   const fallback = friendlyError(undefined);

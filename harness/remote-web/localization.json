@@ -95,62 +95,6 @@
     "pt": " · Janela #{0}",
     "zh-Hant": " · 窗口 #{0}"
   },
-  "{0}\n位置 ({1}, {2})，大小 {3} × {4}；不截图、不读取正文。": {
-    "en": "{0}\nPosition ({1}, {2}), size {3} × {4}. No screenshot or body text is read.",
-    "es": "{0}\nPosición ({1}, {2}), tamaño {3} × {4}. Sin capturas ni lectura del contenido.",
-    "ja": "{0}\n位置 ({1}, {2})、サイズ {3} × {4}。スクリーンショットや本文の読み取りは行いません。",
-    "ko": "{0}\n위치 ({1}, {2}), 크기 {3} × {4}. 스크린샷이나 본문은 읽지 않아요.",
-    "pt": "{0}\nPosição ({1}, {2}), tamanho {3} × {4}. Sem captura nem leitura do conteúdo.",
-    "zh-Hant": "{0}\n位置 ({1}, {2})，大小 {3} × {4}；不截圖、不讀取正文。"
-  },
-  "{0}…（已截断）": {
-    "en": "{0}… (truncated)",
-    "es": "{0}… (recortado)",
-    "ja": "{0}…（一部省略）",
-    "ko": "{0}… (일부 생략)",
-    "pt": "{0}… (truncado)",
-    "zh-Hant": "{0}…（已截斷）"
-  },
-  "{0}（发送中）": {
-    "en": "{0} (sending)",
-    "es": "{0} (enviando)",
-    "ja": "{0}（送信中）",
-    "ko": "{0} (보내는 중)",
-    "pt": "{0} (enviando)",
-    "zh-Hant": "{0}（發送中）"
-  },
-  "{0}/{1} {2}:{3} 到期": {
-    "en": "Expires {0}/{1} at {2}:{3}",
-    "es": "Vence el {1}/{0} a las {2}:{3}",
-    "ja": "{0}/{1} {2}:{3} に期限切れ",
-    "ko": "{0}/{1} {2}:{3} 만료",
-    "pt": "Expira em {1}/{0} às {2}:{3}",
-    "zh-Hant": "{0}/{1} {2}:{3} 到期"
-  },
-  "{0}开关": {
-    "en": "Toggle {0}",
-    "es": "Activar o desactivar {0}",
-    "ja": "{0}の切り替え",
-    "ko": "{0} 켜기/끄기",
-    "pt": "Ativar ou desativar {0}",
-    "zh-Hant": "{0}開關"
-  },
-  "「{0}」已完成：\n{1}": {
-    "en": "“{0}” finished:\n{1}",
-    "es": "«{0}» terminó:\n{1}",
-    "ja": "「{0}」が完了しました：\n{1}",
-    "ko": "‘{0}’ 완료:\n{1}",
-    "pt": "“{0}” terminou:\n{1}",
-    "zh-Hant": "「{0}」已完成：\n{1}"
-  },
-  "「{0}」没能完成：{1}。已执行的操作不会自动重做。": {
-    "en": "“{0}” could not finish: {1}. Completed actions will not be repeated automatically.",
-    "es": "«{0}» no pudo terminar: {1}. Las acciones realizadas no se repetirán automáticamente.",
-    "ja": "「{0}」を完了できませんでした：{1}。実行済みの操作は自動で繰り返しません。",
-    "ko": "‘{0}’을 마치지 못했어요: {1}. 실행된 작업은 자동 반복하지 않아요.",
-    "pt": "“{0}” não terminou: {1}. Ações concluídas não serão repetidas automaticamente.",
-    "zh-Hant": "「{0}」沒能完成：{1}。已執行的操作不會自動重做。"
-  },
   "12 位数字": {
     "en": "12 digits",
     "es": "12 dígitos",
@@ -231,6 +175,14 @@
     "pt": "Solicitação do Codex inválida.",
     "zh-Hant": "Codex請求不正確。"
   },
+  "Dock 图标设置不正确": {
+    "en": "That Dock icon setting is not valid.",
+    "es": "Esa configuración del icono del Dock no es válida.",
+    "ja": "Dock アイコンの設定が正しくありません。",
+    "ko": "Dock 아이콘 설정이 올바르지 않습니다.",
+    "pt": "Essa configuração do ícone do Dock não é válida.",
+    "zh-Hant": "Dock 圖示設定不正確"
+  },
   "Mac 与手机共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。": {
     "en": "Shared by Mac and phone. Open to review or revoke a scope. Revoking asks for approval next time.",
     "es": "Se comparte entre Mac y móvil. Abre para revisar o revocar el permiso. Al revocarlo, se solicitará de nuevo.",
@@ -271,14 +223,6 @@
     "pt": "Mantenha o Mac conectado, com o Pupu aberto e sem entrar em repouso. As permissões iniciais de privacidade devem ser ativadas no Mac.",
     "zh-Hant": "Mac 需要保持聯網、運行 Pupu 且不進入睡眠。首次系統隱私權限仍需在 Mac 開啓。"
   },
-  "macOS 的系统隐私权限首次仍需在 Mac 开启。": {
-    "en": "Initial macOS privacy permissions must be enabled on the Mac.",
-    "es": "Los permisos iniciales de privacidad de macOS se activan en el Mac.",
-    "ja": "macOS の初回プライバシー権限は Mac で許可してください。",
-    "ko": "최초 macOS 개인정보 권한은 Mac에서 허용해야 해요.",
-    "pt": "As permissões iniciais de privacidade devem ser ativadas no Mac.",
-    "zh-Hant": "macOS 的系統隱私權限首次仍需在 Mac 開啓。"
-  },
   "Pupu · 随身陪伴": {
     "en": "Pupu · Always nearby",
     "es": "Pupu · Siempre cerca",
@@ -295,14 +239,6 @@
     "pt": "Integrado ao Pupu",
     "zh-Hant": "Pupu 內置"
   },
-  "Pupu 正在做任务，完成后再调整开关；当前任务会继续。": {
-    "en": "Pupu is working. Adjust these switches after it finishes; the current task will continue.",
-    "es": "Pupu está trabajando. Cambia los interruptores cuando termine; la tarea actual continuará.",
-    "ja": "Pupu は作業中です。完了後に切り替えてください。現在の作業は続行します。",
-    "ko": "Pupu가 작업 중이에요. 완료 후 바꿔 주세요. 현재 작업은 계속 진행돼요.",
-    "pt": "O Pupu está trabalhando. Altere os controles após o término; a tarefa atual continuará.",
-    "zh-Hant": "Pupu 正在做任務，完成後再調整開關；當前任務會繼續。"
-  },
   "Pupu 正在做任务，完成后再调整开关。": {
     "en": "Pupu is working. Adjust these switches after the task finishes.",
     "es": "Pupu está trabajando. Cambia los interruptores cuando termine.",
@@ -310,6 +246,14 @@
     "ko": "Pupu가 작업 중이에요. 완료 후 설정을 바꿔 주세요.",
     "pt": "O Pupu está trabalhando. Altere os controles quando a tarefa terminar.",
     "zh-Hant": "Pupu 正在做任務，完成後再調整開關。"
+  },
+  "Pupu 正在做任务，完成后再调整开关；当前任务会继续。": {
+    "en": "Pupu is working. Adjust these switches after it finishes; the current task will continue.",
+    "es": "Pupu está trabajando. Cambia los interruptores cuando termine; la tarea actual continuará.",
+    "ja": "Pupu は作業中です。完了後に切り替えてください。現在の作業は続行します。",
+    "ko": "Pupu가 작업 중이에요. 완료 후 바꿔 주세요. 현재 작업은 계속 진행돼요.",
+    "pt": "O Pupu está trabalhando. Altere os controles após o término; a tarefa atual continuará.",
+    "zh-Hant": "Pupu 正在做任務，完成後再調整開關；當前任務會繼續。"
   },
   "Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。": {
     "en": "Pupu is busy, or the Mac has no model connection yet. Try again shortly; your text is still in the input box.",
@@ -335,6 +279,14 @@
     "pt": "Pupu no topo da tela. Clique para conversar; segure para falar.",
     "zh-Hant": "Pupu 靈動島，點擊聊天，長按語音輸入"
   },
+  "macOS 的系统隐私权限首次仍需在 Mac 开启。": {
+    "en": "Initial macOS privacy permissions must be enabled on the Mac.",
+    "es": "Los permisos iniciales de privacidad de macOS se activan en el Mac.",
+    "ja": "macOS の初回プライバシー権限は Mac で許可してください。",
+    "ko": "최초 macOS 개인정보 권한은 Mac에서 허용해야 해요.",
+    "pt": "As permissões iniciais de privacidade devem ser ativadas no Mac.",
+    "zh-Hant": "macOS 的系統隱私權限首次仍需在 Mac 開啓。"
+  },
   "pupu，大窗口里的小伙伴": {
     "en": "pupu, your companion in the large window",
     "es": "pupu, tu compañero en la ventana grande",
@@ -351,13 +303,61 @@
     "pt": "pupu, clique para conversar e arraste para mover",
     "zh-Hant": "pupu，點擊聊天，拖動移動"
   },
-  "一次最多 5 个文件": {
-    "en": "Up to 5 files at a time",
-    "es": "Hasta 5 archivos a la vez",
-    "ja": "一度に最大 5 ファイル",
-    "ko": "한 번에 최대 5개 파일",
-    "pt": "Até 5 arquivos por vez",
-    "zh-Hant": "一次最多 5 個檔案"
+  "{0}\n位置 ({1}, {2})，大小 {3} × {4}；不截图、不读取正文。": {
+    "en": "{0}\nPosition ({1}, {2}), size {3} × {4}. No screenshot or body text is read.",
+    "es": "{0}\nPosición ({1}, {2}), tamaño {3} × {4}. Sin capturas ni lectura del contenido.",
+    "ja": "{0}\n位置 ({1}, {2})、サイズ {3} × {4}。スクリーンショットや本文の読み取りは行いません。",
+    "ko": "{0}\n위치 ({1}, {2}), 크기 {3} × {4}. 스크린샷이나 본문은 읽지 않아요.",
+    "pt": "{0}\nPosição ({1}, {2}), tamanho {3} × {4}. Sem captura nem leitura do conteúdo.",
+    "zh-Hant": "{0}\n位置 ({1}, {2})，大小 {3} × {4}；不截圖、不讀取正文。"
+  },
+  "{0}/{1} {2}:{3} 到期": {
+    "en": "Expires {0}/{1} at {2}:{3}",
+    "es": "Vence el {1}/{0} a las {2}:{3}",
+    "ja": "{0}/{1} {2}:{3} に期限切れ",
+    "ko": "{0}/{1} {2}:{3} 만료",
+    "pt": "Expira em {1}/{0} às {2}:{3}",
+    "zh-Hant": "{0}/{1} {2}:{3} 到期"
+  },
+  "{0}…（已截断）": {
+    "en": "{0}… (truncated)",
+    "es": "{0}… (recortado)",
+    "ja": "{0}…（一部省略）",
+    "ko": "{0}… (일부 생략)",
+    "pt": "{0}… (truncado)",
+    "zh-Hant": "{0}…（已截斷）"
+  },
+  "{0}开关": {
+    "en": "Toggle {0}",
+    "es": "Activar o desactivar {0}",
+    "ja": "{0}の切り替え",
+    "ko": "{0} 켜기/끄기",
+    "pt": "Ativar ou desativar {0}",
+    "zh-Hant": "{0}開關"
+  },
+  "{0}（发送中）": {
+    "en": "{0} (sending)",
+    "es": "{0} (enviando)",
+    "ja": "{0}（送信中）",
+    "ko": "{0} (보내는 중)",
+    "pt": "{0} (enviando)",
+    "zh-Hant": "{0}（發送中）"
+  },
+  "「{0}」已完成：\n{1}": {
+    "en": "“{0}” finished:\n{1}",
+    "es": "«{0}» terminó:\n{1}",
+    "ja": "「{0}」が完了しました：\n{1}",
+    "ko": "‘{0}’ 완료:\n{1}",
+    "pt": "“{0}” terminou:\n{1}",
+    "zh-Hant": "「{0}」已完成：\n{1}"
+  },
+  "「{0}」没能完成：{1}。已执行的操作不会自动重做。": {
+    "en": "“{0}” could not finish: {1}. Completed actions will not be repeated automatically.",
+    "es": "«{0}» no pudo terminar: {1}. Las acciones realizadas no se repetirán automáticamente.",
+    "ja": "「{0}」を完了できませんでした：{1}。実行済みの操作は自動で繰り返しません。",
+    "ko": "‘{0}’을 마치지 못했어요: {1}. 실행된 작업은 자동 반복하지 않아요.",
+    "pt": "“{0}” não terminou: {1}. Ações concluídas não serão repetidas automaticamente.",
+    "zh-Hant": "「{0}」沒能完成：{1}。已執行的操作不會自動重做。"
   },
   "一次性配对码 · 5 分钟有效": {
     "en": "One-time pairing code · Valid for 5 minutes",
@@ -366,6 +366,14 @@
     "ko": "일회용 연결 코드 · 5분간 유효",
     "pt": "Código de uso único · Válido por 5 minutos",
     "zh-Hant": "一次性配對碼 · 5 分鐘有效"
+  },
+  "一次最多 5 个文件": {
+    "en": "Up to 5 files at a time",
+    "es": "Hasta 5 archivos a la vez",
+    "ja": "一度に最大 5 ファイル",
+    "ko": "한 번에 최대 5개 파일",
+    "pt": "Até 5 arquivos por vez",
+    "zh-Hant": "一次最多 5 個檔案"
   },
   "一起聊过的": {
     "en": "Our conversations",
@@ -439,22 +447,6 @@
     "pt": "Tarefas",
     "zh-Hant": "任務"
   },
-  "任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 {2} 并保存在本机对话中。": {
-    "en": "Task: {0}\nFirst list windows of “{1}” for your selection. Only the chosen window can be clicked, typed in, scrolled or receive keys. Each step asks unless the app is always allowed. Stop anytime. Up to 10 minutes, 2 minutes idle, or 60 actions. No screenshots or scripts. Window text goes to {2} and local chat records.",
-    "es": "Tarea: {0}\nPrimero se mostrarán las ventanas de «{1}». Solo se operará la elegida: clics, escritura, teclas o desplazamiento. Se pregunta en cada paso salvo permiso permanente; puedes detenerlo. Máximo 10 minutos, 2 de inactividad o 60 acciones. Sin capturas ni scripts. El texto se envía a {2} y al historial local.",
-    "ja": "タスク：{0}\nまず「{1}」のウィンドウを一覧表示します。選択したウィンドウだけをクリック・入力・キー操作・スクロールします。常に許可していない場合は毎回確認し、いつでも停止できます。最長 10 分、操作なし 2 分、最大 60 回。撮影やスクリプト実行は行いません。本文は {2} に送信し、ローカルの会話にも保存します。",
-    "ko": "작업: {0}\n먼저 ‘{1}’의 창 목록을 보여 드려요. 선택한 창에서만 클릭, 입력, 키 조작, 스크롤을 해요. 항상 허용하지 않았다면 단계마다 확인하며 언제든 중지할 수 있어요. 최대 10분, 유휴 2분, 60회 작업까지예요. 스크린샷과 스크립트는 사용하지 않아요. 창의 글은 {2} 및 로컬 대화 기록에 저장돼요.",
-    "pt": "Tarefa: {0}\nPrimeiro serão listadas as janelas de “{1}”. Só a escolhida recebe cliques, texto, teclas ou rolagem. Cada etapa pede autorização, salvo permissão permanente; pare quando quiser. Máximo de 10 minutos, 2 de inatividade ou 60 ações. Sem capturas ou scripts. O texto vai para {2} e o histórico local.",
-    "zh-Hant": "任務：{0}\n先列出「{1}」的窗口供你選擇。只對選定窗口點擊、輸入、按鍵或滾動；未始終允許此應用時逐步確認，可隨時停止。本次控制最長 10 分鐘，空閒 2 分鐘自動結束，最多執行 60 次操作。不截圖，不運行腳本。窗口文字會發送給 {2} 並保存在本機對話中。"
-  },
-  "任务：{0}\n应用：{1}，共 {2} 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 {3} 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。": {
-    "en": "Task: {0}\nApp: {1}, {2} windows. Operate only the selected window; ask for each action unless always allowed. Text goes to {3} and local chat records. No screenshots or coordinates. Valid only for this turn: up to 10 minutes, 2 minutes idle, or 60 actions. Stopping or ending releases control.",
-    "es": "Tarea: {0}\nAplicación: {1}, {2} ventanas. Solo se operará la elegida, con confirmación por acción salvo permiso permanente. El texto va a {3} y al historial local. Sin capturas ni coordenadas. Solo este turno: máximo 10 minutos, 2 de inactividad o 60 acciones. Al parar o terminar se libera el control.",
-    "ja": "タスク：{0}\nアプリ：{1}、{2} 個のウィンドウ。選択したウィンドウのみ操作し、常に許可していなければ毎回確認します。本文は {3} とローカルの会話に保存します。撮影・座標操作は行いません。この会話ターンのみ有効で、最長 10 分、操作なし 2 分、最大 60 回です。停止・終了時に解放します。",
-    "ko": "작업: {0}\n앱: {1}, 창 {2}개. 선택한 창만 조작하며 항상 허용하지 않으면 매번 확인해요. 글은 {3}와 로컬 대화 기록에 저장돼요. 스크린샷과 좌표 조작은 하지 않아요. 이번 대화 턴에서 최대 10분, 유휴 2분, 60회까지이며 중지·종료하면 해제돼요.",
-    "pt": "Tarefa: {0}\nApp: {1}, {2} janelas. Só a escolhida será controlada, com confirmação por ação salvo permissão permanente. O texto vai para {3} e o histórico local. Sem capturas ou coordenadas. Válido nesta interação: até 10 minutos, 2 de inatividade ou 60 ações. Parar ou terminar libera o controle.",
-    "zh-Hant": "任務：{0}\n應用：{1}，共 {2} 個窗口。只在下方選定窗口操作，未始終允許此應用時逐步確認。界面文字會發送給 {3} 並保存在本機對話中；不截圖，不按坐標操作。控制限當前回合：最長 10 分鐘，空閒 2 分鐘自動結束，最多執行 60 次操作；停止或結束即釋放。"
-  },
   "任务列表没取到，稍后再试。": {
     "en": "Could not load tasks. Try again shortly.",
     "es": "No se pudieron cargar las tareas. Inténtalo en un momento.",
@@ -502,6 +494,30 @@
     "ko": "작업 기록 · 읽기 전용",
     "pt": "Histórico de tarefas · Somente leitura",
     "zh-Hant": "任務記錄 · 只讀"
+  },
+  "任务额度已用完": {
+    "en": "Task budget exhausted",
+    "es": "Presupuesto de la tarea agotado",
+    "ja": "タスクの上限に達しました",
+    "ko": "작업 한도 소진",
+    "pt": "Limite da tarefa esgotado",
+    "zh-Hant": "任務額度已用完"
+  },
+  "任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 {2} 并保存在本机对话中。": {
+    "en": "Task: {0}\nFirst list windows of “{1}” for your selection. Only the chosen window can be clicked, typed in, scrolled or receive keys. Each step asks unless the app is always allowed. Stop anytime. Up to 10 minutes, 2 minutes idle, or 60 actions. No screenshots or scripts. Window text goes to {2} and local chat records.",
+    "es": "Tarea: {0}\nPrimero se mostrarán las ventanas de «{1}». Solo se operará la elegida: clics, escritura, teclas o desplazamiento. Se pregunta en cada paso salvo permiso permanente; puedes detenerlo. Máximo 10 minutos, 2 de inactividad o 60 acciones. Sin capturas ni scripts. El texto se envía a {2} y al historial local.",
+    "ja": "タスク：{0}\nまず「{1}」のウィンドウを一覧表示します。選択したウィンドウだけをクリック・入力・キー操作・スクロールします。常に許可していない場合は毎回確認し、いつでも停止できます。最長 10 分、操作なし 2 分、最大 60 回。撮影やスクリプト実行は行いません。本文は {2} に送信し、ローカルの会話にも保存します。",
+    "ko": "작업: {0}\n먼저 ‘{1}’의 창 목록을 보여 드려요. 선택한 창에서만 클릭, 입력, 키 조작, 스크롤을 해요. 항상 허용하지 않았다면 단계마다 확인하며 언제든 중지할 수 있어요. 최대 10분, 유휴 2분, 60회 작업까지예요. 스크린샷과 스크립트는 사용하지 않아요. 창의 글은 {2} 및 로컬 대화 기록에 저장돼요.",
+    "pt": "Tarefa: {0}\nPrimeiro serão listadas as janelas de “{1}”. Só a escolhida recebe cliques, texto, teclas ou rolagem. Cada etapa pede autorização, salvo permissão permanente; pare quando quiser. Máximo de 10 minutos, 2 de inatividade ou 60 ações. Sem capturas ou scripts. O texto vai para {2} e o histórico local.",
+    "zh-Hant": "任務：{0}\n先列出「{1}」的窗口供你選擇。只對選定窗口點擊、輸入、按鍵或滾動；未始終允許此應用時逐步確認，可隨時停止。本次控制最長 10 分鐘，空閒 2 分鐘自動結束，最多執行 60 次操作。不截圖，不運行腳本。窗口文字會發送給 {2} 並保存在本機對話中。"
+  },
+  "任务：{0}\n应用：{1}，共 {2} 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 {3} 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。": {
+    "en": "Task: {0}\nApp: {1}, {2} windows. Operate only the selected window; ask for each action unless always allowed. Text goes to {3} and local chat records. No screenshots or coordinates. Valid only for this turn: up to 10 minutes, 2 minutes idle, or 60 actions. Stopping or ending releases control.",
+    "es": "Tarea: {0}\nAplicación: {1}, {2} ventanas. Solo se operará la elegida, con confirmación por acción salvo permiso permanente. El texto va a {3} y al historial local. Sin capturas ni coordenadas. Solo este turno: máximo 10 minutos, 2 de inactividad o 60 acciones. Al parar o terminar se libera el control.",
+    "ja": "タスク：{0}\nアプリ：{1}、{2} 個のウィンドウ。選択したウィンドウのみ操作し、常に許可していなければ毎回確認します。本文は {3} とローカルの会話に保存します。撮影・座標操作は行いません。この会話ターンのみ有効で、最長 10 分、操作なし 2 分、最大 60 回です。停止・終了時に解放します。",
+    "ko": "작업: {0}\n앱: {1}, 창 {2}개. 선택한 창만 조작하며 항상 허용하지 않으면 매번 확인해요. 글은 {3}와 로컬 대화 기록에 저장돼요. 스크린샷과 좌표 조작은 하지 않아요. 이번 대화 턴에서 최대 10분, 유휴 2분, 60회까지이며 중지·종료하면 해제돼요.",
+    "pt": "Tarefa: {0}\nApp: {1}, {2} janelas. Só a escolhida será controlada, com confirmação por ação salvo permissão permanente. O texto vai para {3} e o histórico local. Sem capturas ou coordenadas. Válido nesta interação: até 10 minutos, 2 de inatividade ou 60 ações. Parar ou terminar libera o controle.",
+    "zh-Hant": "任務：{0}\n應用：{1}，共 {2} 個窗口。只在下方選定窗口操作，未始終允許此應用時逐步確認。界面文字會發送給 {3} 並保存在本機對話中；不截圖，不按坐標操作。控制限當前回合：最長 10 分鐘，空閒 2 分鐘自動結束，最多執行 60 次操作；停止或結束即釋放。"
   },
   "休息一下": {
     "en": "Take a rest",
@@ -575,14 +591,6 @@
     "pt": "Você",
     "zh-Hant": "你"
   },
-  "你：{0}": {
-    "en": "You: {0}",
-    "es": "Tú: {0}",
-    "ja": "あなた：{0}",
-    "ko": "나: {0}",
-    "pt": "Você: {0}",
-    "zh-Hant": "你：{0}"
-  },
   "你取消了本次桌面查看。": {
     "en": "You cancelled this desktop view.",
     "es": "Cancelaste esta vista del escritorio.",
@@ -622,6 +630,14 @@
     "ko": "사용자 지정 용량이 없어 제공자 사양이나 보수적인 기본값을 사용해요.",
     "pt": "Sem capacidade personalizada; usando especificações do provedor ou um limite conservador.",
     "zh-Hant": "你還沒聲明過容量，現在用的是服務提供者規格或保守回退。"
+  },
+  "你：{0}": {
+    "en": "You: {0}",
+    "es": "Tú: {0}",
+    "ja": "あなた：{0}",
+    "ko": "나: {0}",
+    "pt": "Você: {0}",
+    "zh-Hant": "你：{0}"
   },
   "使用 Apple 系统语音识别把你说的话转换为输入框里的文字。": {
     "en": "Use Apple speech recognition to turn your speech into text in the input box.",
@@ -718,6 +734,22 @@
     "ko": "중지",
     "pt": "Parar",
     "zh-Hant": "停止"
+  },
+  "停止任务": {
+    "en": "Stop task",
+    "es": "Detener tarea",
+    "ja": "タスクを停止",
+    "ko": "작업 중지",
+    "pt": "Parar tarefa",
+    "zh-Hant": "停止任務"
+  },
+  "停用": {
+    "en": "Disable",
+    "es": "Desactivar",
+    "ja": "無効にする",
+    "ko": "끄기",
+    "pt": "Desativar",
+    "zh-Hant": "停用"
   },
   "允许 Pupu {0}？": {
     "en": "Allow Pupu to {0}?",
@@ -903,6 +935,14 @@
     "pt": "{0} no total",
     "zh-Hant": "共 {0} 條"
   },
+  "关掉后 Pupu 只保留窗口，不再占用 Dock。": {
+    "en": "Turned off, Pupu keeps its window but no longer appears in the Dock.",
+    "es": "Si lo desactivas, Pupu conserva su ventana pero deja de aparecer en el Dock.",
+    "ja": "オフにすると、Pupu はウィンドウだけを残し、Dock には表示されません。",
+    "ko": "끄면 Pupu는 창만 남고 Dock에는 표시되지 않습니다.",
+    "pt": "Desativado, o Pupu mantém a janela mas deixa de aparecer no Dock.",
+    "zh-Hant": "關掉後 Pupu 只保留視窗，不再佔用 Dock。"
+  },
   "关闭": {
     "en": "Close",
     "es": "Cerrar",
@@ -966,14 +1006,6 @@
     "ko": "기타",
     "pt": "Outros",
     "zh-Hant": "其他"
-  },
-  "最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。": {
-    "en": "Finally, paste the API key. I’ll run a small connection test and save it in Mac Keychain on success. It will not be stored in chats or memories.",
-    "es": "Por último, pega la clave API. Haré una prueba pequeña y la guardaré en el llavero del Mac si funciona. No quedará en chats ni recuerdos.",
-    "ja": "最後に API キーを貼り付けてね。小さな接続テストを行い、成功したら Mac のキーチェーンに保存するよ。会話や記憶には残さないよ。",
-    "ko": "마지막으로 API 키를 붙여 넣어 주세요. 작은 연결 테스트를 한 후 성공하면 Mac 키체인에 보관해요. 대화나 기억에는 저장하지 않아요.",
-    "pt": "Por fim, cole a chave API. Farei um teste pequeno e a salvarei no Chaves do Mac se funcionar. Não ficará em conversas nem memórias.",
-    "zh-Hant": "最後，把 API 金鑰粘貼給我。我會用它做一次很小的連接測試，成功後存到 Mac 鑰匙串；不會寫入聊天記錄或記憶。"
   },
   "写入剪贴板": {
     "en": "Write to clipboard",
@@ -1191,14 +1223,6 @@
     "pt": "Cancelar configuração",
     "zh-Hant": "取消設定"
   },
-  "另一端修改了能力，请刷新后再试。": {
-    "en": "Abilities changed on another device. Refresh and try again.",
-    "es": "Las capacidades cambiaron en otro dispositivo. Actualiza e inténtalo de nuevo.",
-    "ja": "別の端末で機能が変更されました。更新してやり直してください。",
-    "ko": "다른 기기에서 기능이 변경됐어요. 새로고침 후 다시 시도해 주세요.",
-    "pt": "As capacidades foram alteradas em outro dispositivo. Atualize e tente novamente.",
-    "zh-Hant": "另一端修改了能力，請刷新後再試。"
-  },
   "另一端修改了能力设置，请刷新后再试。": {
     "en": "Abilities changed on another device. Refresh and try again.",
     "es": "Las capacidades cambiaron en otro dispositivo. Actualiza e inténtalo de nuevo.",
@@ -1206,6 +1230,14 @@
     "ko": "다른 기기에서 기능 설정이 변경됐어요. 새로고침 후 다시 시도해 주세요.",
     "pt": "As capacidades foram alteradas em outro dispositivo. Atualize e tente novamente.",
     "zh-Hant": "另一端修改了能力設定，請刷新後再試。"
+  },
+  "另一端修改了能力，请刷新后再试。": {
+    "en": "Abilities changed on another device. Refresh and try again.",
+    "es": "Las capacidades cambiaron en otro dispositivo. Actualiza e inténtalo de nuevo.",
+    "ja": "別の端末で機能が変更されました。更新してやり直してください。",
+    "ko": "다른 기기에서 기능이 변경됐어요. 새로고침 후 다시 시도해 주세요.",
+    "pt": "As capacidades foram alteradas em outro dispositivo. Atualize e tente novamente.",
+    "zh-Hant": "另一端修改了能力，請刷新後再試。"
   },
   "只保存你明确让我记住的内容。称呼和回答语言默认常驻，可自行取消。": {
     "en": "Only saves what you explicitly ask Pupu to remember. Your name and reply language are pinned by default; you can unpin them.",
@@ -1359,6 +1391,14 @@
     "pt": "Hmm, deixa eu pensar…",
     "zh-Hant": "唔，讓我想一下…"
   },
+  "嗨，我是 Pupu。稍等，我正在准备好和你聊天。": {
+    "en": "Hi, I’m Pupu. Give me a moment to get ready to chat.",
+    "es": "Hola, soy Pupu. Dame un momento para prepararme.",
+    "ja": "こんにちは、Pupu だよ。お話しする準備をしているから、少し待ってね。",
+    "ko": "안녕, 저는 Pupu예요. 대화할 준비를 하고 있으니 잠시만 기다려 주세요.",
+    "pt": "Oi, sou o Pupu. Só um instante para me preparar.",
+    "zh-Hant": "嗨，我是 Pupu。稍等，我正在準備好和你聊天。"
+  },
   "嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。": {
     "en": "Hi, I’m Pupu, your little companion. Let’s connect a model first. Which service would you like—DeepSeek, OpenAI, or a custom service?",
     "es": "Hola, soy Pupu, tu pequeño compañero. Primero conectemos un modelo. ¿Qué servicio prefieres: DeepSeek, OpenAI o uno personalizado?",
@@ -1374,14 +1414,6 @@
     "ko": "안녕, 저는 pupu예요. 저를 누르거나 말을 걸어 주세요.",
     "pt": "Oi, sou o pupu. Toque em mim ou diga alguma coisa.",
     "zh-Hant": "嗨，我是 pupu。點點我，或者跟我說句話。"
-  },
-  "嗨，我是 Pupu。稍等，我正在准备好和你聊天。": {
-    "en": "Hi, I’m Pupu. Give me a moment to get ready to chat.",
-    "es": "Hola, soy Pupu. Dame un momento para prepararme.",
-    "ja": "こんにちは、Pupu だよ。お話しする準備をしているから、少し待ってね。",
-    "ko": "안녕, 저는 Pupu예요. 대화할 준비를 하고 있으니 잠시만 기다려 주세요.",
-    "pt": "Oi, sou o Pupu. Só um instante para me preparar.",
-    "zh-Hant": "嗨，我是 Pupu。稍等，我正在準備好和你聊天。"
   },
   "嘿，看我的小弹跳！": {
     "en": "Hey, watch me jump!",
@@ -1446,6 +1478,14 @@
     "ko": "기능 센터에서 연결과 기기 관리",
     "pt": "Gerenciar conexões e dispositivos em Capacidades",
     "zh-Hant": "在能力中心管理連接和設備"
+  },
+  "在这台手机确认任务": {
+    "en": "Approve tasks on this phone",
+    "es": "Autorizar tareas en este teléfono",
+    "ja": "このスマートフォンでタスクを承認",
+    "ko": "이 휴대폰에서 작업 승인",
+    "pt": "Autorizar tarefas neste celular",
+    "zh-Hant": "在這台手機確認任務"
   },
   "在这里安全粘贴密钥…": {
     "en": "Paste your key here securely…",
@@ -1606,6 +1646,14 @@
     "ko": "FFmpeg 녹화 구성 요소 설치",
     "pt": "Instalar componente FFmpeg",
     "zh-Hant": "安裝 FFmpeg 錄制組件"
+  },
+  "定时任务": {
+    "en": "Scheduled task",
+    "es": "Tarea programada",
+    "ja": "予約タスク",
+    "ko": "예약 작업",
+    "pt": "Tarefa agendada",
+    "zh-Hant": "定時任務"
   },
   "定时任务已关闭，可以在能力中心重新开启。": {
     "en": "Scheduled tasks are disabled. Re-enable them in Abilities.",
@@ -1927,6 +1975,14 @@
     "pt": "Aplicativo",
     "zh-Hant": "應用"
   },
+  "应用标识：{0}\n系统将打开或切换到此应用。{1}不会执行脚本；仅允许这次打开不会授予窗口读写权限。若选择始终允许，范围包含该应用的日常读取与操作，后续按需选择目标窗口。": {
+    "en": "App ID: {0}\nThe system will open or switch to this app. {1}No scripts will run. Allowing this opening once grants no window reading or control. Always allowing includes routine reading and control of this app; choose a window when needed.",
+    "es": "ID: {0}\nEl sistema abrirá o mostrará la app. {1}No ejecuta scripts. Permitir solo esta apertura no autoriza leer ni controlar ventanas. El permiso permanente incluye lectura y control habitual; elige ventana cuando se pida.",
+    "ja": "アプリ ID：{0}\nシステムがこのアプリを開くか切り替えます。{1}スクリプトは実行しません。今回の起動だけを許可しても本文の読み取りや操作は許可しません。「常に許可」は日常の読み取りと操作を含み、必要に応じてウィンドウを選びます。",
+    "ko": "앱 ID: {0}\n시스템이 앱을 열거나 전환해요. {1}스크립트는 실행하지 않아요. 이번 열기만 허용하면 창 읽기나 조작 권한은 주지 않아요. 항상 허용하면 일상적인 읽기와 조작이 포함되며 필요할 때 창을 선택해요.",
+    "pt": "ID: {0}\nO sistema abrirá ou mostrará o app. {1}Não executa scripts. Permitir só esta abertura não concede leitura ou controle. A permissão permanente inclui leitura e controle comuns; escolha a janela quando necessário.",
+    "zh-Hant": "應用標識：{0}\n系統將打開或切換到此應用。{1}不會執行腳本；僅允許這次打開不會授予窗口讀寫權限。若選擇始終允許，範圍包含該應用的日常讀取與操作，後續按需選擇目標窗口。"
+  },
   "应用：{0} · 窗口 #{1}\n操作：{2}\n请核对下方目标及内容，确认后立即执行；不会自动重复执行。不想继续可点取消，本次窗口控制会结束。": {
     "en": "App: {0} · Window #{1}\nAction: {2}\nReview the target and content below. Approval executes once immediately; it is not repeated automatically. Cancel to end this window-control session.",
     "es": "App: {0} · Ventana #{1}\nAcción: {2}\nRevisa el destino y contenido. Se ejecutará una vez al aprobar, sin repetición automática. Cancelar termina el control.",
@@ -1935,6 +1991,14 @@
     "pt": "App: {0} · Janela #{1}\nAção: {2}\nConfira o destino e conteúdo. A aprovação executa uma vez, sem repetição automática. Cancelar encerra o controle.",
     "zh-Hant": "應用：{0} · 窗口 #{1}\n操作：{2}\n請核對下方目標及內容，確認後立即執行；不會自動重復執行。不想繼續可點取消，本次窗口控制會結束。"
   },
+  "应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入。": {
+    "en": "App: {0}, {1} windows. Only text from the selected window will be read, sent to {2} and saved in this Mac’s conversation. No screenshots, clicks or typing.",
+    "es": "Aplicación: {0}, {1} ventanas. Solo se leerá el texto de la ventana elegida, se enviará a {2} y se guardará en la conversación de este Mac. Sin capturas, clics ni escritura.",
+    "ja": "アプリ：{0}、ウィンドウ数：{1}。選んだウィンドウの文字のみを読み取り、{2} に送信してこのMacの会話に保存します。撮影、クリック、入力は行いません。",
+    "ko": "앱: {0}, 창 {1}개. 선택한 창의 텍스트만 읽어 {2}에 전송하고 이 Mac의 대화에 저장합니다. 스크린샷, 클릭, 입력은 하지 않습니다.",
+    "pt": "Aplicativo: {0}, {1} janelas. Apenas o texto da janela selecionada será lido, enviado a {2} e salvo na conversa deste Mac. Sem capturas, cliques ou digitação.",
+    "zh-Hant": "應用程式：{0}，共 {1} 個視窗。只讀取下方所選視窗的文字，傳送給 {2} 並儲存在本機對話中。不擷取畫面、不點擊、不輸入。"
+  },
   "应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入；请确认标题后再允许。": {
     "en": "App: {0}, {1} windows. Read only the selected window’s text, sent to {2} and stored in local chat. No screenshots, clicks or typing. Check the title before allowing.",
     "es": "App: {0}, {1} ventanas. Solo lee el texto de la elegida; va a {2} y al historial local. Sin capturas, clics ni escritura. Comprueba el título antes de permitir.",
@@ -1942,14 +2006,6 @@
     "ko": "앱: {0}, 창 {1}개. 선택한 창의 글만 읽어 {2}와 로컬 대화에 저장해요. 스크린샷, 클릭, 입력은 하지 않아요. 제목을 확인한 후 허용해 주세요.",
     "pt": "App: {0}, {1} janelas. Só lê o texto da escolhida, enviado a {2} e ao histórico local. Sem capturas, cliques ou digitação. Confira o título antes de permitir.",
     "zh-Hant": "應用：{0}，共 {1} 個窗口。只讀取下方選定窗口的文字，發送給 {2} 並保存在本機對話中。不截圖、不點擊、不輸入；請確認標題後再允許。"
-  },
-  "应用标识：{0}\n系统将打开或切换到此应用。{1}不会执行脚本；仅允许这次打开不会授予窗口读写权限。若选择始终允许，范围包含该应用的日常读取与操作，后续按需选择目标窗口。": {
-    "en": "App ID: {0}\nThe system will open or switch to this app. {1}No scripts will run. Allowing this opening once grants no window reading or control. Always allowing includes routine reading and control of this app; choose a window when needed.",
-    "es": "ID: {0}\nEl sistema abrirá o mostrará la app. {1}No ejecuta scripts. Permitir solo esta apertura no autoriza leer ni controlar ventanas. El permiso permanente incluye lectura y control habitual; elige ventana cuando se pida.",
-    "ja": "アプリ ID：{0}\nシステムがこのアプリを開くか切り替えます。{1}スクリプトは実行しません。今回の起動だけを許可しても本文の読み取りや操作は許可しません。「常に許可」は日常の読み取りと操作を含み、必要に応じてウィンドウを選びます。",
-    "ko": "앱 ID: {0}\n시스템이 앱을 열거나 전환해요. {1}스크립트는 실행하지 않아요. 이번 열기만 허용하면 창 읽기나 조작 권한은 주지 않아요. 항상 허용하면 일상적인 읽기와 조작이 포함되며 필요할 때 창을 선택해요.",
-    "pt": "ID: {0}\nO sistema abrirá ou mostrará o app. {1}Não executa scripts. Permitir só esta abertura não concede leitura ou controle. A permissão permanente inclui leitura e controle comuns; escolha a janela quando necessário.",
-    "zh-Hant": "應用標識：{0}\n系統將打開或切換到此應用。{1}不會執行腳本；僅允許這次打開不會授予窗口讀寫權限。若選擇始終允許，範圍包含該應用的日常讀取與操作，後續按需選擇目標窗口。"
   },
   "开启": {
     "en": "Enable",
@@ -2014,6 +2070,22 @@
     "ko": "현재 모델은 이미지를 지원하지 않아 스크린샷을 이미지로 보내지 않아요.",
     "pt": "O modelo atual não recebe imagens; capturas não serão enviadas como imagens.",
     "zh-Hant": "當前模型不支持圖像，截圖不會作為圖像發送給它。"
+  },
+  "当前模型不支持图片，补一句文字可以继续。": {
+    "en": "The current model can't read images — add a line of text to continue.",
+    "es": "El modelo actual no puede leer imágenes; añade una línea de texto para continuar.",
+    "ja": "現在のモデルは画像に対応していません。ひと言テキストを添えると続けられます。",
+    "ko": "현재 모델은 이미지를 지원하지 않습니다. 한 줄 적으면 이어서 보낼 수 있습니다.",
+    "pt": "O modelo atual não consegue ler imagens; acrescente uma linha de texto para continuar.",
+    "zh-Hant": "目前模型不支援圖片，補一句文字就可以繼續。"
+  },
+  "当前模型不支持图片，这张图没有发送。": {
+    "en": "The current model can't read images, so this image was not sent.",
+    "es": "El modelo actual no puede leer imágenes, así que esta imagen no se envió.",
+    "ja": "現在のモデルは画像に対応していないため、この画像は送信されていません。",
+    "ko": "현재 모델은 이미지를 지원하지 않아 이 이미지는 전송되지 않았습니다.",
+    "pt": "O modelo atual não consegue ler imagens, então esta imagem não foi enviada.",
+    "zh-Hant": "目前模型不支援圖片，這張圖沒有送出。"
   },
   "当前没有定时任务。直接跟我说要提醒什么就行。": {
     "en": "No scheduled tasks yet. Just tell me what to remind you about.",
@@ -2423,14 +2495,6 @@
     "pt": "Conversar com pupu",
     "zh-Hant": "找 pupu 聊聊"
   },
-  "把 pupu 带回角落": {
-    "en": "Bring pupu back to the corner",
-    "es": "Devolver pupu a la esquina",
-    "ja": "pupu を隅に戻す",
-    "ko": "pupu를 모서리로 데려오기",
-    "pt": "Levar pupu ao canto",
-    "zh-Hant": "把 pupu 帶回角落"
-  },
   "把 Pupu 带在身边": {
     "en": "Take Pupu with you",
     "es": "Lleva a Pupu contigo",
@@ -2446,6 +2510,14 @@
     "ko": "Pupu를 나에게 맞게 설정해요.",
     "pt": "Deixe o Pupu do seu jeito.",
     "zh-Hant": "把 Pupu 調整成你習慣的樣子。"
+  },
+  "把 pupu 带回角落": {
+    "en": "Bring pupu back to the corner",
+    "es": "Devolver pupu a la esquina",
+    "ja": "pupu を隅に戻す",
+    "ko": "pupu를 모서리로 데려오기",
+    "pt": "Levar pupu ao canto",
+    "zh-Hant": "把 pupu 帶回角落"
   },
   "把服务的 API 地址发给我，例如 https://你的服务/v1。默认按 OpenAI 兼容方式连接。": {
     "en": "Send the service’s API address, for example https://your-service/v1. I’ll use OpenAI-compatible access by default.",
@@ -2679,14 +2751,6 @@
     "pt": "Pasta autorizada. Agora posso ajudar com os arquivos nela.",
     "zh-Hant": "資料夾已授權，現在可以讓我操作裡面的檔案啦。"
   },
-  "文件夹授权已取消，之后需要重新选择文件夹才能访问。": {
-    "en": "Folder access removed. Select folders again to grant access later.",
-    "es": "Se quitó el acceso a carpetas. Vuelve a seleccionarlas para autorizar el acceso.",
-    "ja": "フォルダのアクセスを取り消しました。再度アクセスするにはフォルダを選び直してください。",
-    "ko": "폴더 접근 권한을 해제했어요. 다시 접근하려면 폴더를 선택해 주세요.",
-    "pt": "Acesso às pastas removido. Selecione as pastas novamente para permitir acesso.",
-    "zh-Hant": "資料夾授權已取消，之後需要重新選擇資料夾才能訪問。"
-  },
   "文件夹授权已取消或路径变化。": {
     "en": "Folder authorization was revoked or the path changed.",
     "es": "Se revocó el permiso de carpeta o cambió la ruta.",
@@ -2694,6 +2758,14 @@
     "ko": "폴더 권한이 해제됐거나 경로가 바뀌었어요.",
     "pt": "A autorização da pasta foi revogada ou o caminho mudou.",
     "zh-Hant": "資料夾授權已取消或路徑變化。"
+  },
+  "文件夹授权已取消，之后需要重新选择文件夹才能访问。": {
+    "en": "Folder access removed. Select folders again to grant access later.",
+    "es": "Se quitó el acceso a carpetas. Vuelve a seleccionarlas para autorizar el acceso.",
+    "ja": "フォルダのアクセスを取り消しました。再度アクセスするにはフォルダを選び直してください。",
+    "ko": "폴더 접근 권한을 해제했어요. 다시 접근하려면 폴더를 선택해 주세요.",
+    "pt": "Acesso às pastas removido. Selecione as pastas novamente para permitir acesso.",
+    "zh-Hant": "資料夾授權已取消，之後需要重新選擇資料夾才能訪問。"
   },
   "文件授权": {
     "en": "File access",
@@ -2847,6 +2919,14 @@
     "pt": "Ontem {0}",
     "zh-Hant": "昨天 {0}"
   },
+  "显示 Dock 图标": {
+    "en": "Show Dock icon",
+    "es": "Mostrar icono en el Dock",
+    "ja": "Dock にアイコンを表示",
+    "ko": "Dock 아이콘 표시",
+    "pt": "Mostrar ícone no Dock",
+    "zh-Hant": "顯示 Dock 圖示"
+  },
   "显示 pupu": {
     "en": "Show pupu",
     "es": "Mostrar pupu",
@@ -2951,6 +3031,14 @@
     "pt": "Trocar modelo",
     "zh-Hant": "更換模型"
   },
+  "最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。": {
+    "en": "Finally, paste the API key. I’ll run a small connection test and save it in Mac Keychain on success. It will not be stored in chats or memories.",
+    "es": "Por último, pega la clave API. Haré una prueba pequeña y la guardaré en el llavero del Mac si funciona. No quedará en chats ni recuerdos.",
+    "ja": "最後に API キーを貼り付けてね。小さな接続テストを行い、成功したら Mac のキーチェーンに保存するよ。会話や記憶には残さないよ。",
+    "ko": "마지막으로 API 키를 붙여 넣어 주세요. 작은 연결 테스트를 한 후 성공하면 Mac 키체인에 보관해요. 대화나 기억에는 저장하지 않아요.",
+    "pt": "Por fim, cole a chave API. Farei um teste pequeno e a salvarei no Chaves do Mac se funcionar. Não ficará em conversas nem memórias.",
+    "zh-Hant": "最後，把 API 金鑰粘貼給我。我會用它做一次很小的連接測試，成功後存到 Mac 鑰匙串；不會寫入聊天記錄或記憶。"
+  },
   "有哪些模型": {
     "en": "Available models",
     "es": "Modelos disponibles",
@@ -2958,6 +3046,14 @@
     "ko": "사용 가능한 모델",
     "pt": "Modelos disponíveis",
     "zh-Hant": "有哪些模型"
+  },
+  "有多个运行中应用匹配这个名称，请提供进程标识或重新选择。": {
+    "en": "Multiple running apps match that name. Provide a process ID or select the app again.",
+    "es": "Varias aplicaciones en ejecución coinciden con ese nombre. Indica un ID de proceso o vuelve a seleccionar la aplicación.",
+    "ja": "その名前に一致する実行中のアプリが複数あります。プロセスIDを指定するか、選び直してください。",
+    "ko": "해당 이름과 일치하는 실행 중인 앱이 여러 개입니다. 프로세스 ID를 입력하거나 다시 선택해 주세요.",
+    "pt": "Vários aplicativos em execução correspondem a esse nome. Informe o ID do processo ou selecione o aplicativo novamente.",
+    "zh-Hant": "有多個執行中的應用程式符合這個名稱，請提供程序識別碼或重新選擇。"
   },
   "有新消息": {
     "en": "New message",
@@ -2974,6 +3070,14 @@
     "ko": "출처 있음",
     "pt": "Com origem",
     "zh-Hant": "有來源"
+  },
+  "这个账户的余额不够了，充值后就能继续用；重试不会恢复。也可以说「更换模型」。": {
+    "en": "This account is out of balance. Top up and it works again; retrying won’t help. You can also say “Switch model”.",
+    "es": "La cuenta se ha quedado sin saldo. Recarga y volverá a funcionar; reintentar no lo arregla. También puedes decir «Cambiar modelo».",
+    "ja": "このアカウントの残高が足りないよ。チャージすればまた使えるよ。やり直しても回復しないから、「モデルを切り替える」でもいいよ。",
+    "ko": "이 계정의 잔액이 부족해요. 충전하면 다시 쓸 수 있어요. 다시 시도해도 복구되지 않으니 ‘모델 변경’이라고 해도 돼요.",
+    "pt": "A conta está sem saldo. Recarregue e volta a funcionar; tentar de novo não resolve. Também pode dizer “Trocar modelo”.",
+    "zh-Hant": "這個帳戶的餘額不夠了，儲值後就能繼續用；重試不會恢復。也可以說「更換模型」。"
   },
   "服务暂时限流或额度不足。稍后再试，或者说「更换模型」。": {
     "en": "The service is rate-limited or out of quota. Try later, or say “Switch model”.",
@@ -3031,6 +3135,14 @@
     "pt": "Endereço de teste local",
     "zh-Hant": "本機測試地址"
   },
+  "本机解析不了这个 Excel 文件（可能已损坏或加密）": {
+    "en": "Could not read this Excel file locally; it may be damaged or encrypted.",
+    "es": "No se pudo leer este archivo de Excel; puede estar dañado o cifrado.",
+    "ja": "この Excel ファイルをローカルで解析できません。破損または暗号化されている可能性があります。",
+    "ko": "이 Excel 파일을 로컬에서 읽지 못했어요. 손상됐거나 암호화됐을 수 있어요.",
+    "pt": "Não foi possível ler este arquivo do Excel localmente; pode estar danificado ou criptografado.",
+    "zh-Hant": "本機解析不了這個 Excel 檔案（可能已損壞或加密）"
+  },
   "本机解析不了这个 PDF（可能已损坏或受保护）": {
     "en": "Could not parse this PDF locally; it may be damaged or protected.",
     "es": "No se pudo analizar este PDF; puede estar dañado o protegido.",
@@ -3038,6 +3150,14 @@
     "ko": "이 PDF를 로컬에서 읽지 못했어요. 손상됐거나 보호된 파일일 수 있어요.",
     "pt": "Não foi possível ler este PDF localmente; pode estar danificado ou protegido.",
     "zh-Hant": "本機解析不了這個 PDF（可能已損壞或受保護）"
+  },
+  "本机解析不了这个 Word 文件（可能已损坏或加密）": {
+    "en": "Could not read this Word file locally; it may be damaged or encrypted.",
+    "es": "No se pudo leer este archivo de Word; puede estar dañado o cifrado.",
+    "ja": "この Word ファイルをローカルで解析できません。破損または暗号化されている可能性があります。",
+    "ko": "이 Word 파일을 로컬에서 읽지 못했어요. 손상됐거나 암호화됐을 수 있어요.",
+    "pt": "Não foi possível ler este arquivo do Word localmente; pode estar danificado ou criptografado.",
+    "zh-Hant": "本機解析不了這個 Word 檔案（可能已損壞或加密）"
   },
   "本次未获批准或应用已变化，不会打开。": {
     "en": "Not approved, or app changed. It will not be opened.",
@@ -3079,6 +3199,22 @@
     "pt": "Origem indisponível",
     "zh-Hant": "來源不可用"
   },
+  "来源对话已删除或不可用": {
+    "en": "Source chat was deleted or is unavailable",
+    "es": "El chat de origen se eliminó o no está disponible",
+    "ja": "出典の会話は削除済みか利用できません",
+    "ko": "원본 대화가 삭제됐거나 사용할 수 없어요",
+    "pt": "A conversa de origem foi excluída ou está indisponível",
+    "zh-Hant": "來源對話已刪除或無法使用"
+  },
+  "来源已删除": {
+    "en": "Source was deleted",
+    "es": "El origen se eliminó",
+    "ja": "出典は削除されました",
+    "ko": "출처가 삭제됐어요",
+    "pt": "A origem foi excluída",
+    "zh-Hant": "來源已刪除"
+  },
   "来源没能读到，请重试。": {
     "en": "Could not read the source. Try again.",
     "es": "No se pudo leer el origen. Reinténtalo.",
@@ -3086,6 +3222,14 @@
     "ko": "출처를 읽지 못했어요. 다시 시도해 주세요.",
     "pt": "Não foi possível ler a origem. Tente novamente.",
     "zh-Hant": "來源沒能讀到，請重試。"
+  },
+  "来源消息已删除或不可用": {
+    "en": "Source message was deleted or is unavailable",
+    "es": "El mensaje de origen se eliminó o no está disponible",
+    "ja": "出典のメッセージは削除済みか利用できません",
+    "ko": "원본 메시지가 삭제됐거나 사용할 수 없어요",
+    "pt": "A mensagem de origem foi excluída ou está indisponível",
+    "zh-Hant": "來源訊息已刪除或無法使用"
   },
   "来自历史对话的原始消息": {
     "en": "Original messages from chat history",
@@ -3126,6 +3270,14 @@
     "ko": "권한 {0}개 모두 보기",
     "pt": "Ver todas as {0} permissões",
     "zh-Hant": "查看全部 {0} 項授權"
+  },
+  "查看并确认": {
+    "en": "Review and approve",
+    "es": "Revisar y autorizar",
+    "ja": "確認して承認",
+    "ko": "검토 및 승인",
+    "pt": "Revisar e autorizar",
+    "zh-Hant": "檢視並確認"
   },
   "查看应用列表": {
     "en": "List apps",
@@ -3279,14 +3431,6 @@
     "pt": "Limite de saída por interação inválido: {0}",
     "zh-Hant": "每輪輸出 {0} 不合理"
   },
-  "永久（直到主动撤销）": {
-    "en": "Permanent (until revoked)",
-    "es": "Permanente (hasta revocar)",
-    "ja": "無期限（取り消すまで）",
-    "ko": "영구(직접 해제할 때까지)",
-    "pt": "Permanente (até revogar)",
-    "zh-Hant": "永久（直到主動撤銷）"
-  },
   "永久登录 · 可随时撤销": {
     "en": "Permanent login · Revoke anytime",
     "es": "Acceso permanente · Revocable en cualquier momento",
@@ -3294,6 +3438,14 @@
     "ko": "영구 로그인 · 언제든 해제 가능",
     "pt": "Acesso permanente · Revogue quando quiser",
     "zh-Hant": "永久登錄 · 可隨時撤銷"
+  },
+  "永久（直到主动撤销）": {
+    "en": "Permanent (until revoked)",
+    "es": "Permanente (hasta revocar)",
+    "ja": "無期限（取り消すまで）",
+    "ko": "영구(직접 해제할 때까지)",
+    "pt": "Permanente (até revogar)",
+    "zh-Hant": "永久（直到主動撤銷）"
   },
   "沙箱内命令": {
     "en": "Sandboxed commands",
@@ -3334,6 +3486,22 @@
     "ko": "사용 가능한 마이크가 없어요. 시스템 사운드 입력을 확인해 주세요.",
     "pt": "Nenhum microfone disponível. Verifique a entrada de áudio do sistema.",
     "zh-Hant": "沒有可用的麥克風，請檢查系統聲音輸入。"
+  },
+  "没有可确认的在屏窗口，请先恢复或打开目标窗口，再重新选择。": {
+    "en": "No on-screen window can be confirmed. Restore or open the target window, then select it again.",
+    "es": "No se puede confirmar ninguna ventana en pantalla. Restaura o abre la ventana de destino y vuelve a seleccionarla.",
+    "ja": "確認できる画面上のウィンドウがありません。対象を復元または開いてから選び直してください。",
+    "ko": "화면에서 확인할 수 있는 창이 없습니다. 대상 창을 복원하거나 연 뒤 다시 선택해 주세요.",
+    "pt": "Não é possível confirmar uma janela na tela. Restaure ou abra a janela de destino e selecione-a novamente.",
+    "zh-Hant": "沒有可確認的螢幕上視窗，請先還原或開啟目標視窗，再重新選擇。"
+  },
+  "没有找到与名称匹配的运行中应用，请提供应用标识或重新选择。": {
+    "en": "No running app matches that name. Provide its app identifier or select it again.",
+    "es": "Ninguna aplicación en ejecución coincide con ese nombre. Indica su identificador o selecciónala de nuevo.",
+    "ja": "その名前に一致する実行中のアプリが見つかりません。アプリ識別子を指定するか、選び直してください。",
+    "ko": "해당 이름과 일치하는 실행 중인 앱이 없습니다. 앱 식별자를 입력하거나 다시 선택해 주세요.",
+    "pt": "Nenhum aplicativo em execução corresponde a esse nome. Informe o identificador ou selecione-o novamente.",
+    "zh-Hant": "找不到與名稱相符的執行中應用程式，請提供應用程式識別碼或重新選擇。"
   },
   "没有找到记忆。你可以说「记住……」。": {
     "en": "No memories found. You can say “Remember…”.",
@@ -3503,6 +3671,14 @@
     "pt": "Clique para conversar",
     "zh-Hant": "點擊聊天"
   },
+  "环境恢复后继续": {
+    "en": "Continue when ready",
+    "es": "Continuar cuando esté listo",
+    "ja": "準備ができたら続行",
+    "ko": "준비 후 계속",
+    "pt": "Continuar quando estiver pronto",
+    "zh-Hant": "環境恢復後繼續"
+  },
   "现在声明为：上下文 {0}、每轮输出上限 {1}。": {
     "en": "Declared context: {0}; per-turn output limit: {1}.",
     "es": "Contexto declarado: {0}; límite por turno: {1}.",
@@ -3599,6 +3775,14 @@
     "pt": "Validade do acesso desconhecida",
     "zh-Hant": "登錄期限未知"
   },
+  "目标不可用；恢复后重新查找并观察，不会重做已返回动作。": {
+    "en": "Target unavailable. Locate and observe it again when ready; returned actions will not be repeated.",
+    "es": "Destino no disponible. Se localizará y observará de nuevo; no se repetirán las acciones con resultado.",
+    "ja": "対象を利用できません。復旧後に再検出・再観察し、結果を受信した操作は繰り返しません。",
+    "ko": "대상을 사용할 수 없습니다. 복구 후 다시 찾고 관찰하며 결과가 반환된 동작은 반복하지 않습니다.",
+    "pt": "Destino indisponível. Será localizado e observado novamente; ações com resultado não serão repetidas.",
+    "zh-Hant": "目標無法使用；恢復後重新尋找並觀察，不會重做已傳回動作。"
+  },
   "目标元素：{0}{1}": {
     "en": "Target element: {0}{1}",
     "es": "Elemento de destino: {0}{1}",
@@ -3655,6 +3839,14 @@
     "pt": "Entendi",
     "zh-Hant": "知道了"
   },
+  "确认已过期，请刷新任务列表。": {
+    "en": "Approval expired. Refresh the task list.",
+    "es": "La autorización ha caducado. Actualiza la lista de tareas.",
+    "ja": "承認の有効期限が切れました。タスク一覧を更新してください。",
+    "ko": "승인이 만료되었습니다. 작업 목록을 새로 고치세요.",
+    "pt": "A autorização expirou. Atualize a lista de tarefas.",
+    "zh-Hant": "確認已過期，請重新整理任務列表。"
+  },
   "确认这次操作": {
     "en": "Allow this operation once",
     "es": "Permitir esta operación una vez",
@@ -3695,14 +3887,6 @@
     "pt": "Mais tarde",
     "zh-Hant": "稍後"
   },
-  "窗口不在当前屏幕，可能已隐藏、最小化或位于其他桌面；请按标题核对。": {
-    "en": "This window is not on the current screen. It may be hidden, minimized or on another desktop; check its title.",
-    "es": "La ventana no está en esta pantalla. Puede estar oculta, minimizada o en otro escritorio; comprueba el título.",
-    "ja": "この画面には表示されていません。非表示、最小化、別のデスクトップの可能性があります。タイトルで確認してください。",
-    "ko": "현재 화면에 없는 창이에요. 숨겨졌거나 최소화됐거나 다른 데스크톱에 있을 수 있으니 제목을 확인해 주세요.",
-    "pt": "A janela não está nesta tela. Pode estar oculta, minimizada ou em outra mesa; confira o título.",
-    "zh-Hant": "窗口不在當前屏幕，可能已隱藏、最小化或位於其他桌面；請按標題核對。"
-  },
   "窗口不在当前屏幕且无标题，无法辨认；请先显示目标窗口再重试。": {
     "en": "This window is off-screen and has no title, so it cannot be identified. Show it first and try again.",
     "es": "La ventana no está visible y no tiene título. Muéstrala primero y reinténtalo.",
@@ -3710,6 +3894,14 @@
     "ko": "창이 화면에 없고 제목도 없어 구분할 수 없어요. 먼저 대상 창을 표시한 후 다시 시도해 주세요.",
     "pt": "A janela não está visível e não tem título. Mostre-a primeiro e tente novamente.",
     "zh-Hant": "窗口不在當前屏幕且無標題，無法辨認；請先顯示目標窗口再重試。"
+  },
+  "窗口不在当前屏幕，可能已隐藏、最小化或位于其他桌面；请按标题核对。": {
+    "en": "This window is not on the current screen. It may be hidden, minimized or on another desktop; check its title.",
+    "es": "La ventana no está en esta pantalla. Puede estar oculta, minimizada o en otro escritorio; comprueba el título.",
+    "ja": "この画面には表示されていません。非表示、最小化、別のデスクトップの可能性があります。タイトルで確認してください。",
+    "ko": "현재 화면에 없는 창이에요. 숨겨졌거나 최소화됐거나 다른 데스크톱에 있을 수 있으니 제목을 확인해 주세요.",
+    "pt": "A janela não está nesta tela. Pode estar oculta, minimizada ou em outra mesa; confira o título.",
+    "zh-Hant": "窗口不在當前屏幕，可能已隱藏、最小化或位於其他桌面；請按標題核對。"
   },
   "窗口已关闭或无法定位，请取消后重新选择。": {
     "en": "The window closed or could not be located. Cancel and select again.",
@@ -3727,6 +3919,14 @@
     "pt": "Aguardando sua aprovação",
     "zh-Hant": "等待你的確認"
   },
+  "等待授权": {
+    "en": "Waiting for approval",
+    "es": "Esperando autorización",
+    "ja": "承認待ち",
+    "ko": "승인 대기 중",
+    "pt": "Aguardando autorização",
+    "zh-Hant": "等待授權"
+  },
   "等待模型响应超时了，这次请求已停止；这不代表网络断开。已完成的操作会保留，重试时请只继续剩余步骤。": {
     "en": "The model response timed out and this request stopped; this does not mean the network disconnected. Completed actions are kept. Retry only the remaining steps.",
     "es": "El modelo tardó demasiado y se detuvo la solicitud; no implica una desconexión de red. Las acciones hechas se conservan. Reintenta solo lo pendiente.",
@@ -3734,6 +3934,30 @@
     "ko": "모델 응답 대기 시간이 지나 요청을 중지했어요. 네트워크 연결이 끊겼다는 뜻은 아니에요. 완료된 작업은 유지되니 남은 단계만 다시 시도해 주세요.",
     "pt": "A resposta do modelo expirou e a solicitação parou; não significa desconexão da rede. As ações feitas foram mantidas. Retome só as etapas restantes.",
     "zh-Hant": "等待模型響應超時了，這次請求已停止；這不代表網絡斷開。已完成的操作會保留，重試時請只繼續剩餘步驟。"
+  },
+  "等待环境恢复": {
+    "en": "Waiting for the Mac or window",
+    "es": "Esperando al Mac o a la ventana",
+    "ja": "Macまたはウインドウの準備待ち",
+    "ko": "Mac 또는 윈도 준비 대기 중",
+    "pt": "Aguardando o Mac ou a janela",
+    "zh-Hant": "等待環境恢復"
+  },
+  "等待目标窗口": {
+    "en": "Waiting for the target window",
+    "es": "Esperando la ventana de destino",
+    "ja": "対象ウインドウ待ち",
+    "ko": "대상 윈도 대기 중",
+    "pt": "Aguardando a janela de destino",
+    "zh-Hant": "等待目標視窗"
+  },
+  "等待解锁 Mac": {
+    "en": "Waiting for Mac unlock",
+    "es": "Esperando a que se desbloquee el Mac",
+    "ja": "Macのロック解除待ち",
+    "ko": "Mac 잠금 해제 대기 중",
+    "pt": "Aguardando o desbloqueio do Mac",
+    "zh-Hant": "等待解鎖 Mac"
   },
   "等待重新连接": {
     "en": "Waiting to reconnect",
@@ -3878,6 +4102,14 @@
     "ko": "아래 전체 인수에서 범위를 확인해 주세요. 데스크톱, 클립보드, 구성 요소 상태가 포함될 수 있어요.",
     "pt": "Confira os argumentos completos; pode envolver mesa, área de transferência ou componentes.",
     "zh-Hant": "範圍見下方完整參數；可能涉及桌面、剪貼簿或組件狀態。"
+  },
+  "解锁后可继续；已执行的操作不会重做。": {
+    "en": "Continue after unlocking. Completed actions will not be repeated.",
+    "es": "Continúa tras desbloquear. No se repetirán las acciones realizadas.",
+    "ja": "ロック解除後に続行できます。実行済みの操作は繰り返しません。",
+    "ko": "잠금 해제 후 계속할 수 있습니다. 완료된 동작은 반복하지 않습니다.",
+    "pt": "Continue após desbloquear. As ações concluídas não serão repetidas.",
+    "zh-Hant": "解鎖後可繼續；已執行的操作不會重做。"
   },
   "让 Pupu 在你主动使用语音输入时听到你的话，松开或停止后结束录音。": {
     "en": "Pupu uses the microphone only when you start voice input. Recording ends when you release or stop.",
@@ -4110,6 +4342,14 @@
     "ko": "아래 대상, 프로젝트, 전체 내용을 확인해 주세요. 작업과 결과는 로그인된 로컬 Codex로 전달되고 두 앱에 저장돼요. 백그라운드 작업은 프로젝트 쓰기 샌드박스를 쓰며 추가 권한은 따로 요청해요. 기존 앱 대화는 자신의 권한 설정을 유지해요. 재개 전 같은 대화의 다른 CLI를 중지해 주세요. {0}\n취소하면 전달하지 않으며, 결과가 불명확해도 자동 재전송하지 않아요.",
     "pt": "Confira destino, projeto e conteúdo completos. A tarefa e resultados vão ao Codex local conectado e ficam nos dois apps. Tarefas em segundo plano usam isolamento com gravação no projeto e pedem permissões extras; conversas existentes mantêm sua política. Pare outras instâncias CLI da mesma conversa antes de retomá-la. {0}\nCancelar não despacha. Resultados desconhecidos não são reenviados automaticamente.",
     "zh-Hant": "請核對下方目標、項目與完整內容。任務和結果會交給本機已登錄的 Codex，並保存於兩個應用的本地記錄。後台任務使用項目寫入沙箱，額外權限仍需確認；客戶端原對話沿用它自己的權限與審批。恢復 CLI 對話前請先停止其他終端中的同一對話。{0}\n取消不會派發；結果未知不自動重發。"
+  },
+  "请核对所选窗口的位置、大小或蓝色边框后再允许；没有标题也可以选择。": {
+    "en": "Check the selected window’s position, size or blue outline before allowing. Untitled windows can also be selected.",
+    "es": "Comprueba la posición, el tamaño o el borde azul de la ventana antes de permitir. También puedes elegir ventanas sin título.",
+    "ja": "許可する前に、位置、大きさ、青い枠で対象を確認してください。タイトルがないウィンドウも選べます。",
+    "ko": "허용하기 전에 선택한 창의 위치, 크기 또는 파란 테두리를 확인해 주세요. 제목이 없는 창도 선택할 수 있습니다.",
+    "pt": "Confira a posição, o tamanho ou o contorno azul da janela antes de permitir. Janelas sem título também podem ser selecionadas.",
+    "zh-Hant": "請核對所選視窗的位置、大小或藍色邊框後再允許；沒有標題也可以選擇。"
   },
   "请求未完成，请先刷新核对结果，勿重复执行。": {
     "en": "The request didn’t finish. Refresh to check results; do not repeat it blindly.",
@@ -4359,6 +4599,14 @@
     "pt": "Esta etapa foi cancelada. O controle terminou; nada será executado.",
     "zh-Hant": "這一步已取消，本次窗口控制已結束，不會執行。"
   },
+  "这个 Excel 的文字太长（超过 8MB），没有内联": {
+    "en": "The Excel text is too long (over 8MB) and was not inlined.",
+    "es": "El texto del Excel es demasiado largo (más de 8MB) y no se incluyó.",
+    "ja": "この Excel の文字が長すぎるため（8MB 超）、取り込んでいません。",
+    "ko": "이 Excel의 텍스트가 너무 길어(8MB 초과) 포함하지 않았습니다.",
+    "pt": "O texto do Excel é longo demais (mais de 8MB) e não foi incluído.",
+    "zh-Hant": "這個 Excel 的文字太長（超過 8MB），沒有內嵌"
+  },
   "这个 PDF 的文字太长（超过 8MB），没有内联": {
     "en": "This PDF’s text exceeds 8 MB and was not included inline.",
     "es": "El texto del PDF supera 8 MB y no se incluyó en línea.",
@@ -4366,6 +4614,14 @@
     "ko": "PDF 텍스트가 8MB를 초과해 인라인으로 포함하지 않았어요.",
     "pt": "O texto do PDF excede 8 MB e não foi incluído diretamente.",
     "zh-Hant": "這個 PDF 的文字太長（超過 8MB），沒有內聯"
+  },
+  "这个 Word 的文字太长（超过 8MB），没有内联": {
+    "en": "The Word text is too long (over 8MB) and was not inlined.",
+    "es": "El texto del Word es demasiado largo (más de 8MB) y no se incluyó.",
+    "ja": "この Word の文字が長すぎるため（8MB 超）、取り込んでいません。",
+    "ko": "이 Word의 텍스트가 너무 길어(8MB 초과) 포함하지 않았습니다.",
+    "pt": "O texto do Word é longo demais (mais de 8MB) e não foi incluído.",
+    "zh-Hant": "這個 Word 的文字太長（超過 8MB），沒有內嵌"
   },
   "这个会话没有可清除的附件。": {
     "en": "This chat has no attachments to clear.",
@@ -4735,6 +4991,14 @@
     "pt": "O código expirou ou está incorreto. Gere outro no Mac.",
     "zh-Hant": "配對碼已過期或不正確，請在 Mac 生成新碼。"
   },
+  "里面没有可提取的文字": {
+    "en": "There is no text to extract.",
+    "es": "No hay texto que extraer.",
+    "ja": "抽出できる文字がありません。",
+    "ko": "추출할 수 있는 텍스트가 없습니다.",
+    "pt": "Não há texto para extrair.",
+    "zh-Hant": "裡面沒有可擷取的文字"
+  },
   "里面没有可提取的文字（可能是扫描件）": {
     "en": "No extractable text; this may be a scanned document.",
     "es": "No hay texto extraíble; puede ser un escaneo.",
@@ -4758,6 +5022,14 @@
     "ko": "임시 링크 다시 만들기",
     "pt": "Renovar link temporário",
     "zh-Hant": "重新獲取臨時連結"
+  },
+  "重新获取确认": {
+    "en": "Request approval again",
+    "es": "Solicitar autorización de nuevo",
+    "ja": "承認を再リクエスト",
+    "ko": "승인 다시 요청",
+    "pt": "Solicitar autorização novamente",
+    "zh-Hant": "重新取得確認"
   },
   "重试": {
     "en": "Retry",
@@ -4823,6 +5095,14 @@
     "pt": "Aqui com você",
     "zh-Hant": "陪著你"
   },
+  "随身连接": {
+    "en": "Stay connected",
+    "es": "Siempre contigo",
+    "ja": "どこでも一緒に",
+    "ko": "어디서나 함께",
+    "pt": "Sempre por perto",
+    "zh-Hant": "隨身連接"
+  },
   "隐藏 pupu": {
     "en": "Hide pupu",
     "es": "Ocultar pupu",
@@ -4831,13 +5111,13 @@
     "pt": "Ocultar pupu",
     "zh-Hant": "隱藏 pupu"
   },
-  "随身连接": {
-    "en": "Stay connected",
-    "es": "Siempre contigo",
-    "ja": "どこでも一緒に",
-    "ko": "어디서나 함께",
-    "pt": "Sempre por perto",
-    "zh-Hant": "隨身連接"
+  "需要核对结果": {
+    "en": "Result needs verification",
+    "es": "Es necesario verificar el resultado",
+    "ja": "結果の確認が必要です",
+    "ko": "결과 확인 필요",
+    "pt": "O resultado precisa ser verificado",
+    "zh-Hant": "需要核對結果"
   },
   "项目：{0}\n运行方式：{1}\n对话：{2}\n\n任务：\n{3}": {
     "en": "Project: {0}\nMode: {1}\nChat: {2}\n\nTask:\n{3}",
@@ -4878,197 +5158,5 @@
     "ko": "기본 대화",
     "pt": "Conversa padrão",
     "zh-Hant": "預設會話"
-  },
-  "停用": {
-    "en": "Disable",
-    "es": "Desactivar",
-    "ja": "無効にする",
-    "ko": "끄기",
-    "pt": "Desativar",
-    "zh-Hant": "停用"
-  },
-  "定时任务": {
-    "en": "Scheduled task",
-    "es": "Tarea programada",
-    "ja": "予約タスク",
-    "ko": "예약 작업",
-    "pt": "Tarefa agendada",
-    "zh-Hant": "定時任務"
-  },
-  "来源已删除": {
-    "en": "Source was deleted",
-    "es": "El origen se eliminó",
-    "ja": "出典は削除されました",
-    "ko": "출처가 삭제됐어요",
-    "pt": "A origem foi excluída",
-    "zh-Hant": "來源已刪除"
-  },
-  "来源对话已删除或不可用": {
-    "en": "Source chat was deleted or is unavailable",
-    "es": "El chat de origen se eliminó o no está disponible",
-    "ja": "出典の会話は削除済みか利用できません",
-    "ko": "원본 대화가 삭제됐거나 사용할 수 없어요",
-    "pt": "A conversa de origem foi excluída ou está indisponível",
-    "zh-Hant": "來源對話已刪除或無法使用"
-  },
-  "来源消息已删除或不可用": {
-    "en": "Source message was deleted or is unavailable",
-    "es": "El mensaje de origen se eliminó o no está disponible",
-    "ja": "出典のメッセージは削除済みか利用できません",
-    "ko": "원본 메시지가 삭제됐거나 사용할 수 없어요",
-    "pt": "A mensagem de origem foi excluída ou está indisponível",
-    "zh-Hant": "來源訊息已刪除或無法使用"
-  },
-  "没有找到与名称匹配的运行中应用，请提供应用标识或重新选择。": {
-    "en": "No running app matches that name. Provide its app identifier or select it again.",
-    "es": "Ninguna aplicación en ejecución coincide con ese nombre. Indica su identificador o selecciónala de nuevo.",
-    "ja": "その名前に一致する実行中のアプリが見つかりません。アプリ識別子を指定するか、選び直してください。",
-    "ko": "해당 이름과 일치하는 실행 중인 앱이 없습니다. 앱 식별자를 입력하거나 다시 선택해 주세요.",
-    "pt": "Nenhum aplicativo em execução corresponde a esse nome. Informe o identificador ou selecione-o novamente.",
-    "zh-Hant": "找不到與名稱相符的執行中應用程式，請提供應用程式識別碼或重新選擇。"
-  },
-  "有多个运行中应用匹配这个名称，请提供进程标识或重新选择。": {
-    "en": "Multiple running apps match that name. Provide a process ID or select the app again.",
-    "es": "Varias aplicaciones en ejecución coinciden con ese nombre. Indica un ID de proceso o vuelve a seleccionar la aplicación.",
-    "ja": "その名前に一致する実行中のアプリが複数あります。プロセスIDを指定するか、選び直してください。",
-    "ko": "해당 이름과 일치하는 실행 중인 앱이 여러 개입니다. 프로세스 ID를 입력하거나 다시 선택해 주세요.",
-    "pt": "Vários aplicativos em execução correspondem a esse nome. Informe o ID do processo ou selecione o aplicativo novamente.",
-    "zh-Hant": "有多個執行中的應用程式符合這個名稱，請提供程序識別碼或重新選擇。"
-  },
-  "没有可确认的在屏窗口，请先恢复或打开目标窗口，再重新选择。": {
-    "en": "No on-screen window can be confirmed. Restore or open the target window, then select it again.",
-    "es": "No se puede confirmar ninguna ventana en pantalla. Restaura o abre la ventana de destino y vuelve a seleccionarla.",
-    "ja": "確認できる画面上のウィンドウがありません。対象を復元または開いてから選び直してください。",
-    "ko": "화면에서 확인할 수 있는 창이 없습니다. 대상 창을 복원하거나 연 뒤 다시 선택해 주세요.",
-    "pt": "Não é possível confirmar uma janela na tela. Restaure ou abra a janela de destino e selecione-a novamente.",
-    "zh-Hant": "沒有可確認的螢幕上視窗，請先還原或開啟目標視窗，再重新選擇。"
-  },
-  "应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入。": {
-    "en": "App: {0}, {1} windows. Only text from the selected window will be read, sent to {2} and saved in this Mac’s conversation. No screenshots, clicks or typing.",
-    "es": "Aplicación: {0}, {1} ventanas. Solo se leerá el texto de la ventana elegida, se enviará a {2} y se guardará en la conversación de este Mac. Sin capturas, clics ni escritura.",
-    "ja": "アプリ：{0}、ウィンドウ数：{1}。選んだウィンドウの文字のみを読み取り、{2} に送信してこのMacの会話に保存します。撮影、クリック、入力は行いません。",
-    "ko": "앱: {0}, 창 {1}개. 선택한 창의 텍스트만 읽어 {2}에 전송하고 이 Mac의 대화에 저장합니다. 스크린샷, 클릭, 입력은 하지 않습니다.",
-    "pt": "Aplicativo: {0}, {1} janelas. Apenas o texto da janela selecionada será lido, enviado a {2} e salvo na conversa deste Mac. Sem capturas, cliques ou digitação.",
-    "zh-Hant": "應用程式：{0}，共 {1} 個視窗。只讀取下方所選視窗的文字，傳送給 {2} 並儲存在本機對話中。不擷取畫面、不點擊、不輸入。"
-  },
-  "请核对所选窗口的位置、大小或蓝色边框后再允许；没有标题也可以选择。": {
-    "en": "Check the selected window’s position, size or blue outline before allowing. Untitled windows can also be selected.",
-    "es": "Comprueba la posición, el tamaño o el borde azul de la ventana antes de permitir. También puedes elegir ventanas sin título.",
-    "ja": "許可する前に、位置、大きさ、青い枠で対象を確認してください。タイトルがないウィンドウも選べます。",
-    "ko": "허용하기 전에 선택한 창의 위치, 크기 또는 파란 테두리를 확인해 주세요. 제목이 없는 창도 선택할 수 있습니다.",
-    "pt": "Confira a posição, o tamanho ou o contorno azul da janela antes de permitir. Janelas sem título também podem ser selecionadas.",
-    "zh-Hant": "請核對所選視窗的位置、大小或藍色邊框後再允許；沒有標題也可以選擇。"
-  },
-  "任务额度已用完": {
-    "en": "Task budget exhausted",
-    "es": "Presupuesto de la tarea agotado",
-    "ja": "タスクの上限に達しました",
-    "ko": "작업 한도 소진",
-    "pt": "Limite da tarefa esgotado",
-    "zh-Hant": "任務額度已用完"
-  },
-  "停止任务": {
-    "en": "Stop task",
-    "es": "Detener tarea",
-    "ja": "タスクを停止",
-    "ko": "작업 중지",
-    "pt": "Parar tarefa",
-    "zh-Hant": "停止任務"
-  },
-  "在这台手机确认任务": {
-    "en": "Approve tasks on this phone",
-    "es": "Autorizar tareas en este teléfono",
-    "ja": "このスマートフォンでタスクを承認",
-    "ko": "이 휴대폰에서 작업 승인",
-    "pt": "Autorizar tarefas neste celular",
-    "zh-Hant": "在這台手機確認任務"
-  },
-  "查看并确认": {
-    "en": "Review and approve",
-    "es": "Revisar y autorizar",
-    "ja": "確認して承認",
-    "ko": "검토 및 승인",
-    "pt": "Revisar e autorizar",
-    "zh-Hant": "檢視並確認"
-  },
-  "环境恢复后继续": {
-    "en": "Continue when ready",
-    "es": "Continuar cuando esté listo",
-    "ja": "準備ができたら続行",
-    "ko": "준비 후 계속",
-    "pt": "Continuar quando estiver pronto",
-    "zh-Hant": "環境恢復後繼續"
-  },
-  "目标不可用；恢复后重新查找并观察，不会重做已返回动作。": {
-    "en": "Target unavailable. Locate and observe it again when ready; returned actions will not be repeated.",
-    "es": "Destino no disponible. Se localizará y observará de nuevo; no se repetirán las acciones con resultado.",
-    "ja": "対象を利用できません。復旧後に再検出・再観察し、結果を受信した操作は繰り返しません。",
-    "ko": "대상을 사용할 수 없습니다. 복구 후 다시 찾고 관찰하며 결과가 반환된 동작은 반복하지 않습니다.",
-    "pt": "Destino indisponível. Será localizado e observado novamente; ações com resultado não serão repetidas.",
-    "zh-Hant": "目標無法使用；恢復後重新尋找並觀察，不會重做已傳回動作。"
-  },
-  "确认已过期，请刷新任务列表。": {
-    "en": "Approval expired. Refresh the task list.",
-    "es": "La autorización ha caducado. Actualiza la lista de tareas.",
-    "ja": "承認の有効期限が切れました。タスク一覧を更新してください。",
-    "ko": "승인이 만료되었습니다. 작업 목록을 새로 고치세요.",
-    "pt": "A autorização expirou. Atualize a lista de tarefas.",
-    "zh-Hant": "確認已過期，請重新整理任務列表。"
-  },
-  "等待授权": {
-    "en": "Waiting for approval",
-    "es": "Esperando autorización",
-    "ja": "承認待ち",
-    "ko": "승인 대기 중",
-    "pt": "Aguardando autorização",
-    "zh-Hant": "等待授權"
-  },
-  "等待环境恢复": {
-    "en": "Waiting for the Mac or window",
-    "es": "Esperando al Mac o a la ventana",
-    "ja": "Macまたはウインドウの準備待ち",
-    "ko": "Mac 또는 윈도 준비 대기 중",
-    "pt": "Aguardando o Mac ou a janela",
-    "zh-Hant": "等待環境恢復"
-  },
-  "等待目标窗口": {
-    "en": "Waiting for the target window",
-    "es": "Esperando la ventana de destino",
-    "ja": "対象ウインドウ待ち",
-    "ko": "대상 윈도 대기 중",
-    "pt": "Aguardando a janela de destino",
-    "zh-Hant": "等待目標視窗"
-  },
-  "等待解锁 Mac": {
-    "en": "Waiting for Mac unlock",
-    "es": "Esperando a que se desbloquee el Mac",
-    "ja": "Macのロック解除待ち",
-    "ko": "Mac 잠금 해제 대기 중",
-    "pt": "Aguardando o desbloqueio do Mac",
-    "zh-Hant": "等待解鎖 Mac"
-  },
-  "解锁后可继续；已执行的操作不会重做。": {
-    "en": "Continue after unlocking. Completed actions will not be repeated.",
-    "es": "Continúa tras desbloquear. No se repetirán las acciones realizadas.",
-    "ja": "ロック解除後に続行できます。実行済みの操作は繰り返しません。",
-    "ko": "잠금 해제 후 계속할 수 있습니다. 완료된 동작은 반복하지 않습니다.",
-    "pt": "Continue após desbloquear. As ações concluídas não serão repetidas.",
-    "zh-Hant": "解鎖後可繼續；已執行的操作不會重做。"
-  },
-  "重新获取确认": {
-    "en": "Request approval again",
-    "es": "Solicitar autorización de nuevo",
-    "ja": "承認を再リクエスト",
-    "ko": "승인 다시 요청",
-    "pt": "Solicitar autorização novamente",
-    "zh-Hant": "重新取得確認"
-  },
-  "需要核对结果": {
-    "en": "Result needs verification",
-    "es": "Es necesario verificar el resultado",
-    "ja": "結果の確認が必要です",
-    "ko": "결과 확인 필요",
-    "pt": "O resultado precisa ser verificado",
-    "zh-Hant": "需要核對結果"
   }
 }

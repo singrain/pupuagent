@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
-import { Companion } from '../companion.mjs';
+import { Companion, friendlyError } from '../companion.mjs';
 import { SessionHistory } from '../history.mjs';
 
 async function fixture(t, engineOptions) {
@@ -56,6 +56,28 @@ test('a stalled partial stream retains its shorter inactivity deadline', async t
   await assert.rejects(engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', 'fixture'), /MODEL_RESPONSE_TIMEOUT/);
   assert.ok(performance.now() - started < 400);
 });
+test('a provider 402 is reported as an empty balance, not a network failure', async t => {
+  // DeepSeek answers an empty prepaid balance with HTTP 402, which carries no 429 or "quota" text.
+  // The mapping is only worth anything if it survives the real SDK error object, so this drives
+  // the actual request path instead of handing friendlyError a sentence we made up.
+  let requests = 0;
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* drain the rejected request body */ }
+    requests++;
+    res.writeHead(402, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Insufficient Balance', type: 'unknown_error' } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { engine } = await fixture(t);
+  const error = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` }, 'test-only', 'fixture')
+    .then(() => null, failure => failure);
+  assert.ok(error, 'a 402 must not resolve as a reply');
+  assert.ok(requests >= 1, 'the request really reached the provider');
+  assert.match(friendlyError(error), /余额不够/);
+  assert.doesNotMatch(friendlyError(error), /网络或服务暂时不可用/);
+});
+
 async function allText(root) {
   let text = '';
   for (const file of await readdir(root, { withFileTypes: true })) {

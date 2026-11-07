@@ -24,13 +24,16 @@ const tuningOf = config => Object.fromEntries(TUNING_KEYS.filter(key => config?.
 
 export function friendlyError(error) {
   const message = String(error?.message || '');
+  // Status is the durable signal; the text is a fallback for wrapped errors that lost it.
+  const status = Number(error?.status) || 0;
   if (/MODEL_RESPONSE_TIMEOUT/.test(message)) return tr("等待模型响应超时了，这次请求已停止；这不代表网络断开。已完成的操作会保留，重试时请只继续剩余步骤。");
   if (/REQUEST_ABORTED|Request aborted/i.test(message)) return tr("这次请求已停止。已完成的操作会保留。");
   if (/RESPONSE_TRUNCATED|CONTEXT_RECOVERY_FAILED/.test(message)) return tr("这次对话太长，模型没能完整回答。请重试；也可以新建对话，长期记忆仍会保留。");
   if (/EMPTY_RESPONSE/.test(message)) return tr("这次模型没有返回有效内容，请重试。");
+  if (status === 402 || /402|insufficient.?balance/i.test(message)) return tr("这个账户的余额不够了，充值后就能继续用；重试不会恢复。也可以说「更换模型」。");
   if (/401|403|api.?key|authentication|unauthorized/i.test(message)) return tr("密钥没有通过验证。可以再交给我一次，或说「取消设置」。");
   if (/404|not.found|MODEL_NOT_FOUND/i.test(message)) return tr("没有找到这个模型。检查一下模型名称和服务地址，再说「更换模型」重新设置。");
-  if (/429|rate.limit|quota/i.test(message)) return tr("服务暂时限流或额度不足。稍后再试，或者说「更换模型」。");
+  if (status === 429 || /429|rate.limit|quota/i.test(message)) return tr("服务暂时限流或额度不足。稍后再试，或者说「更换模型」。");
   return tr("这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。");
 }
 export class Companion {

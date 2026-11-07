@@ -10,6 +10,8 @@ class PupuSettings extends StatelessWidget {
     super.key,
     required this.displayMode,
     required this.onDisplayMode,
+    this.dockIcon = true,
+    this.onDockIcon,
     required this.shortcut,
     required this.longPress,
     required this.onShortcut,
@@ -47,6 +49,10 @@ class PupuSettings extends StatelessWidget {
   final ValueChanged<String> onRemoveFolder;
   final String displayMode;
   final ValueChanged<String> onDisplayMode;
+  final bool dockIcon;
+  /// Null only in widget previews and tests that build this page without the Mac shell, where the
+  /// switch has nothing to talk to and is therefore shown disabled rather than faked.
+  final ValueChanged<bool>? onDockIcon;
   final String shortcut;
   final bool longPress;
   final ValueChanged<String> onShortcut;
@@ -113,6 +119,16 @@ class PupuSettings extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(tr("灵动岛常驻屏幕顶部，点击展开聊天。"), style: PupuType.hint),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  shape: PupuTheme.controlShape,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  dense: true,
+                  title: Text(tr("显示 Dock 图标"), style: PupuType.hint),
+                  value: dockIcon,
+                  onChanged: onDockIcon,
+                ),
+                Text(tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"), style: PupuType.caption),
               ]),
               _section([
                 Text(tr("语音输入"), style: PupuType.section),

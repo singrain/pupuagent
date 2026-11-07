@@ -504,6 +504,14 @@ class PiHarness extends CompanionHarness {
           bytesBase64: bytes,
           pdfText: pdfText is String ? pdfText : null,
           pdfTextError: pdfTextError is String ? pdfTextError : null,
+          docxText: item['docxText'] is String ? item['docxText'] as String : null,
+          docxTextError: item['docxTextError'] is String
+              ? item['docxTextError'] as String
+              : null,
+          xlsxText: item['xlsxText'] is String ? item['xlsxText'] as String : null,
+          xlsxTextError: item['xlsxTextError'] is String
+              ? item['xlsxTextError'] as String
+              : null,
         ),
       );
     }

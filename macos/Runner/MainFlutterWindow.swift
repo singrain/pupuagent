@@ -180,6 +180,15 @@ enum PupuAttachmentLimits {
   static let maxPdfTextBytes = 8 * 1024 * 1024
   static let tooMany = PupuNative.text("一次最多 5 个文件")
 
+  /// Word documents are carried the same way PDFs are: the system's own Office reader extracts the
+  /// text, and this code only passes the result (or the reason there is none) along.
+  static let wordMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+  /// Excel workbooks. There is no system spreadsheet reader to call, so the cells are read from the
+  /// file's own definition: the shared string table plus each sheet's values. Same contract as Word
+  /// and PDF — the sheet's text or the reason there is none, never a fragment that looks complete.
+  static let spreadsheetMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
   /// Everything that can be judged from the size alone, before a byte of the file is read.
   static func refusal(size: Int, total: Int) -> String? {
     if size > maxFileBytes { return PupuNative.text("单个文件超过 10MB（实际 {0}MB）", [String(describing: size / 1024 / 1024)]) }
@@ -193,9 +202,123 @@ enum PupuAttachmentLimits {
     case "jpg", "jpeg": return "image/jpeg"
     case "gif": return "image/gif"
     case "pdf": return "application/pdf"
+    case "docx": return wordMime
+    case "xlsx": return spreadsheetMime
     case "txt", "md", "json", "csv": return "text/plain"
     default: return "application/octet-stream"
     }
+  }
+
+  /// Word text from the system's Office reader — never a hand-written parser. Same contract as
+  /// `pdfExtraction`: the outcome is either the whole text or an explanation of why there is none.
+  static func wordExtraction(_ data: Data) -> [String: Any] {
+    let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
+      .documentType: NSAttributedString.DocumentType.officeOpenXML,
+    ]
+    guard let attributed = try? NSAttributedString(data: data, options: options, documentAttributes: nil) else {
+      return ["docxTextError": PupuNative.text("本机解析不了这个 Word 文件（可能已损坏或加密）")]
+    }
+    let text = attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else {
+      return ["docxTextError": PupuNative.text("里面没有可提取的文字")]
+    }
+    guard text.utf8.count <= maxPdfTextBytes else {
+      return ["docxTextError": PupuNative.text("这个 Word 的文字太长（超过 8MB），没有内联")]
+    }
+    return ["docxText": text]
+  }
+
+  /// Excel text, assembled from the workbook's own XML. `unzip` only unpacks the archive; the
+  /// cells are read here with the same all-or-nothing rule as the other formats.
+  static func spreadsheetExtraction(_ data: Data) -> [String: Any] {
+    let fileManager = FileManager.default
+    let root = fileManager.temporaryDirectory.appendingPathComponent("pupu-xlsx-\(UUID().uuidString)", isDirectory: true)
+    defer { try? fileManager.removeItem(at: root) }
+    do {
+      try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+      let book = root.appendingPathComponent("book.xlsx")
+      try data.write(to: book)
+      let unpacked = root.appendingPathComponent("unpacked", isDirectory: true)
+      let unzip = Process()
+      unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+      unzip.arguments = ["-qq", "-o", book.path, "-d", unpacked.path]
+      unzip.standardOutput = FileHandle.nullDevice
+      unzip.standardError = FileHandle.nullDevice
+      try unzip.run()
+      unzip.waitUntilExit()
+      guard unzip.terminationStatus == 0 else {
+        return ["xlsxTextError": PupuNative.text("本机解析不了这个 Excel 文件（可能已损坏或加密）")]
+      }
+      let text = sheetText(in: unpacked, shared: sharedStrings(in: unpacked))
+      guard !text.isEmpty else {
+        return ["xlsxTextError": PupuNative.text("里面没有可提取的文字")]
+      }
+      guard text.utf8.count <= maxPdfTextBytes else {
+        return ["xlsxTextError": PupuNative.text("这个 Excel 的文字太长（超过 8MB），没有内联")]
+      }
+      return ["xlsxText": text]
+    } catch {
+      return ["xlsxTextError": PupuNative.text("本机解析不了这个 Excel 文件（可能已损坏或加密）")]
+    }
+  }
+
+  private static func xmlDocument(_ url: URL) -> XMLDocument? {
+    return try? XMLDocument(contentsOf: url, options: [])
+  }
+
+  private static func firstString(_ element: XMLElement, _ path: String) -> String? {
+    guard let nodes = try? element.nodes(forXPath: path) else { return nil }
+    return nodes.first?.stringValue
+  }
+
+  private static func joinedText(_ nodes: [XMLNode]?) -> String {
+    return (nodes ?? []).compactMap { $0.stringValue }.joined()
+  }
+
+  private static func sharedStrings(in root: URL) -> [String] {
+    guard let document = xmlDocument(root.appendingPathComponent("xl/sharedStrings.xml")),
+          let items = try? document.nodes(forXPath: "//si") else { return [] }
+    return items.map { item in
+      let runs = (try? item.nodes(forXPath: ".//t")) ?? []
+      return joinedText(runs)
+    }
+  }
+
+  private static func sheetText(in root: URL, shared: [String]) -> String {
+    let sheetsDirectory = root.appendingPathComponent("xl/worksheets")
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: sheetsDirectory.path) else { return "" }
+    let sheets = names.filter { $0.hasSuffix(".xml") }.sorted()
+    var lines: [String] = []
+    for name in sheets {
+      guard let document = xmlDocument(sheetsDirectory.appendingPathComponent(name)),
+            let rows = try? document.nodes(forXPath: "//row"), !rows.isEmpty else { continue }
+      if sheets.count > 1 { lines.append("=== \(name.replacingOccurrences(of: ".xml", with: "")) ===") }
+      for row in rows {
+        guard let cells = try? row.nodes(forXPath: "./c") else { continue }
+        var values: [String] = []
+        for cell in cells {
+          guard let element = cell as? XMLElement else { continue }
+          let type = element.attribute(forName: "t")?.stringValue ?? ""
+          let raw: String
+          if type == "s" {
+            let index = Int(firstString(element, "./v") ?? "") ?? -1
+            raw = shared.indices.contains(index) ? shared[index] : ""
+          } else if type == "inlineStr" {
+            raw = joinedText(try? element.nodes(forXPath: ".//t"))
+          } else {
+            raw = firstString(element, "./v") ?? ""
+          }
+          values.append(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let line = values.joined(separator: "\t")
+        if !line.trimmingCharacters(in: .whitespaces).isEmpty { lines.append(line) }
+        if lines.count >= 5000 {
+          lines.append("=== （表格太长，后面没有再读） ===")
+          return lines.joined(separator: "\n")
+        }
+      }
+    }
+    return lines.joined(separator: "\n")
   }
 
   /// PDF text from the system parser (PDFKit — the engine Preview itself uses). No reader is
@@ -809,6 +932,20 @@ class MainFlutterWindow: NSWindow {
   private let speechInput = PupuSpeechInput()
   private var expandedMode = false
   private var displayMode = "desktop"
+
+  /// Whether Pupu keeps a Dock icon. On by default: the app is a normal app unless the user says
+  /// otherwise. Turning it off drops the process to an accessory app, which is what it used to be
+  /// unconditionally — except now it is the user's choice, not a fixed property of the bundle.
+  private var dockIconVisible: Bool {
+    get { UserDefaults.standard.object(forKey: "pupu.dockIconVisible") as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: "pupu.dockIconVisible") }
+  }
+
+  /// Applies the stored choice. `LSUIElement` is false in the bundle, so this is the only thing
+  /// deciding the activation policy — a stored value and a plist value cannot disagree.
+  private func applyDockIconVisibility() {
+    NSApp.setActivationPolicy(dockIconVisible ? .regular : .accessory)
+  }
   private var desktopControlWindows: [pid_t: Int] = [:]
   private var desktopReadApprovals: [pid_t: String] = [:]
   private var desktopFrame: NSRect?
@@ -1295,6 +1432,10 @@ class MainFlutterWindow: NSWindow {
           ]
           if mime == "application/pdf" {
             entry.merge(PupuAttachmentLimits.pdfExtraction(data)) { _, new in new }
+          } else if mime == PupuAttachmentLimits.wordMime {
+            entry.merge(PupuAttachmentLimits.wordExtraction(data)) { _, new in new }
+          } else if mime == PupuAttachmentLimits.spreadsheetMime {
+            entry.merge(PupuAttachmentLimits.spreadsheetExtraction(data)) { _, new in new }
           }
           total += data.count
           chosen.append(entry)
@@ -1342,6 +1483,10 @@ class MainFlutterWindow: NSWindow {
           ]
           if mime == "application/pdf" {
             entry.merge(PupuAttachmentLimits.pdfExtraction(data)) { _, new in new }
+          } else if mime == PupuAttachmentLimits.wordMime {
+            entry.merge(PupuAttachmentLimits.wordExtraction(data)) { _, new in new }
+          } else if mime == PupuAttachmentLimits.spreadsheetMime {
+            entry.merge(PupuAttachmentLimits.spreadsheetExtraction(data)) { _, new in new }
           }
           total += data.count
           chosen.append(entry)
@@ -1598,6 +1743,15 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "getDisplaySettings":
         result(self.displaySettings())
+      case "getDockIcon":
+        result(self.dockIconVisible)
+      case "setDockIcon":
+        guard let visible = call.arguments as? Bool else {
+          result(FlutterError(code: "DOCK_ICON", message: PupuNative.text("Dock 图标设置不正确"), details: nil)); return
+        }
+        self.dockIconVisible = visible
+        self.applyDockIconVisibility()
+        result(self.dockIconVisible)
       case "setDisplayMode":
         guard let mode = call.arguments as? String, ["desktop", "island"].contains(mode) else {
           result(FlutterError(code: "DISPLAY_MODE", message: PupuNative.text("显示模式不正确"), details: nil)); return
@@ -1734,6 +1888,7 @@ class MainFlutterWindow: NSWindow {
     voiceShortcut = UserDefaults.standard.string(forKey: "voiceShortcut") ?? "control"
     longPressVoice = UserDefaults.standard.object(forKey: "longPressVoice") as? Bool ?? true
     displayMode = UserDefaults.standard.string(forKey: "displayMode") == "island" ? "island" : "desktop"
+    applyDockIconVisibility()
     if displayMode == "island" { placeIsland() }
     screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self, self.displayMode == "island" else { return }

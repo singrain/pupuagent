@@ -245,6 +245,10 @@ class CompanionAttachmentDraft {
     String? id,
     this.pdfText,
     this.pdfTextError,
+    this.docxText,
+    this.docxTextError,
+    this.xlsxText,
+    this.xlsxTextError,
   }) : id = id ?? 'att-${_nextDraftId()}';
 
   /// Stable identity for this attachment. Names are not identities: two files can share one, and a
@@ -266,6 +270,16 @@ class CompanionAttachmentDraft {
   final String? pdfText;
   final String? pdfTextError;
 
+  /// What the system's Office reader made of a Word file, in the same shape as a PDF: either the
+  /// text, or the reason there is none. Carried, never re-derived here.
+  final String? docxText;
+  final String? docxTextError;
+
+  /// What was read out of an Excel workbook: the cells' text, or the reason there is none. Carried
+  /// like the other two, never re-derived downstream.
+  final String? xlsxText;
+  final String? xlsxTextError;
+
   /// pending → sending → sent, or failed together with a real [reason].
   String status = 'pending';
   String? reason;
@@ -280,6 +294,10 @@ class CompanionAttachmentDraft {
     'bytesBase64': bytesBase64,
     if (pdfText != null) 'pdfText': pdfText,
     if (pdfTextError != null) 'pdfTextError': pdfTextError,
+    if (docxText != null) 'docxText': docxText,
+    if (docxTextError != null) 'docxTextError': docxTextError,
+    if (xlsxText != null) 'xlsxText': xlsxText,
+    if (xlsxTextError != null) 'xlsxTextError': xlsxTextError,
   };
 }
 
