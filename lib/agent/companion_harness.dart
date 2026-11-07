@@ -98,9 +98,12 @@ class CompanionSession {
     this.kind = 'chat',
     this.updatedAt = '',
     this.isDefault = false,
+    this.sourceLabel = '',
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
+  /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
+  final String sourceLabel;
   factory CompanionSession.fromJson(Map<String, dynamic> data) =>
       CompanionSession(
         isDefault: data['isDefault'] == true,
@@ -108,6 +111,8 @@ class CompanionSession {
         title: data['title'] as String,
         kind: data['kind'] as String? ?? 'chat',
         updatedAt: data['updatedAt'] as String? ?? '',
+        sourceLabel:
+            (data['source'] as Map?)?['label'] as String? ?? '',
       );
 }
 
@@ -340,6 +345,8 @@ abstract class CompanionHarness {
   void Function(String)? onPartial;
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
+  /// 渠道（企业微信/飞书）里开始了新的对话：侧栏需要重新读一次会话列表才能看到它。
+  void Function()? onChannelSessions;
   void Function(CompanionCollaboration)? onCollaboration;
   void Function(CompanionRun)? onRun;
   void Function(CompanionGuidance)? onGuidance;
@@ -394,6 +401,17 @@ abstract class CompanionHarness {
   Future<void> leaveDetail() async {}
   Future<CompanionHistory> listSessions() async =>
       const CompanionHistory([], null);
+
+  /// Channel (企业微信/飞书) bindings. Defaults describe "no such capability" instead of
+  /// pretending the channel is simply disconnected, so the settings page can say which it is.
+  Future<Map<String, dynamic>> channelState() async => const {'channels': []};
+  Future<void> channelConnect({
+    required String botId,
+    required String secret,
+  }) async =>
+      throw UnimplementedError('channelConnect');
+  Future<void> channelDisconnect({bool forget = false}) async =>
+      throw UnimplementedError('channelDisconnect');
 
   /// The scheduler's live task set, read-only.
   ///

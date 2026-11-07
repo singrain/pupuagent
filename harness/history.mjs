@@ -76,6 +76,8 @@ export class SessionHistory {
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
         title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || tr('新对话'),
         kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
+        // Where the conversation came from. Absent means it was started in this window.
+        source: index.sources?.[s.id] || null,
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount })) };
   }
   async list() {
@@ -182,5 +184,19 @@ export class SessionHistory {
     await writeFile(manager.getSessionFile(), `${JSON.stringify(manager.getHeader())}\n`, { flag: 'wx', mode: 0o600 });
     await writeJson(this.activePath, { path: manager.getSessionFile() });
     return this.open(manager.getSessionId());
+  }
+  /// A conversation started by a channel (企业微信/飞书) must never take over the window:
+  /// it is created with a title and a source, and it deliberately does not touch the active
+  /// pointer, so the person in front of the Mac keeps whichever conversation they had open.
+  async createDetached({ title, source } = {}) {
+    await mkdir(this.directory, { recursive: true });
+    const manager = SessionManager.create(this.root, this.directory);
+    await writeFile(manager.getSessionFile(), `${JSON.stringify(manager.getHeader())}\n`, { flag: 'wx', mode: 0o600 });
+    const id = manager.getSessionId();
+    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
+    if (title) index.titles = { ...(index.titles || {}), [id]: String(title).slice(0, 60) };
+    if (source) index.sources = { ...(index.sources || {}), [id]: source };
+    await writeJson(this.indexPath, index);
+    return { id, path: manager.getSessionFile() };
   }
 }

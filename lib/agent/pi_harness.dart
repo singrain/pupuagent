@@ -283,6 +283,9 @@ class PiHarness extends CompanionHarness {
                       remoteUser: remoteUser,
                     ),
                   );
+                } else if (event['channel'] is Map) {
+                  // 渠道里来了新对话，或者连接状态变了。侧栏需要重读列表，否则用户会以为消息没到。
+                  onChannelSessions?.call();
                 } else if (event['notice'] is Map) {
                   final notice = Map<String, dynamic>.from(
                     event['notice'] as Map,
@@ -747,6 +750,27 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<Map<String, dynamic>> channelState() async {
+    await initialize();
+    return _request('channel_state', {});
+  }
+
+  @override
+  Future<void> channelConnect({
+    required String botId,
+    required String secret,
+  }) async {
+    await initialize();
+    await _request('channel_connect', {'botId': botId, 'secret': secret});
+  }
+
+  @override
+  Future<void> channelDisconnect({bool forget = false}) async {
+    await initialize();
+    await _request('channel_disconnect', {'forget': forget});
+  }
+
+  @override
   Future<CompanionHistory> listSessions() async {
     await initialize();
     final result = await _request('list_sessions', {});
@@ -886,6 +910,7 @@ class PiHarness extends CompanionHarness {
     onAssistantMessage = null;
     onPartial = null;
     onNotice = null;
+    onChannelSessions = null;
     onActivity = null;
     _process?.kill();
     _failRequests();

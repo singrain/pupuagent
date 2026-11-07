@@ -14,12 +14,15 @@ const groups = [
   { id: 'discovery', label: '能力与用法查询', match: name => name === 'capability_help' },
 ];
 export function interactionContext(options = {}) {
-  return { transport: options.taskId ? 'scheduled-task' : options.remoteUser === true ? 'paired-web' : 'mac-app',
-    approvalSource: options.taskId ? 'durable-task-approval:mac-or-explicitly-bound-device' : options.remoteUser === true ? 'native-host-via-paired-web' : 'native-host-local',
-    systemPermissions: 'macOS-local' };
+  // A channel turn carries its own transport label so the model — and the audit trail — can tell
+  // "typed at this Mac" from "arrived from 企业微信".
+  const channel = options.channel ? `${options.channel.channelId}-bot` : null;
+  return { transport: channel || (options.taskId ? 'scheduled-task' : options.remoteUser === true ? 'paired-web' : 'mac-app'),
+    approvalSource: channel ? 'channel-owner-bound:read-only' : options.taskId ? 'durable-task-approval:mac-or-explicitly-bound-device' : options.remoteUser === true ? 'native-host-via-paired-web' : 'native-host-local',
+    systemPermissions: channel ? 'none' : 'macOS-local' };
 }
 export function capabilityMode(options = {}) {
-  return options.probe ? '连接测试' : options.repairWorkspace ? 'Codex 协作修复（用户已授权，限定工作目录）' : options.notification ? '协作工作（沿用已授权目录及命令确认）' : options.taskId ? '定时任务' : '用户对话';
+  return options.probe ? '连接测试' : options.channel ? `渠道对话（${options.channel.channelId === 'wecom' ? '企业微信' : options.channel.channelId}）` : options.repairWorkspace ? 'Codex 协作修复（用户已授权，限定工作目录）' : options.notification ? '协作工作（沿用已授权目录及命令确认）' : options.taskId ? '定时任务' : '用户对话';
 }
 // Documentation is derived from the *effective* tool definitions, never a parallel allowlist.
 // New tools appear even without optional usage metadata; examples live beside their tool.

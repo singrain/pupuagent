@@ -2,6 +2,7 @@ import '../l10n/pupu_localizations.dart';
 
 import 'package:flutter/material.dart';
 
+import 'pupu_channel_binding.dart';
 import 'pupu_icon.dart';
 import '../ui/pupu_ui.dart';
 
@@ -35,7 +36,20 @@ class PupuSettings extends StatelessWidget {
     this.onRevokeCommandTrust,
     this.trustedOperations = const [],
     this.onRevokeOperationTrust,
+    // 渠道（企业微信/飞书）绑定：只在设置页展示，不参与对话流程。
+    this.channelStatus,
+    this.channelBusy = false,
+    this.channelError,
+    this.onChannelConnect,
+    this.onChannelDisconnect,
+    this.onChannelRefresh,
   });
+  final Map<String, dynamic>? channelStatus;
+  final bool channelBusy;
+  final String? channelError;
+  final Future<void> Function(String botId, String secret)? onChannelConnect;
+  final ValueChanged<bool>? onChannelDisconnect;
+  final VoidCallback? onChannelRefresh;
   final List<Map<String, dynamic>> trustedOperations;
   final ValueChanged<String>? onRevokeOperationTrust;
   final Key? scrollStorageKey;
@@ -176,6 +190,17 @@ class PupuSettings extends StatelessWidget {
                   onTap: () => onAction('手机远程连接'),
                 ),
               ], compact: true),
+              PupuSectionLabel(tr("连接")),
+              _section([
+                WecomBinding(
+                  status: channelStatus,
+                  busy: channelBusy,
+                  error: channelError,
+                  onConnect: onChannelConnect,
+                  onDisconnect: onChannelDisconnect,
+                  onRefresh: onChannelRefresh,
+                ),
+              ]),
               PupuSectionLabel(tr("权限与数据")),
               _section([
                 Row(

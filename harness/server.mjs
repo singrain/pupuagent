@@ -16,6 +16,7 @@ import { Scheduler } from './scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
+import { ChannelGateway } from './channels/gateway.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
@@ -56,6 +57,19 @@ const callbacks = new CallbackInbox(root, {
 await callbacks.recover();
 let remote, agentBusy = false;
 const output = value => { if ('activity' in value) agentBusy = value.activity === true; process.stdout.write(`${JSON.stringify(value)}\n`); remote?.publish(value); };
+// A message from 企业微信/飞书 is a real turn, but it is not the person in front of this Mac:
+// it gets its own session, a read-only tool set, and it never becomes the active conversation.
+const channels = new ChannelGateway({ root, history,
+  runTurn: async ({ session, text, channel, onDelta }) => {
+    if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
+    const reply = await engine.run(store.config, companion.key, text, onDelta, false, { existingSession: session, channel });
+    return typeof reply === 'string' ? reply : reply?.text || '';
+  },
+  onEvent: event => output({ channel: event }),
+  logger: message => process.stderr.write(`[channels] ${message}\n`) });
+void channels.start();
+// 进程退出时主动关闭长连接：平台侧同一机器人只允许一条连接，留一个半死的连接会让下次启动被踢。
+process.on('exit', () => { for (const live of channels.connections.values()) { try { live.bot.close(); } catch { /* best effort */ } } });
 const hosts = new Map(); let hostSequence = 0;
 // Sleep is process-global state, not a one-off pass over whatever timers exist right now:
 // an idle sleep must survive until the wake, and anything created while asleep must
@@ -190,6 +204,17 @@ function handleLocalizedRequest(request) {
       if (request.action === 'revoke') return remote.revoke(request.deviceId);
       return remote.status();
     }).then(result => output({ id: request.id, result })).catch(() => output({ id: request.id, error: '远程连接设置失败，请检查端口与地址。' })); return;
+  }
+  if (request.method === 'channel_state') {
+    channels.state().then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message })); return;
+  }
+  if (request.method === 'channel_connect') {
+    channels.connect('wecom', { botId: request.botId, secret: request.secret })
+      .then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message })); return;
+  }
+  if (request.method === 'channel_disconnect') {
+    channels.disconnect('wecom', { forget: request.forget === true })
+      .then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message })); return;
   }
   if (request.method === 'ping') { output({ heartbeat: true }); return; }
   if (request.method === 'abort') {

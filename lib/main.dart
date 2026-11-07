@@ -111,6 +111,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Mirrors the native setting. Default is on, matching the bundle: the app is a normal app until
   /// the user turns the Dock icon off.
   bool _dockIcon = true;
+  /// 渠道绑定状态。null 表示还没读到，界面会显示「未连接」而不是假装已知。
+  Map<String, dynamic>? _channelStatus;
+  bool _channelBusy = false;
+  String? _channelError;
   double _islandBarHeight = 24;
   double _islandNotchWidth = 0;
   bool get _island => _displayMode == 'island';
@@ -310,6 +314,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
     _harness.onCollaboration = _queueCollaboration;
+    // 渠道会话在后台新建，当前窗口不会被拊走；只把侧栏列表刷新一下让它可被看见。
+    _harness.onChannelSessions = () {
+      if (!mounted || _historyLoading) return;
+      unawaited(_loadHistory(loadMessages: false));
+    };
     _harness.onRun = (run) {
       // `ended` releases the binding: after that, guidance for this run is stale and a
       // late queued event must not resurrect the state.
@@ -494,6 +503,54 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  Future<void> _loadChannels() async {
+    try {
+      final value = await _harness.channelState();
+      if (!mounted) return;
+      setState(() => _channelStatus = value);
+    } catch (_) {
+      // 读不到就保持原状：不要在界面上编一个状态。
+    }
+  }
+
+  Future<void> _connectChannel(String botId, String secret) async {
+    setState(() {
+      _channelBusy = true;
+      _channelError = null;
+    });
+    try {
+      await _harness.channelConnect(botId: botId, secret: secret);
+      await _loadChannels();
+    } catch (error) {
+      final message = '$error';
+      if (mounted) {
+        setState(() {
+          _channelError = message.contains('SUBSCRIBE') || message.contains('TIMEOUT')
+              ? tr("没能连上企业微信，检查 BotID 和 Secret 是否正确。")
+              : tr("连接失败，稍后再试。");
+        });
+      }
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _channelBusy = false);
+    }
+  }
+
+  Future<void> _disconnectChannel(bool forget) async {
+    setState(() {
+      _channelBusy = true;
+      _channelError = null;
+    });
+    try {
+      await _harness.channelDisconnect(forget: forget);
+      await _loadChannels();
+    } catch (_) {
+      if (mounted) setState(() => _channelError = tr("连接失败，稍后再试。"));
+    } finally {
+      if (mounted) setState(() => _channelBusy = false);
+    }
+  }
+
   Future<void> _changeDisplayMode(String mode) async {
     if (mode == _displayMode) return;
     await _cancelVoice();
@@ -644,6 +701,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _loadFolders(),
       _loadCommandTrust(),
       _loadOperationTrust(),
+      _loadChannels(),
     ]);
     if (!mounted ||
         !_settings ||
@@ -2514,6 +2572,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               tr("任务记录 · 只读"),
               style: TextStyle(fontSize: 10, color: PupuColors.muted),
             )
+          : session.sourceLabel.isNotEmpty
+          ? Text(
+              // Comes from the backend, which already knows which channel owns this session.
+              session.sourceLabel,
+              style: TextStyle(fontSize: 10, color: PupuColors.muted),
+            )
           : null,
       onTap: () => _tapSession(session),
     ),
@@ -2763,6 +2827,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onDisplayMode: _changeDisplayMode,
         dockIcon: _dockIcon,
         onDockIcon: _setDockIcon,
+        channelStatus: _channelStatus,
+        channelBusy: _channelBusy,
+        channelError: _channelError,
+        onChannelConnect: _connectChannel,
+        onChannelDisconnect: _disconnectChannel,
+        onChannelRefresh: () => unawaited(_loadChannels()),
         shortcut: _voiceShortcut,
         longPress: _longPressVoice,
         onShortcut: (value) => _saveVoiceSettings(shortcut: value),

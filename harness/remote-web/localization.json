@@ -111,6 +111,14 @@
     "pt": "24 horas",
     "zh-Hant": "24 小時"
   },
+  "BotID 和 Secret 都要填": {
+    "zh-Hant": "BotID 和 Secret 都必須填寫",
+    "en": "BotID and Secret are both required",
+    "es": "Hay que rellenar BotID y Secret",
+    "pt": "BotID e Secret são obrigatórios",
+    "ja": "BotID と Secret は必須です",
+    "ko": "BotID와 Secret을 모두 입력하세요"
+  },
   "Codex 协作": {
     "en": "Codex collaboration",
     "es": "Colaboración con Codex",
@@ -518,6 +526,14 @@
     "ko": "작업: {0}\n앱: {1}, 창 {2}개. 선택한 창만 조작하며 항상 허용하지 않으면 매번 확인해요. 글은 {3}와 로컬 대화 기록에 저장돼요. 스크린샷과 좌표 조작은 하지 않아요. 이번 대화 턴에서 최대 10분, 유휴 2분, 60회까지이며 중지·종료하면 해제돼요.",
     "pt": "Tarefa: {0}\nApp: {1}, {2} janelas. Só a escolhida será controlada, com confirmação por ação salvo permissão permanente. O texto vai para {3} e o histórico local. Sem capturas ou coordenadas. Válido nesta interação: até 10 minutos, 2 de inatividade ou 60 ações. Parar ou terminar libera o controle.",
     "zh-Hant": "任務：{0}\n應用：{1}，共 {2} 個窗口。只在下方選定窗口操作，未始終允許此應用時逐步確認。界面文字會發送給 {3} 並保存在本機對話中；不截圖，不按坐標操作。控制限當前回合：最長 10 分鐘，空閒 2 分鐘自動結束，最多執行 60 次操作；停止或結束即釋放。"
+  },
+  "企业微信": {
+    "zh-Hant": "企業微信",
+    "en": "WeCom",
+    "es": "WeCom",
+    "pt": "WeCom",
+    "ja": "WeCom",
+    "ko": "WeCom"
   },
   "休息一下": {
     "en": "Take a rest",
@@ -1079,6 +1095,14 @@
     "pt": "Atualizar conexão",
     "zh-Hant": "刷新連接狀態"
   },
+  "前面还有几条没处理完，这条先不接了。": {
+    "zh-Hant": "前面還有幾條沒處理完，這條先不接了。",
+    "en": "A few earlier messages are still in progress, so I am not taking this one yet.",
+    "es": "Todavía hay mensajes anteriores en curso, así que este aún no lo tomo.",
+    "pt": "Ainda há mensagens anteriores em andamento, então esta ainda não vou pegar.",
+    "ja": "前のメッセージをまだ処理中なので、これは受け付けません。",
+    "ko": "앞선 메시지를 아직 처리 중이라 이번 것은 받지 않습니다."
+  },
   "剪贴板图片.png": {
     "en": "Clipboard image.png",
     "es": "Imagen del portapapeles.png",
@@ -1455,6 +1479,22 @@
     "pt": "Ative a conexão remota no Pupu do Mac e informe o código de uso único. O pareamento dá acesso às conversas e ferramentas deste Mac.",
     "zh-Hant": "在 Mac 的 Pupu 設定中開啓遠程連接，輸入一次性配對碼。配對後可訪問這台 Mac 上的對話與工具。"
   },
+  "在企业微信后台创建智能机器人，选择「API 模式 → 长连接」，复制 BotID 和 Secret。": {
+    "zh-Hant": "在企業微信後台建立智慧機器人，選擇「API 模式 → 長連線」，複製 BotID 和 Secret。",
+    "en": "Create a smart bot in the WeCom admin console, choose API mode with the long connection, and copy its BotID and Secret.",
+    "es": "Crea un bot inteligente en la consola de WeCom, elige el modo API con conexión persistente y copia su BotID y Secret.",
+    "pt": "Crie um bot inteligente no console do WeCom, escolha o modo API com conexão persistente e copie o BotID e o Secret.",
+    "ja": "WeCom の管理画面でスマートボットを作成し、API モードの長接続を選んで、BotID と Secret をコピーします。",
+    "ko": "WeCom 관리 콘솔에서 스마트 봇을 만들고 API 모드의 상시 연결을 선택한 뒤 BotID와 Secret을 복사하세요."
+  },
+  "在企业微信后台创建智能机器人，选择「API 模式 → 长连接」，把 BotID 和 Secret 填在这里。Secret 只保存在本机。": {
+    "zh-Hant": "在企業微信後台建立智慧機器人，選擇「API 模式 → 長連線」，把 BotID 和 Secret 填在這裡。Secret 只保存在本機。",
+    "en": "Create a smart bot in the WeCom admin console, pick API mode with the long connection, then paste its BotID and Secret here. The Secret stays on this Mac.",
+    "es": "Crea un bot inteligente en la consola de WeCom, elige el modo API con conexión persistente y pega aquí su BotID y Secret. El Secret se queda en este Mac.",
+    "pt": "Crie um bot inteligente no console do WeCom, escolha o modo API com conexão persistente e cole aqui o BotID e o Secret. O Secret fica só neste Mac.",
+    "ja": "WeCom の管理画面でスマートボットを作成し、API モードの長接続を選んで、BotID と Secret をここに入力します。Secret はこの Mac にのみ保存されます。",
+    "ko": "WeCom 관리 콘솔에서 스마트 봇을 만들고 API 모드의 상시 연결을 선택한 뒤 BotID와 Secret을 여기에 입력하세요. Secret은 이 Mac에만 저장됩니다."
+  },
   "在手机上继续聊天": {
     "en": "Continue chatting on your phone",
     "es": "Seguir conversando en el móvil",
@@ -1775,6 +1815,14 @@
     "pt": "Interrompido ou não autorizado",
     "zh-Hant": "已停止或未獲授權"
   },
+  "已停用": {
+    "zh-Hant": "已停用",
+    "en": "Disabled",
+    "es": "Desactivado",
+    "pt": "Desativado",
+    "ja": "停止中",
+    "ko": "사용 안 함"
+  },
   "已允许的操作": {
     "en": "Allowed operation",
     "es": "Operación permitida",
@@ -1942,6 +1990,14 @@
     "ko": "종료됨 · {0}",
     "pt": "Finalizados · {0}",
     "zh-Hant": "已結束 · {0}"
+  },
+  "已连接": {
+    "zh-Hant": "已連線",
+    "en": "Connected",
+    "es": "Conectado",
+    "pt": "Conectado",
+    "ja": "接続済み",
+    "ko": "연결됨"
   },
   "已连接你的 Mac": {
     "en": "Connected to your Mac",
@@ -2174,6 +2230,14 @@
     "ko": "잊기",
     "pt": "Esquecer",
     "zh-Hant": "忘記"
+  },
+  "忘记这个机器人": {
+    "zh-Hant": "忘記這個機器人",
+    "en": "Forget this bot",
+    "es": "Olvidar este bot",
+    "pt": "Esquecer este bot",
+    "ja": "このボットを削除",
+    "ko": "이 봇 잊기"
   },
   "忘记这条记忆？": {
     "en": "Forget this memory?",
@@ -2799,6 +2863,14 @@
     "pt": "Solicitação de arquivo inválida.",
     "zh-Hant": "檔案請求不正確。"
   },
+  "断开": {
+    "zh-Hant": "中斷連線",
+    "en": "Disconnect",
+    "es": "Desconectar",
+    "pt": "Desconectar",
+    "ja": "切断",
+    "ko": "연결 해제"
+  },
   "新上下文会把每轮输出从 {0} 变成 {1}": {
     "en": "The new context would change per-turn output from {0} to {1}",
     "es": "El nuevo contexto cambiaría la salida por turno de {0} a {1}",
@@ -3071,14 +3143,6 @@
     "pt": "Com origem",
     "zh-Hant": "有來源"
   },
-  "这个账户的余额不够了，充值后就能继续用；重试不会恢复。也可以说「更换模型」。": {
-    "en": "This account is out of balance. Top up and it works again; retrying won’t help. You can also say “Switch model”.",
-    "es": "La cuenta se ha quedado sin saldo. Recarga y volverá a funcionar; reintentar no lo arregla. También puedes decir «Cambiar modelo».",
-    "ja": "このアカウントの残高が足りないよ。チャージすればまた使えるよ。やり直しても回復しないから、「モデルを切り替える」でもいいよ。",
-    "ko": "이 계정의 잔액이 부족해요. 충전하면 다시 쓸 수 있어요. 다시 시도해도 복구되지 않으니 ‘모델 변경’이라고 해도 돼요.",
-    "pt": "A conta está sem saldo. Recarregue e volta a funcionar; tentar de novo não resolve. Também pode dizer “Trocar modelo”.",
-    "zh-Hant": "這個帳戶的餘額不夠了，儲值後就能繼續用；重試不會恢復。也可以說「更換模型」。"
-  },
   "服务暂时限流或额度不足。稍后再试，或者说「更换模型」。": {
     "en": "The service is rate-limited or out of quota. Try later, or say “Switch model”.",
     "es": "El servicio ha alcanzado el límite o la cuota. Prueba luego o di «Cambiar modelo».",
@@ -3126,6 +3190,14 @@
     "ko": "알 수 없음: {0}",
     "pt": "Desconhecido: {0}",
     "zh-Hant": "未知：{0}"
+  },
+  "未连接": {
+    "zh-Hant": "未連線",
+    "en": "Not connected",
+    "es": "Sin conexión",
+    "pt": "Não conectado",
+    "ja": "未接続",
+    "ko": "연결 안 됨"
   },
   "本机测试地址": {
     "en": "Local test address",
@@ -3415,6 +3487,14 @@
     "pt": "Carregando tarefas…",
     "zh-Hant": "正在讀取任務列表…"
   },
+  "正在重试": {
+    "zh-Hant": "正在重試",
+    "en": "Reconnecting",
+    "es": "Reconectando",
+    "pt": "Reconectando",
+    "ja": "再接続中",
+    "ko": "재연결 중"
+  },
   "每 {0} 分钟": {
     "en": "Every {0} minutes",
     "es": "Cada {0} minutos",
@@ -3559,6 +3639,14 @@
     "pt": "Não foi possível limpar: {0}",
     "zh-Hant": "沒能清除：{0}"
   },
+  "没能连上企业微信，检查 BotID 和 Secret 是否正确。": {
+    "zh-Hant": "沒能連上企業微信，請檢查 BotID 和 Secret 是否正確。",
+    "en": "Could not reach WeCom. Check that the BotID and Secret are correct.",
+    "es": "No se pudo conectar con WeCom. Revisa que el BotID y el Secret sean correctos.",
+    "pt": "Não foi possível conectar ao WeCom. Verifique se o BotID e o Secret estão corretos.",
+    "ja": "WeCom に接続できませんでした。BotID と Secret が正しいか確認してください。",
+    "ko": "WeCom에 연결하지 못했습니다. BotID와 Secret이 맞는지 확인하세요."
+  },
   "浏览中 · 任务继续运行": {
     "en": "Browsing · Task continues",
     "es": "Explorando · La tarea continúa",
@@ -3678,6 +3766,14 @@
     "ko": "준비 후 계속",
     "pt": "Continuar quando estiver pronto",
     "zh-Hant": "環境恢復後繼續"
+  },
+  "现在只能读文字，图片和文件还看不了。": {
+    "zh-Hant": "現在只能讀文字，圖片和檔案還看不了。",
+    "en": "I can only read text here; images and files are not supported yet.",
+    "es": "Aquí solo puedo leer texto; las imágenes y los archivos aún no.",
+    "pt": "Aqui só consigo ler texto; imagens e arquivos ainda não.",
+    "ja": "ここでは文字だけ読めます。画像やファイルはまだ扱えません。",
+    "ko": "여기서는 글자만 읽을 수 있어요. 이미지와 파일은 아직 안 됩니다."
   },
   "现在声明为：上下文 {0}、每轮输出上限 {1}。": {
     "en": "Declared context: {0}; per-turn output limit: {1}.",
@@ -4655,6 +4751,14 @@
     "pt": "Não reconheci esse endereço. Envie o endereço API completo.",
     "zh-Hant": "這個地址沒識別出來，請發完整的 API 地址。"
   },
+  "这个账户的余额不够了，充值后就能继续用；重试不会恢复。也可以说「更换模型」。": {
+    "en": "This account is out of balance. Top up and it works again; retrying won’t help. You can also say “Switch model”.",
+    "es": "La cuenta se ha quedado sin saldo. Recarga y volverá a funcionar; reintentar no lo arregla. También puedes decir «Cambiar modelo».",
+    "ja": "このアカウントの残高が足りないよ。チャージすればまた使えるよ。やり直しても回復しないから、「モデルを切り替える」でもいいよ。",
+    "ko": "이 계정의 잔액이 부족해요. 충전하면 다시 쓸 수 있어요. 다시 시도해도 복구되지 않으니 ‘모델 변경’이라고 해도 돼요.",
+    "pt": "A conta está sem saldo. Recarregue e volta a funcionar; tentar de novo não resolve. Também pode dizer “Trocar modelo”.",
+    "zh-Hant": "這個帳戶的餘額不夠了，儲值後就能繼續用；重試不會恢復。也可以說「更換模型」。"
+  },
   "这台 Mac 的授权文件夹": {
     "en": "Authorized folders on this Mac",
     "es": "Carpetas autorizadas en este Mac",
@@ -4694,6 +4798,14 @@
     "ko": "모델이 유효한 내용을 반환하지 않았어요. 다시 시도해 주세요.",
     "pt": "O modelo não retornou conteúdo válido. Tente novamente.",
     "zh-Hant": "這次模型沒有返回有效內容，請重試。"
+  },
+  "这次没做完，稍后再发一次试试。": {
+    "zh-Hant": "這次沒做完，稍後再發一次試試。",
+    "en": "That did not finish. Send it again in a moment.",
+    "es": "Esto no terminó. Vuelve a enviarlo en un momento.",
+    "pt": "Isto não terminou. Envie de novo em instantes.",
+    "ja": "今回は完了できませんでした。少ししてからもう一度送ってください。",
+    "ko": "이번에는 끝내지 못했어요. 잠시 후 다시 보내 주세요."
   },
   "这次没有改动，因为：{0}。\n（上下文至少 1024；每轮输出至少 256 且不超过上下文。）\n当前仍是：上下文 {1}、每轮输出上限 {2}。": {
     "en": "No change was made because: {0}.\nContext must be at least 1024; output must be at least 256 and no larger than context.\nStill using context {1}, output limit {2}.",
@@ -4807,6 +4919,14 @@
     "pt": "A configuração remota não terminou. Tente em instantes.",
     "zh-Hant": "遠程連接設定未完成，請稍後重試。"
   },
+  "连接": {
+    "zh-Hant": "連線",
+    "en": "Connect",
+    "es": "Conectar",
+    "pt": "Conectar",
+    "ja": "接続",
+    "ko": "연결"
+  },
   "连接 Pupu": {
     "en": "Connect to Pupu",
     "es": "Conectar a Pupu",
@@ -4831,6 +4951,22 @@
     "pt": "Conectando",
     "zh-Hant": "連接中"
   },
+  "连接中…": {
+    "zh-Hant": "連線中…",
+    "en": "Connecting…",
+    "es": "Conectando…",
+    "pt": "Conectando…",
+    "ja": "接続中…",
+    "ko": "연결 중…"
+  },
+  "连接企业微信": {
+    "zh-Hant": "連接企業微信",
+    "en": "Connect WeCom",
+    "es": "Conectar WeCom",
+    "pt": "Conectar WeCom",
+    "ja": "WeCom に接続",
+    "ko": "WeCom 연결"
+  },
   "连接你的 Mac": {
     "en": "Connect to your Mac",
     "es": "Conecta con tu Mac",
@@ -4838,6 +4974,14 @@
     "ko": "Mac에 연결",
     "pt": "Conecte ao seu Mac",
     "zh-Hant": "連接你的 Mac"
+  },
+  "连接后，企业微信里的对话会成为独立会话，并在侧栏标注来源。": {
+    "zh-Hant": "連線後，企業微信裡的對話會成為獨立會話，並在側欄標示來源。",
+    "en": "Once connected, conversations in WeCom become their own sessions, labelled with their source in the sidebar.",
+    "es": "Al conectar, las conversaciones de WeCom pasan a ser sesiones propias, marcadas con su origen en la barra lateral.",
+    "pt": "Depois de conectar, as conversas no WeCom viram sessões próprias, marcadas com a origem na barra lateral.",
+    "ja": "接続すると、WeCom での会話は独立したセッションになり、サイドバーに出所が表示されます。",
+    "ko": "연결하면 WeCom의 대화가 별도 세션이 되고 사이드바에 출처가 표시됩니다."
   },
   "连接地址": {
     "en": "Connection link",
@@ -4854,6 +4998,14 @@
     "ko": "모델 연결",
     "pt": "Conectar um modelo",
     "zh-Hant": "連接大腦"
+  },
+  "连接失败，稍后再试。": {
+    "zh-Hant": "連線失敗，稍後再試。",
+    "en": "Connection failed. Try again later.",
+    "es": "No se pudo conectar. Inténtalo más tarde.",
+    "pt": "Falha na conexão. Tente mais tarde.",
+    "ja": "接続に失敗しました。後でもう一度お試しください。",
+    "ko": "연결에 실패했습니다. 잠시 후 다시 시도하세요."
   },
   "连接成功，我准备好啦。你想让我怎么称呼你？": {
     "en": "Connected! I’m ready. What would you like me to call you?",
@@ -5135,6 +5287,14 @@
     "pt": "Visualizar ou instalar componente",
     "zh-Hant": "預覽或安裝指定組件"
   },
+  "飞书": {
+    "zh-Hant": "飛書",
+    "en": "Feishu",
+    "es": "Feishu",
+    "pt": "Feishu",
+    "ja": "Feishu",
+    "ko": "Feishu"
+  },
   "高级连接设置": {
     "en": "Advanced connection settings",
     "es": "Ajustes avanzados de conexión",
@@ -5158,5 +5318,13 @@
     "ko": "기본 대화",
     "pt": "Conversa padrão",
     "zh-Hant": "預設會話"
+  },
+  "（这一轮没有文字回复）": {
+    "zh-Hant": "（這一輪沒有文字回覆）",
+    "en": "(No text reply this time)",
+    "es": "(Esta vez no hay respuesta de texto)",
+    "pt": "(Desta vez não há resposta em texto)",
+    "ja": "（今回はテキストの返信がありません）",
+    "ko": "(이번에는 텍스트 답변이 없습니다)"
   }
 }
