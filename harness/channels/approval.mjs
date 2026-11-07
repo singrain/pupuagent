@@ -15,7 +15,10 @@ export function commandQuestion(args) {
 
 /// 返回要交给原生层的参数。批准时带 `_channelApproved`，原生层据此不再弹窗：
 /// 否则弹窗没人点，命令会一直挂到超时，用户以为批了、其实没执行。
-export async function approveCommand({ ask }, args, runDirect) {
+/// `isTrusted` 先问原生这个文件夹是否已经“始终允许”：已经允许过的就不该再在聊天里问一遍，
+/// 否则选的“始终允许”等于没生效。沙箱外命令永远不算已信任。
+export async function approveCommand({ ask }, args, runDirect, isTrusted = async () => false) {
+  if (args?.execution !== 'host' && await isTrusted(args)) return runDirect('runCommand', args);
   const { outside, title, detail, options } = commandQuestion(args);
   const choice = await ask({ title, detail, options });
   if (choice < 0) throw new Error('没有在聊天里收到确认，已按拒绝处理，命令没有执行。');

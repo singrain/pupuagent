@@ -382,6 +382,7 @@ class PiHarness extends CompanionHarness {
         'fileOp',
         'remoteGrantFolder',
         'operationTrust',
+        'commandTrust',
         'runCommand',
         'cancelCommand',
         'desktopApplications',

@@ -90,3 +90,21 @@ test('an approved channel command tells the Mac not to ask again', async () => {
   assert.equal(calls[2].args._channelTrust, false);
   assert.equal(commandOptions(true).length, 2);
 });
+
+test('a folder the user already trusted is not asked about again in chat', async () => {
+  const calls = [];
+  const runDirect = (method, args) => { calls.push({ method, args }); return { ok: true }; };
+  let asked = 0;
+  const ask = async () => { asked += 1; return 0; };
+  // 已信任：直接执行，不带 _channelApproved（原生自己会跳过弹窗）。
+  await approveCommand({ ask }, { command: 'ls', cwd: '/x', reason: 'r' }, runDirect, async () => true);
+  assert.equal(asked, 0, '“始终允许”过的文件夹不能再问');
+  assert.equal(calls[0].args._channelApproved, undefined);
+  // 沙箱外命令即使文件夹已信任也要单独批准：host 不走文件夹信任。
+  await approveCommand({ ask }, { command: 'ls', cwd: '/x', reason: 'r', execution: 'host' }, runDirect, async () => true);
+  assert.equal(asked, 1);
+  assert.equal(calls[1].args._channelApproved, true);
+  // 没信任：照旧问。
+  await approveCommand({ ask }, { command: 'ls', cwd: '/x', reason: 'r' }, runDirect, async () => false);
+  assert.equal(asked, 2);
+});

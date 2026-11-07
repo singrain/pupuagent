@@ -1561,6 +1561,21 @@ class MainFlutterWindow: NSWindow {
             button: "", detail: saved["scope"] as? String ?? "", metadata: saved).localized(uiLocale)
           return ["id": id, "label": view.label, "scope": view.detail]
         })
+      case "commandTrust":
+        // 聊天渠道里问“要不要执行”之前，先确认这个文件夹是不是已经被允许过。
+        // 已经允许过就直接执行：不然每次动手都在聊天里重问，“始终允许”等于没生效。
+        guard let args = call.arguments as? [String: Any], let cwd = args["cwd"] as? String else {
+          result(FlutterError(code: "trust", message: PupuNative.text("授权请求不正确。", locale: uiLocale), details: nil)); return
+        }
+        // 沙箱外命令不靠文件夹信任，每次都要单独批准。
+        guard (args["execution"] as? String) != "host" else { result(["trusted": false]); return }
+        self.pruneCommandTrust()
+        do {
+          let directory = try PupuFileAccess.check(cwd, roots: self.fileAccess.paths, protected: PupuStorage.support.path, writing: true)
+          let root = self.fileAccess.paths.filter { directory.path == $0 || directory.path.hasPrefix($0 + "/") }.max(by: { $0.count < $1.count })
+          let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
+          result(["trusted": root.map { trusted.contains($0) } ?? false])
+        } catch { result(["trusted": false]) }
       case "runCommand":
         // These bounds must match the harness tool schema and the command worker:
         // approving a request that the worker would then reject wastes the click.

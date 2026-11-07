@@ -88,8 +88,13 @@ function requestHost(method, args) {
   if (task) return task.host(method, args, requestHostDirect);
   const chat = channelTurn.getStore();
   // 聊天渠道里没有弹窗可点，按文件授权等也不该在聊天里给：只有命令这一项改成“回数字确认”。
-  if (chat && method === 'runCommand') return approveCommand(chat, args, requestHostDirect);
+  if (chat && method === 'runCommand') return approveCommand(chat, args, requestHostDirect, commandTrusted);
   return requestHostDirect(method, args);
+}
+// “始终允许这个文件夹”写在原生层的信任列表里，后台只能问，不能自己猜。
+async function commandTrusted(args) {
+  try { return (await requestHostDirect('commandTrust', { cwd: args?.cwd, execution: args?.execution }))?.trusted === true; }
+  catch { return false; }
 }
 function requestHostDirect(method, args) {
   args = remote?.hostArgs(args) ?? args;
