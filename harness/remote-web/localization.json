@@ -5326,5 +5326,29 @@
     "pt": "(Desta vez não há resposta em texto)",
     "ja": "（今回はテキストの返信がありません）",
     "ko": "(이번에는 텍스트 답변이 없습니다)"
+  },
+  "没看懂，回复 1 到 {0} 之间的数字就行。": {
+    "en": "Not sure what that means. Reply with a number from 1 to {0}.",
+    "es": "No lo entendí. Responde con un número del 1 al {0}.",
+    "ja": "理解できませんでした。1〜{0} の数字で返信してください。",
+    "ko": "이해하지 못했습니다. 1~{0} 사이의 숫자로 답장해 주세요.",
+    "zh-Hant": "沒看懂，回覆 1 到 {0} 之間的數字就好。",
+    "pt": "Não entendi. Responda com um número de 1 a {0}."
+  },
+  "收到，继续。": {
+    "en": "Got it, continuing.",
+    "es": "Recibido, continúo.",
+    "ja": "了解しました。続けます。",
+    "ko": "확인했습니다. 계속합니다.",
+    "zh-Hant": "收到，繼續。",
+    "pt": "Recebido, continuando."
+  },
+  "回复数字选择，{0} 分钟内没回复按拒绝处理。": {
+    "en": "Reply with a number. No reply within {0} minutes counts as a refusal.",
+    "es": "Responde con un número. Sin respuesta en {0} minutos se toma como negativa.",
+    "ja": "数字で返信してください。{0} 分以内に返信がない場合は拒否として扱います。",
+    "ko": "숫자로 답장해 주세요. {0}분 안에 답장이 없으면 거절로 처리합니다.",
+    "zh-Hant": "回覆數字選擇，{0} 分鐘內沒回覆就當作拒絕。",
+    "pt": "Responda com um número. Sem resposta em {0} minutos conta como recusa."
   }
 }

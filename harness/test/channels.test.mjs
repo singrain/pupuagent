@@ -128,19 +128,28 @@ test('createDetached labels the source without hijacking the open conversation',
   assert.equal(list.items.find(entry => entry.id === foreground.id).source, null);
 });
 
-test('a channel turn is labelled and limited to read-only tools', async t => {
+test('a channel turn is labelled and gets the same tools as the Mac and the phone', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-channel-tools-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const center = new AbilityCenter(root); await center.init();
   const engine = new PiEngine({ abilities: center });
-  const channel = { channelId: 'wecom', chatKey: 'single:zhangsan', userId: 'zhangsan' };
-  const names = engine.collectTools({}, { options: { channel } }).map(tool => tool.name).sort();
-  assert.deepEqual(names, ['capability_help', 'current_time', 'read_memory', 'search_memory', 'weather_query', 'web_read', 'web_search'].filter(name => names.includes(name)).sort());
-  for (const forbidden of ['run_command', 'file_write', 'file_read', 'desktop_control_step', 'codex_task', 'remember_fact', 'schedule_task']) {
-    assert.equal(names.includes(forbidden), false, `${forbidden} must not be offered to a channel turn`);
-  }
+  const channel = { channelId: 'wecom', chatKey: 'single:zhangsan', userId: 'zhangsan', chatType: 'single' };
+  const context = {
+    commandTools: [{ name: 'run_command', parameters: {}, execute: async () => '' }],
+    desktopTools: [{ name: 'desktop_call', parameters: {}, execute: async () => '' }],
+  };
+  const names = options => engine.collectTools({}, { ...context, options }).map(tool => tool.name).sort();
+  const local = names({});
+  const phone = names({ remoteUser: true });
+  const chat = names({ channel });
+  // 对齐：渠道不是降级账号，与本机、手机拿到的是同一套工具。
+  assert.deepEqual(chat, local);
+  assert.deepEqual(chat, phone);
+  assert.ok(chat.includes('run_command'));
+  assert.ok(chat.includes('desktop_call'));
   assert.equal(interactionContext({ channel }).transport, 'wecom-bot');
-  assert.equal(interactionContext({ channel }).systemPermissions, 'none');
+  assert.equal(interactionContext({ channel }).approvalSource, 'native-host-via-chat-channel');
+  assert.equal(interactionContext({ channel }).systemPermissions, 'macOS-local');
   assert.match(capabilityMode({ channel }), /渠道对话/);
 });
 

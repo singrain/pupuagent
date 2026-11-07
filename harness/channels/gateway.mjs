@@ -7,7 +7,21 @@ import { tr } from '../localization.mjs';
 export const MAX_QUEUE = 5;
 export const STREAM_THROTTLE_MS = 700;
 export const SEEN_LIMIT = 500;
+export const APPROVAL_TIMEOUT_MS = 300_000;
 const CHUNK_BYTES = 18_000;
+
+/// 聊天渠道里回不了弹窗，只能回字。除了数字，也认最常见的几个肯定/否定说法，
+/// 但只认整句，避免把一句“不用管我”当成批准。
+export function parseChoice(text, size) {
+  const raw = String(text || '').trim().toLowerCase().replace(/[。！!，,.]/g, '');
+  if (/^[0-9]+$/.test(raw)) {
+    const value = Number(raw);
+    return value >= 1 && value <= size ? value - 1 : null;
+  }
+  if (['允许', '同意', '好', '可以', '是', 'y', 'yes', 'ok'].includes(raw)) return 0;
+  if (['拒绝', '不行', '不要', '否', 'n', 'no'].includes(raw)) return size - 1;
+  return null;
+}
 
 /// 企业微信文本按 UTF-8 字节算长度，直接 slice 会切坏汉字，所以按字节切。
 export function splitReply(text, limit = CHUNK_BYTES) {
@@ -35,6 +49,8 @@ export class ChannelGateway {
     this.connections = new Map();
     this.queues = new Map();
     this.depth = new Map();
+    // 正在等用户回一句数字的那一轮。同一个会话里同一时间只能有一个，否则“1”到底批哪条就无法解释。
+    this.answer = null;
     this.seen = new Set();
     this.seenOrder = [];
   }
@@ -132,6 +148,18 @@ export class ChannelGateway {
     if (!message.text) return;
     if (!this.remember(`${channelId}:${message.messageId}`)) return;
     const queueKey = `${channelId}:${message.chatKey}`;
+    // 正在等确认时，这个人下一句先当作答案，不再当成新的一轮：否则答案会被当成新消息排队，
+    // 而等待的那个请求要等到超时才失败。
+    if (this.answer && this.answer.queueKey === queueKey) {
+      const choice = parseChoice(message.text, this.answer.size);
+      if (choice === null) {
+        bot.replyStream(message.reqId, randomUUID(), tr('没看懂，回复 1 到 {0} 之间的数字就行。', [String(this.answer.size)]), true);
+        return;
+      }
+      bot.replyStream(message.reqId, randomUUID(), tr('收到，继续。'), true);
+      this.answer.resolve(choice);
+      return;
+    }
     const depth = this.depth.get(queueKey) || 0;
     if (depth >= MAX_QUEUE) { bot.replyStream(message.reqId, randomUUID(), tr('前面还有几条没处理完，这条先不接了。'), true); return; }
     this.depth.set(queueKey, depth + 1);
@@ -156,14 +184,30 @@ export class ChannelGateway {
     return { session, binding: record };
   }
 
+  /// 在聊天里问一个需要用户选的问题，答案是他回的下一个数字。返回选项下标，超时返回 -1。
+  /// 问题直接接着当前这条流式消息往下写，所以用户看到的是一段连续的对话，而不是两条互不相干的推送。
+  async _ask(queueKey, { title, detail, options, timeoutMs = APPROVAL_TIMEOUT_MS }, flush) {
+    if (this.answer) throw new Error('CHANNEL_APPROVAL_BUSY');
+    const lines = [title, '', detail, '', ...options.map((label, index) => `${index + 1}. ${label}`), '',
+      tr('回复数字选择，{0} 分钟内没回复按拒绝处理。', [String(Math.round(timeoutMs / 60000))])];
+    flush(lines.filter(line => line !== '').join('\n\n'), false);
+    return await new Promise(resolve => {
+      const timer = setTimeout(() => { if (this.answer?.queueKey === queueKey) this.answer = null; resolve(-1); }, timeoutMs);
+      this.answer = { queueKey, size: options.length,
+        resolve: value => { clearTimeout(timer); if (this.answer?.queueKey === queueKey) this.answer = null; resolve(value); } };
+    });
+  }
+
   async _run(channelId, message, bot) {
     const { session } = await this._session(channelId, message);
     const streamId = randomUUID();
+    const queueKey = `${channelId}:${message.chatKey}`;
     let streamed = '', lastSent = 0, closed = false;
     const flush = (content, finish) => { if (closed) return; bot.replyStream(message.reqId, streamId, content, finish); if (finish) closed = true; };
     try {
       const result = await this.runTurn({ session, text: message.text,
         channel: { channelId, chatKey: message.chatKey, userId: message.userId, chatType: message.chatType },
+        ask: question => this._ask(queueKey, question, flush),
         onDelta: text => {
           // 流式只做"看得见在动"，真正的成文在结束时一次性补齐，避免半句话反复覆盖。
           const now = Date.now();
@@ -181,6 +225,9 @@ export class ChannelGateway {
     } catch (error) {
       this.logger(`channel turn error: ${error?.message || error}`);
       flush(tr('这次没做完，稍后再发一次试试。'), true);
+    } finally {
+      // 这一轮结束了还没等到答案（被取消、报错或超时），把等待中的请求放掉，否则下一句话会被误会成答案。
+      if (this.answer?.queueKey === queueKey) this.answer.resolve(-1);
     }
   }
 }

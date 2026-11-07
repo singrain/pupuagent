@@ -18,8 +18,8 @@ export function interactionContext(options = {}) {
   // "typed at this Mac" from "arrived from 企业微信".
   const channel = options.channel ? `${options.channel.channelId}-bot` : null;
   return { transport: channel || (options.taskId ? 'scheduled-task' : options.remoteUser === true ? 'paired-web' : 'mac-app'),
-    approvalSource: channel ? 'channel-owner-bound:read-only' : options.taskId ? 'durable-task-approval:mac-or-explicitly-bound-device' : options.remoteUser === true ? 'native-host-via-paired-web' : 'native-host-local',
-    systemPermissions: channel ? 'none' : 'macOS-local' };
+    approvalSource: channel ? 'native-host-via-chat-channel' : options.taskId ? 'durable-task-approval:mac-or-explicitly-bound-device' : options.remoteUser === true ? 'native-host-via-paired-web' : 'native-host-local',
+    systemPermissions: 'macOS-local' };
 }
 export function capabilityMode(options = {}) {
   return options.probe ? '连接测试' : options.channel ? `渠道对话（${options.channel.channelId === 'wecom' ? '企业微信' : options.channel.channelId}）` : options.repairWorkspace ? 'Codex 协作修复（用户已授权，限定工作目录）' : options.notification ? '协作工作（沿用已授权目录及命令确认）' : options.taskId ? '定时任务' : '用户对话';

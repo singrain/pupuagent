@@ -16,7 +16,9 @@ import { Scheduler } from './scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ChannelGateway } from './channels/gateway.mjs';
+import { approveCommand } from './channels/approval.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
@@ -57,13 +59,18 @@ const callbacks = new CallbackInbox(root, {
 await callbacks.recover();
 let remote, agentBusy = false;
 const output = value => { if ('activity' in value) agentBusy = value.activity === true; process.stdout.write(`${JSON.stringify(value)}\n`); remote?.publish(value); };
-// A message from 企业微信/飞书 is a real turn, but it is not the person in front of this Mac:
-// it gets its own session, a read-only tool set, and it never becomes the active conversation.
+// A message from 企业微信/飞书 is a real turn, not the person in front of this Mac. It gets its
+// own session and never becomes the active conversation; its tools are the same ones the phone
+// remote gets. The only difference is how a confirmation is asked: there is no sheet to tap on a
+// chat channel, so the backend asks in text and the turn waits for a number.
+const channelTurn = new AsyncLocalStorage();
 const channels = new ChannelGateway({ root, history,
-  runTurn: async ({ session, text, channel, onDelta }) => {
+  runTurn: async ({ session, text, channel, onDelta, ask }) => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
-    const reply = await engine.run(store.config, companion.key, text, onDelta, false, { existingSession: session, channel });
-    return typeof reply === 'string' ? reply : reply?.text || '';
+    return channelTurn.run({ channel, ask }, async () => {
+      const reply = await engine.run(store.config, companion.key, text, onDelta, false, { existingSession: session, channel });
+      return typeof reply === 'string' ? reply : reply?.text || '';
+    });
   },
   onEvent: event => output({ channel: event }),
   logger: message => process.stderr.write(`[channels] ${message}\n`) });
@@ -78,7 +85,11 @@ let sleeping = false, lifecycleVersion = 0;
 const hostWaits = new Set();
 function requestHost(method, args) {
   const task = scheduledContext.getStore();
-  return task ? task.host(method, args, requestHostDirect) : requestHostDirect(method, args);
+  if (task) return task.host(method, args, requestHostDirect);
+  const chat = channelTurn.getStore();
+  // 聊天渠道里没有弹窗可点，按文件授权等也不该在聊天里给：只有命令这一项改成“回数字确认”。
+  if (chat && method === 'runCommand') return approveCommand(chat, args, requestHostDirect);
+  return requestHostDirect(method, args);
 }
 function requestHostDirect(method, args) {
   args = remote?.hostArgs(args) ?? args;

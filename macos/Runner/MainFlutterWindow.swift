@@ -1663,7 +1663,13 @@ class MainFlutterWindow: NSWindow {
             }
           }
           let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
-          if outside {
+          if args["_channelApproved"] as? Bool == true {
+            // 审批已经在聊天渠道里用文字确认过了（后台问过、用户回过数字）。这里不能再弹窗：
+            // 弹窗没人点，命令会挂到超时，等于“批了却没执行”。
+            if args["_channelTrust"] as? Bool == true, !outside, trustRoot != nil { perform(.alertThirdButtonReturn) }
+            else { perform(.alertSecondButtonReturn) }
+          }
+          else if outside {
             var approvalArgs: [String: Any] = ["requestId": id, "command": command, "cwd": directory.path, "execution": mode, "_locale": uiLocale, "_operation": "runCommand"]
             if let remote = args["_remoteContext"] { approvalArgs["_remoteContext"] = remote }
             for key in ["_scheduledTask", "_taskDecision"] { if let value = args[key] { approvalArgs[key] = value } }
