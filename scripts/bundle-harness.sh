@@ -7,6 +7,8 @@ PUPU_RESOURCES="$PUPU_APP/Contents/Resources"
 mkdir -p "$PUPU_RESOURCES/pupu-harness" "$PUPU_RESOURCES/pupu-runtime"
 cp "$PUPU_ROOT"/harness/*.mjs "$PUPU_ROOT/harness/character.json" "$PUPU_ROOT/harness/package.json" "$PUPU_RESOURCES/pupu-harness/"
 /usr/bin/rsync -a --delete "$PUPU_ROOT/harness/remote-web/" "$PUPU_RESOURCES/pupu-harness/remote-web/"
+# server.mjs imports this directory, so a bundle without it cannot start its backend at all.
+/usr/bin/rsync -a --delete "$PUPU_ROOT/harness/channels/" "$PUPU_RESOURCES/pupu-harness/channels/"
 mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
 cp "$PUPU_ROOT/harness/licenses/cloudflared-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
@@ -34,5 +36,10 @@ PLIST
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/.dev/node-runtime/inherit.entitlements" "$PUPU_RESOURCES/pupu-runtime/node"
 # Remove the previous generated SDK copy; use authorized external toolchains.
 rm -rf "$PUPU_RESOURCES/pupu-dart"
+# A missing import directory is a dead backend, not a cosmetic gap: fail here instead of
+# shipping an app that starts and immediately dies.
+for pupu_required in server.mjs channels/gateway.mjs remote-web/app.js; do
+  [ -f "$PUPU_RESOURCES/pupu-harness/$pupu_required" ] || { echo "Missing harness file: $pupu_required" >&2; exit 1; }
+done
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/macos/Runner/Release.entitlements" "$PUPU_APP"
 /usr/bin/codesign --verify "$PUPU_APP"
