@@ -179,7 +179,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
-  final _queued = <String>[];
+  /// 排队等这一轮结束后再发的消息。
+  ///
+  /// 它们不进消息流：还没轮到你说话的时候，气泡里就不应该出现你还没发出去的话。
+  /// 每一条都带 id，因为编辑和删除要按条定位，而且删一条不能动到别条。
+  final _queued = <_QueuedMessage>[];
+
+  /// 输入框上方最多铺几条排队消息。超过这个数就只给一个入口，
+  /// 否则队列一长，输入框会被顶出屏幕。
+  static const _visibleQueued = 3;
 
   /// Text the user pulled out of earlier messages with the quote affordance.
   /// They ride in front of the next message as block quotes and are cleared by
@@ -1234,9 +1242,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // the snapshot below clears the box, and a draft is kept even when nothing was
     // queued. Folding the card or switching window mode never reaches this branch.
     final draft = _input.text.trim();
-    final queued = _busy ? [..._queued] : <String>[];
+    final queued = _busy ? [..._queued] : <_QueuedMessage>[];
     if (_busy) _queued.clear();
-    final restoreText = [if (draft.isNotEmpty) draft, ...queued].join('\n');
+    final restoreText = [
+      if (draft.isNotEmpty) draft,
+      ...queued.map((item) => item.text),
+    ].join('\n');
     if (_busy) await _harness.cancel();
     await _harness.leaveDetail();
     if (!mounted) return;
@@ -1424,15 +1435,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_busy) {
       // A message that arrives mid-turn is queued, not dropped: the user can keep
       // typing, and the queue is sent in order when this turn ends.
+      // 排队中的消息不进消息流：它能被删、能改，还没真的发出去就不该像一条已经说过的话。
       if (fromComposer) _clearComposer();
-      setState(() {
-        _queued.add(text);
-        if (!_harness.sensitiveInput) {
-          // Same masking as a normal send: a key-shaped message must never become
-          // visible history just because it arrived while a turn was running.
-          _thread = [..._thread, CompanionMessage('user', _displayText(text))];
-        }
-      });
+      setState(() => _queued.add(_QueuedMessage(text)));
       return;
     }
     final revision = ++_viewRevision;
@@ -1652,7 +1657,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (_queued.isNotEmpty && !_historyLoading && !_viewingTask) {
       // Hand the next queued message over without waiting for another user action.
-      unawaited(_send(_queued.removeAt(0), true));
+      unawaited(_send(_queued.removeAt(0).text, true));
     } else if (_previewSession != null && !_harness.backgroundBusy) {
       await _selectSession(_previewSession);
     }
@@ -1673,12 +1678,62 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_harness.cancel());
   }
 
+  /// 拼掉一条排队消息。它还没发出去，删掉就是删掉，不需要确认。
+  void _removeQueued(_QueuedMessage item) {
+    setState(() => _queued.remove(item));
+  }
+
+  /// 把一条排队消息拿回输入框改。取出来而不是就地改，是因为它已经排进去了，
+  /// 用户改的时候希望看得到原文、能整句重写，而不是在一个小格子里修。
+  void _editQueued(_QueuedMessage item) {
+    setState(() {
+      _queued.remove(item);
+      final existing = _input.text.trim();
+      _input.text = existing.isEmpty ? item.text : '${item.text}\n$existing';
+    });
+    _focusInput();
+  }
+
+  /// 排队太多时展开全部。弹窗只读列出，编辑和删除仍走主界面上那几个按钮，
+  /// 避免同一件事有两套实现。
+  Future<void> _openQueueSheet() async {
+    if (_queued.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr("排队中的消息"), style: PupuType.label),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < _queued.length; i += 1)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _queueRow(_queued[i], index: i),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr("知道了")),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _returnQueueToInput() {
     if (_queued.isEmpty) return;
     final pending = [..._queued];
     _queued.clear();
     final existing = _input.text.trim();
-    _writeComposer([if (existing.isNotEmpty) existing, ...pending].join('\n'));
+    _writeComposer([if (existing.isNotEmpty) existing, ...pending.map((item) => item.text)].join('\n'));
     if (mounted) setState(() {});
   }
 
@@ -2383,7 +2438,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           setState(() => _historyLoading = false);
           if (!_busy && !_harness.backgroundBusy) {
             if (_queued.isNotEmpty) {
-              unawaited(_send(_queued.removeAt(0), true));
+              unawaited(_send(_queued.removeAt(0).text, true));
             } else if (_previewSession != null) {
               unawaited(_selectSession(_previewSession));
             }
@@ -3558,6 +3613,44 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _ => PupuSymbol.spark,
   };
 
+  /// 一条排队消息：序号、正文、改、删。
+  ///
+  /// 正文只占一行并省略，因为它随时可能会被发出去，不需要在这里全文阅读；
+  /// 要细看就点开编辑，那样它回到输入框里，是完整可改的。
+  Widget _queueRow(_QueuedMessage item, {required int index}) => Row(
+    children: [
+      Text(
+        '${index + 1}',
+        style: const TextStyle(
+          fontSize: 11,
+          color: PupuColors.muted,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          _displayText(item.text),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: PupuColors.text),
+        ),
+      ),
+      IconButton(
+        tooltip: tr("改这条"),
+        visualDensity: VisualDensity.compact,
+        icon: const PupuIcon(PupuSymbol.compose, size: 15),
+        onPressed: () => _editQueued(item),
+      ),
+      IconButton(
+        tooltip: tr("删掉这条"),
+        visualDensity: VisualDensity.compact,
+        icon: const PupuIcon(PupuSymbol.close, size: 15),
+        onPressed: () => _removeQueued(item),
+      ),
+    ],
+  );
+
   Widget _chatCard() => Align(
     alignment: Alignment.topCenter,
     child: Container(
@@ -3717,6 +3810,40 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         style: const TextStyle(fontSize: 11),
                       ),
                       onDeleted: () => setState(() => _quotes.removeAt(i)),
+                    ),
+                ],
+              ),
+            ),
+          // 排队中的消息在附件上方，和附件一样属于“还没发出去”的东西。
+          // 只展开前几条：排到很多条的时候，把它们全铺在这里会把输入框挤走。
+          if (!_settings &&
+              !_taskView &&
+              !_memoryView &&
+              !_abilityView &&
+              _queued.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _queued.length && i < _visibleQueued; i += 1)
+                    _queueRow(_queued[i], index: i),
+                  if (_queued.length > _visibleQueued)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: PupuColors.secondary,
+                        ),
+                        onPressed: _openQueueSheet,
+                        child: Text(
+                          tr("还有 {0} 条排队中的消息", [
+                            _queued.length - _visibleQueued,
+                          ]),
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -4056,4 +4183,17 @@ class _Quote {
   final int id = ++_nextQuoteId;
 
   static int _nextQuoteId = 0;
+}
+
+/// A message waiting for the running turn to finish.
+///
+/// 文本和身份分开：编辑只换文本、保留 id，所以一条排队项在改错字之后还是同一条，
+/// 删除时也不会连坐掉后面那句同样的话。
+class _QueuedMessage {
+  _QueuedMessage(this.text);
+
+  String text;
+  final int id = ++_nextQueuedId;
+
+  static int _nextQueuedId = 0;
 }

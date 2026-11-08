@@ -74,6 +74,43 @@ void main() {
   String inputText(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
+  testWidgets('a queued message can be edited or removed before it is sent', (
+    tester,
+  ) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+
+    await send(tester, '第一条');
+    await send(tester, '写错的');
+    expect(find.text('写错的'), findsOneWidget, reason: '排队区里能看到它');
+
+    // 改：取回输入框，排队区里就不能再剩一条。
+    await tester.tap(find.byTooltip('改这条'));
+    await tester.pump();
+    expect(inputText(tester), '写错的');
+    expect(find.byTooltip('改这条'), findsNothing);
+
+    // 重新排一条，再删掉：不能真的发出去。
+    await tester.enterText(find.byType(TextField), '');
+    await send(tester, '要删的');
+    expect(find.text('要删的'), findsOneWidget);
+    await tester.tap(find.byTooltip('删掉这条'));
+    await tester.pump();
+    expect(find.text('要删的'), findsNothing);
+
+    harness.replies
+        .removeAt(0)
+        .complete(const CompanionReply('第一条的回复', PupuMood.idle));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      harness.received,
+      ['第一条'],
+      reason: '删掉的不能发，改回输入框的也不能自作主张发出去',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a message sent mid-turn is queued and then sent automatically', (
     tester,
   ) async {
@@ -89,6 +126,8 @@ void main() {
       '第一条',
     ], reason: 'a queued message must not interrupt the running turn');
     expect(find.textContaining('已排队 1 条'), findsOneWidget);
+    // 排队中就该只出现在输入框上方那一行，不能当成一条已经说过的话出现在消息里。
+    expect(find.byTooltip('删掉这条'), findsOneWidget);
 
     harness.replies
         .removeAt(0)
@@ -102,7 +141,9 @@ void main() {
     // The compact card shows the turn that is running now, so the earlier reply is no
     // longer its visible line. That is the existing compact-card behaviour, not a lost
     // reply; the messages themselves are kept in the thread.
-    expect(find.textContaining('第二条'), findsOneWidget);
+    expect(find.textContaining('第二条'), findsWidgets);
+    // 队列已交出去，上方那行就没了。
+    expect(find.byTooltip('删掉这条'), findsNothing);
     expect(find.byTooltip('停止'), findsOneWidget);
 
     harness.replies

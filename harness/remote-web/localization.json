@@ -5350,5 +5350,37 @@
     "ko": "숫자로 답장해 주세요. {0}분 안에 답장이 없으면 거절로 처리합니다.",
     "zh-Hant": "回覆數字選擇，{0} 分鐘內沒回覆就當作拒絕。",
     "pt": "Responda com um número. Sem resposta em {0} minutos conta como recusa."
+  },
+  "排队中的消息": {
+    "en": "Queued messages",
+    "es": "Mensajes en cola",
+    "ja": "待機中のメッセージ",
+    "ko": "대기 중인 메시지",
+    "pt": "Mensagens na fila",
+    "zh-Hant": "排隊中的訊息"
+  },
+  "还有 {0} 条排队中的消息": {
+    "en": "{0} more queued",
+    "es": "{0} más en cola",
+    "ja": "ほか {0} 件待機中",
+    "ko": "{0}개 더 대기 중",
+    "pt": "Mais {0} na fila",
+    "zh-Hant": "還有 {0} 則排隊中的訊息"
+  },
+  "改这条": {
+    "en": "Edit this one",
+    "es": "Editar este",
+    "ja": "これを編集",
+    "ko": "이 항목 편집",
+    "pt": "Editar este",
+    "zh-Hant": "改這則"
+  },
+  "删掉这条": {
+    "en": "Remove this one",
+    "es": "Quitar este",
+    "ja": "これを削除",
+    "ko": "이 항목 삭제",
+    "pt": "Remover este",
+    "zh-Hant": "刪掉這則"
   }
 }
