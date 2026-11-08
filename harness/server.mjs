@@ -355,6 +355,9 @@ function handleLocalizedRequest(request) {
         await engine.files.setRoots(request.roots || []); result = companion.view(tr("文件夹已授权，现在可以让我操作里面的文件啦。"));
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
+      // Dock 角标只认这一个数：所有会话里「读之后才到的回复」总数。
+      else if (request.method === 'unread_total') result = { unread: await history.unreadTotal() };
+      else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'clear_attachments') {

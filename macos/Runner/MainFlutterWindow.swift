@@ -990,8 +990,8 @@ class MainFlutterWindow: NSWindow {
 
   override func becomeKey() {
     super.becomeKey()
-    // 窗口真的拿到焦点了才算看见了：清除 Dock 未读红点。
-    setDockBadge(nil)
+    // 窗口真的拿到焦点了。但不一定等于「全都看过了」：别的会话里的未读还在，
+    // 所以这里不直接清角标，而是请 UI 重新算一次，算出来是 0 才由它清。
     channel?.invokeMethod("badgeCleared", arguments: nil)
   }
 

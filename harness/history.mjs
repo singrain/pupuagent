@@ -6,6 +6,7 @@ import { readJson, writeJson } from './store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
 import { interruptionType } from './run-interruption.mjs';
 import { stripTurnContext } from './turn-context.mjs';
+import { countUnreadMessages } from './unread.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -72,13 +73,35 @@ export class SessionHistory {
     }
     const visible = items.filter(s => !index.deleted.includes(s.id) || s.id === index.defaultId);
     visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
+    // 未读要能报出一个真实条数，所以每个会话都要知道「读到哪里」和「对方写到多少」。
+    // readAt 是用户真的看见过的时间点；没有记录就当作从没见过，按全部未读算。
+    const readAt = index.readAt || {};
+    // 先并发算好未读条数再拼行：map 回调是同步的，里面不能 await。
+    const counts = new Map(await Promise.all(
+      visible.map(async s => [s.id, await countUnreadMessages(s.path, readAt[s.id])])));
     return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
         title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || tr('新对话'),
         kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
         // Where the conversation came from. Absent means it was started in this window.
         source: index.sources?.[s.id] || null,
-        updatedAt: s.modified.toISOString(), messageCount: s.messageCount })) };
+        updatedAt: s.modified.toISOString(), messageCount: s.messageCount,
+        // 未读 = 读之后才由对方写进来的消息，只算助手的；用户自己说的话不算未读。
+        unread: counts.get(s.id) || 0 })) };
+  }
+  /// 把某个会话标成「看到了」：记下当前时刻，之后的回复才算新的。
+  async markRead(id) {
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
+    const readAt = { ...(index.readAt || {}), [id]: new Date().toISOString() };
+    // 只会增长：一个过期的页面回写不应该把已读时间往回拨。
+    await writeJson(this.indexPath, { ...index, readAt });
+    return readAt[id];
+  }
+  /// 所有会话的未读总和。Dock 上那个数字只认这个来源。
+  async unreadTotal() {
+    const { items } = await this.inventory();
+    return items.reduce((sum, item) => sum + (item.unread || 0), 0);
   }
   async list() {
     const result = await this.inventory();
@@ -96,6 +119,10 @@ export class SessionHistory {
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
+    // 看到的截止时间必须在读内容之前定下来：读的瞬间可能有新回复正在追加，
+    // 拿读完之后的时间去记，就会把那条没来得及显示的回复当成已看过。
+    // 非激活的读（侧栏预览、后台清理）不算用户看过，不改已读位置。
+    if (activate) await this.markRead(id);
     // Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
     // The marker must precede *opening* the session, not merely reading its branch: PI's

@@ -788,6 +788,19 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<int> unreadTotal() async {
+    await initialize();
+    final result = await _request('unread_total', {});
+    return (result['unread'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
+  Future<void> markSessionRead(String id) async {
+    await initialize();
+    await _request('mark_session_read', {'sessionId': id});
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> listMemories({String query = ''}) async {
     await initialize();
     final data = await _request('list_memories', {'query': query});

@@ -105,8 +105,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Rect? _desktopClip;
   String? _dockSide;
   bool _chat = false;
-  /// Dock 上有没有未读红点。后台有事找你时才亮，窗口真的拿到焦点就灭。
-  bool _unread = false;
+  /// Dock 上那个数字：没读的回复总条数，由后端算。
+  int _unreadCount = 0;
   bool _expanded = false;
   String _displayMode = 'desktop';
 
@@ -320,8 +320,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.onChannelSessions = () {
       if (!mounted || _historyLoading) return;
       unawaited(_loadHistory(loadMessages: false));
-      // 企微/飞书里来了新对话：人不在 Mac 前，靠 Dock 红点告诉他。
-      _markUnread();
+      // 企微/飞书里来了新对话：重新数一下，而不是自己加一。
+      unawaited(_refreshUnread());
     };
     _harness.onRun = (run) {
       // `ended` releases the binding: after that, guidance for this run is stale and a
@@ -366,14 +366,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted || _notices.any((item) => item.id == notice.id)) return;
       setState(() => _notices.add(notice));
       if (notice.completed) _completed();
-      // 后台跑完、或者需要人过目的事：Dock 上点一个红点。
-      _markUnread();
+      // 后台跑完、或者需要人过目的事：重算一次未读数。
+      unawaited(_refreshUnread());
       unawaited(_revealNotice());
     };
     unawaited(_initializeHarness());
     unawaited(_loadVoiceSettings());
     unawaited(_loadDisplaySettings());
     unawaited(_loadDockIcon());
+    unawaited(_refreshUnread());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
       ..repeat();
     _desktop.setMethodCallHandler((call) async {
@@ -385,8 +386,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         await _onSleepLifecycle(call.arguments);
       }
       if (call.method == 'badgeCleared') {
-        // 窗口拿到了焦点，红点已经被原生层清掉，这里只同步状态。
-        if (mounted && _unread) setState(() => _unread = false);
+        // 窗口真拿到焦点了：当前开着的那段会话就算看过了，然后重算总数。
+        // 别的会话里的未读不受影响，所以这里不能直接清角标。
+        unawaited(_markCurrentSeen());
       }
       if (call.method == 'speechEvent') {
         final event = Map<String, dynamic>.from(call.arguments as Map);
@@ -911,11 +913,38 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (mounted) await _setChat(true, focus: false);
   }
 
-  /// 点亮 Dock 红点。窗口在前台且聊天开着就说明人就在旁边，不点。
-  void _markUnread() {
-    if (!mounted || _unread) return;
-    setState(() => _unread = true);
-    unawaited(_native('setDockBadge', '•'));
+  /// 窗口拿到焦点：把当前这段会话标成看过，再重算角标。
+  Future<void> _markCurrentSeen() async {
+    final id = _selectedSession;
+    if (id != null && !_viewingTask && !_island) {
+      try {
+        await _harness.markSessionRead(id);
+      } catch (_) {
+        // 标不上就下一次再来，不影响重算。
+      }
+    }
+    await _refreshUnread();
+  }
+
+  /// 重算 Dock 上的未读数字。数字只有一个来源：后端算出的「读之后才到的回复」总数，
+  /// 不在这里自己累加——自己累加出来的数跟用户真正没看的东西对不上。
+  Future<void> _refreshUnread() async {
+    if (!mounted) return;
+    int total;
+    try {
+      total = await _harness.unreadTotal();
+    } catch (_) {
+      // 后端没起来（启动中、崩溃重拉）时不要清掉已显示的红点，也不要乱报。
+      return;
+    }
+    if (!mounted) return;
+    final was = _unreadCount;
+    if (total == was) return;
+    setState(() => _unreadCount = total);
+    // 0 就是清掉；超过 99 用 99+，Dock 那颗小字放不下更多。
+    unawaited(
+      _native('setDockBadge', total <= 0 ? null : (total > 99 ? '99+' : '$total')),
+    );
   }
 
   void _dismissNotice() {
@@ -2407,6 +2436,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
+      // 刚把这段会话打开，后端已经把它记成已读，角标得跟着减。
+      unawaited(_refreshUnread());
       _scrollToLatest();
     } catch (_) {
       if (mounted) setState(() => _historyError = tr("这段会话暂时没打开，请重试。"));

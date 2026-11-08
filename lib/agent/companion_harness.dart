@@ -99,9 +99,12 @@ class CompanionSession {
     this.updatedAt = '',
     this.isDefault = false,
     this.sourceLabel = '',
+    this.unread = 0,
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
+  /// 这条会话里「上次看到之后才到的回复」条数。Dock 角标就是它们的总和。
+  final int unread;
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;
   factory CompanionSession.fromJson(Map<String, dynamic> data) =>
@@ -111,6 +114,7 @@ class CompanionSession {
         title: data['title'] as String,
         kind: data['kind'] as String? ?? 'chat',
         updatedAt: data['updatedAt'] as String? ?? '',
+        unread: (data['unread'] as num?)?.toInt() ?? 0,
         sourceLabel:
             (data['source'] as Map?)?['label'] as String? ?? '',
       );
@@ -401,6 +405,10 @@ abstract class CompanionHarness {
   Future<void> leaveDetail() async {}
   Future<CompanionHistory> listSessions() async =>
       const CompanionHistory([], null);
+
+  /// Dock 角标用的未读总数。拿不到就是 0，不要用一个猜出来的数字冒充。
+  Future<int> unreadTotal() async => 0;
+  Future<void> markSessionRead(String id) async {}
 
   /// Channel (企业微信/飞书) bindings. Defaults describe "no such capability" instead of
   /// pretending the channel is simply disconnected, so the settings page can say which it is.
