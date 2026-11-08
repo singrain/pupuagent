@@ -81,6 +81,9 @@ void main() {
       // 大窗口里只该有一个角色，就在标题前面；底部那只和旁边那句都去掉了。
       expect(find.byType(PupuCharacter), findsOneWidget);
       expect(find.text('我在这里，慢慢来。'), findsNothing);
+      // 末行去掉了，输入框不能因此贴到窗口底边：它和底边之间要留出距离。
+      final inputRect = tester.getRect(find.byType(TextField));
+      expect(tester.view.physicalSize.height - inputRect.bottom, greaterThan(12));
       expect(find.text('第二段回复'), findsOneWidget);
       await tester.tap(find.text('旧会话'));
       await tester.pump();

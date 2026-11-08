@@ -3572,7 +3572,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               MediaQuery.sizeOf(context).width < 900 ? 22 : 44,
               14,
               MediaQuery.sizeOf(context).width < 900 ? 22 : 44,
-              0,
+              // 底部这条留白本来由窗口最下面那行字撑着；那行没了，得自己补上，
+              // 否则输入框会直接抵到窗口边缘。
+              22,
             )
           : const EdgeInsets.fromLTRB(18, 10, 14, 14),
       child: Column(
