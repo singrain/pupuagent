@@ -2596,16 +2596,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(22, 44, 16, 22),
-                child: Text(
-                  'pupu',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: PupuColors.text,
-                    letterSpacing: -0.4,
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 44, 16, 22),
+                child: Row(
+                  children: [
+                    // 跟标题文字同色的单色版，不再拿青色渐变去撞左边的灰阶。
+                    PupuCharacter(
+                      size: const Size(26, 23),
+                      time: _clock.value * 86400,
+                      mood: _mood,
+                      gaze: _gaze,
+                      press: 0,
+                      tint: PupuColors.text,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'pupu',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: PupuColors.text,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Padding(

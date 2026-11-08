@@ -16,6 +16,7 @@ class PupuCharacter extends StatelessWidget {
     this.gaze = Offset.zero,
     this.press = 0,
     this.dockSide,
+    this.tint,
   });
   final Size size;
   final double time, press;
@@ -23,6 +24,8 @@ class PupuCharacter extends StatelessWidget {
   final bool working;
   final Offset gaze;
   final String? dockSide;
+  /// 单色：用同一个颜色画整个身体和五官，跟旁边的文字同色系。
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +38,7 @@ class PupuCharacter extends StatelessWidget {
           gaze: gaze,
           press: press,
           dockSide: dockSide,
+          tint: tint,
         ),
       );
     }
