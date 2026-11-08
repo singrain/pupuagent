@@ -945,6 +945,15 @@ class MainFlutterWindow: NSWindow {
   /// deciding the activation policy — a stored value and a plist value cannot disagree.
   private func applyDockIconVisibility() {
     NSApp.setActivationPolicy(dockIconVisible ? .regular : .accessory)
+    // 切无图标模式时 Dock 角标没有意义，一并清掉，免得恢复后再冒出旧红点。
+    if !dockIconVisible { NSApp.dockTile.badgeLabel = nil }
+  }
+
+  /// 未读红点：没有数字就传空串/null 清掉。Dock 图标关着的时候不画。
+  private func setDockBadge(_ text: String?) {
+    guard dockIconVisible else { return }
+    let value = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    NSApp.dockTile.badgeLabel = value.isEmpty ? nil : value
   }
   private var desktopControlWindows: [pid_t: Int] = [:]
   private var desktopReadApprovals: [pid_t: String] = [:]
@@ -977,6 +986,13 @@ class MainFlutterWindow: NSWindow {
     if expandedMode { return super.constrainFrameRect(frameRect, to: screen) }
     // A docked pet intentionally extends outside the display by half its body.
     return frameRect
+  }
+
+  override func becomeKey() {
+    super.becomeKey()
+    // 窗口真的拿到焦点了才算看见了：清除 Dock 未读红点。
+    setDockBadge(nil)
+    channel?.invokeMethod("badgeCleared", arguments: nil)
   }
 
   override func awakeFromNib() {
@@ -1773,6 +1789,10 @@ class MainFlutterWindow: NSWindow {
         self.dockIconVisible = visible
         self.applyDockIconVisibility()
         result(self.dockIconVisible)
+      case "setDockBadge":
+        // null 或空串 = 没有未读；传 "•" 就是那个小红点。
+        self.setDockBadge(call.arguments as? String)
+        result(nil)
       case "setDisplayMode":
         guard let mode = call.arguments as? String, ["desktop", "island"].contains(mode) else {
           result(FlutterError(code: "DISPLAY_MODE", message: PupuNative.text("显示模式不正确"), details: nil)); return

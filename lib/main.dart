@@ -105,6 +105,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Rect? _desktopClip;
   String? _dockSide;
   bool _chat = false;
+  /// Dock 上有没有未读红点。后台有事找你时才亮，窗口真的拿到焦点就灭。
+  bool _unread = false;
   bool _expanded = false;
   String _displayMode = 'desktop';
 
@@ -318,6 +320,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.onChannelSessions = () {
       if (!mounted || _historyLoading) return;
       unawaited(_loadHistory(loadMessages: false));
+      // 企微/飞书里来了新对话：人不在 Mac 前，靠 Dock 红点告诉他。
+      _markUnread();
     };
     _harness.onRun = (run) {
       // `ended` releases the binding: after that, guidance for this run is stale and a
@@ -362,6 +366,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted || _notices.any((item) => item.id == notice.id)) return;
       setState(() => _notices.add(notice));
       if (notice.completed) _completed();
+      // 后台跑完、或者需要人过目的事：Dock 上点一个红点。
+      _markUnread();
       unawaited(_revealNotice());
     };
     unawaited(_initializeHarness());
@@ -377,6 +383,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
       if (call.method == 'sleepLifecycle') {
         await _onSleepLifecycle(call.arguments);
+      }
+      if (call.method == 'badgeCleared') {
+        // 窗口拿到了焦点，红点已经被原生层清掉，这里只同步状态。
+        if (mounted && _unread) setState(() => _unread = false);
       }
       if (call.method == 'speechEvent') {
         final event = Map<String, dynamic>.from(call.arguments as Map);
@@ -899,6 +909,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _revealNotice() async {
     await _native('showNotice');
     if (mounted) await _setChat(true, focus: false);
+  }
+
+  /// 点亮 Dock 红点。窗口在前台且聊天开着就说明人就在旁边，不点。
+  void _markUnread() {
+    if (!mounted || _unread) return;
+    setState(() => _unread = true);
+    unawaited(_native('setDockBadge', '•'));
   }
 
   void _dismissNotice() {
