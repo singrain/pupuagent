@@ -1,7 +1,7 @@
 :root {
-  --text:#28313a; --secondary:#64717d; --muted:#89939d;
-  --accent:#467c99; --accent-soft:#edf4f8; --panel:#f7f9fa;
-  --border:#e7ebef; --focus:#77bfe8; --error:#aa514d; --error-soft:#fcf0ee;
+  --text:#28313a; --secondary:#6a6e73; --muted:#8c9095;
+  --accent:#2e3338; --accent-soft:#f0f1f3; --panel:#f7f9fa;
+  --border:#e7ebef; --focus:#5a6169; --error:#aa514d; --error-soft:#fcf0ee;
   font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   color:var(--text); background:#fcfdfe; color-scheme:light;
 }
@@ -20,8 +20,8 @@ button:disabled { opacity:.45; cursor:default }
 button.danger { background:var(--error-soft); color:var(--error) }
 header button { font-size:13px; padding:8px 10px; background:transparent; color:var(--secondary) }
 input,textarea,select { min-height:44px; border:1px solid var(--border); border-radius:12px; background:white; padding:13px; color:inherit; min-width:0; font-size:16px; transition:border-color .14s ease,box-shadow .14s ease }
-input:hover,textarea:hover,select:hover { border-color:#b6c3ce }
-input:focus,textarea:focus,select:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 2px #77bfe82b }
+input:hover,textarea:hover,select:hover { border-color:#c9ccd0 }
+input:focus,textarea:focus,select:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 2px #5a61692b }
 input { display:block; width:100%; margin:9px 0 16px }
 #pair { max-width:480px; width:100%; margin:8vh auto; padding:24px; overflow:auto }
 #pairForm select { display:block; width:100%; margin:9px 0 16px }
@@ -49,7 +49,7 @@ textarea { resize:none; flex:1; max-height:180px }
 .approval select { width:100% }
 .approval .scope { white-space:pre-wrap; font-size:13px; overflow-wrap:anywhere; color:var(--secondary) }
 dialog { border:1px solid var(--border); border-radius:18px; max-width:500px; max-height:85dvh; overflow:auto; width:calc(100% - 24px); padding:24px; background:#fcfdfe }
-dialog::backdrop { background:#15293655 }
+dialog::backdrop { background:#00000055 }
 dialog h2 { font-size:22px; letter-spacing:-.5px; margin-top:6px }
 dialog > p { color:var(--secondary); font-size:13px }
 #folderList p { overflow-wrap:anywhere; background:var(--panel); padding:10px; border-radius:10px }
