@@ -1793,6 +1793,21 @@ class MainFlutterWindow: NSWindow {
           }
         }
         result(self.displaySettings())
+      case "settlePet":
+        // 从大窗口回到宠物状态时，不希望它落回原来那个位置而是贴在最近的侧边：
+        // 这里直接算一个贴边坐标，比先恢复原帧再模拟拖拽可靠，也不会闪一下。
+        guard self.displayMode == "desktop" else { result(nil); return }
+        let body = PupuDesktopGeometry.bodyRect(origin: self.frame.origin, windowHeight: self.frame.height, pet: self.petBounds)
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: body.midX, y: body.midY)) }) ?? self.screen ?? NSScreen.main
+        guard let bounds = targetScreen?.visibleFrame else { result(nil); return }
+        let origin = self.frame.origin
+        let edge = body.midX - bounds.minX <= bounds.maxX - body.midX ? bounds.minX : bounds.maxX
+        let target = NSPoint(x: origin.x + edge - body.midX, y: origin.y)
+        self.dockedOrigin = target
+        self.dockScreen = targetScreen
+        self.setFrameOrigin(target)
+        self.applyDockClip()
+        result(["side": edge == bounds.minX ? "left" : "right"])
       case "setExpanded":
         self.setExpandedMode(call.arguments as? Bool == true)
         result(nil)

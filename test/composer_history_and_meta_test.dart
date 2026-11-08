@@ -230,8 +230,30 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('resting from the large window collapses it instead of sending a message', (
+    tester,
+  ) async {
+    final harness = await _openCard(tester);
+    expect(find.byTooltip('回到桌面'), findsOneWidget, reason: 'precondition: large window');
+    await tester.tap(find.text('休息一下'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(
+      harness.sent,
+      isNot(contains('休息一下')),
+      reason: '收窗口不是发一句话',
+    );
+    expect(find.byTooltip('回到桌面'), findsNothing, reason: '窗口应该回到小形态');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a quick action does not wipe an unsent draft', (tester) async {
     final harness = await _openCard(tester);
+    // 大窗口里“休息一下”是收起窗口，不再走发消息那条路；草稿保留的语义在小窗口下才有意义。
+    await tester.tap(find.byTooltip('回到桌面'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     await tester.enterText(find.byType(TextField), '还没写完的话');
     await tester.pump();
     await tester.tap(find.text('休息一下'));
@@ -325,6 +347,10 @@ void main() {
       // Hold the detail page open, then fire the quick action into that window.
       harness.leaving = Completer<void>();
       harness.staged.clear();
+      // 大窗口里“休息一下”是收起窗口，不进发送路径；同一语义（详情页未关时不抢跑）在小窗口下校验。
+      await tester.tap(find.byTooltip('回到桌面'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
       await tester.tap(find.text('休息一下'));
       await tester.pump();
       expect(
