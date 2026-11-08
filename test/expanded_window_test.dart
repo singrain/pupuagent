@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/main.dart';
 import 'package:pupu/agent/companion_harness.dart';
+import 'package:pupu/pupu/pupu_character.dart';
 
 void main() {
   testWidgets(
@@ -78,6 +79,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 240));
       expect(find.text('一起聊过的'), findsOneWidget);
       expect(find.text('我在这里，慢慢来。'), findsOneWidget);
+      // 大窗口里只该有一个角色，就在标题前面；底部那只已经去掉了，免得重复。
+      expect(find.byType(PupuCharacter), findsOneWidget);
       expect(find.text('第二段回复'), findsOneWidget);
       await tester.tap(find.text('旧会话'));
       await tester.pump();

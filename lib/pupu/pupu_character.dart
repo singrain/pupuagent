@@ -29,7 +29,9 @@ class PupuCharacter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!working) {
+    // 单色模式不用 PNG 素材：那张图是彩色渲染的，涂不黑也换不了色，
+    // 所以工作姿由画笔自己画（手在打字），其它姿态画法不变。
+    if (!working || tint != null) {
       return CustomPaint(
         size: size,
         painter: PupuPainter(
@@ -39,6 +41,7 @@ class PupuCharacter extends StatelessWidget {
           press: press,
           dockSide: dockSide,
           tint: tint,
+          working: working,
         ),
       );
     }

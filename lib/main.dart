@@ -2655,6 +2655,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       mood: _mood,
                       gaze: _gaze,
                       press: 0,
+                      working: _working,
                       tint: PupuColors.text,
                     ),
                     const SizedBox(width: 8),
@@ -2817,35 +2818,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    // 角色本体只在左上角那个单色图标里，底部不再重复一只。
                     Text(
                       tr("我在这里，慢慢来。"),
                       style: TextStyle(color: PupuColors.muted, fontSize: 11),
-                    ),
-                    const SizedBox(width: 10),
-                    Semantics(
-                      label: tr("pupu，大窗口里的小伙伴"),
-                      button: true,
-                      child: GestureDetector(
-                        onTap: _focusInput,
-                        onLongPressStart: _longPressVoice
-                            ? (_) => _startVoice()
-                            : null,
-                        onLongPressEnd: _longPressVoice
-                            ? (_) => _endVoice()
-                            : null,
-                        child: AnimatedBuilder(
-                          animation: _clock,
-                          builder: (_, _) => PupuCharacter(
-                            working: _working,
-                            size: const Size(64, 58),
-
-                            time: _clock.value * 86400,
-                            mood: _mood,
-                            gaze: _gaze,
-                            press: 0,
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),
