@@ -2811,22 +2811,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ],
               ),
             ),
-            SizedBox(
-              height: 56,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 22),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    // 角色本体只在左上角那个单色图标里，底部不再重复一只。
-                    Text(
-                      tr("我在这里，慢慢来。"),
-                      style: TextStyle(color: PupuColors.muted, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
         ),
       ),
