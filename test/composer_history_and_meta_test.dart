@@ -249,17 +249,22 @@ void main() {
   });
 
   testWidgets('a quick action does not wipe an unsent draft', (tester) async {
-    final harness = await _openCard(tester);
-    // 大窗口里“休息一下”是收起窗口，不再走发消息那条路；草稿保留的语义在小窗口下才有意义。
-    await tester.tap(find.byTooltip('回到桌面'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 240));
+    final harness = await _openSmall(tester);
+    // 小窗口的卡片里点“休息一下”是收起聊天，不再发消息；要验的是收起来不能弄丢草稿。
     await tester.enterText(find.byType(TextField), '还没写完的话');
     await tester.pump();
     await tester.tap(find.text('休息一下'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(harness.sent, contains('休息一下'));
+    expect(
+      harness.sent,
+      isNot(contains('休息一下')),
+      reason: '收起聊天不是发一句话',
+    );
+    // 卡片收起来后输入框已经不在树上，草稿要等重新打开才看得到。
+    await tester.tapAt(const Offset(190, 464));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     expect(_draft(tester), '还没写完的话');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -325,7 +330,9 @@ void main() {
   testWidgets(
     'a quick action keeps the draft and the staged file while a detail page closes',
     (tester) async {
-      final harness = await _openCard(tester);
+      // 用一个仍然走发送路径的快捷动作：详情页未关完之前不能抢跑写编辑框。
+      // “休息一下”现在不进发送路径，它的收卡片行为另有测试。
+      final harness = await _openCard(tester, suggestions: const ['打个招呼']);
       // Entering a detail page is the path that awaits leaveDetail before touching the composer.
       await tester.enterText(find.byType(TextField), '授权文件夹');
       await tester.tap(find.byTooltip('发送'));
@@ -347,15 +354,11 @@ void main() {
       // Hold the detail page open, then fire the quick action into that window.
       harness.leaving = Completer<void>();
       harness.staged.clear();
-      // 大窗口里“休息一下”是收起窗口，不进发送路径；同一语义（详情页未关时不抢跑）在小窗口下校验。
-      await tester.tap(find.byTooltip('回到桌面'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 240));
-      await tester.tap(find.text('休息一下'));
+      await tester.tap(find.text('打个招呼'));
       await tester.pump();
       expect(
         harness.sent,
-        isNot(contains('休息一下')),
+        isNot(contains('打个招呼')),
         reason: 'the detail page has not closed yet',
       );
 
@@ -363,7 +366,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(harness.sent, contains('休息一下'));
+      expect(harness.sent, contains('打个招呼'));
       expect(controller.text, '还没写完的话');
       expect(controller.selection, const TextSelection.collapsed(offset: 2));
       expect(

@@ -3019,19 +3019,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       unawaited(_openTaskPage());
       return;
     }
-    // 从大窗口点“休息一下”：不是去发一句话，而是收回到用户选定的常驻形态，
-    // 这样它才真的有反馈。宠物模式贴到最近的侧边，灵动岛只是收起聊天窗口。
-    if (text == '休息一下' && _expanded) {
+    // “休息一下”只在一个地方有意义：聊天界面开着（大窗口，或桌面宠物的卡片）。
+    // 它没有含义是“发一句话”，而是把聊天收起来、回到常驻形态：
+    // 宠物模式贴到最近的侧边，灵动岛只收起聊天窗口。
+    if (text == '休息一下' && (_expanded || _chat)) {
       unawaited(_restIntoShell());
       return;
     }
     unawaited(_send(text));
   }
 
-  /// 大窗口 → 常驻形态。桌面宠物就近贴边，灵动岛只收起窗口不动位置。
+  /// 收起聊天，回到常驻形态。
+  /// 宠物模式下关掉卡片本身就会回到贴边位置（原生层按 chat:false 恢复），不需要再补一步；
+  /// 大窗口没贴过边，收起后要主动贴到最近的侧边。灵动岛只是收起聊天，位置不动。
   Future<void> _restIntoShell() async {
+    if (_chat && !_expanded) {
+      await _setChat(false);
+      return;
+    }
+    final wasExpanded = _expanded;
     await _setExpanded(false);
-    if (!mounted || _island) return;
+    if (!mounted || _island || !wasExpanded) return;
     try {
       final info = await _desktop.invokeMapMethod<String, dynamic>(
         'settlePet',
