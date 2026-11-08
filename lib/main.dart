@@ -11,6 +11,7 @@ import 'agent/companion_harness.dart';
 import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
 import 'pupu/pupu_character.dart';
+import 'pupu/pupu_painter.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/memory_page.dart';
 import 'widgets/ability_center.dart';
@@ -2651,6 +2652,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.fromLTRB(22, 44, 16, 22),
                 child: Row(
                   children: [
+                    // 标题旁的静态图标：只保留呼吸和眨眼，不跟情绪、视线、工作态跑。
+                    CustomPaint(
+                      size: const Size(26, 23),
+                      painter: PupuPainter(
+                        time: _clock.value * 86400,
+                        mood: PupuMood.idle,
+                        gaze: Offset.zero,
+                        press: 0,
+                        tint: PupuColors.text,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       'pupu',
                       style: TextStyle(

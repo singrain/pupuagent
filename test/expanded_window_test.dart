@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/main.dart';
 import 'package:pupu/agent/companion_harness.dart';
-import 'package:pupu/pupu/pupu_character.dart';
+import 'package:pupu/pupu/pupu_painter.dart';
 
 void main() {
   testWidgets(
@@ -78,11 +78,19 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
       expect(find.text('一起聊过的'), findsOneWidget);
-      // 大窗口里不再摆任何角色：黑化版在标题旁不好看，整只去掉了。
-      expect(find.byType(PupuCharacter), findsNothing);
+      // 标题旁那只单色图标还在，只是不再跟随任务动作。
+      final mark = tester.widget<CustomPaint>(
+        find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is PupuPainter),
+      );
+      expect((mark.painter! as PupuPainter).tint, isNotNull);
+      final markRect = tester.getRect(
+        find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is PupuPainter),
+      );
+      final titleRect = tester.getRect(find.text('pupu'));
+      expect(markRect.right, lessThan(titleRect.left));
       expect(find.text('我在这里，慢慢来。'), findsNothing);
-      // 标题还是那行字，只是前面不再跟图标。
-      expect(find.text('pupu'), findsOneWidget);
       // 末行去掉了，输入框不能因此贴到窗口底边：它和底边之间要留出距离。
       final inputRect = tester.getRect(find.byType(TextField));
       expect(tester.view.physicalSize.height - inputRect.bottom, greaterThan(12));
