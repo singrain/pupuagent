@@ -856,6 +856,39 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<List<CompanionDeliveryOption>> deliveryOptions() async {
+    await initialize();
+    final result = await _request('delivery_options', const {});
+    final items = result['options'] as List? ?? const [];
+    return items
+        .whereType<Map>()
+        .map(
+          (item) =>
+              CompanionDeliveryOption.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList();
+  }
+
+  @override
+  Future<bool> setTaskChannel(
+    String taskId,
+    String channelId, {
+    String chatKey = '',
+  }) async {
+    await initialize();
+    try {
+      await _request('set_task_channel', {
+        'taskId': taskId,
+        'channelId': channelId,
+        'chatKey': chatKey,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
   Future<List<CompanionMessage>> openSession(
     String id, {
     bool activate = false,

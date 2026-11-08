@@ -5390,5 +5390,141 @@
     "ko": "지금은 이 이미지를 열 수 없습니다",
     "pt": "Esta imagem não pode ser aberta agora",
     "zh-Hant": "這張圖暫時打不開"
+  },
+  "暂时读不到可用的提醒渠道。": {
+    "en": "Cannot read the available reminder destinations right now.",
+    "es": "Ahora mismo no se pueden leer los destinos de recordatorio disponibles.",
+    "ja": "現在、利用できるリマインド先を読み取れません。",
+    "ko": "지금은 사용할 수 있는 알림 대상을 읽을 수 없습니다.",
+    "pt": "Não é possível ler os destinos de lembrete disponíveis agora.",
+    "zh-Hant": "目前讀不到可用的提醒管道。"
+  },
+  "目前只有本机可提醒。接入渠道后这里会多出选项。": {
+    "en": "Only this Mac can be reminded for now. More options appear once a chat channel is connected.",
+    "es": "Por ahora solo este Mac puede recibir recordatorios. Habrá más opciones cuando se conecte un canal.",
+    "ja": "今はこの Mac でしか通知できません。チャネルを接続すると選択肢が増えます。",
+    "ko": "지금은 이 Mac에서만 알림을 받을 수 있습니다. 채널을 연결하면 선택지가 늘어납니다.",
+    "pt": "Por enquanto só este Mac pode ser lembrado. Haverá mais opções quando um canal for conectado.",
+    "zh-Hant": "目前只有本機可以提醒。接入頻道後這裡會多出選項。"
+  },
+  "提醒发到哪里": {
+    "en": "Where should this reminder go?",
+    "es": "¿A dónde debe ir este recordatorio?",
+    "ja": "このリマインドをどこに送りますか",
+    "ko": "이 알림을 어디로 보낼까요",
+    "pt": "Para onde deve ir este lembrete?",
+    "zh-Hant": "提醒要發到哪裡"
+  },
+  "到点时这条提醒发去你选的地方。选不了的地方说明还没接入。": {
+    "en": "When it is due, this reminder goes where you pick. Anything you cannot pick is not connected yet.",
+    "es": "Cuando venza, este recordatorio irá al lugar que elijas. Lo que no puedas elegir aún no está conectado.",
+    "ja": "時刻になると、選んだ場所にこのリマインドが届きます。選べない場所はまだ接続されていません。",
+    "ko": "시간이 되면 이 알림이 선택한 곳으로 갑니다. 고를 수 없는 곳은 아직 연결되지 않았습니다.",
+    "pt": "Quando vencer, este lembrete vai para o local escolhido. O que não puder escolher ainda não está conectado.",
+    "zh-Hant": "到點時這則提醒會發到你選的地方。選不了的地方表示還沒接入。"
+  },
+  "没改成：这个渠道暂时没有可用的会话。": {
+    "en": "Not changed: this destination has no available conversation yet.",
+    "es": "No se cambió: este destino aún no tiene una conversación disponible.",
+    "ja": "変更できませんでした。この送り先には利用できる会話がまだありません。",
+    "ko": "변경하지 못했습니다. 이 대상에는 아직 사용할 수 있는 대화가 없습니다.",
+    "pt": "Não foi alterado: este destino ainda não tem uma conversa disponível.",
+    "zh-Hant": "沒改成：這個管道暫時沒有可用的對話。"
+  },
+  "改提醒渠道": {
+    "en": "Change destination",
+    "es": "Cambiar destino",
+    "ja": "送り先を変更",
+    "ko": "알림 대상 변경",
+    "pt": "Alterar destino",
+    "zh-Hant": "改提醒管道"
+  },
+  "发到 {0}": {
+    "en": "To {0}",
+    "es": "A {0}",
+    "ja": "送り先 {0}",
+    "ko": "받는 곳 {0}",
+    "pt": "Para {0}",
+    "zh-Hant": "發到 {0}"
+  },
+  "本机": {
+    "en": "This Mac",
+    "es": "Este Mac",
+    "ja": "この Mac",
+    "ko": "이 Mac",
+    "pt": "Este Mac",
+    "zh-Hant": "本機"
+  },
+  "群聊": {
+    "en": "Group chat",
+    "es": "Chat de grupo",
+    "ja": "グループチャット",
+    "ko": "그룹 채팅",
+    "pt": "Conversa em grupo",
+    "zh-Hant": "群組對話"
+  },
+  "对话": {
+    "en": "Chat",
+    "es": "Chat",
+    "ja": "チャット",
+    "ko": "대화",
+    "pt": "Conversa",
+    "zh-Hant": "對話"
+  },
+  "{0}\n\n（已发到{1}）": {
+    "en": "{0}\n\n(Sent to {1})",
+    "es": "{0}\n\n(Enviado a {1})",
+    "ja": "{0}\n\n（{1} に送信しました）",
+    "ko": "{0}\n\n({1}(으)로 보냈습니다)",
+    "pt": "{0}\n\n(Enviado para {1})",
+    "zh-Hant": "{0}\n\n（已發到{1}）"
+  },
+  "{0}\n\n（原定发到{1}，没发出去：{2}，改在本机提醒。）": {
+    "en": "{0}\n\n(Was going to {1}, but it did not go out: {2}. Reminded here instead.)",
+    "es": "{0}\n\n(Iba a enviarse a {1}, pero no salió: {2}. Se recuerda aquí en su lugar.)",
+    "ja": "{0}\n\n（{1} に送る予定でしたが送れませんでした：{2}。代わりにこの Mac で通知します。）",
+    "ko": "{0}\n\n({1}(으)로 보내려 했지만 나가지 못했습니다: {2}. 대신 이 Mac에서 알립니다.)",
+    "pt": "{0}\n\n(Iria para {1}, mas não saiu: {2}. Lembrado aqui.)",
+    "zh-Hant": "{0}\n\n（原定發到{1}，沒發出去：{2}，改在本機提醒。）"
+  },
+  "{0}\n\n（原定发到{1}，但该渠道未接入，改在本机提醒。）": {
+    "en": "{0}\n\n(Was going to {1}, but that channel is not connected. Reminded here instead.)",
+    "es": "{0}\n\n(Iba a enviarse a {1}, pero ese canal no está conectado. Se recuerda aquí.)",
+    "ja": "{0}\n\n（{1} に送る予定でしたが、そのチャネルは未接続です。代わりにこの Mac で通知します。）",
+    "ko": "{0}\n\n({1}(으)로 보내려 했지만 해당 채널이 연결되지 않았습니다. 대신 이 Mac에서 알립니다.)",
+    "pt": "{0}\n\n(Iria para {1}, mas esse canal não está conectado. Lembrado aqui.)",
+    "zh-Hant": "{0}\n\n（原定發到{1}，但該頻道未接入，改在本機提醒。）"
+  },
+  "渠道当前没连上": {
+    "en": "that channel is currently offline",
+    "es": "ese canal está desconectado ahora mismo",
+    "ja": "そのチャネルは現在接続されていません",
+    "ko": "해당 채널이 지금 연결되어 있지 않습니다",
+    "pt": "esse canal está offline no momento",
+    "zh-Hant": "該管道目前沒連上"
+  },
+  "找不到这个会话的绑定": {
+    "en": "no binding was found for that conversation",
+    "es": "no se encontró un vínculo para esa conversación",
+    "ja": "その会話の紐付けが見つかりません",
+    "ko": "해당 대화의 연결을 찾지 못했습니다",
+    "pt": "não foi encontrado vínculo para essa conversa",
+    "zh-Hant": "找不到這個對話的綁定"
+  },
+  "不知道这条私聊的用户": {
+    "en": "the user for this direct chat is unknown",
+    "es": "se desconoce el usuario de este chat directo",
+    "ja": "この個人チャットのユーザーが分かりません",
+    "ko": "이 1:1 대화의 사용자를 알 수 없습니다",
+    "pt": "o usuário desta conversa direta é desconhecido",
+    "zh-Hant": "不知道這則私聊的使用者"
+  },
+  "不知道这个群聊的 id": {
+    "en": "the id of this group chat is unknown",
+    "es": "se desconoce el id de este chat de grupo",
+    "ja": "このグループチャットの id が分かりません",
+    "ko": "이 그룹 채팅의 id를 알 수 없습니다",
+    "pt": "o id desta conversa em grupo é desconhecido",
+    "zh-Hant": "不知道這個群組對話的 id"
   }
 }

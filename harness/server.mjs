@@ -134,6 +134,9 @@ const scheduler = new Scheduler(root, {
     try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
     finally { await runtime.finishSlice(); }
   }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
+  sendToChat: args => channels.sendToChat(args),
+  bindings: () => channels.registry.bindings(),
+  findBinding: (channelId, chatKey) => channels.registry.binding(channelId, chatKey),
 });
 await scheduler.init(); engine.scheduler = scheduler;
 let queue = Promise.resolve(), ready = false, tickQueued = false;
@@ -185,6 +188,22 @@ function handleLocalizedRequest(request) {
   if (request.method === 'list_tasks') {
     try { output({ id: request.id, result: scheduler.listTasks({ offset: request.offset, limit: request.limit }) }); }
     catch { output({ id: request.id, error: 'INVALID_TASK_PAGE' }); }
+    return;
+  }
+  // 任务页的提醒渠道候选：本机 + 已绑定会话。
+  if (request.method === 'delivery_options') {
+    Promise.resolve().then(() => scheduler.deliveryOptions())
+      .then(options => output({ id: request.id, result: { options } }))
+      .catch(() => output({ id: request.id, error: 'INVALID_OPTIONS' }));
+    return;
+  }
+  // 改一条任务的提醒去向。不走模型、不占引擎：这是本地设置，改完立即生效。
+  if (request.method === 'set_task_channel') {
+    const taskId = String(request.taskId || ''), channelId = String(request.channelId || '');
+    const chatKey = request.chatKey ? String(request.chatKey) : '';
+    Promise.resolve().then(() => scheduler.setChannel(taskId, channelId, chatKey))
+      .then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: error.message }));
     return;
   }
   // Memory is app data, not a model turn. SQLite transactions serialize writes;

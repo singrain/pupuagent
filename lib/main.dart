@@ -3221,12 +3221,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   /// 收起聊天，回到常驻形态。
-  /// 宠物模式下关掉卡片后原生层会把它贴回最近的侧边；大窗口没贴过边，
-  /// 收起后要主动贴。灵动岛只是收起聊天，位置不动。
+  /// 点叉关闭只是关卡片：宠物回到打开前的样子（原本吸附就还吸附，原本浮着就回浮着）。
+  /// “休息一下”不同：不管之前什么状态，一律吸附到最近的侧边。
+  /// 灵动岛只是收起聊天，位置不动。
   Future<void> _restIntoShell() async {
     if (_chat && !_expanded) {
+      // “休息一下”不管之前什么状态，一律贴到最近的侧边。
+      // 先收起再贴：收起时 foldChat 会把宠物放回原位，随后这一贴再把它拉到边上；
+      // settlePet 同时清掉原位记录，所以后续不会再被拉回去。
       await _setChat(false);
-      // 原生层刚才已经把它贴到边上了，但贴到哪边只有它知道：问一下把画笔的朝向对上。
       await _settlePet();
       return;
     }
@@ -3375,6 +3378,82 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _ => PupuBadge(tr("未知：{0}", [task.status])),
   };
 
+  /// 让用户改一条提醒的去向。
+  ///
+  /// 候选来自后端，只包含真能送达的目标（本机 + 已绑定会话）；
+  /// 没绑定的渠道不列出来，避免选了才发现发不出去。
+  Future<void> _changeTaskChannel(CompanionTask task) async {
+    List<CompanionDeliveryOption> options;
+    try {
+      options = await _harness.deliveryOptions();
+    } catch (_) {
+      if (mounted) _toast(tr("暂时读不到可用的提醒渠道。"));
+      return;
+    }
+    if (!mounted) return;
+    if (options.length <= 1) {
+      _toast(tr("目前只有本机可提醒。接入渠道后这里会多出选项。"));
+      return;
+    }
+    final current = options.firstWhere(
+      (item) =>
+          item.channelId == task.targetChannelId &&
+          (task.target?['chatKey'] == null ||
+              item.chatKey == task.target?['chatKey']),
+      orElse: () => options.first,
+    );
+    final picked = await showDialog<CompanionDeliveryOption>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr("提醒发到哪里")),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                tr("到点时这条提醒发去你选的地方。选不了的地方说明还没接入。"),
+                style: PupuType.hint,
+              ),
+              const SizedBox(height: 8),
+              for (final option in options)
+                RadioListTile<String>(
+                  value: option.channelId + option.chatKey,
+                  // ignore: deprecated_member_use
+                  groupValue: current.channelId + current.chatKey,
+                  // ignore: deprecated_member_use
+                  onChanged: (_) => Navigator.of(dialogContext).pop(option),
+                  title: Text(
+                    option.isLocal ? tr("本机") : option.label,
+                    style: PupuType.body,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr("取消")),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final ok = await _harness.setTaskChannel(
+      task.id,
+      picked.channelId,
+      chatKey: picked.chatKey,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      _toast(tr("没改成：这个渠道暂时没有可用的会话。"));
+      return;
+    }
+    await _loadTasks();
+  }
+
   Future<void> _reviewTask(CompanionTask task) async {
     final approval = task.approval;
     if (approval == null) return;
@@ -3499,6 +3578,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           'codex_notify' => tr("协作通知"),
           _ => tr("类型 {0}", [task.kind]),
         },
+      if (task.kind == 'reminder')
+        tr("发到 {0}", [
+          switch (task.targetChannelId) {
+            'local' => tr("本机"),
+            'wecom' => tr("企业微信"),
+            'feishu' => tr("飞书"),
+            final other => other,
+          },
+        ]),
     ];
     final result = task.result?.trim();
     return PupuPanel(
@@ -3568,6 +3656,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 }
               },
               child: Text(tr("环境恢复后继续")),
+            ),
+          // 提醒可以改去别处。只对还在等执行的任务开放：已经发过的改也没意义。
+          if (task.kind == 'reminder' && task.status == 'pending')
+            TextButton(
+              onPressed: () => unawaited(_changeTaskChannel(task)),
+              child: Text(tr("改提醒渠道")),
             ),
           if (result != null && result.isNotEmpty)
             Padding(

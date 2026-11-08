@@ -967,6 +967,10 @@ class MainFlutterWindow: NSWindow {
   private var petBounds = NSRect(x: 140.8, y: 425.6, width: 98.4, height: 82.8)
   private var dockedOrigin: NSPoint?
   private var dockScreen: NSScreen?
+  // 打开卡片那一刻宠物的样子。收起时按这个恢复，而不是无条件贴边：
+  // 用户点叉只是想关掉卡片，不是让宠物跳去边上。
+  private var preChatOrigin: NSPoint?
+  private var preChatWasDocked = false
 
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { true }
@@ -1816,6 +1820,9 @@ class MainFlutterWindow: NSWindow {
         // 从大窗口回到宠物状态时，不希望它落回原来那个位置而是贴在最近的侧边：
         // 这里直接算一个贴边坐标，比先恢复原帧再模拟拖拽可靠，也不会闪一下。
         guard self.displayMode == "desktop" else { result(nil); return }
+        // 主动要求贴边，就等于放弃了“回到原位”：收起卡片时不能再拉回去。
+        self.preChatOrigin = nil
+        self.preChatWasDocked = true
         guard let side = self.settleToEdge(of: self.screen) else { result(nil); return }
         result(["side": side])
       case "setExpanded":
@@ -1837,12 +1844,14 @@ class MainFlutterWindow: NSWindow {
           result(nil); return
         }
         if open && !self.chatOpen {
+          // 记住开卡片前的样子，收起时原样还回去。
+          // 吸附状态看 dockedOrigin：非空就说明宠物此刻正贴着某条边。
+          self.preChatOrigin = self.frame.origin
+          self.preChatWasDocked = self.dockedOrigin != nil
           self.clearDockClip()
           self.bringChatOnscreen()
         } else if !open && self.chatOpen {
-          // 收起卡片一律回到侧边，而不是“打开前的位置”：那只在打开前本来就贴着边时才等价，
-          // 刚启动、刚换过模式时打开前的坐标根本不是贴边位，沿用会把宠物留在半空。
-          self.settleToEdge(of: self.screen)
+          self.foldChat()
         }
         self.chatOpen = open
         self.regions = args?["regions"] as? [[String: Any]] ?? []
@@ -2183,6 +2192,25 @@ class MainFlutterWindow: NSWindow {
 
   private func clearDockClip() {
     channel?.invokeMethod("setDockClip", arguments: nil)
+  }
+
+  /// 收起卡片。两种去向：
+  /// - 普通关闭（点叉、再点宠物）：回到开卡片前的样子。原本贴着边就还贴边，
+  ///   原本浮在中间就回中间——用户只是关个卡片，没让它搬家。
+  /// - “休息一下”走 settlePet：不管之前什么状态，一律贴到最近的侧边。
+  private func foldChat() {
+    if preChatWasDocked {
+      // 之前就贴着边：重新算一次最近边，屏幕尺寸可能变过。
+      settleToEdge(of: screen)
+    } else if let origin = preChatOrigin {
+      clearDockClip()
+      setFrameOrigin(origin)
+    } else {
+      // 不知道开之前在哪（比如模式刚切过），才退回贴边当兵。
+      settleToEdge(of: screen)
+    }
+    preChatOrigin = nil
+    preChatWasDocked = false
   }
 
   /// 把宠物窗口贴到最近的侧边，返回落在哪一边。

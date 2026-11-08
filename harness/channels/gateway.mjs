@@ -138,6 +138,30 @@ export class ChannelGateway {
 
   async stopAll() { for (const channelId of [...this.connections.keys()]) await this.stop(channelId); }
 
+  /// 往一个已有的渠道会话主动推一条消息（定时提醒用）。
+  ///
+  /// chatKey 形如 `single:DengYuXing` 或 `group:xxx`，它就是当初绑定会话时
+  /// 从回调里拿到的那个值：群聊里的 chatid，或单聊里发送人的 userid。
+  /// 单聊的 chatid 就是 userid（官方主动推送文档 path/101837），不是“没有目标”。
+  ///
+  /// 推不出去要说真话：连接不在、没这个绑定、平台拒绝，都返回原因，
+  /// 不能假装已发出——提醒最怕的就是“以为发了”。
+  async sendToChat({ channelId, chatKey, content }) {
+    const live = this.connections.get(channelId);
+    if (!live?.bot) return { ok: false, reason: 'CHANNEL_OFFLINE' };
+    const binding = await this.registry.binding(channelId, chatKey);
+    if (!binding) return { ok: false, reason: 'NO_BINDING' };
+    const [chatType, target] = String(chatKey).split(':');
+    const chatId = chatType === 'group' ? target : binding.userId;
+    if (!chatId) return { ok: false, reason: chatType === 'group' ? 'NO_CHAT_ID' : 'NO_USER_ID' };
+    const sent = live.bot.sendActive({
+      chatId,
+      chatType: chatType === 'group' ? 'group' : 'single',
+      content,
+    });
+    return sent ? { ok: true } : { ok: false, reason: 'SEND_FAILED' };
+  }
+
   /// 一台机器人只允许一条长连接，所以同一 chatKey 的消息必须串行；并发会让两轮写进同一条会话。
   async handleMessage(channelId, message, bot = this.connections.get(channelId)?.bot) {
     if (!bot) return;

@@ -207,9 +207,17 @@ class CompanionTask {
     this.resultTruncated = false,
     this.deliveryStatus,
     this.approval,
+    this.target,
   });
   final String id;
   final Map<String, dynamic>? approval;
+
+  /// 这条提醒到点发到哪儿：`{channelId: 'local'|'wecom'|'feishu', chatKey, chatType}`。
+  /// 旧任务没有这个字段，缺省就是本机。
+  final Map<String, dynamic>? target;
+
+  /// 渠道 id，'local' 表示只在本机弹。
+  String get targetChannelId => (target?['channelId'] as String?) ?? 'local';
   final String? kind,
       title,
       text,
@@ -253,7 +261,35 @@ class CompanionTask {
     approval: data['approval'] is Map
         ? Map<String, dynamic>.from(data['approval'] as Map)
         : null,
+    target: data['target'] is Map
+        ? Map<String, dynamic>.from(data['target'] as Map)
+        : null,
   );
+}
+
+/// 一条提醒可以去的地方：本机，或某个已绑定的渠道会话。
+/// 只列真能送达的，不让用户选了才发现不行。
+class CompanionDeliveryOption {
+  const CompanionDeliveryOption({
+    required this.channelId,
+    this.chatKey = '',
+    this.chatType = '',
+    this.label = '',
+  });
+  final String channelId;
+  final String chatKey;
+  final String chatType;
+  final String label;
+
+  bool get isLocal => channelId == 'local';
+
+  factory CompanionDeliveryOption.fromJson(Map<String, dynamic> data) =>
+      CompanionDeliveryOption(
+        channelId: data['channelId'] as String? ?? 'local',
+        chatKey: data['chatKey'] as String? ?? '',
+        chatType: data['chatType'] as String? ?? '',
+        label: data['label'] as String? ?? '',
+      );
 }
 
 /// One page of tasks. `scope` is descriptive only: 'current' means the scheduler's live set, which
@@ -492,6 +528,16 @@ abstract class CompanionHarness {
   }) async => throw UnimplementedError('task_approval');
   Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
       throw UnimplementedError('list_tasks');
+
+  /// 提醒可以去的地方：本机 + 已绑定的渠道会话。
+  Future<List<CompanionDeliveryOption>> deliveryOptions() async => const [];
+
+  /// 改一条任务的提醒去向。返回 false 表示后端拒绝（没有对应会话）。
+  Future<bool> setTaskChannel(
+    String taskId,
+    String channelId, {
+    String chatKey = '',
+  }) async => false;
   Future<List<Map<String, dynamic>>> listMemories({String query = ''}) async =>
       throw UnimplementedError('list_memories');
   Future<Map<String, dynamic>> memorySource(String id) async =>

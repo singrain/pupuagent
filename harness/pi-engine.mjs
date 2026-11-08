@@ -456,7 +456,7 @@ export class PiEngine {
     const candidates = [...codex, ...this.memoryTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []),
-      ...(this.scheduler?.tools({ sessionId }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
+      ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
     const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel'].includes(tool.name)) : candidates;
     // A chat channel (企业微信/飞书) is an input path, not a reduced account: the person who owns
     // this Mac signed in there the same way they sign in on the phone, so a channel turn gets the

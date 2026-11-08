@@ -17,10 +17,12 @@ export const subscribeFrame = (botId, secret, reqId) =>
 export const pingFrame = reqId => ({ cmd: 'ping', headers: { req_id: reqId } });
 export const streamReplyFrame = (reqId, streamId, content, finish) =>
   ({ cmd: 'aibot_respond_msg', headers: { req_id: reqId }, body: { msgtype: 'stream', stream: { id: streamId, finish, content } } });
-export const activeSendFrame = (reqId, { chatId, chatType, content, streamId }) =>
+export const activeSendFrame = (reqId, { chatId, chatType, content }) =>
   ({ cmd: 'aibot_send_msg', headers: { req_id: reqId },
+    // 主动推送不是 stream，就是一次性的 markdown。
+    // 沿用 stream 会在服务端被当成非法内容类型拒掉。
     body: { chatid: chatId, chat_type: chatType === 'group' ? 2 : 1,
-      msgtype: 'stream', stream: { id: streamId, finish: true, content } } });
+      msgtype: 'markdown', markdown: { content } } });
 
 export function parseFrame(raw) {
   const text = typeof raw === 'string' ? raw : raw?.toString?.('utf8') ?? '';
@@ -197,10 +199,17 @@ export class WecomBot {
     return this._send(streamReplyFrame(reqId, streamId, content.slice(-MAX_REPLY_BYTES), finish));
   }
 
-  /// 主动推送只能发到「用户先说过话」的会话；群聊有 chatid，单聊没有，因此单聊不走这条路。
+  /// 主动推送。单聊和群聊都支持，只是目标字段来源不同：
+  /// 群聊用回调里的 chatid，单聊没有 chatid，用发送人的 userid 充当 chatid，
+  /// 并显式写明 chat_type = 1（不写会按群聊解析，返回 93006 invalid chatid）。
+  ///
+  /// 另有一条平台硬限制：用户必须先在会话里给机器人发过消息，后续才能主动推。
+  /// 没发过会返回 errcode 846607，而它的 errmsg 写的是“频率超限”，
+  /// 极容易让人误以为是限流去重试。重试不会成功，所以这里直接报出真实原因。
   sendActive({ chatId, chatType, content }) {
-    if (!chatId) return false;
-    return this._send(activeSendFrame(newReqId('send'), { chatId, chatType, content: content.slice(-MAX_REPLY_BYTES), streamId: newReqId('stream') }));
+    const target = chatId || '';
+    if (!target) return false;
+    return this._send(activeSendFrame(newReqId('send'), { chatId: target, chatType, content: content.slice(-MAX_REPLY_BYTES) }));
   }
 
   close() {

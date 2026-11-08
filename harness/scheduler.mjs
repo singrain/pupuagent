@@ -21,8 +21,8 @@ export const NOTICE_MAX_AGE_DAYS = 30;
 const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
 
 export class Scheduler {
-  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, canRun = () => true } = {}) {
-    this.canRun = canRun; this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus;
+  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, sendToChat, bindings, findBinding, canRun = () => true } = {}) {
+    this.canRun = canRun; this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus; this.sendToChat = sendToChat; this.bindings = bindings; this.findBinding = findBinding;
     this.tasks = []; this.events = []; this.running = false;
   }
   async init() {
@@ -58,6 +58,10 @@ export class Scheduler {
       nextOffset: offset + limit < tasks.length ? offset + limit : null,
       tasks: tasks.slice(offset, offset + limit).map(task => {
         const projected = Object.fromEntries(fields.filter(key => task[key] !== undefined).map(key => [key, task[key]]));
+        // 提醒发到哪儿要给界面看，否则用户在任务页无法知道也不无法改。
+        // 只给渠道和会话标识，不带任何凭证。
+        if (task.target) projected.target = { ...task.target };
+        if (task.origin) projected.origin = { ...task.origin };
         const deliveryStatus = task.deliveryStatus ?? task.delivery?.status;
         if (typeof deliveryStatus === 'string') projected.deliveryStatus = deliveryStatus;
         if (typeof task.result === 'string') {
@@ -108,7 +112,7 @@ export class Scheduler {
     return saving;
   }
   event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, completed: task.status === 'completed', title: task.title, text, createdAt: new Date(this.now()).toISOString() }; }
-  async create({ kind, title, text, dueAt, repeatMinutes }, context = {}) {
+  async create({ kind, title, text, dueAt, repeatMinutes, deliveryChannel }, context = {}) {
     if (!['reminder', 'action', 'codex_notify'].includes(kind)) throw new Error('任务类型必须是 reminder、action 或 codex_notify。');
     if (typeof title !== 'string' || !title.trim()) throw new Error('任务标题不能为空。');
     if (title.length > 100) throw new Error('任务标题不能超过100字。');
@@ -121,6 +125,14 @@ export class Scheduler {
     if (repeatMinutes != null && (!Number.isInteger(repeatMinutes) || repeatMinutes < 1 || repeatMinutes > 525600)) throw new Error('重复间隔必须是1至525600之间的整数分钟。');
     const task = { id: randomUUID(), kind, title: title.trim(), text: text.trim(), dueAt: new Date(due).toISOString(),
       repeatMinutes: repeatMinutes || null, locale: currentLocale(), revision: 1, ownerSessionId: context.sessionId || null, status: 'pending', createdAt: new Date(this.now()).toISOString() };
+    // 提醒发回哪里：默认「从哪儿设的就发回哪儿」。
+    // 渠道消息里创建的就记下那个会话；Mac 上创建的不记，就是本机提醒。
+    // deliveryChannel 允许用户事后改到别的渠道；'local' 明确表示只在本机弹。
+    const origin = context.channel && context.channel.channelId
+      ? { channelId: context.channel.channelId, chatKey: context.channel.chatKey || '', chatType: context.channel.chatType || 'single' }
+      : { channelId: 'local' };
+    task.target = deliveryChannel === 'local' ? { channelId: 'local' } : { ...origin };
+    task.origin = { ...origin };
     if (kind === 'codex_notify') {
       if (!this.prepareDelivery || !this.deliver) throw new Error('尚未绑定可靠的 Codex 通知通道。');
       task.deliveryRoute = await this.prepareDelivery(context);
@@ -133,6 +145,61 @@ export class Scheduler {
     task.status = 'cancelled'; if (task.execution) task.execution.stopped = true; await this.save(); return task;
   }
   async decision(input, deviceId = null) { return decideTask(this, input, deviceId); }
+
+  /// 改一条任务的提醒去向（用户在任务页选）。
+  ///
+  /// 可选目标 = 本机 + 所有已绑定过的渠道会话。这样用户能把 Mac 上设的提醒
+  /// 改到手机上，也能把手机设的改回本机，不必只能“改回原始渠道”。
+  /// 没绑定过的渠道不给选：没有会话 id 就只能靠猜，猜错就是发给别人。
+  async setChannel(id, channelId, chatKey) {
+    const task = this.tasks.find(t => t.id === id);
+    if (!task) throw new Error('TASK_NOT_FOUND');
+    if (!['local', 'wecom', 'feishu'].includes(channelId)) throw new Error('INVALID_CHANNEL');
+    if (task.kind === 'codex_notify') throw new Error('TASK_KIND_FIXED');
+    if (channelId === 'local') task.target = { channelId: 'local' };
+    else {
+      const key = chatKey || (task.origin?.channelId === channelId ? task.origin.chatKey : '');
+      const binding = this.findBinding ? await this.findBinding(channelId, key) : null;
+      if (!binding) throw new Error('NO_SESSION_FOR_CHANNEL');
+      task.target = { channelId, chatKey: binding.chatKey, chatType: String(binding.chatKey).startsWith('group:') ? 'group' : 'single' };
+    }
+    task.revision = (task.revision || 1) + 1;
+    await this.save();
+    return task;
+  }
+
+  /// 任务页的渠道候选：本机 + 每个已绑定会话。
+  /// 只报能真正送达的，不把没绑定的渠道列出来让用户选了才发现不行。
+  async deliveryOptions() {
+    const options = [{ channelId: 'local', label: tr('本机') }];
+    const bindings = this.bindings ? await this.bindings() : [];
+    for (const item of bindings) {
+      const group = String(item.chatKey).startsWith('group:');
+      options.push({ channelId: item.channelId, chatKey: item.chatKey, chatType: group ? 'group' : 'single',
+        label: `${channelLabel(item.channelId)} · ${group ? tr('群聊') : (item.userId || tr('对话'))}` });
+    }
+    return options;
+  }
+
+  /// 到点的提醒到底发到哪。
+  ///
+  /// 目标是渠道会话就主动推过去（单聊群聊都行，userid 就是单聊的 chatid）；
+  /// 推不出去时退回本机弹提醒，并在文字里说清「本来要发到哪儿、为何没发成」，
+  /// 不能默默降级——用户按手机不该响，得知道是发失败而不是忘了设。
+  async deliverReminder(task) {
+    const text = tr("到时间啦：{0}", [task.text]);
+    const target = task.target || { channelId: 'local' };
+    if (!target.channelId || target.channelId === 'local') return text;
+    if (!this.sendToChat) return tr("{0}\n\n（原定发到{1}，但该渠道未接入，改在本机提醒。）", [text, channelLabel(target.channelId)]);
+    let outcome;
+    try {
+      outcome = await this.sendToChat({ channelId: target.channelId, chatKey: target.chatKey, content: text });
+    } catch (error) {
+      outcome = { ok: false, reason: 'SEND_FAILED' };
+    }
+    if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
+    return tr("{0}\n\n（原定发到{1}，没发出去：{2}，改在本机提醒。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
+  }
   async bindDevice(id, deviceId) {
     const task = this.tasks.find(t => t.id === id);
     if (!task || task.status === 'running' || task.status === 'cancelled') throw new Error('TASK_NOT_WAITING');
@@ -194,7 +261,7 @@ export class Scheduler {
           if (!receipt || !['queued', 'received'].includes(receipt.status) || receipt.id !== id) throw new Error('INVALID_DELIVERY_RECEIPT');
           task.delivery = { requestId: id, status: receipt.status };
           task.result = receipt.status === 'received' ? tr("Codex 已收到这条通知；收到不代表验收通过。") : tr("通知已进入持久队列，等待 Codex 接收；尚不代表已收到。");
-        } else task.result = task.kind === 'reminder' ? tr("到时间啦：{0}", [task.text]) : tr("「{0}」已完成：\n{1}", [task.title, await this.execute(task)]);
+        } else task.result = task.kind === 'reminder' ? await this.deliverReminder(task) : tr("「{0}」已完成：\n{1}", [task.title, await this.execute(task)]);
         task.status = 'completed';
       } catch (error) {
         const paused = taskSuspension(error);
@@ -254,11 +321,29 @@ export class Scheduler {
             "只有创建成功才说安排好了；后续用list_tasks取真实ID，cancel_task取消。Pupu退出或睡眠时不保证准时。"
           ]
         },
-        parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action'), Type.Literal('codex_notify')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()) }),
+        parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action'), Type.Literal('codex_notify')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()), deliveryChannel: Type.Optional(Type.Union([Type.Literal('local'), Type.Literal('wecom'), Type.Literal('feishu')])) }),
         execute: async (_id, args) => content(await this.create(args, context)) },
       { name: 'list_tasks', label: '查看任务', description: '查看应用内保存的定时任务和状态。includeArchived 为 true 时额外返回归档总条数与最近的归档任务；归档是无损的，不淘汰历史。', parameters: Type.Object({ includeArchived: Type.Optional(Type.Boolean()), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }), execute: async (_id, args) => content(await this.listForAgent(args)) },
       { name: 'cancel_task', label: '取消任务', description: '取消用户指定的待执行任务。先查询真实任务 ID，不要猜测。', parameters: Type.Object({ id: Type.String() }), execute: async (_id, { id }) => content(await this.cancel(id)) },
     ];
+  }
+}
+
+/// 渠道名给用户看。用固定的 channelId 映射，不靠本地化的 label。
+export function channelLabel(channelId) {
+  if (channelId === 'wecom') return tr('企业微信');
+  if (channelId === 'feishu') return tr('飞书');
+  return tr('本机');
+}
+
+/// 推送失败的原因翻译成一句人话。未知原因不编，只报代码。
+export function failureText(reason) {
+  switch (reason) {
+    case 'CHANNEL_OFFLINE': return tr('渠道当前没连上');
+    case 'NO_BINDING': return tr('找不到这个会话的绑定');
+    case 'NO_USER_ID': return tr('不知道这条私聊的用户');
+    case 'NO_CHAT_ID': return tr('不知道这个群聊的 id');
+    default: return tr('发送失败');
   }
 }
 
