@@ -101,13 +101,27 @@ abstract final class PupuTheme {
   }
 
   static ThemeData light() {
+    // fromSeed 会自己派生一整套调色板，其中 secondary/tertiary/secondaryContainer 都带种子的色相；
+    // 只改 primary 不够，Material 组件（选中项、下拉高亮、Chip）会继续渗出蓝色。所以派生色也全部压成中性灰。
     final scheme = ColorScheme.fromSeed(seedColor: PupuColors.focus).copyWith(
       primary: PupuColors.accent,
       onPrimary: Colors.white,
+      primaryContainer: PupuColors.accentSoft,
+      onPrimaryContainer: PupuColors.text,
+      secondary: PupuColors.secondary,
+      onSecondary: Colors.white,
+      secondaryContainer: PupuColors.accentSoft,
+      onSecondaryContainer: PupuColors.text,
+      tertiary: PupuColors.secondary,
+      onTertiary: Colors.white,
+      tertiaryContainer: PupuColors.accentSoft,
+      onTertiaryContainer: PupuColors.text,
       surface: PupuColors.surface,
       onSurface: PupuColors.text,
+      surfaceContainerHighest: PupuColors.panel,
       onSurfaceVariant: PupuColors.secondary,
       outline: PupuColors.border,
+      outlineVariant: PupuColors.border,
       error: PupuColors.error,
     );
     const shape = controlShape;
@@ -163,7 +177,21 @@ abstract final class PupuTheme {
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(style: button),
-      segmentedButtonTheme: SegmentedButtonThemeData(style: button),
+      // 选中段的底色和描边默认取 secondaryContainer / secondary，不显式指定就仍会带旧色相。
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: button.copyWith(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? PupuColors.accentSoft
+                : Colors.transparent,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? PupuColors.text
+                : PupuColors.secondary,
+          ),
+        ),
+      ),
       iconButtonTheme: IconButtonThemeData(
         style: button.copyWith(
           padding: const WidgetStatePropertyAll(EdgeInsets.all(7)),
@@ -212,7 +240,7 @@ abstract final class PupuTheme {
       ),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: PupuColors.accent,
-        selectionColor: Color(0x5577BFE8),
+        selectionColor: Color(0x335A6169),
       ),
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 450),
@@ -414,7 +442,7 @@ class _PupuInputSurfaceState extends State<PupuInputSurface> {
           boxShadow: _focused && widget.enabled
               ? const [
                   BoxShadow(
-                    color: Color(0x0B467C99),
+                    color: Color(0x0F000000),
                     blurRadius: 10,
                     spreadRadius: 1,
                   ),
