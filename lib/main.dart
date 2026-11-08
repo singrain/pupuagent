@@ -2134,7 +2134,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     PupuSymbol.check,
                                     key: ValueKey('island-completed'),
                                     size: 16,
-                                    color: Color(0xFF8ADAB1),
+                                    color: Color(0xFF7FB897),
                                   )
                                 : PupuIcon(
                                     _voiceListening
@@ -3505,7 +3505,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ? null
             : [
                 BoxShadow(
-                  color: Color(0x100E2945),
+                  color: Color(0x14000000),
                   blurRadius: 24,
                   offset: Offset(0, 8),
                 ),

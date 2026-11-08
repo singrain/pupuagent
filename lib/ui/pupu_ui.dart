@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
-/// Shared visual vocabulary. Layouts may differ; interaction states must not.
+/// 共享视觉词汇。布局可以不同，交互状态不能。
+/// 中性灰阶：白底上不用冷色点缀，靠明度差和字重分层次，只有错误/成功保留语义色。
 abstract final class PupuColors {
   static const text = Color(0xFF28313A);
-  static const secondary = Color(0xFF64717D);
-  static const muted = Color(0xFF89939D);
-  static const disabled = Color(0xFFABB3BA);
-  static const accent = Color(0xFF467C99);
-  static const accentSoft = Color(0xFFEDF4F8);
+  static const secondary = Color(0xFF6A6E73);
+  static const muted = Color(0xFF8C9095);
+  static const disabled = Color(0xFFB0B3B7);
+  static const accent = Color(0xFF2E3338);
+  static const accentSoft = Color(0xFFF0F1F3);
   static const surface = Colors.white;
   static const sidebar = Color(0xFFF6F7F9);
   static const canvas = Color(0xFFFCFDFE);
@@ -15,7 +16,7 @@ abstract final class PupuColors {
   static const border = Color(0xFFE7EBEF);
   static const hover = Color(0x0E000000);
   static const pressed = Color(0x18000000);
-  static const focus = Color(0xFF77BFE8);
+  static const focus = Color(0xFF5A6169);
   static const error = Color(0xFFAA514D);
   static const errorSoft = Color(0xFFFCF0EE);
   static const success = Color(0xFF39754F);
