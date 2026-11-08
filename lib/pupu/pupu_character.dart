@@ -29,9 +29,9 @@ class PupuCharacter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 单色模式不用 PNG 素材：那张图是彩色渲染的，涂不黑也换不了色，
-    // 所以工作姿由画笔自己画（手在打字），其它姿态画法不变。
-    if (!working || tint != null) {
+    // 单色模式改用预生成的单色素材：同一张画、同一台电脑，只是抽掉了颜色，
+    // 再用 ColorFiltered 上成标题那个色。彩色版原图不动。
+    if (!working) {
       return CustomPaint(
         size: size,
         painter: PupuPainter(
@@ -41,7 +41,6 @@ class PupuCharacter extends StatelessWidget {
           press: press,
           dockSide: dockSide,
           tint: tint,
-          working: working,
         ),
       );
     }
@@ -68,12 +67,23 @@ class PupuCharacter extends StatelessWidget {
             child: ClipRect(
               child: Transform.scale(
                 scale: 1.36,
-                child: Image.asset(
-                  'assets/design/pupu-working.png',
-                  key: const ValueKey('pupu-working'),
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.medium,
-                ),
+                child: tint == null
+                    ? Image.asset(
+                        'assets/design/pupu-working.png',
+                        key: const ValueKey('pupu-working'),
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                      )
+                    // 单色图是白色 + alpha 深浅，这里直接把它染成标题色。
+                    : ColorFiltered(
+                        colorFilter: ColorFilter.mode(tint!, BlendMode.srcIn),
+                        child: Image.asset(
+                          'assets/design/pupu-working-mono.png',
+                          key: const ValueKey('pupu-working-mono'),
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                        ),
+                      ),
               ),
             ),
           ),

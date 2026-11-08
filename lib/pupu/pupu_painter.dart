@@ -12,7 +12,6 @@ class PupuPainter extends CustomPainter {
     required this.press,
     this.dockSide,
     this.tint,
-    this.working = false,
   });
   final double time;
   final PupuMood mood;
@@ -21,8 +20,6 @@ class PupuPainter extends CustomPainter {
   final String? dockSide;
   /// 单色模式：用一个颜色代替青色渐变和深蓝墨色，给标题栏这种小尺寸、要跟文字同色系的场合用。
   final Color? tint;
-  /// 工作态。单色时用画的手势表现打字；彩色时仍由上层换 PNG 素材，这里不插手。
-  final bool working;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -37,8 +34,6 @@ class PupuPainter extends CustomPainter {
     final happy = mood == PupuMood.happy;
     final asleep = mood == PupuMood.sleep;
     final bounce = happy ? math.sin(time * 7).abs() * 7 : 0.0;
-    // 单色下的工作态：手在轻微打字。幅度做得很小，小尺寸里也能看见在动，又不会看着烦。
-    final typing = working && tint != null ? math.sin(time * 9) : 0.0;
     final shadow = Paint()
       ..color = const Color(0xFF192E47).withValues(alpha: 0.10)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
@@ -89,16 +84,13 @@ class PupuPainter extends CustomPainter {
       hand.color = tint!;
     }
     canvas.save();
-    canvas.translate(24, 121 + typing * 3);
-    canvas.rotate(0.3 + typing * 0.12);
+    canvas.translate(24, 121);
+    canvas.rotate(0.3);
     canvas.drawOval(const Rect.fromLTWH(-13.5, -18, 27, 36), hand);
     canvas.restore();
     canvas.save();
-    canvas.translate(177, 121 - typing * 3);
-    if (typing != 0 && !happy && mood != PupuMood.listen && mood != PupuMood.think) {
-      canvas.rotate(-0.3 - typing * 0.12);
-      canvas.drawOval(const Rect.fromLTWH(-13.5, -18, 27, 36), hand);
-    } else if (happy || mood == PupuMood.listen) {
+    canvas.translate(177, 121);
+    if (happy || mood == PupuMood.listen) {
       canvas.rotate(-0.65 + (happy ? math.sin(time * 8) * 0.2 : 0));
       canvas.drawOval(const Rect.fromLTWH(-9, -28, 22, 35), hand);
     } else if (mood == PupuMood.think) {
