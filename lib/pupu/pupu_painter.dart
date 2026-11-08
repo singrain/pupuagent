@@ -11,15 +11,12 @@ class PupuPainter extends CustomPainter {
     required this.gaze,
     required this.press,
     this.dockSide,
-    this.tint,
   });
   final double time;
   final PupuMood mood;
   final Offset gaze;
   final double press;
   final String? dockSide;
-  /// 单色模式：用一个颜色代替青色渐变和深蓝墨色，给标题栏这种小尺寸、要跟文字同色系的场合用。
-  final Color? tint;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -59,30 +56,23 @@ class PupuPainter extends CustomPainter {
     );
     canvas.translate(-100, -157);
     final bodyPaint = Paint()
-      ..shader = tint == null
-          ? const RadialGradient(
-              center: Alignment(0.35, -0.75),
-              radius: 1.1,
-              colors: [
-                Color(0xFFB5E7FF),
-                Color(0xFF94D6FA),
-                Color(0xFF7BC5F3),
-                Color(0xFF6BB0E6),
-              ],
-              stops: [0, 0.4, 0.78, 1],
-            ).createShader(const Rect.fromLTWH(18, 26, 164, 138))
-          : null;
-    if (tint != null) bodyPaint.color = tint!;
-    final hand = Paint();
-    if (tint == null) {
-      hand.shader = const LinearGradient(
+      ..shader = const RadialGradient(
+        center: Alignment(0.35, -0.75),
+        radius: 1.1,
+        colors: [
+          Color(0xFFB5E7FF),
+          Color(0xFF94D6FA),
+          Color(0xFF7BC5F3),
+          Color(0xFF6BB0E6),
+        ],
+        stops: [0, 0.4, 0.78, 1],
+      ).createShader(const Rect.fromLTWH(18, 26, 164, 138));
+    final hand = Paint()
+      ..shader = const LinearGradient(
         begin: Alignment.topRight,
         end: Alignment.bottomLeft,
         colors: [Color(0xFF9BDBFB), Color(0xFF72BAEE)],
       ).createShader(const Rect.fromLTWH(8, 100, 184, 44));
-    } else {
-      hand.color = tint!;
-    }
     canvas.save();
     canvas.translate(24, 121);
     canvas.rotate(0.3);
@@ -109,9 +99,7 @@ class PupuPainter extends CustomPainter {
       ..cubicTo(20, 58, 52, 26, 100, 26)
       ..close();
     canvas.drawPath(body, bodyPaint);
-    // 单色时五官反白，否则整个图标会糊成一团。
-    final ink = Paint()
-      ..color = tint == null ? const Color(0xFF102752) : Colors.white;
+    final ink = Paint()..color = const Color(0xFF102752);
     final line = Paint()
       ..color = ink.color
       ..style = PaintingStyle.stroke

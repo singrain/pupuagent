@@ -78,9 +78,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
       expect(find.text('一起聊过的'), findsOneWidget);
-      // 大窗口里只该有一个角色，就在标题前面；底部那只和旁边那句都去掉了。
-      expect(find.byType(PupuCharacter), findsOneWidget);
+      // 大窗口里不再摆任何角色：黑化版在标题旁不好看，整只去掉了。
+      expect(find.byType(PupuCharacter), findsNothing);
       expect(find.text('我在这里，慢慢来。'), findsNothing);
+      // 标题还是那行字，只是前面不再跟图标。
+      expect(find.text('pupu'), findsOneWidget);
       // 末行去掉了，输入框不能因此贴到窗口底边：它和底边之间要留出距离。
       final inputRect = tester.getRect(find.byType(TextField));
       expect(tester.view.physicalSize.height - inputRect.bottom, greaterThan(12));

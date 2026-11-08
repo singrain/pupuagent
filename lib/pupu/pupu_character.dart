@@ -16,7 +16,6 @@ class PupuCharacter extends StatelessWidget {
     this.gaze = Offset.zero,
     this.press = 0,
     this.dockSide,
-    this.tint,
   });
   final Size size;
   final double time, press;
@@ -24,13 +23,9 @@ class PupuCharacter extends StatelessWidget {
   final bool working;
   final Offset gaze;
   final String? dockSide;
-  /// 单色：用同一个颜色画整个身体和五官，跟旁边的文字同色系。
-  final Color? tint;
 
   @override
   Widget build(BuildContext context) {
-    // 单色模式改用预生成的单色素材：同一张画、同一台电脑，只是抽掉了颜色，
-    // 再用 ColorFiltered 上成标题那个色。彩色版原图不动。
     if (!working) {
       return CustomPaint(
         size: size,
@@ -40,7 +35,6 @@ class PupuCharacter extends StatelessWidget {
           gaze: gaze,
           press: press,
           dockSide: dockSide,
-          tint: tint,
         ),
       );
     }
@@ -67,23 +61,12 @@ class PupuCharacter extends StatelessWidget {
             child: ClipRect(
               child: Transform.scale(
                 scale: 1.36,
-                child: tint == null
-                    ? Image.asset(
-                        'assets/design/pupu-working.png',
-                        key: const ValueKey('pupu-working'),
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.medium,
-                      )
-                    // 单色图是白色 + alpha 深浅，这里直接把它染成标题色。
-                    : ColorFiltered(
-                        colorFilter: ColorFilter.mode(tint!, BlendMode.srcIn),
-                        child: Image.asset(
-                          'assets/design/pupu-working-mono.png',
-                          key: const ValueKey('pupu-working-mono'),
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.medium,
-                        ),
-                      ),
+                child: Image.asset(
+                  'assets/design/pupu-working.png',
+                  key: const ValueKey('pupu-working'),
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                ),
               ),
             ),
           ),
