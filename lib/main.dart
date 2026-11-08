@@ -13,6 +13,7 @@ import 'agent/history_merge.dart';
 import 'pupu/pupu_character.dart';
 import 'pupu/pupu_painter.dart';
 import 'widgets/message_markdown.dart';
+import 'widgets/companion_image.dart';
 import 'widgets/memory_page.dart';
 import 'widgets/ability_center.dart';
 import 'widgets/pupu_icon.dart';
@@ -163,6 +164,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _compactScroll = ScrollController();
   bool _openingChat = false;
   bool _busy = false;
+
+  /// 这一轮开始的时间，给「让我想一下」算已跑多久用。
+  /// 不能交给那个组件自己记：界面一重建就重新计时，跑五分钟会变回 0:00。
+  DateTime? _turnStartedAt;
   bool get _working => _busy || _collaborationBusy || _harness.backgroundBusy;
   bool _showCompleted = false;
   // The completion mark now waits for the user. It used to fade after four seconds, so a
@@ -209,6 +214,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// the attachments it actually belongs to. Matching by name used to rewrite same-named drafts that
   /// were never part of this send.
   final _sendingIds = <String>{};
+  // 已经交出去、但还可能要报回结果的附件。发出时就从输入框拿掉了，
+  // 后端随后报“拒绝”时得找得到原件才能把它放回去。
+  final _dispatched = <CompanionAttachmentDraft>[];
   // The collaboration turn currently on screen, and the session this card is showing.
   // The CLI may target another chat without activating it, so both are needed to keep
   // a foreign turn out of this thread.
@@ -269,6 +277,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void initState() {
     super.initState();
     _harness = widget.harness ?? PiHarness();
+    // 消息气泡自己不知道 harness 在哪，开屏时把取图这件事交出去一次。
+    CompanionImageLoader.register(
+      (sessionId, messageId, index) =>
+          _harness.messageImage(sessionId, messageId, index: index),
+    );
     _reply = _harness.initialReply;
     _harness.onPartial = (delta) {
       if (mounted && _busy) {
@@ -352,7 +365,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // in-flight state instead; only a real per-item refusal fails here, and the fallback at
           // the end of the turn still catches a run that ends with no confirmation at all.
           final status = entry['status'];
-          for (final draft in _pendingAttachments) {
+          // The draft is already out of the composer (it left on send), so look it up in the
+          // dispatced copies rather than only in the visible list.
+          for (final draft in _dispatched) {
             if (draft.id != id) continue;
             if (status == 'prepared' && !delivered) {
               draft.status = 'sending';
@@ -363,11 +378,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             draft.reason = delivered
                 ? null
                 : (entry['reason'] as String? ?? tr("没有确认送达"));
+            // A refusal must be visible: put the file back in the composer with the reason
+            // instead of letting it vanish after the backend said it never went out.
+            if (!delivered && !_pendingAttachments.contains(draft)) {
+              _pendingAttachments.add(draft);
+            }
           }
         }
       });
-    };
-    _harness.onTransportLost = _onTransportLost;
+    };    _harness.onTransportLost = _onTransportLost;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
@@ -630,6 +649,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } on PlatformException {
       _toast(tr("设置没能保存，请重试。"));
     }
+  }
+
+  /// 把队头那条发出去，连同它排队时带的附件。
+  ///
+  /// 出队和取附件必须是同一个动作：先 removeAt 再另去读 _pendingAttachments，
+  /// 那份早就不是它的了（排队时就交出去了）。
+  Future<void> _sendQueuedHead() async {
+    if (_queued.isEmpty) return;
+    final head = _queued.removeAt(0);
+    await _send(head.text, true, head.attachments);
+  }
+
+  /// 点开看大图。做成就地一个弹层，不另开窗口也不写临时文件。
+  void _openImage(Uint8List bytes) {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xCC000000),
+      builder: (context) => GestureDetector(
+        onTap: () => Navigator.of(context).pop(),
+        child: Center(
+          child: InteractiveViewer(
+            maxScale: 4,
+            child: Image.memory(bytes, fit: BoxFit.contain),
+          ),
+        ),
+      ),
+    );
   }
 
   void _toast(String text) {
@@ -1291,8 +1338,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (!mounted) return;
     if (attachments.isNotEmpty) {
+      // 不再弹 toast：输入框上方本来就有附件区，多一个浮层只是在报“你刚看到的那个东西”。
       setState(() => _pendingAttachments.addAll(attachments));
-      _toast(tr("已把剪贴板里的 {0} 个文件放到待发送。", [attachments.length]));
     }
     if (text.isEmpty) return;
     final value = _input.value;
@@ -1365,7 +1412,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Future<void> _send([String? preset, bool fromQueue = false]) async {
+  Future<void> _send([
+    String? preset,
+    bool fromQueue = false,
+    List<CompanionAttachmentDraft>? queuedAttachments,
+  ]) async {
     // A stale shortcut callback must not open a detail page or replace a live
     // collaboration/background turn. Typed messages retain their queue path.
     if (preset != null && !fromQueue && _working) return;
@@ -1436,8 +1487,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // A message that arrives mid-turn is queued, not dropped: the user can keep
       // typing, and the queue is sent in order when this turn ends.
       // 排队中的消息不进消息流：它能被删、能改，还没真的发出去就不该像一条已经说过的话。
+      //
+      // 附件也跟着一起排队。以前这里只带走文字，输入框一清空，刚贴的图就没了：
+      // 消息排上了、图从来没发出去。
+      final queuedAttachments = fromComposer
+          ? List<CompanionAttachmentDraft>.from(_pendingAttachments)
+          : <CompanionAttachmentDraft>[];
       if (fromComposer) _clearComposer();
-      setState(() => _queued.add(_QueuedMessage(text)));
+      setState(() {
+        _queued.add(_QueuedMessage(text, attachments: queuedAttachments));
+        // 附件已经属于这条排队消息，不再属于输入框。
+        _pendingAttachments.removeWhere(queuedAttachments.contains);
+      });
       return;
     }
     final revision = ++_viewRevision;
@@ -1496,6 +1557,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (fromComposer && !fromQueue) _clearComposer();
     setState(() {
       _busy = true;
+      // 这一轮从此刻开始。放到 setState 里记，因为它和 
+      // _busy 必须同步——时长从它起算，晚记一点数字就少一点。
+      _turnStartedAt = DateTime.now();
       _showCompleted = false;
       _partial = '';
       _turnMessages.clear();
@@ -1506,7 +1570,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ? tr(text)
           : _displayText(text);
       _mood = PupuMood.think;
-      if (title == null && !_harness.sensitiveInput && !fromQueue) {
+      // 排队消息也要进消息流。
+      //
+      // 以前这里排掉了 fromQueue：排队那条确实发出去了、也拿到回复了，但对话里
+      // 从来没有它这一条。回看时只看到回答，找不到自己问过什么，成了凭空冒出来的话。
+      // “还在排队”不进流是对的（它还可能被删、被改），一旦真的发出去就必须入流。
+      if (title == null && !_harness.sensitiveInput) {
         _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
       }
     });
@@ -1522,20 +1591,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // look like they went out: after the turn is over they are marked with the real reason instead
     // of sitting in the composer as if still waiting to be sent. The bytes stay so a future model
     // or a deliberate retry can still use them.
-    final unsendableImages = fromComposer && !_harness.imageInputSupported
-        ? _pendingAttachments
-              .where((draft) => draft.mime.startsWith('image/'))
-              .toList()
+    // 排队消息带着自己那份附件。
+    //
+    // 以前附件只在 fromComposer 时发，排队重发走的是 fromQueue，所以排队消息的
+    // 图永远发不出去。现在这份从排队消息里取，不再看它是不是刚打完字发的。
+    final carries = fromComposer
+        ? _pendingAttachments.toList()
+        : (queuedAttachments ?? const <CompanionAttachmentDraft>[]);
+    final unsendableImages = !_harness.imageInputSupported
+        ? carries.where((draft) => draft.mime.startsWith('image/')).toList()
         : <CompanionAttachmentDraft>[];
-    final sending = fromComposer
-        ? _pendingAttachments
-              .where(
-                (draft) =>
-                    !draft.mime.startsWith('image/') ||
-                    _harness.imageInputSupported,
-              )
-              .toList()
-        : <CompanionAttachmentDraft>[];
+    final sending = carries
+        .where(
+          (draft) =>
+              !draft.mime.startsWith('image/') ||
+              _harness.imageInputSupported,
+        )
+        .toList();
     for (final draft in sending) {
       draft.status = 'sending';
       draft.reason = null;
@@ -1544,6 +1616,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _sendingIds
       ..clear()
       ..addAll(sending.map((draft) => draft.id));
+    _dispatched
+      ..clear()
+      ..addAll(sending);
+    // 交出去就从输入框上方拿掉。这块区域是“还在你手里”的东西；一旦发出，它就属于消息流，
+    // 继续挂在这里只会让人以为没发出去——之前要等后端逐条确认才移除，确认慢、只回一部分、
+    // 或者干脆没回，附件就永远停在输入框上方。
+    // 真发失败的，会在这一轮结束时通过消息里的提示告知，而不是靠谜一样残留的附件条。
+    if (sending.isNotEmpty) {
+      setState(() {
+        _pendingAttachments.removeWhere(sending.contains);
+      });
+    }
     final CompanionReply response;
     try {
       response = await _harness.respond(text);
@@ -1555,14 +1639,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _harness.stageAttachments([]);
       if (mounted) {
         setState(() {
-          // Only the drafts that were actually part of this send. Marking every pending attachment
-          // used to blame attachments the user deliberately left out — for example the image that
-          // stayed behind when a text-only model was told to send text only.
-          for (final draft in _pendingAttachments.where(
-            (draft) => _sendingIds.contains(draft.id),
-          )) {
+          // 附件已经发出前就从输入框拿掉了；这一轮没发出去，要原样放回去，
+          // 否则用户刚选的图就凭空消失，只剩一句报错。
+          for (final draft in sending) {
             draft.status = 'failed';
             draft.reason = '$error';
+            if (!_pendingAttachments.contains(draft)) {
+              _pendingAttachments.add(draft);
+            }
           }
           // Restore the interaction here instead of rethrowing: an unhandled error left _busy
           // true, so the composer stayed stuck in the sending state and further input was lost.
@@ -1580,26 +1664,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // state, and a turn can finish while an attachment never reached the model. Per-item delivery
     // arrives separately through onAttachmentResult.
     _harness.stageAttachments([]);
-    _harness.stageAttachments([]);
     if (mounted) {
       setState(() {
-        // Statuses come from the backend's per-item result, not from the turn's completion state.
-        // Here we only clear the ones that were genuinely delivered; anything else stays visible so
-        // the user decides what to do with it. A backend that reports nothing leaves items
-        // unsent-looking rather than falsely sent.
+        // 附件在发出时就已经从输入框拿走了。这一轮结束时如果后端没有确认送达，
+        // 就把没确认的那几张放回去，让用户看得见、能重试；已送达的当然不再回来。
+        // 以前这里才做移除，所以“确认慢 / 只回一半 / 根本没回”的附件会一直挂在输入框上方。
         for (final draft in sending) {
-          if (draft.status != 'sent') {
-            draft.status = 'failed';
-            draft.reason ??= tr("没有确认送达（任务完成不代表附件已被接收）");
+          if (draft.status == 'sent') continue;
+          draft.status = 'failed';
+          draft.reason ??= tr("没有确认送达（任务完成不代表附件已被接收）");
+          if (!_pendingAttachments.contains(draft)) {
+            _pendingAttachments.add(draft);
           }
         }
         for (final draft in unsendableImages) {
           draft.status = 'failed';
           draft.reason = tr("当前模型不支持图片，这张图没有发送。");
+          if (!_pendingAttachments.contains(draft)) {
+            _pendingAttachments.add(draft);
+          }
         }
-        _pendingAttachments.removeWhere(
-          (draft) => draft.status == 'sent' && sending.contains(draft),
-        );
       });
     }
     if (!mounted ||
@@ -1657,7 +1741,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (_queued.isNotEmpty && !_historyLoading && !_viewingTask) {
       // Hand the next queued message over without waiting for another user action.
-      unawaited(_send(_queued.removeAt(0).text, true));
+      unawaited(_sendQueuedHead());
     } else if (_previewSession != null && !_harness.backgroundBusy) {
       await _selectSession(_previewSession);
     }
@@ -2374,14 +2458,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A newer load wins over any identity query that is still in flight.
     ++_sessionRevision;
     final revision = ++_historyRevision;
+    // 一轮正在跑的时候不发起激活读。激活读要改「当前会话 / 已读位置」，而后端故意
+    // 不让它插队（那份状态运行中的那一轮也在读），于是它会排到模型跑完为止，
+    // 遇上长回答就超时，界面上就是隔一阵冒一次「会话列表更新失败」。
+    // 忙的时候退成只读预览：内容照样显示，只是不替用户标已读——等他真看见再说，
+    // 这也更像「看过了才算看过」本来该有的意思。
+    //
+    // 判定用 _working 而不是单单 _busy：协作轮和后台任务同样占着后端那条单例，
+    // 只堵一种来源的话，另外两种照样会把激活读排到队尾。
+    final canActivate = !_working;
     try {
       final catalog = await _harness.listSessions();
       if (!mounted || revision != _historyRevision) return;
       final id = _viewingTask ? _selectedSession : catalog.activeId;
       final wasWorking = _busy || _collaborationBusy;
       final messages = loadMessages && id != null
-          // 这条会话马上就要显示在卡片里，算看过了；不标的话侧栏永远满着未读。
-          ? await _harness.openSession(id, activate: !_viewingTask)
+          ? await _harness.openSession(
+              id,
+              activate: !_viewingTask && canActivate,
+            )
           : null;
       if (!mounted || revision != _historyRevision) return;
       setState(() {
@@ -2399,7 +2494,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (messages != null) _scrollToLatest();
       // 刚给会话消了未读，角标跟着重算。
       unawaited(_refreshUnread());
-    } catch (_) {
+    } catch (error) {
+      // 把真实原因留下。以前这里吃成 `catch (_)`，遇到「更新失败」只能猜——
+      // 到底是超时、是模型还在跑、还是会话文件坏了，界面上一字不差，
+      // 排查时只能一遍遍重试。
+      debugPrint('[pupu] 刷新会话列表失败: $error');
       if (mounted && revision == _historyRevision) {
         setState(
           () => _historyError = _sessions.isEmpty
@@ -2413,7 +2512,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _selectSession(CompanionSession? session) async {
     unawaited(_cancelVoice());
     if (_historyLoading) return;
-    if (_busy || _harness.backgroundBusy) {
+    if (_working) {
       if (session == null) return;
       if (session.id == _selectedSession) {
         setState(() {
@@ -2436,9 +2535,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       } finally {
         if (mounted) {
           setState(() => _historyLoading = false);
-          if (!_busy && !_harness.backgroundBusy) {
+          if (!_working) {
             if (_queued.isNotEmpty) {
-              unawaited(_send(_queued.removeAt(0).text, true));
+              unawaited(_sendQueuedHead());
             } else if (_previewSession != null) {
               unawaited(_selectSession(_previewSession));
             }
@@ -2601,8 +2700,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       selected: session.id == (_previewSession?.id ?? _selectedSession),
       enabled: !_historyLoading,
       leading: PupuIcon(
-        session.kind == 'task' ? PupuSymbol.clock : PupuSymbol.chat,
-        size: 15,
+        // 渠道会话用渠道自己的标志：列表里几条对话标题都差不多的时候，
+        // 图标是唯一能一眼分清「这句是在手机企微里说的」的线索。
+        session.kind == 'task'
+            ? PupuSymbol.clock
+            : session.sourceChannel == 'wecom'
+            ? PupuSymbol.wecom
+            : PupuSymbol.chat,
+        // 企微标志细节密，15pt 下糊成一团，给它多 3pt 才认得出；
+        // 其余图标保持原尺寸，不然整列都跟着变大。
+        size: session.sourceChannel == 'wecom' ? 18 : 15,
         color: PupuColors.secondary,
       ),
       title: _renamingSession == session.id
@@ -2998,6 +3105,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                     ),
                     const SizedBox(height: 5),
+                    // 发过的图要在对话里看得见。以前只显示文字，历史里回看时
+                    // 根本不知道当时发过图——发了什么和看到了什么是两回事。
+                    if (message.hasImages)
+                      for (final image in message.images)
+                        CompanionImage(
+                          sessionId: _activeSessionId ?? '',
+                          messageId: message.id ?? '',
+                          index: image.index,
+                          onOpen: _openImage,
+                        ),
                     if (user)
                       Container(
                         constraints: const BoxConstraints(maxWidth: 600),
@@ -3019,7 +3136,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         ),
                       )
                     else if (thinking && index == 0)
-                      ThinkingIndicator(verifying: _harness.sensitiveInput)
+                      ThinkingIndicator(
+                        verifying: _harness.sensitiveInput,
+                        since: _turnStartedAt,
+                      )
                     else
                       MessageMarkdown(
                         data: message.text,
@@ -3060,7 +3180,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
           if (thinking)
-            ThinkingIndicator(verifying: _harness.sensitiveInput)
+            ThinkingIndicator(
+              verifying: _harness.sensitiveInput,
+              since: _turnStartedAt,
+            )
           else
             MessageMarkdown(
               data: current,
@@ -4190,9 +4313,16 @@ class _Quote {
 /// 文本和身份分开：编辑只换文本、保留 id，所以一条排队项在改错字之后还是同一条，
 /// 删除时也不会连坐掉后面那句同样的话。
 class _QueuedMessage {
-  _QueuedMessage(this.text);
+  _QueuedMessage(this.text, {this.attachments = const []});
 
   String text;
+
+  /// 排队时输入框里的附件。
+  ///
+  /// 以前排队只带走文字，输入框一清空，附件就跟着消失了：用户明明贴了图，
+  /// 消息也排上了，图却从来没发出去。附件必须跟着这条消息一起排队、一起发。
+  final List<CompanionAttachmentDraft> attachments;
+
   final int id = ++_nextQueuedId;
 
   static int _nextQueuedId = 0;

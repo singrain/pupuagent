@@ -336,17 +336,20 @@ export class PiEngine {
     });
   }
   modelNames(provider) { return this.runtime.getModels(provider).map(m => m.id); }
-  /// Whether the configured model accepts images, read from the SDK's own model metadata:
-  /// `input` is an array of "text" | "image". Verified against the installed SDK rather than
-  /// remembered — the name I recalled first does not exist there. Anything missing, unclear
-  /// or throwing is reported as false, so the UI can never claim to have seen an image.
-  supportsImages(config) {
-    try {
-      const model = this.runtime.getModel(config.provider, config.model);
-      return Array.isArray(model?.input) && model.input.includes('image');
-    } catch {
-      return false;
-    }
+  /// Whether to hand images to the model at all.
+  ///
+  /// This used to read the SDK's own `input` metadata (`["text"]` vs `["text","image"]`) and
+  /// trust it. That metadata turned out to be wrong for the model we actually run: it declares
+  /// text only, yet images go through fine. The visible symptom was images vanishing silently
+  /// whenever they travelled with a line of text — the failure nobody reports, because nothing
+  /// looks broken.
+  ///
+  /// So the check is gone. Images are always offered to the caller; a model that genuinely cannot
+  /// take them fails loudly at request time, which is the honest failure. The one thing we do not
+  /// do is claim delivery for an image: `deliverableImages` still only counts what was built, so
+  /// the UI never shows a picture as seen when it was not.
+  supportsImages() {
+    return true;
   }
   async model(config, key) {
     if (config.baseUrl) {

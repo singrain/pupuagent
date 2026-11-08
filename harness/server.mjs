@@ -293,6 +293,9 @@ function handleLocalizedRequest(request) {
     return;
   }
   // History browsing must not wait behind a model turn or command approval.
+  //
+  // open_session 在 activate 时必须排队：它写「当前会话 / 已读位置」，那是运行中那一轮
+  // 也在读写的同一份状态，插队会撞上。不带 activate 的预览读只是看内容，可以走快速通道。
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
     Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
       .then(result => output({ id: request.id, result }))
@@ -359,6 +362,9 @@ function handleLocalizedRequest(request) {
       else if (request.method === 'unread_total') result = { unread: await history.unreadTotal() };
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);
+      // 历史里那张图要真显示出来。单独取，不进消息列表：一条图近 1MB，
+      // 跟着每次列表刷新传会让每次轮询都拖几百兆。
+      else if (request.method === 'message_image') result = await history.messageImage(request.sessionId, request.messageId, request.index || 0);
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'clear_attachments') {
         // Busy comes from the real run state, not from "which session is active": the default

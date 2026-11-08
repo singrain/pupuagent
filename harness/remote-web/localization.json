@@ -5382,5 +5382,13 @@
     "ko": "이 항목 삭제",
     "pt": "Remover este",
     "zh-Hant": "刪掉這則"
+  },
+  "这张图暂时打不开": {
+    "en": "This image cannot be opened right now",
+    "es": "Esta imagen no se puede abrir ahora mismo",
+    "ja": "この画像は今は開けません",
+    "ko": "지금은 이 이미지를 열 수 없습니다",
+    "pt": "Esta imagem não pode ser aberta agora",
+    "zh-Hant": "這張圖暫時打不開"
   }
 }

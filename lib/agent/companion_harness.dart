@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 enum PupuMood { idle, listen, think, happy, sleep }
 
 class CompanionReply {
@@ -99,6 +101,7 @@ class CompanionSession {
     this.updatedAt = '',
     this.isDefault = false,
     this.sourceLabel = '',
+    this.sourceChannel = '',
     this.unread = 0,
   });
   final String id, title, kind, updatedAt;
@@ -107,6 +110,10 @@ class CompanionSession {
   final int unread;
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;
+
+  /// 渠道 id（`wecom` / `feishu`）。标签是给人看的文案，会跟着语言变；
+  /// 图标要靠这个稳定标识来选，不能拿本地化过的文字去匹配。
+  final String sourceChannel;
   factory CompanionSession.fromJson(Map<String, dynamic> data) =>
       CompanionSession(
         isDefault: data['isDefault'] == true,
@@ -117,16 +124,59 @@ class CompanionSession {
         unread: (data['unread'] as num?)?.toInt() ?? 0,
         sourceLabel:
             (data['source'] as Map?)?['label'] as String? ?? '',
+        sourceChannel:
+            (data['source'] as Map?)?['channelId'] as String? ?? '',
       );
 }
 
 class CompanionMessage {
-  const CompanionMessage(this.role, this.text, {this.at});
+  const CompanionMessage(
+    this.role,
+    this.text, {
+    this.at,
+    this.id,
+    this.images = const [],
+  });
   final String role, text;
+
+  /// 后端给这条消息的 id。回看附图时要靠它定位（图不在消息列表里传）。
+  /// 本地新发、还没落盘的消息没有 id，这时候为 null。
+  final String? id;
 
   /// When the backend recorded this message. Null for a reply that is still streaming
   /// or for a turn built locally — we never invent a time we do not actually have.
   final DateTime? at;
+
+  /// 这条消息带的图。只有元信息，正文按需再取：一条图近 1MB，
+  /// 跟着消息列表一起传，每次轮询都会拖几百兆。
+  final List<CompanionImageRef> images;
+
+  bool get hasImages => images.isNotEmpty;
+}
+
+/// 历史消息里的一张图：除了位置和类型，什么也不知道。
+class CompanionImageRef {
+  const CompanionImageRef({
+    required this.index,
+    this.mimeType = '',
+  });
+
+  final int index;
+  final String mimeType;
+
+  factory CompanionImageRef.fromJson(Map<String, dynamic> data) =>
+      CompanionImageRef(
+        index: (data['index'] as num?)?.toInt() ?? 0,
+        mimeType: data['mimeType'] as String? ?? '',
+      );
+}
+
+/// 真正的那张图：原始字节和类型。
+class CompanionImageData {
+  const CompanionImageData(this.bytes, this.mimeType);
+
+  final Uint8List bytes;
+  final String mimeType;
 }
 
 class CompanionHistory {
@@ -312,6 +362,16 @@ class CompanionAttachmentDraft {
 
 /// The presentation only depends on this contract. Model/tool adapters come later.
 abstract class CompanionHarness {
+  /// 取历史消息里的一张图。返回原始字节和类型；取不到返回 null。
+  ///
+  /// 默认实现说“没有”：不是每个 harness 都支持回看图片，
+  /// 界面要把“取不到”和“没有图”分开，不能画个空框充数。
+  Future<CompanionImageData?> messageImage(
+    String sessionId,
+    String messageId, {
+    int index = 0,
+  }) async => null;
+
   Future<Map<String, dynamic>> abilityControl({
     String action = 'list',
     String? id,

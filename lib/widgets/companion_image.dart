@@ -1,0 +1,160 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../agent/companion_harness.dart';
+import '../l10n/pupu_localizations.dart';
+import '../ui/pupu_ui.dart';
+
+/// 历史消息里的一张图。
+///
+/// 图片正文不在消息列表里（一条近 1MB，跟着每次轮询传会把列表拖死），所以这里自己按需取：
+/// 只在这一行真的被建出来时才请求，取过一次就记住。取不到就说取不到，不画空框充数。
+class CompanionImage extends StatefulWidget {
+  const CompanionImage({
+    super.key,
+    required this.sessionId,
+    required this.messageId,
+    required this.index,
+    this.onOpen,
+  });
+
+  final String sessionId;
+  final String messageId;
+  final int index;
+
+  /// 点开看大图。为空时整块不可点。
+  final void Function(Uint8List bytes)? onOpen;
+
+  @override
+  State<CompanionImage> createState() => _CompanionImageState();
+}
+
+class _CompanionImageState extends State<CompanionImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant CompanionImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.messageId != widget.messageId ||
+        oldWidget.index != widget.index ||
+        oldWidget.sessionId != widget.sessionId) {
+      _bytes = null;
+      _failed = false;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    if (_loading || _bytes != null || _failed) return;
+    _loading = true;
+    final data = await CompanionImageLoader.load(
+      widget.sessionId,
+      widget.messageId,
+      widget.index,
+    );
+    _loading = false;
+    if (!mounted) return;
+    setState(() {
+      if (data == null) {
+        _failed = true;
+      } else {
+        _bytes = data.bytes;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: PupuColors.panel,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(tr('这张图暂时打不开'), style: PupuType.caption),
+      );
+    }
+    final bytes = _bytes;
+    if (bytes == null) {
+      // 占位保持固定尺寸，图到了不会把下面的文字顶下去。
+      return Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        width: 220,
+        height: 140,
+        decoration: BoxDecoration(
+          color: PupuColors.panel,
+          borderRadius: BorderRadius.circular(10),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: GestureDetector(
+        onTap: widget.onOpen == null ? null : () => widget.onOpen!(bytes),
+        child: MouseRegion(
+          cursor: widget.onOpen == null
+              ? MouseCursor.defer
+              : SystemMouseCursors.click,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              width: 260,
+              errorBuilder: (_, _, _) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                color: PupuColors.panel,
+                child: Text(tr('这张图暂时打不开'), style: PupuType.caption),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 取图这件事交给真正的 harness。
+///
+/// 消息气泡是深在树里的普通组件，不想为了一张图把整个 harness 一路传下去，
+/// 所以开屏时注册一次。没注册时说“取不到”，不会抛。
+class CompanionImageLoader {
+  static Future<CompanionImageData?> Function(
+    String sessionId,
+    String messageId,
+    int index,
+  )?
+  _fetch;
+
+  static void register(
+    Future<CompanionImageData?> Function(
+      String sessionId,
+      String messageId,
+      int index,
+    )?
+    fetch,
+  ) {
+    _fetch = fetch;
+  }
+
+  static Future<CompanionImageData?> load(
+    String sessionId,
+    String messageId,
+    int index,
+  ) async {
+    final fetch = _fetch;
+    if (fetch == null) return null;
+    return fetch(sessionId, messageId, index);
+  }
+}

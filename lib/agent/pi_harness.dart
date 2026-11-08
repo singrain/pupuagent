@@ -869,10 +869,41 @@ class PiHarness extends CompanionHarness {
           (item) => CompanionMessage(
             item['role'] as String,
             item['text'] as String,
+            id: item['id'] as String?,
             at: DateTime.tryParse('${item['createdAt'] ?? ''}')?.toLocal(),
+            images: (item['images'] as List? ?? [])
+                .whereType<Map>()
+                .map((raw) => CompanionImageRef.fromJson(
+                  Map<String, dynamic>.from(raw),
+                ))
+                .toList(),
           ),
         )
         .toList();
+  }
+
+  @override
+  Future<CompanionImageData?> messageImage(
+    String sessionId,
+    String messageId, {
+    int index = 0,
+  }) async {
+    try {
+      final result = await _request('message_image', {
+        'sessionId': sessionId,
+        'messageId': messageId,
+        'index': index,
+      });
+      final data = result['data'] as String? ?? '';
+      if (data.isEmpty) return null;
+      return CompanionImageData(
+        base64Decode(data),
+        result['mimeType'] as String? ?? 'image/png',
+      );
+    } catch (_) {
+      // 取不到就当没有。界面会显示“这张图暂时打不开”，而不是画个空框充数。
+      return null;
+    }
   }
 
   @override

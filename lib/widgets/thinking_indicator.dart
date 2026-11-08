@@ -1,5 +1,6 @@
 import '../l10n/pupu_localizations.dart';
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,8 +8,14 @@ import 'package:flutter/material.dart';
 import '../ui/pupu_ui.dart';
 
 class ThinkingIndicator extends StatefulWidget {
-  const ThinkingIndicator({super.key, this.verifying = false});
+  const ThinkingIndicator({super.key, this.verifying = false, this.since});
   final bool verifying;
+
+  /// 这一轮从什么时候开始。为空时从组件挂载算起。
+  ///
+  /// 传进来而不是自己记，是因为界面会重建：重建一次就重置计时，
+  /// 跑了五分钟后换个窗口又从头数，反而更像卡住了。
+  final DateTime? since;
 
   @override
   State<ThinkingIndicator> createState() => _ThinkingIndicatorState();
@@ -20,6 +27,40 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
     vsync: this,
     duration: const Duration(milliseconds: 1200),
   );
+
+  /// 超过一分钟才报时长：刚发呆几秒就跳出一个“0:03”只会显得焦躁。
+  /// 一分钟以后用户真的会怀疑是不是卡住了，这时候数字才是安慰。
+  static const _quietFor = Duration(minutes: 1);
+
+  Timer? _tick;
+  DateTime? _started;
+
+  DateTime get _start => _started ??= widget.since ?? DateTime.now();
+
+  Duration get _elapsed => DateTime.now().difference(_start);
+
+  @override
+  void initState() {
+    super.initState();
+    _started = widget.since ?? DateTime.now();
+    // 没到一分钟不用每秒重建；到点后改成每秒走一次，让数字真的在动。
+    _tick = Timer(_quietFor, () {
+      if (!mounted) return;
+      setState(() {});
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant ThinkingIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.since != widget.since) {
+      _started = widget.since ?? DateTime.now();
+      setState(() {});
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -33,6 +74,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
 
   @override
   void dispose() {
+    _tick?.cancel();
     _animation.dispose();
     super.dispose();
   }
@@ -40,8 +82,14 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
   @override
   Widget build(BuildContext context) {
     final label = widget.verifying ? tr("我正在验证连接") : tr("唔，让我想一下");
+    // 过了一分钟才报时长。刚发呆几秒就冒出 "0:03" 只会显得焦躁；
+    // 一分钟以后用户真的会疑心是不是卡死，这时候数字才是安慰。
+    final elapsed = _elapsed;
+    final showElapsed = elapsed >= _quietFor;
     return Semantics(
-      label: '$label\u2026',
+      label: showElapsed
+          ? '$label\u2026 ${_clock(elapsed)}'
+          : '$label\u2026',
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -77,8 +125,50 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
               }),
             ),
           ),
+          if (showElapsed) ...[
+            const SizedBox(width: 8),
+            _ElapsedBadge(text: _clock(elapsed)),
+          ],
         ],
       ),
     );
   }
+
+  /// 只有分秒，不写“已持续”之类的字：小小的灰块，看一眼就知道在动。
+  /// 超过一小时才带上小时位，不然正常人读不出 90:41 是多少。
+  static String _clock(Duration elapsed) {
+    final seconds = elapsed.inSeconds;
+    final minutes = seconds ~/ 60;
+    final rest = (seconds % 60).toString().padLeft(2, '0');
+    if (minutes < 60) return '$minutes:$rest';
+    final hours = minutes ~/ 60;
+    return '$hours:${(minutes % 60).toString().padLeft(2, '0')}:$rest';
+  }
+}
+
+/// 跑了多久的小灰块。
+///
+/// 固定高度、固定不换行：它每秒都在变字，不能让这一行的高度跟着抖动，
+/// 否则数字一变整段对话就上下跳。
+class _ElapsedBadge extends StatelessWidget {
+  const _ElapsedBadge({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      color: PupuColors.panel,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 10.5,
+        height: 1.5,
+        color: PupuColors.muted,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
 }

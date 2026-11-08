@@ -146,6 +146,10 @@ void main() {
         reason: 'the file on the pasteboard is staged for sending');
     expect(find.text('粘贴的文字'), findsOneWidget,
         reason: 'and the text still lands in the box, exactly as a plain paste would');
+    // 输入框上方已经写着这份附件了，再弹一个浮层就是重复告知，
+    // 还在屏幕上盖一块东西。这条防止那个 toast 被重新加回来。
+    expect(find.textContaining('已把剪贴板里的'), findsNothing,
+        reason: 'staging an attachment says nothing extra — the chip already shows it');
   });
 
   testWidgets('staged files stay put even when the model cannot use images', (tester) async {
@@ -379,6 +383,11 @@ void main() {
         orElse: () => const <CompanionAttachmentDraft>[]);
     final photo = dispatched.firstWhere((draft) => draft.name == 'photo.png');
 
+    // 发出那一刻就从输入框拿掉：这块区域是“还在你手里”的东西，交出去就不属于它了。
+    // 后端确认慢一点也不会让附件赖在输入框上方。
+    expect(find.textContaining('photo.png'), findsNothing,
+        reason: '附件一发出就离开输入框，不等后端逐条确认');
+
     // The request exists but the provider has not been observed accepting it yet: a long prompt
     // can pre-fill for a while, and that is not a failure. This is the reported symptom.
     harness.onAttachmentResult?.call([
@@ -388,8 +397,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('没有确认送达'), findsNothing,
         reason: 'an in-flight attachment must not be announced as undelivered');
-    expect(find.textContaining('photo.png'), findsOneWidget,
-        reason: 'and it stays visible while it is in flight');
 
     harness.onAttachmentResult?.call([
       {'id': photo.id, 'name': 'photo.png', 'delivered': true, 'status': 'delivered'},

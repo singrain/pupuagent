@@ -68,7 +68,9 @@ class WecomBinding extends StatelessWidget {
       children: [
         Row(
           children: [
-            const PupuIcon(PupuSymbol.chat, size: 16),
+            // 状态点用语义包：绿=在线，灰=不在线。用 primary 时它跟着主题变成深灰，
+            // “已连接”和“未连接”除了一个 6pt 的小圆点完全看不出区别。
+            const PupuIcon(PupuSymbol.wecom, size: 18),
             const SizedBox(width: 8),
             Text(tr('企业微信'), style: PupuType.label),
             const SizedBox(width: 8),
@@ -78,8 +80,8 @@ class WecomBinding extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: connected
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.outline,
+                    ? PupuColors.success
+                    : PupuColors.muted,
               ),
             ),
             const SizedBox(width: 4),

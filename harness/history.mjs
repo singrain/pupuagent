@@ -10,6 +10,10 @@ import { hasUnreadMessages } from './unread.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
+/// 一条消息里带的图片块。只认真正有数据的那种，避免把工具输出里的同名结构当图。
+const imageBlocks = content => Array.isArray(content)
+  ? content.filter(b => b && b.type === 'image' && typeof b.data === 'string' && b.data)
+  : [];
 /// A durable marker for "this file changed": size plus mtime, so an append is always visible.
 export async function fileMarker(path) {
   const { mtimeMs, size } = await stat(path);
@@ -139,11 +143,41 @@ export class SessionHistory {
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       // The per-turn context block rides along in the user message so the request prefix stays
       // cacheable; it is internal, so it must not appear as something the user typed.
-      return [{ id: e.id, role: e.message.role, text: stripTurnContext(contentText(e.message.content)), createdAt: e.timestamp }];
+      const text = stripTurnContext(contentText(e.message.content));
+      // 用户发过的图以前只留文字，图直接不见了：历史里看到的和当时发的是两回事。
+      // 这里只带元信息（什么类型、多大），不带 base64——一条图近 1MB，整段塞进消息列表
+      // 会让每次刷新都传几百兆。真要看图时按 id 单独取，见 attachment_image。
+      const images = imageBlocks(e.message.content).map((block, index) => ({
+        index,
+        mimeType: typeof block.mimeType === 'string' ? block.mimeType : '',
+        bytes: typeof block.data === 'string' ? block.data.length : 0,
+      }));
+      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp }];
     })
-      .filter(m => m.text.trim());
+    // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
+      .filter(m => m.text.trim() || m.images.length);
     });
     return { id: item.id, title: item.title, kind: item.kind, messages, revision };
+  }
+  /// 单块的图片数据按需取，不进消息列表。
+  ///
+  /// 这里限死成「只读已存在的会话文件」，不接受路径：参数是会话 id + 消息 id，
+  /// 两者都要先在清单里验过，否则一个拼出来的 id 就能把整块硬盘当图读出来。
+  async messageImage(sessionId, messageId, index = 0) {
+    const { items } = await this.inventory();
+    const item = items.find(s => s.id === sessionId);
+    if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
+    const { value } = await boundSnapshot(item.path, async () => {
+      const manager = SessionManager.open(item.path, this.directory, this.root);
+      const entry = manager.getBranch().find(e => e.type === 'message' && e.id === messageId);
+      return entry ? imageBlocks(entry.message?.content) : [];
+    });
+    const block = value[index];
+    if (!block) throw new Error('IMAGE_NOT_FOUND');
+    return {
+      mimeType: typeof block.mimeType === 'string' ? block.mimeType : 'image/png',
+      data: block.data,
+    };
   }
   // A user-chosen name wins over every derived title (task name / session name / first
   // message). It lives in the same index that already holds the default and hidden ids,
