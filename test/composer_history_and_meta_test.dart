@@ -145,6 +145,7 @@ Future<_ComposerHarness> _openCard(
 Future<_ComposerHarness> _openSmall(
   WidgetTester tester, {
   List<String> suggestions = const ['休息一下'],
+  List<String>? calls,
 }) async {
   tester.view.physicalSize = const Size(380, 524);
   tester.view.devicePixelRatio = 1;
@@ -153,7 +154,11 @@ Future<_ComposerHarness> _openSmall(
   final harness = _ComposerHarness()..suggestionList = suggestions;
   const desktop = MethodChannel('pupu/desktop');
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(desktop, (call) async => null);
+      .setMockMethodCallHandler(desktop, (call) async {
+        calls?.add(call.method);
+        if (call.method == 'settlePet') return {'side': 'right'};
+        return null;
+      });
   addTearDown(
     () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(desktop, null),
@@ -249,13 +254,16 @@ void main() {
   });
 
   testWidgets('a quick action does not wipe an unsent draft', (tester) async {
-    final harness = await _openSmall(tester);
+    final calls = <String>[];
+    final harness = await _openSmall(tester, calls: calls);
     // 小窗口的卡片里点“休息一下”是收起聊天，不再发消息；要验的是收起来不能弄丢草稿。
     await tester.enterText(find.byType(TextField), '还没写完的话');
     await tester.pump();
     await tester.tap(find.text('休息一下'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    // 卡片收起来后要真的贴回侧边：原生层按 chat:false 恢复位置，这里跟着问一次落点。
+    expect(calls, contains('settlePet'), reason: '收起后应该请求贴边');
     expect(
       harness.sent,
       isNot(contains('休息一下')),

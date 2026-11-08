@@ -967,7 +967,6 @@ class MainFlutterWindow: NSWindow {
   private var petBounds = NSRect(x: 140.8, y: 425.6, width: 98.4, height: 82.8)
   private var dockedOrigin: NSPoint?
   private var dockScreen: NSScreen?
-  private var chatReturnOrigin: NSPoint?
 
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { true }
@@ -1802,7 +1801,7 @@ class MainFlutterWindow: NSWindow {
           if mode == "island" { self.desktopFrame = self.frame }
           self.displayMode = mode
           UserDefaults.standard.set(mode, forKey: "displayMode")
-          self.dockedOrigin = nil; self.dockScreen = nil; self.chatReturnOrigin = nil
+          self.dockedOrigin = nil; self.dockScreen = nil
           self.clearDockClip()
           if mode == "island" { self.placeIsland() }
           else if !self.expandedMode {
@@ -1817,17 +1816,8 @@ class MainFlutterWindow: NSWindow {
         // 从大窗口回到宠物状态时，不希望它落回原来那个位置而是贴在最近的侧边：
         // 这里直接算一个贴边坐标，比先恢复原帧再模拟拖拽可靠，也不会闪一下。
         guard self.displayMode == "desktop" else { result(nil); return }
-        let body = PupuDesktopGeometry.bodyRect(origin: self.frame.origin, windowHeight: self.frame.height, pet: self.petBounds)
-        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: body.midX, y: body.midY)) }) ?? self.screen ?? NSScreen.main
-        guard let bounds = targetScreen?.visibleFrame else { result(nil); return }
-        let origin = self.frame.origin
-        let edge = body.midX - bounds.minX <= bounds.maxX - body.midX ? bounds.minX : bounds.maxX
-        let target = NSPoint(x: origin.x + edge - body.midX, y: origin.y)
-        self.dockedOrigin = target
-        self.dockScreen = targetScreen
-        self.setFrameOrigin(target)
-        self.applyDockClip()
-        result(["side": edge == bounds.minX ? "left" : "right"])
+        guard let side = self.settleToEdge(of: self.screen) else { result(nil); return }
+        result(["side": side])
       case "setExpanded":
         self.setExpandedMode(call.arguments as? Bool == true)
         result(nil)
@@ -1847,13 +1837,12 @@ class MainFlutterWindow: NSWindow {
           result(nil); return
         }
         if open && !self.chatOpen {
-          self.chatReturnOrigin = self.dockedOrigin
           self.clearDockClip()
           self.bringChatOnscreen()
-        } else if !open && self.chatOpen, let origin = self.chatReturnOrigin {
-          self.setFrameOrigin(origin)
-          self.applyDockClip()
-          self.chatReturnOrigin = nil
+        } else if !open && self.chatOpen {
+          // 收起卡片一律回到侧边，而不是“打开前的位置”：那只在打开前本来就贴着边时才等价，
+          // 刚启动、刚换过模式时打开前的坐标根本不是贴边位，沿用会把宠物留在半空。
+          self.settleToEdge(of: self.screen)
         }
         self.chatOpen = open
         self.regions = args?["regions"] as? [[String: Any]] ?? []
@@ -1861,7 +1850,6 @@ class MainFlutterWindow: NSWindow {
         result(nil)
       case "prepareChat":
         if self.expandedMode || self.displayMode == "island" { result(nil); return }
-        self.chatReturnOrigin = self.dockedOrigin
         self.openingChat = true
         self.ignoresMouseEvents = false
         self.channel?.invokeMethod("releaseDockClip", arguments: nil)
@@ -2156,7 +2144,6 @@ class MainFlutterWindow: NSWindow {
     if !dragMoved {
       dockedOrigin = nil
       dockScreen = nil
-      chatReturnOrigin = nil
       clearDockClip()
       if chatOpen {
         chatOpen = false
@@ -2196,6 +2183,29 @@ class MainFlutterWindow: NSWindow {
 
   private func clearDockClip() {
     channel?.invokeMethod("setDockClip", arguments: nil)
+  }
+
+  /// 把宠物窗口贴到最近的侧边，返回落在哪一边。
+  ///
+  /// 收起卡片和从大窗口退回都用这个：两条路要的是同一个结果（贴着边），
+  /// 分别算两份坐标只会在其中一条上出错。
+  @discardableResult
+  private func settleToEdge(of preferred: NSScreen?) -> String? {
+    let body = PupuDesktopGeometry.bodyRect(
+      origin: frame.origin, windowHeight: frame.height, pet: petBounds)
+    let onScreen: NSScreen? = NSScreen.screens.first {
+      $0.frame.contains(NSPoint(x: body.midX, y: body.midY))
+    }
+    let targetScreen: NSScreen? = onScreen ?? preferred ?? NSScreen.main
+    guard let targetScreen else { return nil }
+    let bounds = targetScreen.visibleFrame
+    let edge = body.midX - bounds.minX <= bounds.maxX - body.midX ? bounds.minX : bounds.maxX
+    let target = NSPoint(x: frame.origin.x + edge - body.midX, y: frame.origin.y)
+    dockedOrigin = target
+    dockScreen = targetScreen
+    setFrameOrigin(target)
+    applyDockClip()
+    return edge == bounds.minX ? "left" : "right"
   }
 
   private func applyDockClip() {
@@ -2323,7 +2333,6 @@ class MainFlutterWindow: NSWindow {
     }
     dockedOrigin = nil
     dockScreen = nil
-    chatReturnOrigin = nil
     clearDockClip()
     if let visible = NSScreen.main?.visibleFrame {
       setFrameOrigin(NSPoint(x: visible.maxX - 390, y: visible.minY + 20))

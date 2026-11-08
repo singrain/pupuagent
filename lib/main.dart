@@ -3043,16 +3043,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   /// 收起聊天，回到常驻形态。
-  /// 宠物模式下关掉卡片本身就会回到贴边位置（原生层按 chat:false 恢复），不需要再补一步；
-  /// 大窗口没贴过边，收起后要主动贴到最近的侧边。灵动岛只是收起聊天，位置不动。
+  /// 宠物模式下关掉卡片后原生层会把它贴回最近的侧边；大窗口没贴过边，
+  /// 收起后要主动贴。灵动岛只是收起聊天，位置不动。
   Future<void> _restIntoShell() async {
     if (_chat && !_expanded) {
       await _setChat(false);
+      // 原生层刚才已经把它贴到边上了，但贴到哪边只有它知道：问一下把画笔的朝向对上。
+      await _settlePet();
       return;
     }
     final wasExpanded = _expanded;
     await _setExpanded(false);
     if (!mounted || _island || !wasExpanded) return;
+    await _settlePet();
+  }
+
+  /// 让原生层把宠物贴到最近的侧边，并把贴边方向同步给画笔。
+  Future<void> _settlePet() async {
     try {
       final info = await _desktop.invokeMapMethod<String, dynamic>(
         'settlePet',
