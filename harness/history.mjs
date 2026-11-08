@@ -6,7 +6,7 @@ import { readJson, writeJson } from './store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
 import { interruptionType } from './run-interruption.mjs';
 import { stripTurnContext } from './turn-context.mjs';
-import { countUnreadMessages } from './unread.mjs';
+import { hasUnreadMessages } from './unread.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -77,8 +77,10 @@ export class SessionHistory {
     // readAt 是用户真的看见过的时间点；没有记录就当作从没见过，按全部未读算。
     const readAt = index.readAt || {};
     // 先并发算好未读条数再拼行：map 回调是同步的，里面不能 await。
-    const counts = new Map(await Promise.all(
-      visible.map(async s => [s.id, await countUnreadMessages(s.path, readAt[s.id])])));
+    // 先并发算好哪些会话有未读再拼行：map 回调是同步的，里面不能 await。
+    // 一件事只算 1：一个任务中间可能来回几十轮，按条数会变成几十，而且对不上人心里那个数。
+    const flags = new Map(await Promise.all(
+      visible.map(async s => [s.id, await hasUnreadMessages(s.path, readAt[s.id])])));
     return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
         title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || tr('新对话'),
@@ -86,8 +88,8 @@ export class SessionHistory {
         // Where the conversation came from. Absent means it was started in this window.
         source: index.sources?.[s.id] || null,
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount,
-        // 未读 = 读之后才由对方写进来的消息，只算助手的；用户自己说的话不算未读。
-        unread: counts.get(s.id) || 0 })) };
+        // 未读 = 你看过之后，又有人写进来。会话级，一条也算 1，不管里面几轮。
+        unread: flags.get(s.id) ? 1 : 0 })) };
   }
   /// 把某个会话标成「看到了」：记下当前时刻，之后的回复才算新的。
   async markRead(id) {

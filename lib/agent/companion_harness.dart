@@ -103,7 +103,7 @@ class CompanionSession {
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
-  /// 这条会话里「上次看到之后才到的回复」条数。Dock 角标就是它们的总和。
+  /// 这条会话里还有没有没看过的新内容。会话级，1 就算有，不管里面几轮。
   final int unread;
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;

@@ -15,7 +15,7 @@ async function say(root, role, text) {
   manager.appendMessage({ role, content: text, timestamp: Date.now() });
 }
 
-test('unread counts what arrived after the last time the user looked', async t => {
+test('a conversation with anything new counts once, not once per reply', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-unread-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const history = new SessionHistory(root);
@@ -25,17 +25,19 @@ test('unread counts what arrived after the last time the user looked', async t =
   assert.equal(await history.unreadTotal(), 0);
   assert.equal((await history.list()).items.find(s => s.id === chat.id).unread, 0);
 
-  // 用户发一句 + 回复一句：用户自己说的话不算未读，所以只有 1 条。
+  // 用户自己说的话不算未读，所以只有那一句回复：1。
   await say(root, 'user', '你好');
   await say(root, 'assistant', '在的');
   assert.equal(await history.unreadTotal(), 1);
 
-  // 再回两条：数字必须是 3，而不是固定 1，也不是按会话数算。
+  // 同一个任务又来三条回复。这正是要防的：不能累加成 4，它还是「一件事」。
   await say(root, 'assistant', '第二句');
   await say(root, 'assistant', '第三句');
-  assert.equal(await history.unreadTotal(), 3);
+  await say(root, 'assistant', '第四句');
+  assert.equal(await history.unreadTotal(), 1);
+  assert.equal((await history.list()).items.find(s => s.id === chat.id).unread, 1);
 
-  // 打开会话 = 看见，归零。这是真的归零，不是把红点藏起来。
+  // 打开会话 = 看见，归零。
   await history.open(chat.id, true);
   assert.equal(await history.unreadTotal(), 0);
 
@@ -49,7 +51,7 @@ test('unread counts what arrived after the last time the user looked', async t =
   assert.equal(await history.unreadTotal(), 1);
 });
 
-test('unread spans sessions and survives a restart', async t => {
+test('unread counts conversations, and the count survives a restart', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-unread-multi-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const history = new SessionHistory(root);
@@ -60,12 +62,18 @@ test('unread spans sessions and survives a restart', async t => {
   await say(root, 'assistant', 'b1');
   await history.open(second.id, true);
 
-  // 第二个会话已读，第一个还有两条：总数必须跨会话累加。
+  // 第二个会话已读，第一个还有内容：两条会话里有一条没看，所以是 1，不是 2 条回复。
+  assert.equal(await history.unreadTotal(), 1);
+
+  // 再来第三个会话：跨会话累加，两条会话未读 = 2。
+  const third = await history.create();
+  await say(root, 'assistant', 'c1');
   assert.equal(await history.unreadTotal(), 2);
 
   // 换一个实例读同一个目录：已读位置是落盘的，不是内存里的。
   assert.equal(await new SessionHistory(root).unreadTotal(), 2);
-  assert.equal((await history.list()).items.find(s => s.id === first.id).unread, 2);
+  assert.equal((await history.list()).items.find(s => s.id === first.id).unread, 1);
+  assert.equal((await history.list()).items.find(s => s.id === third.id).unread, 1);
 });
 
 test('reading without activating does not mark anything read', async t => {
@@ -78,4 +86,17 @@ test('reading without activating does not mark anything read', async t => {
   // 侧栏预览、后台清理都走这条，不能顺手把未读抹掉。
   await history.open(chat.id, false);
   assert.equal(await history.unreadTotal(), 1);
+});
+
+test('a conversation that was never opened does not count all of its old history', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-unread-legacy-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const history = new SessionHistory(root);
+  const chat = await history.create();
+  // 模拟升级前就存在的旧会话：没有 readAt 记录，里面几百轮历史。
+  for (let i = 0; i < 40; i += 1) await say(root, 'assistant', `旧回复 ${i}`);
+  // 没读过就是有未读，但只占一位，不会是 40。
+  assert.equal(await history.unreadTotal(), 1);
+  await history.open(chat.id, true);
+  assert.equal(await history.unreadTotal(), 0);
 });

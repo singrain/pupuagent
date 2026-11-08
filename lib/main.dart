@@ -926,8 +926,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     await _refreshUnread();
   }
 
-  /// 重算 Dock 上的未读数字。数字只有一个来源：后端算出的「读之后才到的回复」总数，
-  /// 不在这里自己累加——自己累加出来的数跟用户真正没看的东西对不上。
+  /// 重算 Dock 上的未读数字。数字只有一个来源：后端算出的「有未读的会话」条数。
+  /// 不在这里自己累加，也不按回复条数算——一个任务里来回几十轮，也只算一件事。
   Future<void> _refreshUnread() async {
     if (!mounted) return;
     int total;
@@ -941,9 +941,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final was = _unreadCount;
     if (total == was) return;
     setState(() => _unreadCount = total);
-    // 0 就是清掉；超过 99 用 99+，Dock 那颗小字放不下更多。
+    // 0 就是清掉。数字按会话算，不可能很多，不再用 99+ 这种盖住真实值的写法。
     unawaited(
-      _native('setDockBadge', total <= 0 ? null : (total > 99 ? '99+' : '$total')),
+      _native('setDockBadge', total <= 0 ? null : '$total'),
     );
   }
 
@@ -2324,7 +2324,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final id = _viewingTask ? _selectedSession : catalog.activeId;
       final wasWorking = _busy || _collaborationBusy;
       final messages = loadMessages && id != null
-          ? await _harness.openSession(id)
+          // 这条会话马上就要显示在卡片里，算看过了；不标的话侧栏永远满着未读。
+          ? await _harness.openSession(id, activate: !_viewingTask)
           : null;
       if (!mounted || revision != _historyRevision) return;
       setState(() {
@@ -2340,6 +2341,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _historyError = null;
       });
       if (messages != null) _scrollToLatest();
+      // 刚给会话消了未读，角标跟着重算。
+      unawaited(_refreshUnread());
     } catch (_) {
       if (mounted && revision == _historyRevision) {
         setState(
