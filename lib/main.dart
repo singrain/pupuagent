@@ -938,7 +938,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _setChat(bool open, {bool focus = true}) async {
-    if (_openingChat || open == _chat) {
+    // 收卡片是「用户明确要求」：即使 Dart 侧已经认为是关的，也得把
+    // closeChat 发下去，否则原生窗口会留下来变成一张无主的卡片。
+    if (_openingChat || (open == _chat && open)) {
       return;
     }
     if (open) {
@@ -1555,36 +1557,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // send point and keyed on where the text came from — not restored afterwards by the caller,
     // which loses the race against the awaited leaveDetail above.
     if (fromComposer && !fromQueue) _clearComposer();
-    setState(() {
-      _busy = true;
-      // 这一轮从此刻开始。放到 setState 里记，因为它和 
-      // _busy 必须同步——时长从它起算，晚记一点数字就少一点。
-      _turnStartedAt = DateTime.now();
-      _showCompleted = false;
-      _partial = '';
-      _turnMessages.clear();
-      // Built-in quick actions display their translated label while retaining the
-      // existing action identifier on the wire. Typed and queued text stays exact.
-      _lastMessage =
-          preset != null && !fromQueue && PupuL10n.messages.containsKey(text)
-          ? tr(text)
-          : _displayText(text);
-      _mood = PupuMood.think;
-      // 排队消息也要进消息流。
-      //
-      // 以前这里排掉了 fromQueue：排队那条确实发出去了、也拿到回复了，但对话里
-      // 从来没有它这一条。回看时只看到回答，找不到自己问过什么，成了凭空冒出来的话。
-      // “还在排队”不进流是对的（它还可能被删、被改），一旦真的发出去就必须入流。
-      if (title == null && !_harness.sensitiveInput) {
-        _thread = [..._thread, CompanionMessage('user', _lastMessage!)];
-      }
-    });
-    if (!_expanded) {
-      // A fresh send positions the compact card at its own new content. This is
-      // the deliberate case, unlike a streamed segment that arrives while the
-      // reader is looking further up.
-      _jumpCompactToEnd();
-    }
     // Attachments are staged for this send and marked as in flight. Nothing is cleared here, so
     // a failure can leave the exact bytes available for the user to retry deliberately.
     // Images this model cannot take are left out of the request. They are kept, but they must not
@@ -1608,6 +1580,49 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               _harness.imageInputSupported,
         )
         .toList();
+    // 这条用户消息自己带着刚发出去的图。
+    //
+    // 不挂的话，本地拼出来的这版只有文字；这一轮结束时接历史，后端的带图版会因为
+    // 文字对得上而被本地无图版顶掉，图就没了（纯图消息没有文字可拼，吃的是后端那版，
+    // 所以反而正常）。index 按 sending 内的顺序编号，与后端收集图片的顺序一致。
+    final userImages = <CompanionImageRef>[
+      for (var i = 0; i < sending.length; i++)
+        if (sending[i].mime.startsWith('image/'))
+          CompanionImageRef(index: i, mimeType: sending[i].mime),
+    ];
+    setState(() {
+      _busy = true;
+      // 这一轮从此刻开始。放到 setState 里记，因为它和 
+      // _busy 必须同步——时长从它起算，晚记一点数字就少一点。
+      _turnStartedAt = DateTime.now();
+      _showCompleted = false;
+      _partial = '';
+      _turnMessages.clear();
+      // Built-in quick actions display their translated label while retaining the
+      // existing action identifier on the wire. Typed and queued text stays exact.
+      _lastMessage =
+          preset != null && !fromQueue && PupuL10n.messages.containsKey(text)
+          ? tr(text)
+          : _displayText(text);
+      _mood = PupuMood.think;
+      // 排队消息也要进消息流。
+      //
+      // 以前这里排掉了 fromQueue：排队那条确实发出去了、也拿到回复了，但对话里
+      // 从来没有它这一条。回看时只看到回答，找不到自己问过什么，成了凭空冒出来的话。
+      // “还在排队”不进流是对的（它还可能被删、被改），一旦真的发出去就必须入流。
+      if (title == null && !_harness.sensitiveInput) {
+        _thread = [
+          ..._thread,
+          CompanionMessage('user', _lastMessage!, images: userImages),
+        ];
+      }
+    });
+    if (!_expanded) {
+      // A fresh send positions the compact card at its own new content. This is
+      // the deliberate case, unlike a streamed segment that arrives while the
+      // reader is looking further up.
+      _jumpCompactToEnd();
+    }
     for (final draft in sending) {
       draft.status = 'sending';
       draft.reason = null;
@@ -2362,8 +2377,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ),
   );
 
-  Future<void> _setExpanded(bool expanded, {bool notifyNative = true}) async {
-    if (_expanded == expanded) return;
+  Future<void> _setExpanded(
+    bool expanded, {
+    bool notifyNative = true,
+    bool forceNative = false,
+  }) async {
+    // forceNative 用于「用户明确要求收起」这类场景：两侧状态可能已经错位
+    // （原生还开着大窗口而 Dart 认为已收起），此时不能因为状态相同就早退，
+    // 必须把指令真发到原生，否则窗口永远收不掉。
+    if (_expanded == expanded && !forceNative) return;
     if (expanded && !_chat) await _setChat(true);
     if (notifyNative) await _native('setExpanded', expanded);
     if (!mounted) return;
@@ -2487,7 +2509,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         if (messages != null) {
           _thread = wasWorking || _busy || _collaborationBusy
               ? mergeChatHistory(messages, _thread)
-              : messages;
+              : adoptStoredImages(_thread, messages);
         }
         _historyError = null;
       });
@@ -3233,9 +3255,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _settlePet();
       return;
     }
-    final wasExpanded = _expanded;
-    await _setExpanded(false);
-    if (!mounted || _island || !wasExpanded) return;
+    // 这里是“大窗口收起”。两个坑：
+    // ① _setExpanded 首行是「状态一样就早退」，Dart 侧已经认为收起时它连
+    //     setExpanded(false) 都不会发给原生，大窗口就留在屏幕上。收起是用户
+    //     explicit 的要求，必须打到原生，所以这里强制下发。
+    // ② 灵动岛的收起位置由原生 placeIsland 决定，不再额外贴边。
+    await _setExpanded(false, forceNative: true);
+    if (!mounted) return;
+    if (_island) return;
+    // 不管刚才 Dart 是不是已经以为收起了，都贴一次边：
+    // 若原生之前残留着大窗口，贴边是唯一能把它拉回常驻形态的动作。
     await _settlePet();
   }
 

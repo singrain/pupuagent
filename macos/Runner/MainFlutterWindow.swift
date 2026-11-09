@@ -2034,7 +2034,10 @@ class MainFlutterWindow: NSWindow {
   }
 
   private func setExpandedMode(_ expanded: Bool) {
-    guard expanded != expandedMode else { return }
+    // 收起不是幂等空操作：Dart 侧和原生侧可能对上不上（原生还停在大窗口，
+    // 而 Dart 已经以为收起了），此时期望值跟现存状态一样也不能直接 return，
+    // 否则大窗口永远留在屏幕上。所以收起分支始终把几何/样式拉回常驻形态。
+    if expanded && expandedMode { return }
     transitionTimer?.invalidate()
     transitionTimer = nil
     openingChat = false
@@ -2060,7 +2063,9 @@ class MainFlutterWindow: NSWindow {
       makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
     } else {
-      expandedFrame = frame
+      // 只在真正从展开态收起时记住大窗口的几何，否则重复的 false 会把这个
+      // 记录覆盖成已经变小的帧。
+      if expandedMode { expandedFrame = frame }
       expandedMode = false
       contentMinSize = .zero
       styleMask = [.borderless]

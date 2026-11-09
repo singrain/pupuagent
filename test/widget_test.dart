@@ -48,7 +48,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '你好');
     await tester.tap(find.byTooltip('发送'));
     await tester.pump();
-    expect(find.text('唔，让我想一下'), findsOneWidget);
+    expect(find.text('工作中'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('很高兴待在你身边'), findsOneWidget);
     expect(tester.takeException(), isNull);

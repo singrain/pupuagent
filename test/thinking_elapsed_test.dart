@@ -21,7 +21,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.textContaining('让我想一下'), findsOneWidget);
+    expect(find.text('工作中'), findsOneWidget);
     expect(find.text('0:20'), findsNothing,
         reason: '刚等一会儿就报数字，像在催');
   });

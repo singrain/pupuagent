@@ -152,6 +152,20 @@ class CompanionMessage {
   final List<CompanionImageRef> images;
 
   bool get hasImages => images.isNotEmpty;
+
+  /// 同一条消息，换上新的 id / 图。
+  ///
+  /// 本地新发的那条消息只知道自己写了什么文字，图和 id 都要等这一轮结束、后端落盘之后
+  /// 才拿得到。拿到之后用它替换掉原来那条，而不是再追加一条，否则同一句话会在消息流里
+  /// 出现两次。
+  CompanionMessage withImages({String? id, DateTime? at, List<CompanionImageRef>? images}) =>
+      CompanionMessage(
+        role,
+        text,
+        id: id ?? this.id,
+        at: at ?? this.at,
+        images: images ?? this.images,
+      );
 }
 
 /// 历史消息里的一张图：除了位置和类型，什么也不知道。

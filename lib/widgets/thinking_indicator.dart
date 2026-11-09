@@ -43,13 +43,31 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
   void initState() {
     super.initState();
     _started = widget.since ?? DateTime.now();
-    // 没到一分钟不用每秒重建；到点后改成每秒走一次，让数字真的在动。
-    _tick = Timer(_quietFor, () {
+    _armTicker();
+  }
+
+  /// 没到一分钟不用每秒重建；到点后改成每秒走一次，让数字真的在动。
+  ///
+  /// 统一在这里排而不是散在 initState 里：挂载时已经过了一分钟、或者
+  /// 组件被重建换了 since，都要能立刻接上，否则数字会停在首帧不动。
+  void _armTicker() {
+    _tick?.cancel();
+    final left = _quietFor - _elapsed;
+    if (left <= Duration.zero) {
+      _startSecondly();
+      return;
+    }
+    _tick = Timer(left, () {
       if (!mounted) return;
       setState(() {});
-      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
+      _startSecondly();
+    });
+  }
+
+  void _startSecondly() {
+    _tick?.cancel();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
     });
   }
 
@@ -58,6 +76,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.since != widget.since) {
       _started = widget.since ?? DateTime.now();
+      _armTicker();
       setState(() {});
     }
   }
@@ -81,11 +100,13 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
 
   @override
   Widget build(BuildContext context) {
-    final label = widget.verifying ? tr("我正在验证连接") : tr("唔，让我想一下");
+    final label = widget.verifying ? tr("我正在验证连接") : tr("工作中");
     // 过了一分钟才报时长。刚发呆几秒就冒出 "0:03" 只会显得焦躁；
     // 一分钟以后用户真的会疑心是不是卡死，这时候数字才是安慰。
     final elapsed = _elapsed;
     final showElapsed = elapsed >= _quietFor;
+    // 到点才出现的时长直接接在字后面（「工作中 12:00」），
+    // 不再单独一个灰块，免得跟这句话被读成两件事。
     return Semantics(
       label: showElapsed
           ? '$label\u2026 ${_clock(elapsed)}'
@@ -126,7 +147,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
             ),
           ),
           if (showElapsed) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             _ElapsedBadge(text: _clock(elapsed)),
           ],
         ],
@@ -134,7 +155,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
     );
   }
 
-  /// 只有分秒，不写“已持续”之类的字：小小的灰块，看一眼就知道在动。
+  /// 只有分秒，不写“已持续”之类的字：看一眼就知道在动。
   /// 超过一小时才带上小时位，不然正常人读不出 90:41 是多少。
   static String _clock(Duration elapsed) {
     final seconds = elapsed.inSeconds;
@@ -146,29 +167,22 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
   }
 }
 
-/// 跑了多久的小灰块。
+/// 跑了多久的时长。
 ///
-/// 固定高度、固定不换行：它每秒都在变字，不能让这一行的高度跟着抖动，
+/// 固定不换行：它每秒都在变字，不能让这一行的高度跟着抖动，
 /// 否则数字一变整段对话就上下跳。
 class _ElapsedBadge extends StatelessWidget {
   const _ElapsedBadge({required this.text});
   final String text;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: PupuColors.panel,
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        fontSize: 10.5,
-        height: 1.5,
-        color: PupuColors.muted,
-        fontFeatures: [FontFeature.tabularFigures()],
-      ),
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 10.5,
+      height: 1.5,
+      color: PupuColors.muted,
+      fontFeatures: [FontFeature.tabularFigures()],
     ),
   );
 }
