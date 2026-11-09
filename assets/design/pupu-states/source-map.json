@@ -1,0 +1,67 @@
+{
+  "idle": {
+    "source_crop": [
+      0,
+      65,
+      512,
+      425
+    ],
+    "offset": [
+      -33,
+      5
+    ],
+    "opaque_rgb_unchanged": true
+  },
+  "listen": {
+    "source_crop": [
+      512,
+      65,
+      1024,
+      425
+    ],
+    "offset": [
+      -17,
+      5
+    ],
+    "opaque_rgb_unchanged": true
+  },
+  "think": {
+    "source_crop": [
+      1024,
+      65,
+      1536,
+      425
+    ],
+    "offset": [
+      6,
+      4
+    ],
+    "opaque_rgb_unchanged": true
+  },
+  "happy": {
+    "source_crop": [
+      0,
+      540,
+      512,
+      900
+    ],
+    "offset": [
+      -32,
+      6
+    ],
+    "opaque_rgb_unchanged": true
+  },
+  "sleep": {
+    "source_crop": [
+      512,
+      540,
+      1024,
+      900
+    ],
+    "offset": [
+      -16,
+      6
+    ],
+    "opaque_rgb_unchanged": true
+  }
+}

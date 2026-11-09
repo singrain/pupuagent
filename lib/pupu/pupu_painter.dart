@@ -1,10 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../agent/companion_harness.dart';
-import 'pupu_artwork.dart';
 
 class PupuPainter extends CustomPainter {
   PupuPainter({
@@ -14,7 +12,6 @@ class PupuPainter extends CustomPainter {
     required this.press,
     this.dockSide,
     this.tint,
-    this.bodyImage,
   });
   final double time;
   final PupuMood mood;
@@ -24,7 +21,6 @@ class PupuPainter extends CustomPainter {
 
   /// 单色模式：用一个颜色代替青色渐变和深蓝墨色，给标题栏这种小尺寸、要跟文字同色系的场合用。
   final Color? tint;
-  final ui.Image? bodyImage;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -102,18 +98,6 @@ class PupuPainter extends CustomPainter {
       ..cubicTo(20, 64, 52, 38, 100, 38)
       ..close();
     canvas.drawPath(body, bodyPaint);
-    if (tint == null && bodyImage != null) {
-      canvas.save();
-      // Smooth geometry clips faint generated edge fragments at every scale.
-      canvas.clipPath(body);
-      canvas.drawImageRect(
-        bodyImage!,
-        PupuArtwork.bodySource,
-        const Rect.fromLTWH(17, 37, 166, 128),
-        Paint()..filterQuality = FilterQuality.high,
-      );
-      canvas.restore();
-    }
     // The cheek hand must sit in front of the body, as in the approved icon.
     canvas.save();
     canvas.translate(177, 121);
@@ -212,17 +196,6 @@ class PupuPainter extends CustomPainter {
         stops: [0, 0.45, 1],
       ).createShader(const Rect.fromLTWH(32, 30, 136, 134));
     canvas.drawOval(const Rect.fromLTWH(32, 30, 136, 134), head);
-    if (bodyImage != null) {
-      canvas.save();
-      canvas.clipPath(Path()..addOval(const Rect.fromLTWH(32, 30, 136, 134)));
-      canvas.drawImageRect(
-        bodyImage!,
-        PupuArtwork.bodySource,
-        const Rect.fromLTWH(31, 29, 138, 136),
-        Paint()..filterQuality = FilterQuality.high,
-      );
-      canvas.restore();
-    }
     final ink = Paint()..color = const Color(0xFF102752);
     final line = Paint()
       ..color = ink.color
@@ -283,6 +256,5 @@ class PupuPainter extends CustomPainter {
       gaze != oldDelegate.gaze ||
       press != oldDelegate.press ||
       dockSide != oldDelegate.dockSide ||
-      tint != oldDelegate.tint ||
-      bodyImage != oldDelegate.bodyImage;
+      tint != oldDelegate.tint;
 }

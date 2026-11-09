@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
-import 'package:pupu/pupu/pupu_artwork.dart';
 import 'package:pupu/pupu/pupu_character.dart';
 import 'package:pupu/pupu/pupu_painter.dart';
 import 'package:pupu/pupu/pupu_wordmark.dart';
@@ -21,9 +20,6 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.runAsync(() async {
-      await PupuArtwork.loadBody();
-    });
     await tester.runAsync(() async {
       final font = FontLoader('BrandPreview');
       font.addFont(
@@ -89,7 +85,6 @@ void main() {
                                 ),
                                 const SizedBox(width: 8),
                                 PupuWordmark(
-                                  width: 90,
                                   color: dark
                                       ? Colors.white
                                       : const Color(0xFF243044),

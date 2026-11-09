@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/pupu/pupu_artwork.dart';
-import 'package:pupu/pupu/pupu_painter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -74,22 +73,10 @@ void main() {
         image.dispose();
         picture.dispose();
       }
-      final body = await PupuArtwork.loadBody();
-      final recorder = ui.PictureRecorder();
-      PupuPainter(
-        time: 0,
-        mood: PupuMood.think,
-        gaze: Offset.zero,
-        press: 0,
-        bodyImage: body,
-      ).paint(Canvas(recorder), const Size(512, 461));
-      final picture = recorder.endRecording();
-      final avatar = await picture.toImage(512, 461);
-      final png = await avatar.toByteData(format: ui.ImageByteFormat.png);
-      await File('harness/remote-web/pupu.png')
-          .writeAsBytes(png!.buffer.asUint8List());
-      avatar.dispose();
-      picture.dispose();
+      // The web avatar is the same original thinking cutout as the desktop.
+      await File('harness/remote-web/pupu.png').writeAsBytes(
+        await File(PupuArtwork.stateAsset(PupuMood.think)).readAsBytes(),
+      );
     } finally {
       source.dispose();
     }
