@@ -21,5 +21,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/design/pupu-body.png
     - assets/design/pupu-working.png
     - harness/remote-web/localization.json

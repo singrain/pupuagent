@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/main.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/pupu/pupu_painter.dart';
+import 'package:pupu/pupu/pupu_wordmark.dart';
 
 void main() {
   testWidgets(
@@ -88,7 +89,7 @@ void main() {
         find.byWidgetPredicate(
             (w) => w is CustomPaint && w.painter is PupuPainter),
       );
-      final titleRect = tester.getRect(find.text('pupu'));
+      final titleRect = tester.getRect(find.byType(PupuWordmark));
       expect(markRect.right, lessThan(titleRect.left));
       expect(find.text('我在这里，慢慢来。'), findsNothing);
       // 末行去掉了，输入框不能因此贴到窗口底边：它和底边之间要留出距离。

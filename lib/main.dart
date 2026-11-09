@@ -12,6 +12,7 @@ import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
 import 'pupu/pupu_character.dart';
 import 'pupu/pupu_painter.dart';
+import 'pupu/pupu_wordmark.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/companion_image.dart';
 import 'widgets/memory_page.dart';
@@ -2841,22 +2842,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       size: const Size(26, 23),
                       painter: PupuPainter(
                         time: _clock.value * 86400,
-                        mood: PupuMood.idle,
+                        mood: PupuMood.think,
                         gaze: Offset.zero,
                         press: 0,
                         tint: PupuColors.text,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      'pupu',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: PupuColors.text,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
+                    const PupuWordmark(color: PupuColors.text),
                   ],
                 ),
               ),

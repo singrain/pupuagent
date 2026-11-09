@@ -1,4 +1,6 @@
-# Pupu working asset
+# Pupu working asset (2026-11-09 refresh)
+
+Current source and generation notes: [BRAND.md](BRAND.md). The user selected the thinking-pose reference under `proposals/2026-11-09-pupu/approved-input.png`. The current sprite preserves that character and is clipped by `PupuCharacter` for clean small-size transparency. The text below documents the earlier, superseded asset.
 
 Generated with the built-in imagegen tool. Reference: pupu-approved-reference.png. Output: pupu-working.png, genuine alpha preserved without postprocessing. Shared by desktop, edge, island and expanded view.
 
