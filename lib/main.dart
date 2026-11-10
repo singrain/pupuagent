@@ -3118,6 +3118,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // so "live" covers both states; otherwise the card keeps showing the old reply.
     final live = _previewSession == null && (_busy || _collaborationBusy);
     final visibleThread = _previewSession == null ? _thread : _previewMessages;
+    // 小窗只显示最近一轮，但卡片是这一轮里等人回答的东西：藏起来就等于没问。
+    // 只取最后一张还没人答的卡，不在小窗堆历史。
+    final compactChoice = pendingChoice(
+      visibleThread,
+      answered: (id) => _choicesMade.containsKey(id),
+    );
     final liveText = _expanded
         ? _partial
         : [..._turnMessages, if (_partial.isNotEmpty) _partial].join('\n\n');
@@ -3261,6 +3267,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   tr("你：{0}", [_lastMessage]),
                   style: PupuType.hint,
                 ),
+              ),
+            ),
+          // 小窗只显示最近一轮，但卡片是这一轮里等人回答的东西：藏起来就等于
+          // 没问。只取最后一张还没人答的卡，不在小窗堆历史。
+          if (_notice == null && compactChoice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ChoiceCard(
+                choice: compactChoice.choice!,
+                onSelect: _working
+                    ? null
+                    : (option) => _chooseOption(compactChoice, option),
+                resolvedLabel: _choicesMade[compactChoice.id],
+                disabled: _working,
               ),
             ),
           if (thinking)

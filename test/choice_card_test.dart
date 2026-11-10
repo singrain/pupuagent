@@ -80,4 +80,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(taps, 0);
   });
+
+  // 小窗只显示最近一轮，卡片的挑选也因此比大窗简单：只看最后那一张。
+  group('pendingChoice', () {
+    CompanionMessage card(String id) => CompanionMessage(
+      'assistant',
+      '选一个',
+      id: id,
+      choice: _choice(),
+    );
+
+    test('picks the newest unanswered card', () {
+      final thread = [
+        const CompanionMessage('user', '干活吧'),
+        card('c1'),
+        const CompanionMessage('assistant', '好了'),
+      ];
+      expect(
+        pendingChoice(thread, answered: (_) => false)?.id,
+        'c1',
+      );
+    });
+
+    test('says nothing once that card has been answered', () {
+      final thread = [card('c1')];
+      expect(pendingChoice(thread, answered: (id) => id == 'c1'), isNull);
+    });
+
+    test('stops at the newest card instead of walking back to an old one', () {
+      final thread = [card('c1'), card('c2')];
+      expect(pendingChoice(thread, answered: (id) => id == 'c2'), isNull);
+    });
+
+    test('a thread without cards has nothing to show', () {
+      expect(
+        pendingChoice([const CompanionMessage('user', '随便说说')], answered: (_) => false),
+        isNull,
+      );
+    });
+  });
 }

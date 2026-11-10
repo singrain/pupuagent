@@ -3,6 +3,23 @@ import 'package:flutter/material.dart';
 import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 
+/// 最近一张还没人回答的卡片，没有就是 null。
+///
+/// 小窗只显示最近一轮，所以只往回找到第一张还能回答的卡为止：已经选过、
+/// 或者被打字略过（记成空串）的那些都不算。翻过头就说明这张卡已经过去了，
+/// 不该拿旧问题占着小窗。
+CompanionMessage? pendingChoice(
+  List<CompanionMessage> thread, {
+  required bool Function(String? id) answered,
+}) {
+  for (final message in thread.reversed) {
+    if (message.choice == null) continue;
+    if (answered(message.id)) return null;
+    return message;
+  }
+  return null;
+}
+
 /// 一条「选择题」：问题下面列几个可点的选项。
 ///
 /// 两种状态在同一个 widget 里：
