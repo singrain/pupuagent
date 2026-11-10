@@ -3,10 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../agent/companion_harness.dart';
-import 'pupu_artwork.dart';
+import 'pupu_face_sprite.dart';
+import 'pupu_motion.dart';
 
 /// One work pose shared by desktop, edge, island and expanded chat surfaces.
-class PupuCharacter extends StatelessWidget {
+class PupuCharacter extends StatefulWidget {
   const PupuCharacter({
     super.key,
     required this.size,
@@ -25,42 +26,108 @@ class PupuCharacter extends StatelessWidget {
   final String? dockSide;
 
   @override
+  State<PupuCharacter> createState() => _PupuCharacterState();
+}
+
+class _PupuCharacterState extends State<PupuCharacter> {
+  late double _bornAt, _lastTime, _happyAt;
+  double _releasedAt = double.negativeInfinity;
+  bool _hovering = false;
+  double _attention = 0;
+  Offset _pointer = Offset.zero, _look = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _bornAt = _lastTime = widget.time;
+    _happyAt = widget.mood == PupuMood.happy
+        ? widget.time
+        : double.negativeInfinity;
+  }
+
+  @override
+  void didUpdateWidget(covariant PupuCharacter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.press > 0 && widget.press == 0) _releasedAt = widget.time;
+    if (oldWidget.mood != PupuMood.happy && widget.mood == PupuMood.happy) {
+      _happyAt = widget.time;
+    }
+    // The app clock wraps after a day; do not retain an invalid event age.
+    if (widget.time < _lastTime) {
+      _bornAt = _lastTime = widget.time;
+      _releasedAt = _happyAt = double.negativeInfinity;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!working) {
-      final reduced = MediaQuery.disableAnimationsOf(context);
-      final breath = reduced ? 0.0 : math.sin(time * 2.1) * .004;
-      final bounce = reduced || mood != PupuMood.happy
-          ? 0.0
-          : math.sin(time * 7).abs() * -3;
-      return SizedBox.fromSize(
-        size: size,
-        child: Transform.rotate(
-          angle: dockSide == 'left'
-              ? math.pi / 2
-              : dockSide == 'right'
-              ? -math.pi / 2
-              : 0,
-          child: Transform.translate(
-            offset: Offset(gaze.dx * .4, bounce + gaze.dy * .4),
-            child: Transform(
-              alignment: Alignment.bottomCenter,
-              transform: Matrix4.diagonal3Values(
-                1 + press * .025 - breath,
-                1 - press * .02 + breath,
-                1,
-              ),
-              child: AnimatedSwitcher(
-                duration: reduced
-                    ? Duration.zero
-                    : const Duration(milliseconds: 160),
-                child: Image.asset(
-                  PupuArtwork.stateAsset(mood),
-                  key: ValueKey('pupu-state-${mood.name}'),
-                  width: size.width,
-                  height: size.height,
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.high,
-                  gaplessPlayback: true,
+    final size = widget.size;
+    final time = widget.time;
+    final mood = widget.mood;
+    final dockSide = widget.dockSide;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final dt = (time - _lastTime).clamp(0.0, .10);
+    _lastTime = time;
+    final tracking = _hovering || widget.gaze != Offset.zero;
+    final response = 1 - math.exp(-dt * 12);
+    _attention += ((tracking ? 1.0 : 0.0) - _attention) * response;
+    final desired = _hovering ? _pointer : widget.gaze;
+    _look = Offset.lerp(_look, desired, response)!;
+    final motion = PupuMotion.sample(
+      time: time - _bornAt,
+      mood: mood,
+      gaze: _look,
+      attention: _attention,
+      press: widget.press,
+      clickAge: time - _releasedAt,
+      happyAge: time - _happyAt,
+      reduced: reduced,
+    );
+    if (!widget.working) {
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovering = true),
+        onExit: (_) => setState(() {
+          _hovering = false;
+          _pointer = Offset.zero;
+        }),
+        onHover: (event) => setState(
+          () => _pointer = Offset(
+            ((event.localPosition.dx - size.width / 2) / (size.width / 2))
+                .clamp(-1, 1),
+            ((event.localPosition.dy - size.height / 2) / (size.height / 2))
+                .clamp(-1, 1),
+          ),
+        ),
+        child: SizedBox.fromSize(
+          size: size,
+          child: Transform.rotate(
+            angle:
+                (dockSide == 'left'
+                    ? math.pi / 2
+                    : dockSide == 'right'
+                    ? -math.pi / 2
+                    : 0) +
+                motion.lean,
+            child: Transform.translate(
+              offset: Offset(0, motion.lift),
+              child: Transform(
+                alignment: Alignment.bottomCenter,
+                transform: Matrix4.diagonal3Values(
+                  motion.scaleX,
+                  motion.scaleY,
+                  1,
+                ),
+                child: AnimatedSwitcher(
+                  duration: reduced
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  child: PupuFaceSprite(
+                    key: ValueKey('pupu-state-${mood.name}'),
+                    mood: mood,
+                    size: size,
+                    look: motion.eyes,
+                    blink: motion.blink,
+                  ),
                 ),
               ),
             ),
@@ -70,8 +137,7 @@ class PupuCharacter extends StatelessWidget {
     }
     // Respect Reduce Motion. Tiny alternating tilts suggest typing without
     // moving the pointer hit target or the native window.
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final beat = reduced ? 0.0 : math.sin(time * 12);
+    final beat = motion.typing;
     return Semantics(
       label: 'Pupu 正在电脑前工作',
       child: SizedBox.fromSize(
@@ -83,62 +149,25 @@ class PupuCharacter extends StatelessWidget {
                   : dockSide == 'right'
                   ? -math.pi / 2
                   : 0) +
-              beat * .012,
+              beat * .006 +
+              motion.lean * .3,
           child: Transform.translate(
-            offset: Offset(0, beat.abs() * -.7),
-            // The generated square has more transparent padding than the
-            // painter. Match the visible body size, not the PNG canvas size.
-            child: ClipRect(
-              child: Transform.scale(
-                scale: 1.36,
-                child: ClipPath(
-                  clipper: const _WorkSilhouette(),
-                  child: Image.asset(
-                    'assets/design/pupu-working.png',
-                    key: const ValueKey('pupu-working'),
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                  ),
-                ),
-              ),
+            offset: Offset(0, beat.abs() * -.4),
+            child: PupuFaceSprite(
+              key: const ValueKey('pupu-working'),
+              artworkKey: 'working',
+              mood: mood,
+              size: size,
+              look: reduced
+                  ? Offset.zero
+                  : tracking
+                  ? motion.eyes
+                  : const Offset(0, 2.5),
+              blink: motion.blink,
             ),
           ),
         ),
       ),
     );
   }
-}
-
-/// Match the sprite's visible contour, excluding detached alpha edge noise.
-/// The path is mapped into the contain-fit square, also in non-square pet views.
-class _WorkSilhouette extends CustomClipper<Path> {
-  const _WorkSilhouette();
-
-  @override
-  Path getClip(Size size) {
-    final side = math.min(size.width, size.height);
-    final matrix = Matrix4.identity()
-      ..translateByDouble(
-        (size.width - side) / 2,
-        (size.height - side) / 2,
-        0,
-        1,
-      )
-      ..scaleByDouble(side, side, 1, 1);
-    return (Path()
-          ..moveTo(.493, .216)
-          ..cubicTo(.68, .21, .844, .384, .851, .603)
-          ..cubicTo(.861, .67, .851, .718, .813, .731)
-          ..lineTo(.762, .734)
-          ..lineTo(.762, .755)
-          ..lineTo(.237, .755)
-          ..lineTo(.237, .734)
-          ..cubicTo(.164, .738, .13, .697, .13, .62)
-          ..cubicTo(.113, .42, .27, .216, .493, .216)
-          ..close())
-        .transform(matrix.storage);
-  }
-
-  @override
-  bool shouldReclip(covariant _WorkSilhouette oldClipper) => false;
 }

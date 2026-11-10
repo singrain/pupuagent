@@ -1,67 +1,202 @@
 {
   "idle": {
+    "source": "master-idle-wave.png",
     "source_crop": [
-      0,
-      65,
-      512,
-      425
+      60,
+      95,
+      855,
+      680
     ],
-    "offset": [
-      -33,
-      5
+    "foreground_bbox": [
+      46,
+      66,
+      751,
+      585
     ],
-    "opaque_rgb_unchanged": true
-  },
-  "listen": {
-    "source_crop": [
-      512,
-      65,
-      1024,
-      425
+    "canvas": [
+      480,
+      360
     ],
-    "offset": [
-      -17,
-      5
+    "registered_extent": [
+      30,
+      40,
+      450,
+      340
     ],
-    "opaque_rgb_unchanged": true
-  },
-  "think": {
-    "source_crop": [
-      1024,
-      65,
-      1536,
-      425
+    "eyes": [
+      [
+        161,
+        136,
+        196,
+        181
+      ],
+      [
+        303,
+        116,
+        338,
+        158
+      ]
     ],
-    "offset": [
-      6,
-      4
-    ],
-    "opaque_rgb_unchanged": true
+    "protected_inner_rgb_unchanged": true,
+    "render": "native-cubic-outline / opaque-bleed / natural-arm source"
   },
   "happy": {
+    "source": "master-idle-wave.png",
     "source_crop": [
-      0,
-      540,
-      512,
-      900
+      915,
+      95,
+      1710,
+      680
     ],
-    "offset": [
-      -32,
-      6
+    "foreground_bbox": [
+      41,
+      66,
+      751,
+      585
     ],
-    "opaque_rgb_unchanged": true
+    "canvas": [
+      480,
+      360
+    ],
+    "registered_extent": [
+      30,
+      40,
+      450,
+      340
+    ],
+    "eyes": [],
+    "protected_inner_rgb_unchanged": true,
+    "render": "native-cubic-outline / opaque-bleed / natural-arm source"
+  },
+  "listen": {
+    "source": "listen-source.png",
+    "source_crop": null,
+    "foreground_bbox": [
+      472,
+      140,
+      1312,
+      735
+    ],
+    "canvas": [
+      480,
+      360
+    ],
+    "registered_extent": [
+      30,
+      40,
+      450,
+      340
+    ],
+    "eyes": [
+      [
+        164,
+        137,
+        197,
+        177
+      ],
+      [
+        298,
+        115,
+        329,
+        154
+      ]
+    ],
+    "protected_inner_rgb_unchanged": true,
+    "render": "native-cubic-outline / opaque-bleed / natural-arm source"
+  },
+  "think": {
+    "source": "think-source.png",
+    "source_crop": null,
+    "foreground_bbox": [
+      501,
+      155,
+      1216,
+      722
+    ],
+    "canvas": [
+      480,
+      360
+    ],
+    "registered_extent": [
+      30,
+      40,
+      450,
+      340
+    ],
+    "eyes": [
+      [
+        182,
+        126,
+        219,
+        168
+      ],
+      [
+        326,
+        101,
+        360,
+        139
+      ]
+    ],
+    "protected_inner_rgb_unchanged": true,
+    "render": "native-cubic-outline / opaque-bleed / natural-arm source"
   },
   "sleep": {
-    "source_crop": [
-      512,
-      540,
-      1024,
-      900
+    "source": "sleep-source.png",
+    "source_crop": null,
+    "foreground_bbox": [
+      467,
+      139,
+      1307,
+      744
     ],
-    "offset": [
-      -16,
-      6
+    "canvas": [
+      480,
+      360
     ],
-    "opaque_rgb_unchanged": true
+    "registered_extent": [
+      30,
+      40,
+      450,
+      340
+    ],
+    "eyes": [],
+    "protected_inner_rgb_unchanged": true,
+    "render": "native-cubic-outline / opaque-bleed / natural-arm source"
+  },
+  "working": {
+    "source": "working-source.png",
+    "source_crop": null,
+    "foreground_bbox": [
+      155,
+      208,
+      1147,
+      1001
+    ],
+    "canvas": [
+      480,
+      360
+    ],
+    "registered_extent": [
+      30,
+      40,
+      450,
+      340
+    ],
+    "eyes": [
+      [
+        154,
+        148,
+        191,
+        189
+      ],
+      [
+        300,
+        136,
+        335,
+        176
+      ]
+    ],
+    "protected_inner_rgb_unchanged": true,
+    "render": "native-cubic-outline / opaque-bleed / natural-arm source"
   }
 }

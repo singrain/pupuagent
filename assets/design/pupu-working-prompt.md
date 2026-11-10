@@ -1,7 +1,14 @@
-# Pupu working asset (2026-11-09 refresh)
+# Pupu working asset / natural-arm family
 
-Current source and generation notes: [BRAND.md](BRAND.md). The user selected the thinking-pose reference under `proposals/2026-11-09-pupu/approved-input.png`. The current sprite preserves that character and is clipped by `PupuCharacter` for clean small-size transparency. The text below documents the earlier, superseded asset.
+Current source: `pupu-source/working-source.png`, generated with built-in imagegen
+against the approved `pupu-source/master-idle-wave.png` identity. The exact prompt
+is recorded in
+`proposals/2026-11-10-natural-arms/pose-generation-prompts.json`.
 
-Generated with the built-in imagegen tool. Reference: pupu-approved-reference.png. Output: pupu-working.png, genuine alpha preserved without postprocessing. Shared by desktop, edge, island and expanded view.
+The short continuous flippers rest naturally at the low silver laptop. No
+separate oval palms, socket seams, fingers, logos or extra accessories.
 
-Prompt: Use case: identity-preserve. Create a production transparent PNG desktop mascot asset based on the approved reference sheet. Keep ONLY the blue Pupu character identity: smooth simple round sky-blue blob, two small dark navy upright oval eyes, tiny single curved smile, stubby rounded arms, matte softly shaded 3D toy style. No cheeks, no hair, no clothes. Show Pupu happily concentrated working behind a small minimal silver laptop, face completely visible above screen, both little hands resting over keyboard visible either side of screen, as if typing. Laptop is low and covers only bottom quarter of body. Front view with very slight top view to see keyboard, full centered character, compact square framing 10% transparent margin. Match original rounded silhouette and minimal facial proportions exactly, no text, no logo, no watermark, no background, no floor, only very subtle contact shadow. This is a single character sprite suitable at 100px and 24px, not a reference sheet. Genuine alpha transparency.
+`tool/cut_character_sprites.py` exports `pupu-states/working.png`, its opaque
+texture, native contour and facial landmarks on the same frame as all five moods.
+`pupu-working.png` is a compatibility export; the live renderer uses the registered
+family, not a hand-tuned clip/scale. See BRAND.md for regeneration and validation.

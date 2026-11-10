@@ -22,5 +22,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/design/pupu-states/
-    - assets/design/pupu-working.png
     - harness/remote-web/localization.json

@@ -1,60 +1,72 @@
-# Pupu brand assets
+# Pupu natural-arm identity
 
-User-approved direction: 2026-11-09. Implementation is on `main`.
+Approved by the user on 2026-11-10. Implementation is on `main`.
 
-## Source fidelity correction
+## Character
 
-The colored desktop character now uses five complete cutouts from the user's
-approved sheet, `pupu-approved-reference.png`, under `pupu-states/`.
-The earlier generated featureless body plus procedural eyes/hands did not match
-that sheet closely enough and is superseded. It is no longer an app asset.
+The active master is `pupu-source/master-idle-wave.png`, also exported as
+`pupu-approved-reference.png`. Use its broad rounded sky-blue body, small navy
+facial features, soft matte volume and short tapered flippers. A raised arm grows
+continuously from the flank with gentle shading. A separate oval palm/socket or
+sharp shoulder cut is outside this design.
 
-`tool/cut_character_sprites.py` performs the direct slicing requested by the user:
+The idle and happy source poses come directly from the approved board. Listen,
+think, sleep and working art were generated against that same reference using the
+built-in imagegen tool. Source art and `source-config.json` live in `pupu-source/`.
+Exact prompts are in
+`proposals/2026-11-10-natural-arms/pose-generation-prompts.json` and the proposal
+README. Earlier proposals are historical references, not active runtime artwork.
 
-- Crop the five original poses; do not generate new poses or redraw features.
-- Convert the warm background to transparency and exclude the floor shadow.
-- Keep original RGB for opaque character pixels, with an assertion to check it.
-- Unmatte the narrow antialiased contour; do not repaint the character interior.
-- Place every state on a 480×360 canvas with the same foot baseline, without
-  resizing individual poses. `pupu-states/source-map.json` records the crop bounds
-  and translations for inspection.
+## Export and rendering
 
-`PupuCharacter` displays the complete original cutout. Breathing, gentle bounce,
-press feedback and edge rotation transform the whole sprite. Mood changes fade
-between the five images. Eyes and hands are not drawn on top; independent
-blinking and eye tracking are intentionally absent pending matching source frames.
-Reduce Motion freezes time animation and disables the mood fade.
+Run `python3 tool/cut_character_sprites.py` (Pillow, numpy, contourpy).
 
-The small monochrome title mark remains a simplified procedural brand mark; it is
-not used to render the colored desktop pet. The round lowercase wordmark is in
-`lib/pupu/pupu_wordmark.dart`, now 44px wide (about 16px high).
+- Each pose is registered on a 480×360 frame with a common visible extent and foot
+  baseline. This normalizes source framing/proportions for stable state changes.
+- Photo-board ground shadows are excluded, rather than retained as a second base
+  lip. Source rendering supplies the arm/body attachment and material shading.
+- Faces and protected interior pixels retain their normalized source artwork.
+- `contours.json` stores smooth native cubic contours and per-frame facial/inner
+  landmarks. No old-pose hand patches, fixed old eye coordinates or special
+  shoulder masks are used.
+- `*-texture.png` supplies opaque color bleed behind the native anti-aliased clip.
+  The screen-scale curve defines the edge during scaling/rotation.
+- Normal transparent PNGs use 8× contour coverage for cold-load fallback, web
+  avatars and derivatives. `source-map.json` records the exact input and crop.
+- Working uses the same registered asset/contour renderer as the five moods;
+  there is no old manually clipped laptop sprite or special scale multiplier.
 
-## Other assets
+`PupuArtwork` decodes/caches images and metadata once per app lifetime.
+`PupuCharacter` retains quiet breathing, irregular blinking, short glances,
+pointer attention, press/release response and a single completion bounce.
+Working types in short bursts with pauses. Reduce Motion freezes time-driven
+movement and eyes while retaining immediate press feedback. No timers/backend
+work or moving hit targets are added.
 
-- `pupu-icon-source.png`: approved thinking-pose icon composition with a warm
-  ivory tile; source presentation margins are excluded from generated icons.
-- `pupu-working.png`: separately generated laptop working pose. The supplied
-  five-state sheet has no laptop pose; this asset remains distinct and is clipped
-  by the existing runtime silhouette to remove residual edge fragments.
-- `proposals/2026-11-09-pupu/`: original proposals and prompts; the rejected body
-  layer is archived as `superseded-body-layer.png`, not loaded by the app.
+## Brand surfaces
 
-The first-round concept art and working asset used built-in imagegen. The five
-current desktop states use deterministic original-image slicing, as explicitly
-requested by the user, with Pillow/numpy. No AI regeneration was used for them.
+`tool/generate_app_icon.dart` derives all seven macOS icon sizes and the web/PWA
+icons from the active thinking sprite, on a warm ivory tile. It exports the 1024px
+master as `pupu-icon-source.png`. The web avatar uses the same thinking cutout.
+`pupu-working.png` is an exported compatibility copy of `pupu-states/working.png`.
+The runtime loads the registered family from `pupu-states/`.
 
-## Regeneration and verification
+The expanded-window header retains its simplified monochrome character mark and
+rounded lowercase `pupu_wordmark.dart` lettering at 44px width, as approved after
+the user's size refinements. Ordinary app typography is unchanged.
 
-Run `python3 tool/cut_character_sprites.py` to export the five transparent cutouts.
-Run `scripts/flutterw test --no-pub tool/generate_app_icon.dart` to regenerate all
-seven macOS PNG sizes, PWA/home-screen PNGs and favicon PNG/ICO. The web avatar is
-a copy of the original thinking-state cutout, matching the desktop.
+## Validation and activation boundary
 
-Run `scripts/flutterw test --no-pub tool/render_brand.dart` for
-`.dev/qa/brand-refresh.png` (all states on light/dark surfaces) and
-`.dev/qa/pupu-expanded-brand.png` (expanded-window fixture).
-These use offline preview data and never connect to the user's running Pupu.
+`test/pupu_contour_test.dart` checks all six native contours at ordinary/Retina
+sizes, their closed geometry, facial/foreground landmarks, transparent corners
+and fractional edge coverage. Existing window, island and work-pose tests cover
+integration; motion tests cover bounded movement and Reduce Motion.
 
-Changing sources does not activate a new running version. The user's Pupu and
-backend must not be restarted while they are busy. Existing compiled output may
-predate the latest source edits until explicitly rebuilt.
+`tool/render_brand.dart` exports light/dark and small-size fixture previews plus
+the expanded window. `tool/render_character_motion.dart` exports the real widget
+at 20fps through idle, attention, click/release, thinking, working and completion.
+These use offline preview data and never connect to the running Pupu backend.
+
+Builds for this change go to `.dev/brand-build/Products/Release/pupu.app` on the
+external drive. Compiling/bundling does not activate that version. Do not restart
+or replace the user's running Pupu or its backend while it is working.

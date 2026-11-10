@@ -12,7 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('Generate macOS icons from the approved thinking-pose artwork', () async {
     final codec = await ui.instantiateImageCodec(
-      await File('assets/design/pupu-icon-source.png').readAsBytes(),
+      await File(PupuArtwork.stateAsset(PupuMood.think)).readAsBytes(),
     );
     final source = (await codec.getNextFrame()).image;
     codec.dispose();
@@ -32,12 +32,30 @@ void main() {
         );
         canvas.save();
         canvas.clipRRect(tile);
-        // The review artwork includes a white presentation margin. Only the
-        // warm ivory tile is used; the actual macOS icon has transparent corners.
+        canvas.drawRRect(
+          tile,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFFFFCF7), Color(0xFFF6F1E9)],
+            ).createShader(tile.outerRect),
+        );
+        canvas.drawOval(
+          const Rect.fromLTWH(240, 760, 550, 24),
+          Paint()
+            ..color = const Color(0x201B3B58)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+        );
         canvas.drawImageRect(
           source,
-          const Rect.fromLTWH(87, 80, 1080, 1080),
-          tile.outerRect,
+          Rect.fromLTWH(
+            0,
+            0,
+            source.width.toDouble(),
+            source.height.toDouble(),
+          ),
+          const Rect.fromLTWH(100, 178, 824, 618),
           Paint()..filterQuality = FilterQuality.high,
         );
         canvas.restore();
@@ -47,6 +65,10 @@ void main() {
         await File(
           'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_$pixels.png',
         ).writeAsBytes(png!.buffer.asUint8List());
+        if (pixels == 1024) {
+          await File('assets/design/pupu-icon-source.png')
+              .writeAsBytes(png.buffer.asUint8List());
+        }
         if ([32, 256, 512].contains(pixels)) {
           final webName = pixels == 32 ? 'favicon-32.png' : 'icon-$pixels.png';
           await File('harness/remote-web/$webName')
