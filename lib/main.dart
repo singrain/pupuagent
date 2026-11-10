@@ -1776,8 +1776,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (followThread) {
         _scrollToLatest();
       }
-    } else if (followCompact) {
-      _jumpCompactToEnd();
+    } else {
+      // 小窗也要重读：卡片和表情是这一轮里才写进会话的，不读就永远看不见，
+      // 得切到大窗再切回来才补上。这一读不激活会话，不会擅自动已读位置。
+      if (_conversation == null) {
+        unawaited(_loadHistory(allowActivate: false));
+      }
+      if (followCompact) {
+        _jumpCompactToEnd();
+      }
     }
     if (_chat) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2526,7 +2533,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Future<void> _loadHistory({bool loadMessages = true}) async {
+  Future<void> _loadHistory({
+    bool loadMessages = true,
+    bool allowActivate = true,
+  }) async {
     // A newer load wins over any identity query that is still in flight.
     ++_sessionRevision;
     final revision = ++_historyRevision;
@@ -2538,7 +2548,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     //
     // 判定用 _working 而不是单单 _busy：协作轮和后台任务同样占着后端那条单例，
     // 只堵一种来源的话，另外两种照样会把激活读排到队尾。
-    final canActivate = !_working;
+    final canActivate = allowActivate && !_working;
     try {
       final catalog = await _harness.listSessions();
       if (!mounted || revision != _historyRevision) return;
