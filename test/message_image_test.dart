@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/widgets/companion_image.dart';
@@ -49,6 +50,36 @@ void main() {
   test('a picture read back from history has no local bytes', () {
     final ref = CompanionImageRef.fromJson({'index': 0, 'mimeType': 'image/png'});
     expect(ref.bytes, isNull);
+  });
+
+  // 这一轮结束时，本地那版（带图）会被换成后端那版（只有 id、不带图）。
+  // 那一刻不能把已显示的图扔掉再重取，否则屏幕会闪一下。
+  testWidgets('an adopted message keeps the picture already on screen', (
+    tester,
+  ) async {
+    final bytes = Uint8List.fromList([137, 80, 78, 71]);
+    CompanionImageLoader.register((_, _, _) async {
+      fail('the picture is already here, it must not be fetched again');
+    });
+    addTearDown(() => CompanionImageLoader.register(null));
+
+    Widget host({required String messageId, Uint8List? initialBytes}) =>
+        MaterialApp(
+          home: CompanionImage(
+            sessionId: 's',
+            messageId: messageId,
+            index: 0,
+            initialBytes: initialBytes,
+          ),
+        );
+
+    await tester.pumpWidget(host(messageId: '', initialBytes: bytes));
+    await tester.pump();
+
+    // 后端那版来了：有了 id，但没有本地字节。
+    await tester.pumpWidget(host(messageId: 'msg-1'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 
   test('no loader registered means the picture is unavailable, not a crash', () async {

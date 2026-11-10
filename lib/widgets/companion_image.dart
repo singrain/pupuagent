@@ -56,9 +56,10 @@ class _CompanionImageState extends State<CompanionImage> {
     if (oldWidget.messageId != widget.messageId ||
         oldWidget.index != widget.index ||
         oldWidget.sessionId != widget.sessionId) {
-      // 本地带的图跟后端那张是同一张，只是这条消息终于有了 id。
-      // 手上的字节就是它，别再清掉去重取一次——那一下就是黑屏一下的来源。
-      if (_bytes != null && widget.initialBytes != null) return;
+      // 手上已经有一张图就别去动它。这一轮结束时，本地那版（带图）会被换成
+      // 后端那版（只有 id、不带图），跟它是不是同一个 id 无关——图早就在屏上了，
+      // 扔掉重取就是白白闪一下。
+      if (_bytes != null) return;
       _bytes = widget.initialBytes;
       _failed = false;
       if (_bytes == null) _load();
