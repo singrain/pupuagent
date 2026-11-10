@@ -48,15 +48,23 @@ test('an ambiguous forget lists candidates instead of removing several memories'
   assert.equal(store.memories.length, 1);
 });
 
-test('images and binaries are announced instead of being read as raw bytes', async t => {
+test('an image is offered as an image, and binaries are still announced', async t => {
   const { app, files } = await area(t);
   const access = new FileAccess(app); await access.setRoots([files]);
   const tools = Object.fromEntries(access.tools().map(tool => [tool.name, tool]));
   const run = (name, args) => tools[name].execute('test', args, new AbortController().signal);
-  await writeFile(join(files, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]));
-  const image = (await run('file_read', { path: 'shot.png' })).content[0].text;
-  assert.match(image, /图片文件/);
-  assert.ok(!image.includes('\u0000'), 'raw image bytes must never reach the model');
+  // A real 1x1 PNG. The read tool has to recognise it as an image and hand it over as an
+  // attachment; answering with a canned "model cannot see images" note here used to make the
+  // app claim a capability the endpoint actually had.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64');
+  await writeFile(join(files, 'shot.png'), png);
+  const read = await run('file_read', { path: 'shot.png' });
+  assert.ok(!read.content.some(block => block.type === 'text' && block.text.includes('\u0000')),
+    'raw image bytes must never reach the model as text');
+  assert.ok(!read.content.some(block => block.type === 'text' && /图片文件/.test(block.text || '')),
+    'reading a picture must not be pre-empted by a canned refusal');
   await writeFile(join(files, 'blob.bin'), Buffer.from([0x01, 0x02, 0x00, 0x03]));
   assert.match((await run('file_read', { path: 'blob.bin' })).content[0].text, /二进制文件/);
   await writeFile(join(files, 'note.txt'), 'plain text\n');

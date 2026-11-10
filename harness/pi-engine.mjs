@@ -356,7 +356,12 @@ export class PiEngine {
       this.runtime.registerProvider('pupu-custom', {
         baseUrl: config.baseUrl, api: config.api || 'openai-completions', authHeader: true,
         models: [{ id: config.model, name: config.model, reasoning: false,
-          input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          // Declared with images on purpose. This declaration is what the read tool consults
+          // before it will attach a picture to a tool result; text-only made it drop every
+          // image the user asked it to open, even though the endpoint accepts them. Keep it in
+          // step with `supportsImages()` below — two separate checks read these two places, and
+          // fixing only one leaves half the app blind.
+          input: ['text', 'image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           ...customModelLimits(config) }],
       });
     }

@@ -31,3 +31,26 @@ test('a model missing from the catalogue does not turn images off either', () =>
 
   assert.equal(engine.supportsImages({ provider: 'x', model: 'y' }), true);
 });
+
+// `supportsImages` guards one path (a picture riding along with typed text). The read tool guards
+// itself a different way: it consults the registered model's `input` list and silently swaps the
+// picture for a note when `image` is absent. Fixing only the first left reading a local file blind
+// while pasting the same file into the chat worked.
+test('a custom endpoint registers its model as image capable', async () => {
+  const engine = Object.create(PiEngine.prototype);
+  let registered;
+  engine.runtime = {
+    registerProvider(_provider, config) {
+      registered = config;
+    },
+    async setRuntimeApiKey() {},
+    getModel() {
+      return { id: 'deepseek-v4.1-flash', input: ['text', 'image'] };
+    },
+  };
+
+  await engine.model({ baseUrl: 'http://127.0.0.1:8791/v1', model: 'deepseek-v4.1-flash' }, 'k');
+
+  assert.ok(registered, 'the provider must be registered');
+  assert.deepEqual(registered.models[0].input, ['text', 'image']);
+});

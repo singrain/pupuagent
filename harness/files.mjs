@@ -1,10 +1,17 @@
 import { jsonToolResult } from './tool-result.mjs';
 import { access, lstat, mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition } from '@earendil-works/pi-coding-agent';
 const inside = (path, root) => path === root || path.startsWith(`${root}${sep}`);
 const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif|ico)$/i;
+// The read tool asks this before it decides how to hand over a file. Keys are matched against the
+// lowercased extension, so the same set of names IMAGE_FILE accepts must be covered here.
+const IMAGE_MIME = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.bmp': 'image/bmp', '.heic': 'image/heic', '.heif': 'image/heif',
+  '.tif': 'image/tiff', '.tiff': 'image/tiff', '.avif': 'image/avif', '.ico': 'image/x-icon',
+};
 
 export class FileAccess {
   constructor(protectedRoot, host) { this.protectedRoot = resolve(protectedRoot); this.roots = []; this.host = host; }
@@ -44,14 +51,18 @@ export class FileAccess {
     const cwd = this.roots[0];
     const guardedRead = async (path, forEdit = false) => {
       const resolved = await this.guard(path);
-      // Never hand image or binary payloads to the model as bytes: it reads text
-      // only, so the raw data would burn the context window and stay useless.
-      if (IMAGE_FILE.test(resolved)) {
-        if (forEdit) throw new Error('图片文件不能使用文本编辑工具修改。');
-        return Buffer.from(`[图片文件：${resolved}] 当前模型不支持图像输入，看不到图片内容。请直接告诉用户你看不了这张图，不要再尝试读取。`, 'utf8');
-      }
+      // Editing tools stay text-only: there is no meaningful way to apply a text edit to an
+      // image, and doing so would corrupt it.
+      if (forEdit && IMAGE_FILE.test(resolved)) throw new Error('图片文件不能使用文本编辑工具修改。');
+      // The read tool gets the real bytes for an image. It decides for itself whether the model
+      // can take one, and turns it into an attachment when it can. Answering with a canned note
+      // here meant the user was told pictures were unsupported while the endpoint could see them
+      // perfectly well — and no amount of fixing the model declaration downstream could help,
+      // because the bytes never left this function.
       const bytes = await this.read(resolved);
-      if (bytes.subarray(0, 4096).includes(0)) {
+      // A text-only model cannot use binary noise and it would waste the context window, so
+      // anything that is not an image and contains NUL bytes is still refused here.
+      if (!IMAGE_FILE.test(resolved) && bytes.subarray(0, 4096).includes(0)) {
         if (forEdit) throw new Error('二进制文件不能使用文本编辑工具修改。');
         return Buffer.from(`[二进制文件：${resolved}] 这个文件不是文本，读不出内容。请告诉用户读不了。`, 'utf8');
       }
@@ -59,7 +70,14 @@ export class FileAccess {
     };
     const guardedWrite = async (path, content) => this.host ? this.host('fileOp', { op: 'write', path: await this.guard(path, true), content }) : writeFile(await this.guard(path, true), content);
     const definitions = [
-      createReadToolDefinition(cwd, { operations: { readFile: guardedRead, access: async path => this.stats(await this.guard(path)) } }),
+      createReadToolDefinition(cwd, { operations: {
+        readFile: guardedRead,
+        access: async path => this.stats(await this.guard(path)),
+        // Passing `operations` replaces the whole set rather than merging, so the image sniffer
+        // has to be supplied here as well. Without it the read tool treats a picture as UTF-8
+        // text and the model receives binary noise instead of an attachment.
+        detectImageMimeType: async path => IMAGE_MIME[extname(path).toLowerCase()] ?? null,
+      } }),
       createWriteToolDefinition(cwd, { operations: { writeFile: guardedWrite, mkdir: async path => this.host ? this.host('fileOp', { op: 'mkdir', path: await this.guard(path, true) }) : mkdir(await this.guard(path, true), { recursive: true }) } }),
       createEditToolDefinition(cwd, { operations: { readFile: path => guardedRead(path, true), writeFile: guardedWrite, access: async path => this.stats(await this.guard(path, true)) } }),
       createLsToolDefinition(cwd, { operations: {
