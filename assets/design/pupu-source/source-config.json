@@ -1,0 +1,35 @@
+{
+  "idle": {
+    "file": "master-idle-wave.png",
+    "crop": [
+      60,
+      95,
+      855,
+      680
+    ],
+    "drop_ground_shadow": true
+  },
+  "happy": {
+    "file": "master-idle-wave.png",
+    "crop": [
+      915,
+      95,
+      1710,
+      680
+    ],
+    "drop_ground_shadow": true
+  },
+  "listen": {
+    "file": "listen-source.png"
+  },
+  "think": {
+    "file": "think-source.png"
+  },
+  "sleep": {
+    "file": "sleep-source.png"
+  },
+  "working": {
+    "file": "working-source.png",
+    "mask": "alpha"
+  }
+}
