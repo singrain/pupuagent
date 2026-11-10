@@ -15,6 +15,7 @@ import 'pupu/pupu_painter.dart';
 import 'pupu/pupu_wordmark.dart';
 import 'widgets/message_markdown.dart';
 import 'widgets/companion_image.dart';
+import 'widgets/choice_card.dart';
 import 'widgets/memory_page.dart';
 import 'widgets/ability_center.dart';
 import 'widgets/pupu_icon.dart';
@@ -245,6 +246,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _reply = tr("嗨，我是 pupu。点点我，或者跟我说句话。");
   String? _lastMessage;
   ({String reply, String? message})? _conversation;
+
+  /// 哪些选择题已经选过了：卡片消息 id → 选中项的 label。
+  ///
+  /// 存在这里而不是写回 _thread，是因为它只决定卡片长什么样，不是对话内容：
+  /// 真正选了什么，会在下面作为一条普通用户消息发出去、并落盘。
+  final Map<String?, String> _choicesMade = {};
 
   /// The 查看任务 page. It is not a conversation: no message is sent and no turn is started, so
   /// it keeps its own state instead of borrowing the reply text.
@@ -1415,6 +1422,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// 用户点了卡片上的一项。
+  ///
+  /// 选完这张卡就失效，然后当成一条普通的用户消息发出去——复用 _send 而不是另起一条
+  /// 通道，是因为对 harness 来说这本来就只是一句话，没必要给它开特例。
+  /// 传给 _send 的是 `preset`，所以不消费用户正在写的草稿。
+  void _chooseOption(CompanionMessage message, CompanionChoiceOption option) {
+    if (_working) return;
+    setState(() => _choicesMade[message.id] = option.label);
+    unawaited(_send(option.label));
+  }
+
   Future<void> _send([
     String? preset,
     bool fromQueue = false,
@@ -1443,6 +1461,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Staged quotes belong to this message, not to the clipboard history: they are
     // folded in at send time and cleared with the composer.
     final text = fromComposer ? _composeWithQuotes(typed) : typed;
+    // 用户不点卡片、直接打字了：那张卡不会再有人回答，就不要留在那里装得“还能点”。
+    // 不给他记成“选了 X”——他没选，记了就是编。
+    if (fromComposer) {
+      for (final m in _thread) {
+        if (m.choice != null && !_choicesMade.containsKey(m.id)) {
+          _choicesMade[m.id] = '';
+        }
+      }
+    }
     // An image the configured model cannot read never enters a request. On its own it is not a
     // reason to send: that produced a turn carrying neither text nor an attachment — the composer
     // cleared, nothing arrived, and the only trace was an empty user message. When it is the only
@@ -3149,6 +3176,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             height: 1.65,
                           ),
                         ),
+                      )
+                    else if (message.choice != null)
+                      ChoiceCard(
+                        choice: message.choice!,
+                        onSelect: _working
+                            ? null
+                            : (option) => _chooseOption(message, option),
+                        resolvedLabel: _choicesMade[message.id],
+                        disabled: _working,
                       )
                     else if (thinking && index == 0)
                       ThinkingIndicator(

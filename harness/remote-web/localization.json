@@ -5534,5 +5534,21 @@
     "ko": "이 그룹 채팅의 id를 알 수 없습니다",
     "pt": "o id desta conversa em grupo é desconhecido",
     "zh-Hant": "不知道這個群組對話的 id"
+  },
+  "这张卡当时没用上": {
+    "en": "This card went unused",
+    "es": "Esta tarjeta no se usó",
+    "ja": "このカードは使われませんでした",
+    "ko": "이 카드는 사용되지 않았습니다",
+    "pt": "Este cartão não foi usado",
+    "zh-Hant": "這張卡當時沒用上"
+  },
+  "也可以直接打字，不用管这些选项": {
+    "en": "You can also just type a reply and ignore these options",
+    "es": "También puedes escribir directamente y omitir estas opciones",
+    "ja": "そのまま入力しても構いません。この選択肢は無視して大丈夫です",
+    "ko": "그냥 직접 입력해도 됩니다. 이 선택지는 무시하세요",
+    "pt": "Você também pode digitar direto e ignorar estas opções",
+    "zh-Hant": "也可以直接打字，不用管這些選項"
   }
 }

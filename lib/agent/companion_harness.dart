@@ -136,6 +136,7 @@ class CompanionMessage {
     this.at,
     this.id,
     this.images = const [],
+    this.choice,
   });
   final String role, text;
 
@@ -151,6 +152,10 @@ class CompanionMessage {
   /// 跟着消息列表一起传，每次轮询都会拖几百兆。
   final List<CompanionImageRef> images;
 
+  /// 这条消息如果是「选择题」，这里带着选项；普通消息为 null。
+  /// 卡片是后端写进会话的结构化内容，不是从回答文字里用正则抠出来的。
+  final CompanionChoice? choice;
+
   bool get hasImages => images.isNotEmpty;
 
   /// 同一条消息，换上新的 id / 图。
@@ -165,6 +170,50 @@ class CompanionMessage {
         id: id ?? this.id,
         at: at ?? this.at,
         images: images ?? this.images,
+        choice: choice,
+      );
+}
+
+/// 一条选择题：问题在消息的 text 里，选项在这里。
+///
+/// 卡片只是省事，不是唯一入口：用户随时可以不用卡片直接打字，所以 [allowFreeText]
+/// 默认就是允许。选项超过三个说明提问的人自己没想清楚，后端已经限死了。
+class CompanionChoice {
+  const CompanionChoice({
+    required this.options,
+    this.allowFreeText = true,
+    this.multiSelect = false,
+  });
+
+  final List<CompanionChoiceOption> options;
+  final bool allowFreeText;
+  final bool multiSelect;
+
+  factory CompanionChoice.fromJson(Map<String, dynamic> data) => CompanionChoice(
+        options: (data['options'] as List? ?? [])
+            .whereType<Map>()
+            .map((raw) => CompanionChoiceOption.fromJson(Map<String, dynamic>.from(raw)))
+            .toList(),
+        allowFreeText: data['allowFreeText'] as bool? ?? true,
+        multiSelect: data['multiSelect'] as bool? ?? false,
+      );
+}
+
+class CompanionChoiceOption {
+  const CompanionChoiceOption({
+    required this.id,
+    required this.label,
+    this.hint = '',
+  });
+
+  final String id;
+  final String label;
+  final String hint;
+
+  factory CompanionChoiceOption.fromJson(Map<String, dynamic> data) => CompanionChoiceOption(
+        id: data['id'] as String? ?? '',
+        label: data['label'] as String? ?? '',
+        hint: data['hint'] as String? ?? '',
       );
 }
 

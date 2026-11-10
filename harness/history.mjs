@@ -140,6 +140,16 @@ export class SessionHistory {
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
       }
+      // 选择题卡片走同一套投影：问题文本还是 text，选项放在 choice 里，
+      // 前端看到 choice 就渲染成卡片。卡片不是从回答文字里用正则抠出来的——
+      // 抠「A.」「B.」看起来省事，改一句措辞或换个编号就失效了。
+      if (e.type === 'custom' && e.customType === 'pupu-choice' && typeof e.data?.question === 'string') {
+        const options = Array.isArray(e.data.options) ? e.data.options : [];
+        return [{ id: e.id, role: 'assistant', text: e.data.question, images: [], createdAt: e.timestamp,
+          choice: { options: options.map(option => ({ id: String(option.id), label: String(option.label),
+            ...(option.hint ? { hint: String(option.hint) } : {}) })),
+            allowFreeText: e.data.allowFreeText !== false, multiSelect: e.data.multiSelect === true } }];
+      }
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       // The per-turn context block rides along in the user message so the request prefix stays
       // cacheable; it is internal, so it must not appear as something the user typed.
@@ -155,7 +165,8 @@ export class SessionHistory {
       return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp }];
     })
     // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
-      .filter(m => m.text.trim() || m.images.length);
+    // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。
+      .filter(m => m.text.trim() || m.images.length || m.choice);
     });
     return { id: item.id, title: item.title, kind: item.kind, messages, revision };
   }

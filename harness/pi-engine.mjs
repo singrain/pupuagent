@@ -449,6 +449,43 @@ export class PiEngine {
       },
     }];
   }
+  /// Asks the user a multiple-choice question, rendered as clickable cards.
+  ///
+  /// The card is a structural channel, not parsed out of the answer text: a regex over "A." /
+  /// "B." looks like less work but breaks the moment the wording or numbering changes. The
+  /// question is written as a custom entry, which history.mjs projects into a message carrying a
+  /// `choice` object; the Dart side renders that and nothing else has to be special-cased.
+  ///
+  /// Free text is deliberately still available. Offering cards must not trap the user into the
+  /// options we happened to think of, so the tool exists to save typing, never to restrict input.
+  /// More than three options means we have not decided anything, so it is capped there.
+  choiceTools({ manager } = {}) {
+    if (!manager) return [];
+    return [{
+      name: 'ask_choice', label: '提问并给出选项',
+      description: '当确实存在几个不同方向、需要用户拍板时，把选项做成可点击的卡片。只用于用户必须选择才能继续的情况；能自己判断就不要问。options最多3个，超过3个说明自己还没想清楚，应自行决定。每项给id（用A/B/C这类短标识）、label（短语）和可选hint（一句说明）。用户随时可以不用卡片直接打字，卡片只是省事，不限制输入。同一个问题不要反复问。',
+      parameters: Type.Object({
+        question: Type.String({ maxLength: 300 }),
+        options: Type.Array(Type.Object({
+          id: Type.String({ maxLength: 20 }),
+          label: Type.String({ maxLength: 120 }),
+          hint: Type.Optional(Type.String({ maxLength: 200 })),
+        }), { minItems: 2, maxItems: 3 }),
+        allowFreeText: Type.Optional(Type.Boolean()),
+        multiSelect: Type.Optional(Type.Boolean()),
+      }),
+      execute: async (_id, { question, options, allowFreeText = true, multiSelect = false }) => {
+        const items = (Array.isArray(options) ? options : []).slice(0, 3).map(option => ({
+          id: String(option.id), label: String(option.label),
+          ...(option.hint ? { hint: String(option.hint) } : {}),
+        }));
+        if (items.length < 2) throw new Error('选项至少要有两个，否则不需要卡片，直接问即可。');
+        manager.appendCustomEntry('pupu-choice', { question: String(question), options: items, allowFreeText: allowFreeText !== false, multiSelect: multiSelect === true });
+        return jsonToolResult({ shown: true, question,
+          note: '卡片已显示给用户。用户点选或直接打字都会作为一条普通消息回到这里，等它回来再继续，不要重复提问。' });
+      },
+    }];
+  }
   // Shared assembly for execution, model documentation and the human capability entry.
   // Overrides add run-local cancellation/timeouts, not a second list of tool names.
   collectTools(config, context = {}) {
@@ -458,11 +495,13 @@ export class PiEngine {
     const desktopAllowed = foreground || scheduledAuthority(options);
     const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
-    const candidates = [...codex, ...this.memoryTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
+    const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
-    const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel'].includes(tool.name)) : candidates;
+    // A scheduled task runs unattended: nobody is looking at the chat, so a question card would
+    // sit there forever. It has to decide on its own, or report back and ask in a real conversation.
+    const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel', 'ask_choice'].includes(tool.name)) : candidates;
     // A chat channel (企业微信/飞书) is an input path, not a reduced account: the person who owns
     // this Mac signed in there the same way they sign in on the phone, so a channel turn gets the
     // same tools as a paired-device turn. Side effects are still gated the way they always are —
