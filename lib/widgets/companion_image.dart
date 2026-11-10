@@ -17,11 +17,15 @@ class CompanionImage extends StatefulWidget {
     required this.messageId,
     required this.index,
     this.onOpen,
+    this.initialBytes,
   });
 
   final String sessionId;
   final String messageId;
   final int index;
+
+  /// 刚发出去的那张图本身。有就直接用，不必先去后端取一遍。
+  final Uint8List? initialBytes;
 
   /// 点开看大图。为空时整块不可点。
   final void Function(Uint8List bytes)? onOpen;
@@ -38,7 +42,12 @@ class _CompanionImageState extends State<CompanionImage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    final initial = widget.initialBytes;
+    if (initial != null) {
+      _bytes = initial;
+    } else {
+      _load();
+    }
   }
 
   @override
@@ -47,14 +56,21 @@ class _CompanionImageState extends State<CompanionImage> {
     if (oldWidget.messageId != widget.messageId ||
         oldWidget.index != widget.index ||
         oldWidget.sessionId != widget.sessionId) {
-      _bytes = null;
+      // 本地带的图跟后端那张是同一张，只是这条消息终于有了 id。
+      // 手上的字节就是它，别再清掉去重取一次——那一下就是黑屏一下的来源。
+      if (_bytes != null && widget.initialBytes != null) return;
+      _bytes = widget.initialBytes;
       _failed = false;
-      _load();
+      if (_bytes == null) _load();
     }
   }
 
   Future<void> _load() async {
     if (_loading || _bytes != null || _failed) return;
+    // 刚发出的消息还没有 id——id 要等落盘后才有。拿空 id 去要图必然落空，
+    // 而一旦落空就会被当成「取不到」写死，屏幕上就先跳一句"暂时打不开"，
+    // 等真 id 到了再消失。看不清的东西就继续占位，不要去问一个问不出答案的问题。
+    if (widget.messageId.isEmpty) return;
     _loading = true;
     final data = await CompanionImageLoader.load(
       widget.sessionId,

@@ -1,6 +1,7 @@
 import 'l10n/pupu_localizations.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -1120,6 +1121,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
+  /// 解出本地图片的字节，解不出就返回 null——图就不当地缓存带下去，
+  /// 由组件按 id 去后端取。一张图解不开，不该把整条消息挡住。
+  Uint8List? _tryDecode(String base64) {
+    try {
+      return base64Decode(base64);
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _clearComposer() {
     _endHistoryBrowsing();
     _input.clear();
@@ -1625,7 +1636,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final userImages = <CompanionImageRef>[
       for (var i = 0; i < sending.length; i++)
         if (sending[i].mime.startsWith('image/'))
-          CompanionImageRef(index: i, mimeType: sending[i].mime),
+          CompanionImageRef(
+            index: i,
+            mimeType: sending[i].mime,
+            // 手上就有这张图，直接带下去。不带的话画面得先空着、再去后端取一遍，
+            // 中间那段等待看起来就像图没发出去。
+            //
+            // 解不出字节不能连累发送：退回不带图的那一版，由组件自己去后端取。
+            bytes: _tryDecode(sending[i].bytesBase64),
+          ),
     ];
     setState(() {
       _busy = true;
@@ -3193,6 +3212,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           sessionId: _activeSessionId ?? '',
                           messageId: message.id ?? '',
                           index: image.index,
+                          initialBytes: image.bytes,
                           onOpen: _openImage,
                         ),
                     if (user)

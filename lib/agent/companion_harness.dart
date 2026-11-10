@@ -239,10 +239,15 @@ class CompanionImageRef {
   const CompanionImageRef({
     required this.index,
     this.mimeType = '',
+    this.bytes,
   });
 
   final int index;
   final String mimeType;
+
+  /// 本地刚发出去的那张图本身。带上它，消息一出现就能看到图，
+  /// 不用等落盘拿到 id 再回头去后端取一次。从历史读回来的图没有这一项。
+  final Uint8List? bytes;
 
   factory CompanionImageRef.fromJson(Map<String, dynamic> data) =>
       CompanionImageRef(
