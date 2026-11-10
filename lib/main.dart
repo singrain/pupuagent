@@ -10,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'agent/companion_harness.dart';
 import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
+import 'agent/queued_attachments.dart';
 import 'pupu/pupu_character.dart';
 import 'pupu/pupu_painter.dart';
 import 'pupu/pupu_wordmark.dart';
@@ -1301,6 +1302,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final draft = _input.text.trim();
     final queued = _busy ? [..._queued] : <_QueuedMessage>[];
     if (_busy) _queued.clear();
+    // 队伍退回输入框时，图得跟着回来。只拼文字的话，用户在等回复时贴的那张图
+    // 会随着 clear() 一起消失：既没发出去，也没留在任何地方。
+    final restoreAttachments = [
+      for (final item in queued) ...item.attachments,
+    ];
     final restoreText = [
       if (draft.isNotEmpty) draft,
       ...queued.map((item) => item.text),
@@ -1322,6 +1328,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _busy = false;
       _mood = PupuMood.idle;
       _clearComposer();
+      _pendingAttachments.addAll(
+        restoreQueuedAttachments(restoreAttachments, into: _pendingAttachments),
+      );
     });
     // Restored after the snapshot clear above, otherwise the draft and the queued text
     // would be wiped by the very state update that returns to the chat.
@@ -1679,7 +1688,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Per-item, with the real reason. The staged bytes and the chips stay exactly as they
       // were: a failure must not throw away what the user chose, and a retry stays a
       // deliberate user action rather than something retried silently behind their back.
-      _harness.stageAttachments([]);
+      _harness.stageAttachments(sending);
       if (mounted) {
         setState(() {
           // 附件已经发出前就从输入框拿掉了；这一轮没发出去，要原样放回去，
@@ -1706,7 +1715,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // The reply's own completion state is deliberately NOT consulted here: completion is a task
     // state, and a turn can finish while an attachment never reached the model. Per-item delivery
     // arrives separately through onAttachmentResult.
-    _harness.stageAttachments([]);
+    // 清空暂存只在界面还在的时候做：界面已经不在了，就不能把刚发出去的字节
+    // 白白留在缓冲里等下一次发送误发。
+    if (mounted) _harness.stageAttachments([]);
     if (mounted) {
       setState(() {
         // 附件在发出时就已经从输入框拿走了。这一轮结束时如果后端没有确认送达，
@@ -1817,6 +1828,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _queued.remove(item);
       final existing = _input.text.trim();
       _input.text = existing.isEmpty ? item.text : '${item.text}\n$existing';
+      // 编辑是把这条消息整条拿回来重写，所以图也跟着回输入框；否则改个错字就把图弄没了。
+      _pendingAttachments.addAll(
+        restoreQueuedAttachments(item.attachments, into: _pendingAttachments),
+      );
     });
     _focusInput();
   }
@@ -1861,6 +1876,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _queued.clear();
     final existing = _input.text.trim();
     _writeComposer([if (existing.isNotEmpty) existing, ...pending.map((item) => item.text)].join('\n'));
+    // 停止这一轮时，排队的图也要一起退回输入框，不能只在队伍里存在过。
+    _pendingAttachments.addAll(
+      restoreQueuedAttachments(
+        [for (final item in pending) ...item.attachments],
+        into: _pendingAttachments,
+      ),
+    );
     if (mounted) setState(() {});
   }
 
