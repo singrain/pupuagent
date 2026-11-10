@@ -3221,9 +3221,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                     // 表情挂在用户消息下方：不占一条消息、不配文字，就一个 emoji。
                     // 它表示「看到了」，所以和这句话贴在一起，而不是另起一条 Pupu 气泡。
+                    // 右边缩进跟着气泡的内边距走，不然它会顶在气泡外沿，看着像浮在旁边。
                     if (user && message.react != null)
                       Padding(
-                        padding: const EdgeInsets.only(top: 2, right: 2),
+                        padding: const EdgeInsets.only(top: 2, right: 10),
                         child: Text(
                           message.react!.emoji,
                           style: const TextStyle(fontSize: 18),

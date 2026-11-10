@@ -29,11 +29,18 @@ List<CompanionMessage> mergeChatHistory(
   return [...stored, ...live.skip(overlap)];
 }
 
-/// 把后端的图补回本地那条刚发出去的消息。
+/// 把后端比本地多出来的东西补回正在显示的消息流。
 ///
 /// 这一轮结束时重新读的历史里，后端已经有这条带图的消息了；本地那条还只有文字。
 /// 对得上 [id] 的用后端整条替换——后端那份除了图，还带着时间戳，本来就该是权威版本。
 /// 对不上（后端还没落盘）就原样留着，不硬凑。
+///
+/// 除了图，选择题卡片和表情也是同一类东西：它们都是后端写下的条目，本地那一轮
+/// 从头到尾没见过。以前这里只补图，于是刚发出的卡片要切走再切回来才出现——
+/// 明明已经写进会话了，屏幕上却什么都没有。
+///
+/// 所以本地没有的、带结构化内容的条目，按顺序追加到末尾。只认这几类，别的
+/// 一律不补：重读的时机有好几个，凭空多出普通消息比少显示一条更让人摸不着头脑。
 ///
 /// 只按 id 对，不按文字对：排队、重发和重复内容都会让文字撞车，按文字对会认错人。
 List<CompanionMessage> adoptStoredImages(
@@ -45,12 +52,68 @@ List<CompanionMessage> adoptStoredImages(
     final id = message.id;
     if (id != null && message.hasImages) byId[id] = message;
   }
-  if (byId.isEmpty) return live;
-  return [
+  final merged = [
     for (final message in live)
       if (message.id != null && byId.containsKey(message.id))
         byId[message.id]!
       else
         message,
   ];
+
+  // 本地乐观插入那条还没有 id（id 要等落盘后才有）。存储里那条就是它本人，
+  // 只按 id 比会认不出来，屏幕上就是同一句话出现两次。所以先就地换上带 id 的版本：
+  // 位置不变、不多出一行，后面按 id 落位时也就能对上。
+  for (var i = 0; i < merged.length; i++) {
+    final each = merged[i];
+    if (each.id != null) continue;
+    for (final message in stored) {
+      final id = message.id;
+      if (id == null) continue;
+      if (message.role != each.role || message.text != each.text) continue;
+      merged[i] = message;
+      break;
+    }
+  }
+
+  final present = {
+    for (final message in merged)
+      if (message.id != null) message.id!,
+  };
+  // 卡片和表情也是后端写下的条目，本地那一轮从来没见过它们，光按图补不够。
+  // 只认这两类：重读的时机有好几个，凭空多出普通消息比少显示一条更让人迷惑。
+  final missing = <String, CompanionMessage>{};
+  for (final message in stored) {
+    final id = message.id;
+    if (id == null || present.contains(id)) continue;
+    if (message.choice == null && message.react == null) continue;
+    missing[id] = message;
+  }
+  if (missing.isEmpty) return merged;
+
+  // 位置按存储顺序：卡片后面往往还跟着这一轮的回复，硬拖到末尾顺序就错了。
+  final result = <CompanionMessage>[];
+  final emitted = <String>{};
+  for (final message in stored) {
+    final id = message.id;
+    if (id == null) continue;
+    final extra = missing[id];
+    if (extra != null) {
+      result.add(extra);
+      emitted.add(id);
+    }
+    if (emitted.contains(id)) continue;
+    for (final each in merged) {
+      if (each.id == id) {
+        result.add(each);
+        emitted.add(id);
+        break;
+      }
+    }
+  }
+  // 存储里没有的那些（含本地还没拿到 id 的）原样接在后面。
+  for (final each in merged) {
+    final id = each.id;
+    if (id == null || !emitted.contains(id)) result.add(each);
+  }
+  return result;
 }

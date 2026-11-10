@@ -126,4 +126,76 @@ void main() {
       expect(copy.hasImages, isTrue);
     });
   });
+
+  // 刚发出去的卡片必须自己出现。在它落盘的那一刻，本地这条消息流从头到尾
+  // 都没见过它，以前只补图，于是要切走再切回来才看得到。
+  group('a choice card written during the turn shows up without a reload', () {
+    const choice = CompanionChoice(
+      options: [
+        CompanionChoiceOption(id: 'A', label: '走这条'),
+        CompanionChoiceOption(id: 'B', label: '走那条'),
+      ],
+    );
+    const card = CompanionMessage(
+      'assistant',
+      '选一条路',
+      id: 'c1',
+      choice: choice,
+    );
+    const asked = CompanionMessage('user', '那就让你挑', id: 'u1');
+    const answer = CompanionMessage('assistant', '好，我挑 A', id: 'a1');
+
+    test('a missing card is inserted where the stored order puts it', () {
+      final adopted = adoptStoredImages([asked, answer], [
+        asked,
+        card,
+        answer,
+      ]);
+      expect(adopted.map((m) => m.id), ['u1', 'c1', 'a1']);
+      expect(adopted[1].choice?.options.length, 2);
+    });
+
+    test('an empty store changes nothing', () {
+      final adopted = adoptStoredImages([asked, answer], []);
+      expect(adopted.map((m) => m.id), ['u1', 'a1']);
+    });
+
+    test('a plain message that is only missing locally is not invented', () {
+      final adopted = adoptStoredImages([asked], [
+        asked,
+        const CompanionMessage('assistant', '你没见过这句', id: 'x1'),
+      ]);
+      expect(adopted.map((m) => m.id), ['u1']);
+    });
+
+    test('a card already on screen is not duplicated', () {
+      final adopted = adoptStoredImages([asked, card, answer], [
+        asked,
+        card,
+        answer,
+      ]);
+      expect(adopted.map((m) => m.id), ['u1', 'c1', 'a1']);
+    });
+
+    // 本地那条刚发出的消息还没有 id，存储里那条就是它本人。只按 id 判重的话，
+    // 屏幕上同一句话会出现两次。
+    test('the optimistic copy gains its id instead of appearing twice', () {
+      const typed = CompanionMessage('user', '这块有点怪');
+      final adopted = adoptStoredImages([typed], [
+        const CompanionMessage('user', '这块有点怪', id: 'u9'),
+      ]);
+      expect(adopted.length, 1);
+      expect(adopted.single.id, 'u9');
+      expect(adopted.single.text, '这块有点怪');
+    });
+
+    test('an untouched optimistic message keeps its place', () {
+      const typed = CompanionMessage('user', '这块有点怪');
+      final adopted = adoptStoredImages([typed, answer], [
+        const CompanionMessage('user', '这块有点怪', id: 'u9'),
+        answer,
+      ]);
+      expect(adopted.map((m) => m.id), ['u9', 'a1']);
+    });
+  });
 }
