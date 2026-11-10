@@ -137,6 +137,7 @@ class CompanionMessage {
     this.id,
     this.images = const [],
     this.choice,
+    this.react,
   });
   final String role, text;
 
@@ -156,6 +157,10 @@ class CompanionMessage {
   /// 卡片是后端写进会话的结构化内容，不是从回答文字里用正则抠出来的。
   final CompanionChoice? choice;
 
+  /// 贴在这条用户消息上的表情。后端只存一个 emoji，不附文字：它是「看到了」的回执，
+  /// 不是一条回答。挂在用户消息上而不是单独一条，因为人看到的是自己那句话下面的一个表情。
+  final CompanionReact? react;
+
   bool get hasImages => images.isNotEmpty;
 
   /// 同一条消息，换上新的 id / 图。
@@ -171,6 +176,7 @@ class CompanionMessage {
         at: at ?? this.at,
         images: images ?? this.images,
         choice: choice,
+        react: react,
       );
 }
 
@@ -215,6 +221,17 @@ class CompanionChoiceOption {
         label: data['label'] as String? ?? '',
         hint: data['hint'] as String? ?? '',
       );
+}
+
+/// 一条贴在用户消息上的表情。只有一个 emoji，没有文字：它表示「看到了」，
+/// 不是一条回答，所以不占一条消息，也不带正文。
+class CompanionReact {
+  const CompanionReact({required this.emoji});
+
+  final String emoji;
+
+  factory CompanionReact.fromJson(Map<String, dynamic> data) =>
+      CompanionReact(emoji: data['emoji'] as String? ?? '');
 }
 
 /// 历史消息里的一张图：除了位置和类型，什么也不知道。

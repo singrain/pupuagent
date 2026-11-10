@@ -136,9 +136,23 @@ export class SessionHistory {
     // hand an already-loaded snapshot a newer marker and hide a reply that arrived in between.
     const { value: messages, revision } = await boundSnapshot(item.path, async () => {
       const manager = SessionManager.open(item.path, this.directory, this.root);
-      return manager.getBranch().flatMap(e => {
+      // A reaction is not a message of its own: it belongs to the user message it followed, which
+      // is what the person sees — a face under their own line, not a Pupu bubble holding an emoji.
+      // The branch is walked in order and the reaction is folded into the last user message
+      // already emitted. appendCustomEntry parents itself to the current leaf, so the entry always
+      // comes after that message: "last user message so far" is exactly the right target.
+      const projected = [];
+      const project = e => {
+      if (e.type === 'custom' && e.customType === 'pupu-react' && typeof e.data?.emoji === 'string') {
+        for (let i = projected.length - 1; i >= 0; i -= 1) {
+          if (projected[i].role !== 'user') continue;
+          projected[i] = { ...projected[i], react: { emoji: e.data.emoji } };
+          break;
+        }
+        return [];
+      }
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
-        return [{ id: e.id, role: 'assistant', text: e.data.text, createdAt: e.timestamp }];
+        return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp }];
       }
       // 选择题卡片走同一套投影：问题文本还是 text，选项放在 choice 里，
       // 前端看到 choice 就渲染成卡片。卡片不是从回答文字里用正则抠出来的——
@@ -163,10 +177,11 @@ export class SessionHistory {
         bytes: typeof block.data === 'string' ? block.data.length : 0,
       }));
       return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp }];
-    })
-    // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
-    // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。
-      .filter(m => m.text.trim() || m.images.length || m.choice);
+      };
+      manager.getBranch().forEach(e => { projected.push(...project(e)); });
+      // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
+      // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。表情不单独成条，只跟着用户消息走。
+      return projected.filter(m => m.text.trim() || m.images.length || m.choice || m.react);
     });
     return { id: item.id, title: item.title, kind: item.kind, messages, revision };
   }

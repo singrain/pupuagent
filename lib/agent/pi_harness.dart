@@ -915,6 +915,11 @@ class PiHarness extends CompanionHarness {
                 : CompanionChoice.fromJson(
                     Map<String, dynamic>.from(item['choice'] as Map),
                   ),
+            react: item['react'] == null
+                ? null
+                : CompanionReact.fromJson(
+                    Map<String, dynamic>.from(item['react'] as Map),
+                  ),
           ),
         )
         .toList();

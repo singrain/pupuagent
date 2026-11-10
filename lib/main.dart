@@ -3219,6 +3219,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         onOpenLink: (url) => _native('openExternalLink', url),
                         onQuote: _addQuote,
                       ),
+                    // 表情挂在用户消息下方：不占一条消息、不配文字，就一个 emoji。
+                    // 它表示「看到了」，所以和这句话贴在一起，而不是另起一条 Pupu 气泡。
+                    if (user && message.react != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2, right: 2),
+                        child: Text(
+                          message.react!.emoji,
+                          style: const TextStyle(fontSize: 18),
+                        ),
+                      ),
                   ],
                 ),
               ),
