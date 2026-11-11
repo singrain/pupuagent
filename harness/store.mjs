@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemoryRepository } from './memory.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
+import { sessionSummaries } from './session-summary.mjs';
 
 export async function readJson(path, fallback, { recover = false, onRecovery } = {}) {
   try { return JSON.parse(await readFile(path, 'utf8')); }
@@ -135,7 +136,8 @@ export class AppStore {
     }
     const { SessionManager } = await import('@earendil-works/pi-coding-agent');
     const sessions = join(this.root, 'sessions');
-    const item = (await SessionManager.list(this.root, sessions)).find(s => s.id === source.sessionId);
+    // 只需要知道路径，不必把每个会话从头读到尾。
+    const item = (await sessionSummaries(sessions)).find(s => s.id === source.sessionId);
     if (!item) return { available: false, reason: '来源对话已删除或不可用' };
     const manager = SessionManager.open(item.path, sessions, this.root);
     const original = manager.getEntry(source.messageId);

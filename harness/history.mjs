@@ -7,6 +7,7 @@ import { clearAttachmentsInFile } from './attachments-clear.mjs';
 import { interruptionType } from './run-interruption.mjs';
 import { stripTurnContext } from './turn-context.mjs';
 import { hasUnreadMessages } from './unread.mjs';
+import { sessionSummaries } from './session-summary.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -72,7 +73,7 @@ export class SessionHistory {
     if (!/^[\w-]+$/.test(id)) return null;
     let path = this.paths.get(id);
     if (!path) {
-      const item = (await SessionManager.list(this.root, this.directory)).find(entry => entry.id === id);
+      const item = (await sessionSummaries(this.directory)).find(entry => entry.id === id);
       if (!item) return null;
       path = item.path; this.paths.set(id, path);
     }
@@ -83,7 +84,10 @@ export class SessionHistory {
     await mkdir(this.directory, { recursive: true });
     const taskPaths = await taskSessionTitles(this.root);
     const active = await readJson(this.activePath, null);
-    const items = await SessionManager.list(this.root, this.directory);
+    // 只读每条会话的首尾两小段，不再把整个文件读一遍。
+    // 以前这里是 SessionManager.list，它为一的标题和条数要把每个会话从头读到尾，
+    // 还顺带拼一份没人用的全文搜索串——主会话上百兆，每次刷列表都要重读一遍。
+    const items = await sessionSummaries(this.directory);
     const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
     if (!index.defaultId) {
       const first = items.filter(s => !taskPaths.has(resolve(s.path))).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0];
@@ -293,7 +297,7 @@ export class SessionHistory {
     // sessions, so a hidden one answered SESSION_NOT_FOUND and could not be cleared at all — the
     // opposite of what "delete only hides it" promises. Nothing here restores it, switches the
     // active session or touches the undo index: it only rewrites that one file.
-    const all = await SessionManager.list(this.root, this.directory);
+    const all = await sessionSummaries(this.directory);
     const item = all.find(entry => entry.id === id);
     if (!item) throw new Error('SESSION_NOT_FOUND');
     const taskPaths = await taskSessionTitles(this.root);
