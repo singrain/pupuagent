@@ -7,7 +7,7 @@ const action={click:{pid:42,window_id:7,role:'link',name:'PUBLIC'}};
 const batch=(step=action)=>({name:'run_steps',arguments:{steps:[step]},goal:'PUBLIC fixture'});
 function failed(phase='find',code='ambiguous',tool='click') {return {isError:true,content:[{type:'text',text:'Untrusted diagnostic prose; never parsed.'}],structuredContent:{ok:false,total:1,executed:1,failed_step:0,steps:[{index:0,tool,ok:false,phase,code,target:{window:{pid:42,window_id:7}}}]}};}
 function fixture(t,responses) {
- const events=[];let valid=true,revision='1'.repeat(64),snapshot=1;
+ const events=[];let valid=true,revision='1'.repeat(64),snapshot=1,readFails=false;
  const access=new FullComputerUse('/unused-observation-fixture',async(name,args)=>{
   events.push({host:name,args});
   if(name==='desktopConfirmTool')return{approved:true,targets:[target],authorizationRevision:revision};
@@ -15,10 +15,11 @@ function fixture(t,responses) {
   return true;
  },()=>({start:async()=>{},close:async()=>{},call:async(name,args)=>{
   events.push({driver:name,args});if(name==='run_steps')return responses.shift();
+  if(readFails&&name!=='run_steps')return{isError:true,content:[{type:'text',text:'No content produced (neither AX tree nor screenshot succeeded)'}],structuredContent:{}};
   return{content:[{type:'text',text:'PUBLIC fresh observation'}],structuredContent:{snapshot_id:'s'+(++snapshot).toString(16).padStart(8,'0')}};
  }}));access.audit=async()=>{};t.after(()=>access.closeControl());
  const call=access.tools().find(t=>t.name==='desktop_call');
- return{access,events,call,read:()=>call.execute('read-'+snapshot,{name:'get_window_state',arguments:{pid:42,window_id:7},goal:'PUBLIC read'}),invalidate:()=>valid=false,revoke:()=>revision='2'.repeat(64)};
+ return{access,events,call,breakReads:()=>{readFails=true;},read:()=>call.execute('read-'+snapshot,{name:'get_window_state',arguments:{pid:42,window_id:7},goal:'PUBLIC read'}),invalidate:()=>valid=false,revoke:()=>revision='2'.repeat(64)};
 }
 test('first find ambiguity is proven not_dispatched; fresh authorized read allows corrected step without killing the run',async t=>{
  const f=fixture(t,[failed(),{content:[]}]);const result=await f.call.execute('find',batch());
@@ -105,4 +106,23 @@ test('opaque returned action is terminal needs_user_review, not an infinite obse
  for(let i=0;i<3;i++)await assert.rejects(f.call.execute('read-'+i,{name:'get_window_state',arguments:{pid:42,window_id:7},goal:'PUBLIC'}),e=>e.desktop.phase==='needs_user_review');
  await assert.rejects(f.access.renewLease());assert.equal(f.events.filter(e=>e.driver).length,1);
  for(const name of ['run_command','codex_task'])assert.throws(()=>f.access.assertAlternativeAllowed(name));
+});
+test('a failed screenshot read reports itself and leaves the session usable',async t=>{
+ const f=fixture(t,[]);f.breakReads();
+ const result=await f.read();assert.equal(result.isError,true);
+ const outcome=result.details.desktopOutcome;
+ assert.equal(outcome.reason,'read_unavailable');
+ assert.equal(outcome.action,'not_dispatched');
+ assert.equal(outcome.nextStep,'continue');
+ // The point of the fix: the failing read must not strand every other route in the turn.
+ assert.equal(f.access.state().phase,'ready');
+ assert.doesNotThrow(()=>f.access.assertAlternativeAllowed('run_command'));
+ await assert.doesNotReject(f.read());
+});
+test('a failed screenshot read is not an observation mismatch and grants no recovery',()=>{
+ for(const name of ['get_window_state','list_windows','check_permissions']){
+  const outcome=batchFailure(name,{pid:42,window_id:7},{isError:true,structuredContent:{}});
+  assert.equal(outcome.reason,'read_unavailable',name);assert.equal(outcome.recoverable,true,name);
+  assert.equal(outcome.nextStep,'continue',name);assert.equal(outcome.action,'not_dispatched',name);
+ }
 });

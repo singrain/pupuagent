@@ -352,6 +352,14 @@ export class FullComputerUse extends DesktopControl {
       if (result.isError) {
         if (!scheduledContext.getStore()) {
           const outcome = this.catalogLastOutcome;
+          // A failed read changed nothing, so there is no effect to recover and no reason to strand
+          // the rest of the turn behind a stopped session. Report the read failure on its own.
+          if (outcome.reason === 'read_unavailable') {
+            this.renderFailure(result, outcome);
+            result.details.desktop = this.state();
+            await this.audit({ time: new Date().toISOString(), action: name, status: 'full_tool_refused_or_failed' });
+            return result;
+          }
           const target = outcome.recoverable && recoveryTarget(boundArgs, raw, reply.targets || []);
           if (target && /^[a-f0-9]{64}$/.test(reply.authorizationRevision || '')) {
             const key = effectKey(boundArgs, target);

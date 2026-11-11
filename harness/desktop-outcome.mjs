@@ -5,6 +5,10 @@ import { createHash } from 'node:crypto';
 const actions = new Set(['click','double_click','right_click','set_value','type_text','press_key','hotkey','scroll','drag','move_cursor']);
 const observationCodes = new Set(['ambiguous','not_found','not_addressable','still_present','unexpected_state']);
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
+// Reads have no effect to be unsure about: nothing was dispatched, so a failure is simply a failed
+// read and the turn can carry on. Treating them as unknown actions strands every later tool in the
+// turn behind a stop, which is far worse than the read that actually failed.
+const reads = new Set(['list_windows', 'get_window_state', 'check_permissions']);
 export function stepAction(args) {
   const step = args.steps?.[0]; if (!record(step)) return null;
   if (actions.has(step.tool) && record(step.args)) return { name: step.tool, args: step.args };
@@ -14,6 +18,7 @@ export function stepAction(args) {
 export function batchFailure(name, args, raw) {
   const unknown = { version: 1, componentRequest: 'returned', action: 'unknown', verification: 'unknown', phase: null, reason: 'result_unknown', nextStep: 'stop', recoverable: false };
   const sc = raw?.structuredContent;
+  if (reads.has(name)) return { ...unknown, action: 'not_dispatched', verification: 'not_run', reason: 'read_unavailable', nextStep: 'continue', recoverable: true };
   if (name !== 'run_steps' || raw?.isError !== true || args.steps?.length !== 1 || !record(sc) || sc.refusal || sc.code !== undefined && sc.code !== 'tool_invocation_failed' || sc.ok !== false || sc.total !== 1 || sc.executed !== 1 || sc.failed_step !== 0 || sc.steps?.length !== 1) return unknown;
   const step = args.steps[0], report = sc.steps[0], action = stepAction(args);
   const label = action?.name || (step.wait_for ? 'wait_for' : 'expect');
