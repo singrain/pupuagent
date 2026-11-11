@@ -12,6 +12,11 @@ class _DeleteHarness extends CompanionHarness {
   final opened = <String>[];
   final deleted = <String>[];
   Completer<CompanionReply>? completer;
+  /// 删除请求还卡着的时候，先让一次刷新把旧快照读进去。
+  /// 真机上这就是「删了又出来了」：那次刷新发出得比删除早，拿的是行还在时的列表。
+  Completer<void>? holdDelete;
+  bool staleNextList = false;
+  bool deleteStarted = false;
 
   @override
   Future<CompanionReply> respond(String message) {
@@ -38,8 +43,17 @@ class _DeleteHarness extends CompanionHarness {
   };
 
   @override
-  Future<CompanionHistory> listSessions() async =>
-      CompanionHistory(sessions, active);
+  Future<CompanionHistory> listSessions() async {
+    if (staleNextList) {
+      staleNextList = false;
+      // 删之前的快照：被删的那一行还在。
+      return CompanionHistory([
+        ...sessions,
+        const CompanionSession(id: 'side', title: '旁支会话'),
+      ], active);
+    }
+    return CompanionHistory(sessions, active);
+  }
 
   @override
   Future<List<CompanionMessage>> openSession(
@@ -52,10 +66,16 @@ class _DeleteHarness extends CompanionHarness {
   }
 
   @override
-  Future<void> deleteSession(String id) async {
+  Future<CompanionHistory?> deleteSession(String id) async {
+    deleteStarted = true;
+    // 先让删除卡在半路，好让测试插一次旧快照刷新进去。
+    final gate = holdDelete;
+    if (gate != null) await gate.future;
     deleted.add(id);
     sessions.removeWhere((s) => s.id == id);
     messages.remove(id);
+    // 和真后端一样，把删完之后的列表交回去。
+    return CompanionHistory(sessions, active);
   }
 }
 
@@ -170,6 +190,35 @@ void main() {
       ['side'],
       reason: 'a history load must not cancel a delete aimed at another row',
     );
+    expect(find.text('旁支会话'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a refresh that started before the delete does not restore the row', (
+    tester,
+  ) async {
+    // 真机上的「删了又出来了」：删除已经发出但还没落地，另一次刷新把行还在时的
+    // 旧快照读了回来。侧栏应该以删除完成后后端确认的列表为准，不是那份旧快照。
+    final harness = await _openLarge(tester);
+    harness.holdDelete = Completer<void>();
+    harness.staleNextList = true;
+
+    await _hoverDelete(tester, 0);
+    await tester.tap(find.byTooltip('删除会话').at(0));
+    await tester.pump();
+
+    // 删除还在半路：这时插一次刷新，让它拿旧快照（旁支会话仍在）写进侧栏。
+    harness.onChannelSessions?.call();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    expect(harness.deleteStarted, true, reason: 'the tap has to reach deleteSession');
+
+    harness.holdDelete!.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    expect(harness.deleted, ['side']);
     expect(find.text('旁支会话'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

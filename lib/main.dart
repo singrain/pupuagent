@@ -159,6 +159,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Rows whose delete control is revealed. Hover only, and the control keeps its width while
   /// hidden so revealing it cannot move the title — the UI contract forbids hover changing layout.
   final Set<String> _hoveredSessions = {};
+  /// 刚删掉的会话。删除请求还在路上时，一次早出发的刷新可能带回行还在的旧快照；
+  /// 那一行会重新冒出来（「删了又出来了」）。这里记一笔，刷新应用它。
+  final Set<String> _deletedSessions = {};
   Timer? _hoverReset;
   String? _pendingLeaveId;
   final TextEditingController _renameController = TextEditingController();
@@ -2589,7 +2592,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           : null;
       if (!mounted || revision != _historyRevision) return;
       setState(() {
-        _sessions = catalog.sessions;
+        // 删过的不再回来：删除请求发出去到后端真的写进索引之间，可能会有一次
+        // 早出发的 list_sessions 把旧快照交回来，那一行就会重新冒出来。
+        // 以本地这个「刚删掉」的集合为准，后端确认之后它自然也不会在里面。
+        _sessions = [
+          for (final each in catalog.sessions)
+            if (!_deletedSessions.contains(each.id)) each,
+        ];
         _selectedSession = id;
         // What this card is showing. A collaboration turn for any other chat is ignored.
         _activeSessionId = id;
@@ -2736,21 +2745,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     ++_historyRevision;
+    // 先登记再发请求：删除还在路上时，一次早出发的刷新可能把行还在的旧快照交回来，
+    // 不先记下来，那一行就会先消失再冒出来——「删了又出来了」。
+    _deletedSessions.add(session.id);
     setState(() => _historyLoading = true);
     try {
-      await _harness.deleteSession(session.id);
+      final confirmed = await _harness.deleteSession(session.id);
       if (!mounted) return;
       _sessionDrafts.remove(session.id);
       _sessionQuotes.remove(session.id);
       if (!deletingSelected) {
-        // 删的不是当前这段：列表里拿掉它就行。重读一次历史要把当前会话
-        // 从头再读一遍（会话大的时候是好几百 KB、几千条），为了删一行等半天，
-        // 看起来就像「点了没反应」。
+        // 删的不是当前这段：拿后端确认过的列表直接覆盖。
+        //
+        // 这里不能只把本地那一行刨掉：删除是异步的，期间另一次刷新可能已经带着
+        // 它出发了，等它回来就又把行写回侧栏——界面上就是「删了又出来了」。
+        // 后端回的那份列表就是删完之后的真实状态，以它为准。
         setState(() {
-          _sessions = [
-            for (final each in _sessions)
-              if (each.id != session.id) each,
-          ];
+          _sessions =
+              confirmed?.sessions ?? [
+                for (final each in _sessions)
+                  if (each.id != session.id) each,
+              ];
         });
         // 提示只是告知，不能拖住列表刷新：它一出错就会把上面的 setState
         // 的效果吞进 catch，屏幕上就是「删了没反应」。
@@ -2782,6 +2797,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
       _showDeletedSnack(session);
     } catch (_) {
+      // 没删成，那一行还得在。记着的不算数。
+      _deletedSessions.remove(session.id);
       if (mounted) setState(() => _historyError = tr("这段会话没能删除，请重试。"));
     } finally {
       if (mounted) setState(() => _historyLoading = false);
@@ -2811,6 +2828,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() => _historyLoading = true);
     try {
       await _harness.restoreSession(id);
+      _deletedSessions.remove(id);
       await _loadHistory(loadMessages: false);
     } catch (_) {
       if (mounted) setState(() => _historyError = tr("这段会话没能恢复，请重试。"));

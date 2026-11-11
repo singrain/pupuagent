@@ -956,8 +956,19 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
-  Future<void> deleteSession(String id) async {
-    await _request('delete_session', {'sessionId': id});
+  Future<CompanionHistory?> deleteSession(String id) async {
+    final result = await _request('delete_session', {'sessionId': id});
+    // delete_session 回的就是删完之后的列表（服务端已经把它隐起来了）。
+    // 拿这份覆盖侧栏，比本地刨一行稳：一次发出得早、回来得晚的刷新不会把行拽回来。
+    final items = result['items'];
+    if (items is! List) return null;
+    return CompanionHistory(
+      [
+        for (final item in items)
+          CompanionSession.fromJson(Map<String, dynamic>.from(item as Map)),
+      ],
+      result['activeId'] as String?,
+    );
   }
 
   @override

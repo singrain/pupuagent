@@ -640,7 +640,9 @@ abstract class CompanionHarness {
     bool activate = false,
   }) async => [];
   Future<CompanionSession?> newSession() async => null;
-  Future<void> deleteSession(String id) async {}
+  /// 返回删除之后后端的真实列表。调用方用它直接覆盖侧栏，而不是自己刨一行：
+  /// 后端确认过的列表才不会被一次早晚不齐的刷新把行重新带回来。
+  Future<CompanionHistory?> deleteSession(String id) async => null;
   Future<void> renameSession(String id, String title) async {}
   Future<void> restoreSession(String id) async {}
   void dispose() {}

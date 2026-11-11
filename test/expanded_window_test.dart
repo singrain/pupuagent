@@ -387,12 +387,13 @@ class _HistoryHarness extends CompanionHarness {
 
   final deleted = <CompanionSession>[];
   @override
-  Future<void> deleteSession(String id) async {
+  Future<CompanionHistory?> deleteSession(String id) async {
     final session = sessions.firstWhere((s) => s.id == id);
     if (session.isDefault) throw StateError('protected');
     deleted.add(session);
     sessions.remove(session);
     if (active == id) active = 'two';
+    return CompanionHistory(sessions, active);
   }
 
   @override

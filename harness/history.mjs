@@ -14,12 +14,26 @@ const contentText = content => typeof content === 'string' ? content :
 const imageBlocks = content => Array.isArray(content)
   ? content.filter(b => b && b.type === 'image' && typeof b.data === 'string' && b.data)
   : [];
+/// 读-改-写索引必须串行：writeJson 只保证「同一个文件的写入按顺序」，
+/// 它管不到「读」和「写」之间的空隙。两个更新同时在跑时，后写的那个拿着自己
+/// 读到的旧副本，会把对方那一笔抹掉——被删的会话删完之后又冒出来就是这样。
+let indexQueue = Promise.resolve();
+/// 导出是为了能直接测它的并发语义：交叠的两次读-改-写，后一次必须看到前一次的结果。
+export const withIndex = (path, update) => {
+  const current = indexQueue.catch(() => {}).then(async () => {
+    const index = await readJson(path, { defaultId: null, deleted: [] });
+    const next = await update(index);
+    if (next !== null) await writeJson(path, next);
+    return next;
+  });
+  indexQueue = current;
+  return current;
+};
 /// A durable marker for "this file changed": size plus mtime, so an append is always visible.
 export async function fileMarker(path) {
   const { mtimeMs, size } = await stat(path);
   return `${Math.round(mtimeMs)}:${size}`;
-}
-/// Pair a read with the marker it belongs to. The marker is taken *before* the read, so if a
+}/// Pair a read with the marker it belongs to. The marker is taken *before* the read, so if a
 /// writer appends while we read, the returned marker is older than the returned content: the next
 /// comparison sees a difference and reads again. That costs one extra read; taking the marker
 /// afterwards would hand an old snapshot a newer marker, and the next poll would consider the
@@ -73,7 +87,11 @@ export class SessionHistory {
     const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
     if (!index.defaultId) {
       const first = items.filter(s => !taskPaths.has(resolve(s.path))).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0];
-      if (first) { index.defaultId = first.id; await writeJson(this.indexPath, index); }
+      if (first) {
+        // 同样在锁内写：这里只补一个空的 defaultId，不能拿旧副本盖掉删除记录。
+        await withIndex(this.indexPath, current => (current.defaultId ? null : { ...current, defaultId: first.id }));
+        index.defaultId = first.id;
+      }
     }
     const visible = items.filter(s => !index.deleted.includes(s.id) || s.id === index.defaultId);
     visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
@@ -98,11 +116,14 @@ export class SessionHistory {
   /// 把某个会话标成「看到了」：记下当前时刻，之后的回复才算新的。
   async markRead(id) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
-    const readAt = { ...(index.readAt || {}), [id]: new Date().toISOString() };
-    // 只会增长：一个过期的页面回写不应该把已读时间往回拨。
-    await writeJson(this.indexPath, { ...index, readAt });
-    return readAt[id];
+    const at = new Date().toISOString();
+    // 这一步在删除之后经常紧跟着发生。它必须在锁内读-改-写：拿着锁外的旧副本
+    // 写回去，会把刚写进去的 deleted 一起抹掉，被删的那一行过几秒又出现。
+    await withIndex(this.indexPath, index => ({
+      ...index,
+      readAt: { ...(index.readAt || {}), [id]: at },
+    }));
+    return at;
   }
   /// 所有会话的未读总和。Dock 上那个数字只认这个来源。
   async unreadTotal() {
@@ -216,21 +237,19 @@ export class SessionHistory {
     const item = items.find(entry => entry.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     if (item.kind !== 'chat') throw new Error('SESSION_RENAME_READ_ONLY');
-    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
-    index.titles = { ...(index.titles || {}), [id]: clean };
-    await writeJson(this.indexPath, index);
+    await withIndex(this.indexPath, index => ({
+      ...index,
+      titles: { ...(index.titles || {}), [id]: clean },
+    }));
     return { id, title: clean };
   }
   async remove(id) {
     const { items, activeId, defaultId } = await this.inventory();
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    const index = await readJson(this.indexPath, { defaultId, deleted: [] });
     // 已经隐起来的再删一次，结果和第一次一样，那就当成功。
     // 用户在忙碌时点了一下（那时前端拦住不给删）、忙完再点一下，很容易落到这里；
     // 报一句「没能删除，请重试」只是在说一件已经成了的事。
-    if (index.deleted.includes(id) && id !== index.defaultId) return this.list();
     const item = items.find(s => s.id === id);
-    if (!item) throw new Error('SESSION_NOT_FOUND');
     if (id === defaultId) throw new Error('DEFAULT_SESSION_PROTECTED');
     // Retain the PI log for undo and for scheduler references. Only remove it
     // from user-visible history; never touch memories, configuration or tasks.
@@ -239,15 +258,26 @@ export class SessionHistory {
       if (!fallback) throw new Error('DEFAULT_SESSION_NOT_FOUND');
       await writeJson(this.activePath, { path: fallback.path });
     }
-    index.deleted = [...new Set([...index.deleted, id])];
-    await writeJson(this.indexPath, index);
+    // 已知就幂等：两次点同一个会话，不该报错。
+    let alreadyHidden = false;
+    await withIndex(this.indexPath, index => {
+      if (index.deleted.includes(id) && id !== index.defaultId) {
+        alreadyHidden = true;
+        return null;
+      }
+      // 在锁内重读、在锁内改：拿着锁外读到的旧副本写回去，会把别人刚写进去的
+      // 删除记录抹掉——那一行过几秒又冒出来。
+      return { ...index, deleted: [...new Set([...index.deleted, id])] };
+    });
+    if (alreadyHidden) return this.list();
+    if (!item) throw new Error('SESSION_NOT_FOUND');
     return this.list();
   }
   async restore(id) {
-    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
-    if (!index.deleted.includes(id)) throw new Error('SESSION_NOT_FOUND');
-    index.deleted = index.deleted.filter(value => value !== id);
-    await writeJson(this.indexPath, index);
+    await withIndex(this.indexPath, index => {
+      if (!index.deleted.includes(id)) throw new Error('SESSION_NOT_FOUND');
+      return { ...index, deleted: index.deleted.filter(value => value !== id) };
+    });
     return this.list();
   }
   /// Explicit clearing of one session's attachment bytes. Deliberately separate from
@@ -287,10 +317,11 @@ export class SessionHistory {
     const manager = SessionManager.create(this.root, this.directory);
     await writeFile(manager.getSessionFile(), `${JSON.stringify(manager.getHeader())}\n`, { flag: 'wx', mode: 0o600 });
     const id = manager.getSessionId();
-    const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
-    if (title) index.titles = { ...(index.titles || {}), [id]: String(title).slice(0, 60) };
-    if (source) index.sources = { ...(index.sources || {}), [id]: source };
-    await writeJson(this.indexPath, index);
+    await withIndex(this.indexPath, index => ({
+      ...index,
+      ...(title ? { titles: { ...(index.titles || {}), [id]: String(title).slice(0, 60) } } : {}),
+      ...(source ? { sources: { ...(index.sources || {}), [id]: source } } : {}),
+    }));
     return { id, path: manager.getSessionFile() };
   }
 }
