@@ -190,6 +190,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   String _partial = '';
+  /// 还没交给界面的流式片段。
+  ///
+  /// 一段回复里模型每秒能吐上百个 token，而屏幕一秒只刷得到几十帧；每个 token
+  /// 都 setState 一次，多出来的重建没人看得见，只是把整页反复拆了重搭。这里先攒着，
+  /// 每帧一次性交出去，文字不会少一个，重建次数却只跟帧率走。
+  final _pendingPartial = _PartialBuffer();
+  bool _partialFlushScheduled = false;
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
@@ -304,13 +311,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final followThread =
             _threadScroll.hasClients && _threadScroll.offset < 80;
         final followCompact = _nearCompactBottom();
-        setState(() => _partial += delta);
-        if (_expanded) {
-          if (followThread) {
-            _scrollToLatest();
-          }
-        } else if (followCompact) {
-          _jumpCompactToEnd();
+        // 一段回复里模型每秒能吐几十上百个 token，屏幕一秒只刷得到几十帧。
+        // 每个 token 都 setState 一次，多出来的那些重建根本没人看得见，只是
+        // 把整页（消息列表、侧栏、输入框）反复拆了重搭——这就是边打边卡的原因。
+        // 先攒着，到下一帧再一次性交给界面。
+        _pendingPartial.write(delta);
+        if (!_partialFlushScheduled) {
+          _partialFlushScheduled = true;
+          // 一个微任务挡在中间：同一批送到的 token 只重建一次。
+          //
+          // 这里不放 16ms 的定时器：那会把文字最晚压后一帧才上屏，看似没人
+          // 看得出来，但滚动跟随、选中、测试都得跟着猜时机；微任务足够把
+          // 同一批里冲进来的 token 合掉，又不会让内容迟到。
+          scheduleMicrotask(() {
+            _partialFlushScheduled = false;
+            if (!mounted) return;
+            final text = _pendingPartial.take();
+            if (text.isEmpty) return;
+            setState(() => _partial += text);
+            if (_expanded) {
+              if (followThread) _scrollToLatest();
+            } else if (followCompact) {
+              _jumpCompactToEnd();
+            }
+          });
         }
       }
     };
@@ -325,6 +349,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _turnMessages.add(text);
         _partial = '';
+        // 这一段已经完整落地在 text 里了，窗口里残留的片段不能再带进下一段。
+        _pendingPartial.take();
         if (_conversation == null && !_harness.sensitiveInput) {
           _thread = [..._thread, CompanionMessage('assistant', text)];
         }
@@ -1340,6 +1366,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _settings = _detailFromSettings;
       _detailFromSettings = false;
       _partial = '';
+      // 换会话时缓冲里残留的几个字不能跟着进新对话。
+      _pendingPartial.take();
       _busy = false;
       _mood = PupuMood.idle;
       _clearComposer();
@@ -1781,6 +1809,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _busy = false;
       _reply = response.text;
       _mood = response.mood;
+      // 回复已经完整回来了，排队还没出去的片段就不必再发了：
+      // 它们已经是 response.text 的一部分，再发一遍反而重复。
+      _pendingPartial.take();
       if ((_conversation == null || title == null) &&
           !_harness.sensitiveInput &&
           (_turnMessages.isEmpty || _turnMessages.last != response.text)) {
@@ -2978,8 +3009,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ),
   );
 
-  Widget _largeWindow() => Row(
-    children: [
+  Widget _largeWindow() {
+    // 侧栏只列聊天会话；任务会话走任务页，不在这里重复一遍。
+    final sideSessions = [
+      for (final each in _sessions)
+        if (each.kind != 'task') each,
+    ];
+    return Row(
+      children: [
       Container(
         width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
         decoration: const BoxDecoration(
@@ -3049,18 +3086,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   ),
                 ),
               Expanded(
-                child: ListView(
+                // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
+                // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
+                // 是看得见的。按需建，成本只跟屏幕上的行数走。
+                child: ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  children: [
-                    if (_sessions.isEmpty)
-                      Padding(
+                  itemCount: sideSessions.isEmpty
+                      ? 1
+                      : sideSessions.length,
+                  itemBuilder: (_, index) {
+                    if (sideSessions.isEmpty) {
+                      return Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Text(tr("聊起来后，会话会保存在这里。"), style: PupuType.hint),
-                      ),
-                    ..._sessions
-                        .where((s) => s.kind != 'task')
-                        .map(_sessionHistoryTile),
-                  ],
+                        child: Text(
+                          tr("聊起来后，会话会保存在这里。"),
+                          style: PupuType.hint,
+                        ),
+                      );
+                    }
+                    return _sessionHistoryTile(sideSessions[index]);
+                  },
                 ),
               ),
               Padding(
@@ -3116,7 +3161,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
       ),
     ],
-  );
+    );
+  }
 
   Widget _messageBody() {
     if (_abilityView) {
@@ -4602,4 +4648,23 @@ class _QueuedMessage {
   final int id = ++_nextQueuedId;
 
   static int _nextQueuedId = 0;
+}
+
+/// 攒还没交给界面的流式片段。
+///
+/// 模型吐 token 的速度远高于屏幕刷新：一段回复里每秒能来上百个，而屏幕一秒只画
+/// 得到几十帧。每个 token 都 setState 一次，多出来的重建根本没机会显示，只是把
+/// 整页反复重搭。攒到下一帧一次交出去，文字一个不少，重建次数只跟帧率走。
+class _PartialBuffer {
+  final _text = StringBuffer();
+
+  void write(String delta) => _text.write(delta);
+
+  /// 取走已经攒下的内容，并把缓冲清空。
+  String take() {
+    if (_text.isEmpty) return '';
+    final text = _text.toString();
+    _text.clear();
+    return text;
+  }
 }

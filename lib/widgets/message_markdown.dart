@@ -126,6 +126,42 @@ class MessageMarkdown extends StatefulWidget {
 }
 
 class _MessageMarkdownState extends State<MessageMarkdown> {
+  /// 样式表只跟当前主题有关，不必每帧重算。
+  ///
+  /// 以前是在 build 里 MarkdownStyleSheet.fromTheme(...).copyWith(...)：每一帧都
+  /// 现造一份带十几个 TextStyle 的样式表，而流式输出时一秒钟要重建很多次，
+  /// 其中大部分没人看得见。主题不变就只算一次。
+  MarkdownStyleSheet? _styleSheet;
+  ThemeData? _styleSheetTheme;
+
+  MarkdownStyleSheet _sheetFor(ThemeData theme, TextStyle body) {
+    if (identical(theme, _styleSheetTheme) && _styleSheet != null) {
+      return _styleSheet!;
+    }
+    _styleSheetTheme = theme;
+    _styleSheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
+      p: body,
+      h1: body.copyWith(fontSize: 19, fontWeight: FontWeight.w600),
+      h2: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+      h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+      listBullet: body,
+      a: body.copyWith(
+        color: PupuColors.accent,
+        decoration: TextDecoration.underline,
+      ),
+      code: const TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 12,
+        color: PupuColors.text,
+        backgroundColor: PupuColors.panel,
+      ),
+      blockquote: body,
+      blockquoteDecoration: const BoxDecoration(color: PupuColors.panel),
+      blockSpacing: 12,
+    );
+    return _styleSheet!;
+  }
+
   String? _selected;
   Offset? _anchor;
 
@@ -206,38 +242,7 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
               data: widget.data,
               selectable: false,
               builders: {'pre': _CodeBlockBuilder()},
-              styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
-                  .copyWith(
-                    p: body,
-                    h1: body.copyWith(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    h2: body.copyWith(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    h3: body.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    listBullet: body,
-                    a: body.copyWith(
-                      color: PupuColors.accent,
-                      decoration: TextDecoration.underline,
-                    ),
-                    code: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      color: PupuColors.text,
-                      backgroundColor: PupuColors.panel,
-                    ),
-                    blockquote: body,
-                    blockquoteDecoration: const BoxDecoration(
-                      color: PupuColors.panel,
-                    ),
-                    blockSpacing: 12,
-                  ),
+              styleSheet: _sheetFor(Theme.of(context), body),
               imageBuilder: (uri, title, alt) =>
                   Text(alt ?? title ?? tr("图片"), style: body),
               onTapLink: (text, href, title) {
