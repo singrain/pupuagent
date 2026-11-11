@@ -2750,7 +2750,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               if (each.id != session.id) each,
           ];
         });
-        _showDeletedSnack(session);
+        // 提示只是告知，不能拖住列表刷新：它一出错就会把上面的 setState
+        // 的效果吞进 catch，屏幕上就是「删了没反应」。
+        try {
+          _showDeletedSnack(session);
+        } catch (_) {}
         return;
       }
       await _harness.leaveDetail();
@@ -2906,9 +2910,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               child: AnimatedOpacity(
                 opacity: hovered ? 1 : 0,
                 duration: const Duration(milliseconds: 120),
-                // 鼠标落在图标上时，外层那圈 MouseRegion 会收到一次 onExit（图标自己有
-                // 鼠标区域），hovered 跟着变 false，图标就地隐身、点击也跟着落空——
-                // 看起来就是「点了没反应」。这里补一次悬停，盖住那一瞬。
+                // 图标自带鼠标区域，指针落上去时外层那圈 MouseRegion 会收到 onExit，
+                // hovered 跟着变 false，IgnoringPointer 就地把点击挡掉——
+                // 这正是「点了没反应」的来源。它自己报 true 就只能报一次，
+                // 所以退出去的时候也得说清楚，不能一直赖着不走。
                 child: MouseRegion(
                   onEnter: (_) => _hoverSession(session.id, true),
                   onExit: (_) => _hoverSession(session.id, true),

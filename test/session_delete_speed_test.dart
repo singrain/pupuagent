@@ -141,6 +141,12 @@ void main() {
       ['side'],
       reason: 'work in progress only blocks deleting the session being worked on',
     );
+    // 光调用了不够：那一行必须真的从侧栏上消失，否则看起来就是「点了没反应」。
+    expect(
+      find.text('旁支会话'),
+      findsNothing,
+      reason: 'the row has to leave the sidebar right away, not after a restart',
+    );
     await tester.pumpWidget(const SizedBox());
   });
 }
