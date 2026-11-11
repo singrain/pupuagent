@@ -2727,10 +2727,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _deleteSession(CompanionSession session) async {
     // 忙的时候只拦「删当前这条」：删旁支只是把它从列表里拿掉，不碰正在跑的那一轮。
+    // 同理，历史正在装载也只拦「删当前这条」：把旁支从列表里拿掉并不读历史，
+    // 没有理由让它跟着一起被静默丢掉——点了没动静最难排查。
     final deletingSelected = _selectedSession == session.id;
     if (session.isDefault ||
-        _historyLoading ||
-        ((_busy || _harness.backgroundBusy) && deletingSelected)) {
+        (deletingSelected &&
+            (_historyLoading || _busy || _harness.backgroundBusy))) {
       return;
     }
     ++_historyRevision;
@@ -2853,7 +2855,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     padding: const EdgeInsets.only(bottom: 3),
     child: PupuNavigationTile(
       selected: session.id == (_previewSession?.id ?? _selectedSession),
-      enabled: !_historyLoading,
+      enabled: !(_historyLoading && session.id == _selectedSession),
       leading: PupuIcon(
         // 渠道会话用渠道自己的标志：列表里几条对话标题都差不多的时候，
         // 图标是唯一能一眼分清「这句是在手机企微里说的」的线索。
@@ -2923,9 +2925,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   // 会把正在进行的对话从脚下抽走，才需要等。
                   onPressed:
                       !hovered ||
-                              _historyLoading ||
-                              ((_busy || _harness.backgroundBusy) &&
-                                  session.id == _selectedSession)
+                              (session.id == _selectedSession &&
+                                  (_historyLoading ||
+                                      _busy ||
+                                      _harness.backgroundBusy))
                           ? null
                           : () => _deleteSession(session),
                   icon: const PupuIcon(

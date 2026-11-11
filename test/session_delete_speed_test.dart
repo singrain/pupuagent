@@ -149,4 +149,28 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('loading history does not swallow a delete aimed at another row', (
+    tester,
+  ) async {
+    // 装载历史时 _historyLoading 为真。它只该拦住「删当前这条」——那是要把脚下的
+    // 对话抽走；删旁支只是从列表里拿掉一行，跟着被静默丢掉就成了「点了没反应」。
+    final harness = await _openLarge(tester);
+    harness.openSession('side');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    await _hoverDelete(tester, 0);
+    await tester.tap(find.byTooltip('删除会话').at(0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    expect(
+      harness.deleted,
+      ['side'],
+      reason: 'a history load must not cancel a delete aimed at another row',
+    );
+    expect(find.text('旁支会话'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
