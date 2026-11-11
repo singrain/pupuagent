@@ -75,6 +75,11 @@ List<CompanionMessage> adoptStoredImages(
     }
   }
 
+  // 手上什么都没有的时候这一读就是把整段历史装上：没有可保留的本地内容，
+  // 也没有需要按 id 对齐的东西。以前这里也会走下面的「只补卡片」分支，
+  // 结果开屏只看得到一叠旧卡片、对话一条都没进来。
+  if (live.isEmpty) return stored.where((m) => m.id != null).toList();
+
   final present = {
     for (final message in merged)
       if (message.id != null) message.id!,
