@@ -159,6 +159,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Rows whose delete control is revealed. Hover only, and the control keeps its width while
   /// hidden so revealing it cannot move the title — the UI contract forbids hover changing layout.
   final Set<String> _hoveredSessions = {};
+  Timer? _hoverReset;
+  String? _pendingLeaveId;
   final TextEditingController _renameController = TextEditingController();
   // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
   // single tap wait for the double-tap timeout, which delays ordinary row selection.
@@ -278,7 +280,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _detailTitle;
   int _viewRevision = 0;
   int _replyEpoch = 0;
-  bool _taskHistoryExpanded = false;
   final _notices = <CompanionNotice>[];
   CompanionNotice? get _notice => _notices.isEmpty ? null : _notices.first;
   Timer? _moodTimer;
@@ -2325,10 +2326,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _scrollToLatest() {
+    // 两帧之后再跳：这一帧先把新的 itemCount 排完，下一帧才有真实的最大偏移可选。
+    // 只跳一次往往落在重排前的坐标上，看起来就是「新消息进来了但画面还停在上面」，
+    // 用户读到的是旧的那一段。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _threadScroll.hasClients) {
+      if (!mounted || !_threadScroll.hasClients) return;
+      _threadScroll.jumpTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_threadScroll.hasClients) return;
+        if (_threadScroll.offset == 0) return;
         _threadScroll.jumpTo(0);
-      }
+      });
     });
   }
 
@@ -2706,62 +2714,75 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _deleteSession(CompanionSession session) async {
+    // 忙的时候只拦「删当前这条」：删旁支只是把它从列表里拿掉，不碰正在跑的那一轮。
+    final deletingSelected = _selectedSession == session.id;
     if (session.isDefault ||
-        _busy ||
         _historyLoading ||
-        _harness.backgroundBusy) {
+        ((_busy || _harness.backgroundBusy) && deletingSelected)) {
       return;
     }
     ++_historyRevision;
     setState(() => _historyLoading = true);
     try {
-      final deletingSelected = _selectedSession == session.id;
       await _harness.deleteSession(session.id);
       if (!mounted) return;
       _sessionDrafts.remove(session.id);
       _sessionQuotes.remove(session.id);
-      if (_selectedSession == session.id) {
-        await _harness.leaveDetail();
-        _viewingTask = false;
-        _conversation = null;
-        _returnToAbility = false;
-        _abilityFromSettings = false;
-        _detailTitle = null;
-        _clearComposer();
-        _taskView = false;
-        _memoryView = false;
-        _abilityView = false;
+      if (!deletingSelected) {
+        // 删的不是当前这段：列表里拿掉它就行。重读一次历史要把当前会话
+        // 从头再读一遍（会话大的时候是好几百 KB、几千条），为了删一行等半天，
+        // 看起来就像「点了没反应」。
+        setState(() {
+          _sessions = [
+            for (final each in _sessions)
+              if (each.id != session.id) each,
+          ];
+        });
+        _showDeletedSnack(session);
+        return;
       }
+      await _harness.leaveDetail();
+      _viewingTask = false;
+      _conversation = null;
+      _returnToAbility = false;
+      _abilityFromSettings = false;
+      _detailTitle = null;
+      _clearComposer();
+      _taskView = false;
+      _memoryView = false;
+      _abilityView = false;
       await _loadHistory();
       if (!mounted) return;
-      if (deletingSelected) {
-        setState(() {
-          _lastMessage = _thread
-              .where((m) => m.role == 'user')
-              .lastOrNull
-              ?.text;
-          _reply =
-              _thread.where((m) => m.role == 'assistant').lastOrNull?.text ??
-              _harness.initialReply;
-        });
-      }
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。")),
-          duration: const Duration(seconds: 3),
-          persist: false,
-          action: SnackBarAction(
-            label: tr("撤销"),
-            onPressed: () => _restoreSession(session.id),
-          ),
-        ),
-      );
+      setState(() {
+        _lastMessage = _thread
+            .where((m) => m.role == 'user')
+            .lastOrNull
+            ?.text;
+        _reply =
+            _thread.where((m) => m.role == 'assistant').lastOrNull?.text ??
+            _harness.initialReply;
+      });
+      _showDeletedSnack(session);
     } catch (_) {
       if (mounted) setState(() => _historyError = tr("这段会话没能删除，请重试。"));
     } finally {
       if (mounted) setState(() => _historyLoading = false);
     }
+  }
+
+  void _showDeletedSnack(CompanionSession session) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。")),
+        duration: const Duration(seconds: 3),
+        persist: false,
+        action: SnackBarAction(
+          label: tr("撤销"),
+          onPressed: () => _restoreSession(session.id),
+        ),
+      ),
+    );
   }
 
   Future<void> _restoreSession(String id) async {
@@ -2783,16 +2804,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _sessionHistoryTile(CompanionSession session) {
     final hovered = _hoveredSessions.contains(session.id);
     return MouseRegion(
-      onEnter: (_) {
-        if (hovered) return;
-        setState(() => _hoveredSessions.add(session.id));
-      },
-      onExit: (_) {
-        if (!_hoveredSessions.contains(session.id)) return;
-        setState(() => _hoveredSessions.remove(session.id));
-      },
+      onEnter: (_) => _hoverSession(session.id, true),
+      onExit: (_) => _hoverSession(session.id, false),
       child: _sessionHistoryTileBody(session, hovered),
     );
+  }
+
+  /// 整行和行内那个小图标的悬停状态算在一起。分开算的话，鼠标从行移到图标上，
+  /// 行会说「我走了」，图标自身那一瞬又还没报进来，图标就会闪一下、点击也跟着丢。
+  void _hoverSession(String id, bool inside) {
+    // 交给下一帧再定：外层退出和内层进入会在同一帧发生，先退后进。
+    if (inside) {
+      _hoverReset?.cancel();
+      if (!_hoveredSessions.contains(id)) {
+        setState(() => _hoveredSessions.add(id));
+      } else {
+        _pendingLeaveId = null;
+      }
+      return;
+    }
+    _pendingLeaveId = id;
+    _hoverReset?.cancel();
+    _hoverReset = Timer(const Duration(milliseconds: 80), () {
+      if (!mounted || _pendingLeaveId != id) return;
+      _pendingLeaveId = null;
+      if (_hoveredSessions.contains(id)) {
+        setState(() => _hoveredSessions.remove(id));
+      }
+    });
   }
 
   Widget _sessionHistoryTileBody(CompanionSession session, bool hovered) => Padding(
@@ -2855,9 +2894,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               child: AnimatedOpacity(
                 opacity: hovered ? 1 : 0,
                 duration: const Duration(milliseconds: 120),
-                child: IconButton(
+                // 鼠标落在图标上时，外层那圈 MouseRegion 会收到一次 onExit（图标自己有
+                // 鼠标区域），hovered 跟着变 false，图标就地隐身、点击也跟着落空——
+                // 看起来就是「点了没反应」。这里补一次悬停，盖住那一瞬。
+                child: MouseRegion(
+                  onEnter: (_) => _hoverSession(session.id, true),
+                  onExit: (_) => _hoverSession(session.id, true),
+                  child: IconButton(
                   tooltip: tr("删除会话"),
-                  onPressed: _busy || _historyLoading || _harness.backgroundBusy
+                  // 删别的会话跟正在跑的那一轮不相干，不必等它跑完；只有删当前这一条
+                  // 会把正在进行的对话从脚下抽走，才需要等。
+                  onPressed:
+                      _historyLoading ||
+                          ((_busy || _harness.backgroundBusy) &&
+                              session.id == _selectedSession)
                       ? null
                       : () => _deleteSession(session),
                   icon: const PupuIcon(
@@ -2869,6 +2919,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   padding: const EdgeInsets.all(4),
                 ),
+                ),
               ),
             ),
         ],
@@ -2876,15 +2927,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       subtitle: session.isDefault
           ? Text(
               tr("默认会话"),
-              style: TextStyle(fontSize: 10, color: PupuColors.muted),
-            )
-          : session.kind == 'task'
-          ? Text(
-              // Deliberately constant: whether the *current* turn is running says
-              // nothing about a completed historical task, so labelling rows from
-              // global busy marked every old record as in progress. The running
-              // indication belongs to the browse hint, which is about this view.
-              tr("任务记录 · 只读"),
               style: TextStyle(fontSize: 10, color: PupuColors.muted),
             )
           : session.sourceLabel.isNotEmpty
@@ -2980,45 +3022,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ..._sessions
                         .where((s) => s.kind != 'task')
                         .map(_sessionHistoryTile),
-                    if (_sessions.any((s) => s.kind == 'task'))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Tooltip(
-                          message: _taskHistoryExpanded
-                              ? tr("收起任务记录")
-                              : tr("展开任务记录"),
-                          child: TextButton.icon(
-                            onPressed: () => setState(
-                              () =>
-                                  _taskHistoryExpanded = !_taskHistoryExpanded,
-                            ),
-                            style: TextButton.styleFrom(
-                              foregroundColor: PupuColors.secondary,
-                              alignment: Alignment.centerLeft,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 12,
-                              ),
-                            ),
-                            icon: PupuIcon(
-                              _taskHistoryExpanded
-                                  ? PupuSymbol.chevronDown
-                                  : PupuSymbol.chevronRight,
-                              size: 17,
-                            ),
-                            label: Text(
-                              tr("任务记录 · {0}", [
-                                _sessions.where((s) => s.kind == 'task').length,
-                              ]),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_taskHistoryExpanded)
-                      ..._sessions
-                          .where((s) => s.kind == 'task')
-                          .map(_sessionHistoryTile),
                   ],
                 ),
               ),

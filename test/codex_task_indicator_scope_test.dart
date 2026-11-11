@@ -23,37 +23,20 @@ Future<HistoryHarness> setup(WidgetTester tester) async {
   await tester.tap(find.byTooltip('展开窗口'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 240));
-  await tester.tap(find.byTooltip('展开任务记录'));
-  await tester.pump();
-  await tester.tap(find.text('昨天已完成的记录'));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 240));
   return harness;
 }
 
 void main() {
-  testWidgets(
-    'unrelated completed records must not become running when current chat works',
-    (tester) async {
-      final h = await setup(tester);
-      expect(find.text('正在浏览；任务仍在进行，完成后可在此继续对话'), findsOneWidget);
-      final row = find.ancestor(
-        of: find.text('上周已完成的记录'),
-        matching: find.byType(ListTile),
-      );
-      final label = tester.widget<ListTile>(row).subtitle as Text;
-      final actual = label.data;
-      h.replies.removeAt(0).complete(const CompanionReply('完成', PupuMood.idle));
-      await tester.pump();
-      await tester.pump();
-      await tester.pumpWidget(const SizedBox());
-      expect(
-        actual,
-        '任务记录 · 只读',
-        reason: 'current chat activity is not the status of unrelated historical records',
-      );
-    },
-  );
+  // 任务记录只在「查看任务」里看。侧栏再列一遍是重复，也把列表挤得乱。
+  testWidgets('task records stay out of the session sidebar', (tester) async {
+    await setup(tester);
+    expect(find.text('当前会话'), findsOneWidget);
+    expect(find.text('昨天已完成的记录'), findsNothing);
+    expect(find.text('上周已完成的记录'), findsNothing);
+    expect(find.byTooltip('展开任务记录'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('running indication disappears when current work finishes', (
     tester,
   ) async {

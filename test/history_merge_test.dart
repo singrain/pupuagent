@@ -197,5 +197,27 @@ void main() {
       ]);
       expect(adopted.map((m) => m.id), ['u9', 'a1']);
     });
+
+    // 问题：只要这一轮有卡片要补，最后还是会把「本地没有 id 的消息」无条件
+    // 追加到末尾。刚发出的那句于是跑到回复下面去了——用户看到的就是
+    // 「我发的话还在你的回复之下」。
+    test('a pending local message is not pushed below what follows it', () {
+      const pending = CompanionMessage('user', '刚敲进去的话');
+      final adopted = adoptStoredImages(
+        [asked, card, answer, pending],
+        [asked, card, answer],
+      );
+      // 本地已经有的都在原位；没落盘的那句接在它该在的位置（末尾之前也没别的）。
+      expect(adopted.map((m) => m.id), ['u1', 'c1', 'a1', null]);
+      expect(adopted.last.text, '刚敲进去的话');
+    });
+
+    test('a pending local message stays after an adopted card', () {
+      const pending = CompanionMessage('user', '刚敲进去的话');
+      final adopted = adoptStoredImages([asked, pending], [asked, card]);
+      // 卡在它前面，它在后面；不能被拖到旧消息之前，也不能丢。
+      expect(adopted.map((m) => m.id), ['u1', 'c1', null]);
+      expect(adopted.last.text, '刚敲进去的话');
+    });
   });
 }

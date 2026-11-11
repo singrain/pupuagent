@@ -26,7 +26,9 @@ class _BusyHarness extends CompanionHarness {
   @override
   Future<CompanionHistory> listSessions() async => CompanionHistory(const [
     CompanionSession(id: 'live', title: '当前会话', isDefault: true),
-    CompanionSession(id: 'task', title: '任务记录样本', kind: 'task'),
+    // 侧栏不再单独列任务记录（只在「查看任务」里看），这里用一条普通历史会话
+    // 验同一件事：忙的时候翻历史，不能把正在跑的那一轮顶掉。
+    CompanionSession(id: 'task', title: '任务记录样本'),
   ], 'live');
 
   @override
@@ -76,12 +78,10 @@ void main() {
     expect(harness.received, ['开始一个长任务']);
     expect(find.byTooltip('停止'), findsOneWidget, reason: 'the turn is running');
 
-    // Open the large window and pick the task record: this is the user's report.
+    // Open the large window and pick the history row: this is the user's report.
     await tester.tap(find.byTooltip('展开窗口'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
-    await tester.tap(find.byTooltip('展开任务记录'));
-    await tester.pump();
     await tester.tap(find.text('任务记录样本'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
@@ -115,8 +115,6 @@ void main() {
       await tester.tap(find.byTooltip('展开窗口'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
-      await tester.tap(find.byTooltip('展开任务记录'));
-      await tester.pump();
       await tester.tap(find.text('任务记录样本'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));

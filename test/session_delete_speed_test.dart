@@ -1,0 +1,146 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pupu/agent/companion_harness.dart';
+import 'package:pupu/main.dart';
+import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+
+/// 会话列表里有一个「大」会话（几千条），用来暴露「删一行却要等整段重读」。
+class _DeleteHarness extends CompanionHarness {
+  String active = 'current';
+  final opened = <String>[];
+  final deleted = <String>[];
+  Completer<CompanionReply>? completer;
+
+  @override
+  Future<CompanionReply> respond(String message) {
+    final pending = Completer<CompanionReply>();
+    completer = pending;
+    return pending.future;
+  }
+
+  final sessions = <CompanionSession>[
+    const CompanionSession(id: 'current', title: '当前会话', isDefault: true),
+    const CompanionSession(id: 'side', title: '旁支会话'),
+  ];
+
+  final messages = <String, List<CompanionMessage>>{
+    'current': [
+      ...List.generate(
+        400,
+        (index) => CompanionMessage('assistant', '较早消息 $index'),
+      ),
+      const CompanionMessage('user', '还在聊'),
+      const CompanionMessage('assistant', '接着聊'),
+    ],
+    'side': [const CompanionMessage('assistant', '旁支的回复')],
+  };
+
+  @override
+  Future<CompanionHistory> listSessions() async =>
+      CompanionHistory(sessions, active);
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async {
+    opened.add(id);
+    if (activate) active = id;
+    return [...messages[id]!];
+  }
+
+  @override
+  Future<void> deleteSession(String id) async {
+    deleted.add(id);
+    sessions.removeWhere((s) => s.id == id);
+    messages.remove(id);
+  }
+}
+
+Future<_DeleteHarness> _openLarge(WidgetTester tester) async {
+  const desktop = MethodChannel('pupu/desktop');
+  tester.view.physicalSize = const Size(380, 524);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(desktop, (call) async {
+        if (call.method == 'setExpanded') {
+          tester.view.physicalSize = call.arguments == true
+              ? const Size(1000, 720)
+              : const Size(380, 524);
+        }
+        return null;
+      });
+  addTearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, null);
+  });
+  final harness = _DeleteHarness();
+  await tester.pumpWidget(PupuApp(harness: harness));
+  await tester.tapAt(const Offset(190, 464));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 240));
+  await tester.tap(find.byTooltip('展开窗口'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 240));
+  return harness;
+}
+
+Future<void> _hoverDelete(WidgetTester tester, int index) async {
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.addPointer(location: Offset.zero);
+  addTearDown(mouse.removePointer);
+  await mouse.moveTo(tester.getCenter(find.byTooltip('删除会话').at(index)));
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
+void main() {
+  testWidgets('deleting another session does not reload the open one', (
+    tester,
+  ) async {
+    final harness = await _openLarge(tester);
+    harness.opened.clear();
+
+    // 默认会话没有删除图标，列表里唯一那个就是「旁支会话」。
+    await _hoverDelete(tester, 0);
+    await tester.tap(find.byTooltip('删除会话').at(0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    expect(harness.deleted, ['side']);
+    expect(find.text('旁支会话'), findsNothing);
+    // 当前这段有 400 条，为了删一行把它从头再读一遍就是用户说的「等半天」。
+    expect(
+      harness.opened,
+      isEmpty,
+      reason: 'removing a row must not re-read the whole open session',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('another session stays deletable while a turn is running', (
+    tester,
+  ) async {
+    final harness = await _openLarge(tester);
+    // respond 会返回一个不完成的 future，于是这一轮一直挂着，模拟「Pupu 正在干活」。
+
+    await tester.enterText(find.byType(TextField), '跑个长任务');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+
+    await _hoverDelete(tester, 0);
+    await tester.tap(find.byTooltip('删除会话').at(0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    expect(
+      harness.deleted,
+      ['side'],
+      reason: 'work in progress only blocks deleting the session being worked on',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+}

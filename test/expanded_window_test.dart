@@ -130,8 +130,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('会话已隐藏'), findsNothing);
       expect(find.text('撤销'), findsNothing);
-      await tester.tap(find.byTooltip('展开任务记录'));
+      // 任务记录只在「查看任务」里看，侧栏不再列一遍。
+      await tester.enterText(find.byType(TextField), '查看任务');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
       await tester.tap(find.text('任务记录样本'));
       await tester.pump();
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
@@ -364,9 +367,14 @@ class _HistoryHarness extends CompanionHarness {
     String id, {
     bool activate = false,
   }) async {
+    openedSessions.add(id);
     if (activate) active = id;
     return [...messages[id]!];
   }
+
+  /// 读过哪些会话。删一条旁支会话不该把当前对话从头再读一遍——
+  /// 大会话那一下就是几百 KB、几千条，用户看到的就是「删了没反应」。
+  final openedSessions = <String>[];
 
   @override
   Future<CompanionSession?> newSession() async {
