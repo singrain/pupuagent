@@ -22,6 +22,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     required this.border,
     required this.hover,
     required this.pressed,
+    required this.selected,
     required this.focus,
     required this.error,
     required this.errorSoft,
@@ -42,6 +43,13 @@ class PupuColors extends ThemeExtension<PupuColors> {
   final Color border;
   final Color hover;
   final Color pressed;
+
+  /// 选中行的底色（侧栏当前会话）。
+  ///
+  /// 亮色下是一层比侧栏亮的灰，让选中那一行浮起来；深色下得反过来比侧栏亮一
+  /// 档才对。之前这里写死成 0xFFE9EDF1，深色下就是一块白底压着浅色字，标题
+  /// 直接看不见。
+  final Color selected;
   final Color focus;
   final Color error;
   final Color errorSoft;
@@ -69,6 +77,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     border: Color(0xFFE7EBEF),
     hover: Color(0x0E000000),
     pressed: Color(0x18000000),
+    selected: Color(0xFFE9EDF1),
     focus: Color(0xFF5A6169),
     error: Color(0xFFAA514D),
     errorSoft: Color(0xFFFCF0EE),
@@ -95,6 +104,8 @@ class PupuColors extends ThemeExtension<PupuColors> {
     border: Color(0xFF2E3134),
     hover: Color(0x14FFFFFF),
     pressed: Color(0x24FFFFFF),
+    // 比 sidebar 亮两档：深底上「选中」要和「悬停」拉开，不能只差一点点。
+    selected: Color(0xFF32363A),
     focus: Color(0xFF9AA0A6),
     error: Color(0xFFE0807B),
     errorSoft: Color(0xFF3A2A29),
@@ -122,6 +133,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     Color? border,
     Color? hover,
     Color? pressed,
+    Color? selected,
     Color? focus,
     Color? error,
     Color? errorSoft,
@@ -141,6 +153,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     border: border ?? this.border,
     hover: hover ?? this.hover,
     pressed: pressed ?? this.pressed,
+    selected: selected ?? this.selected,
     focus: focus ?? this.focus,
     error: error ?? this.error,
     errorSoft: errorSoft ?? this.errorSoft,
@@ -168,6 +181,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
       border: mix(border, other.border),
       hover: mix(hover, other.hover),
       pressed: mix(pressed, other.pressed),
+      selected: mix(selected, other.selected),
       focus: mix(focus, other.focus),
       error: mix(error, other.error),
       errorSoft: mix(errorSoft, other.errorSoft),
@@ -727,7 +741,7 @@ class PupuNavigationTile extends StatelessWidget {
     horizontalTitleGap: 10,
     shape: PupuTheme.controlShape,
     hoverColor: PupuColors.of(context).hover,
-    selectedTileColor: const Color(0xFFE9EDF1),
+    selectedTileColor: PupuColors.of(context).selected,
     textColor: PupuColors.of(context).secondary,
     selectedColor: PupuColors.of(context).text,
     title: title,
