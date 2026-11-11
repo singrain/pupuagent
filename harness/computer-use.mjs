@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Type } from '@earendil-works/pi-ai';
 import { windowCandidates } from './window-candidates.mjs';
+import { ensureInstalledDriver } from './driver-install.mjs';
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -90,6 +91,10 @@ export class ReadOnlyDriver {
     signal?.throwIfAborted();
     const { resolveDriverLayout } = await import('@amaster.ai/pi-computer-use');
     this.layout = resolveDriverLayout({ mode: 'bundled' });
+    // Capture needs the helper at its own stable path; see ensureInstalledDriver. The installed copy
+    // is byte-identical, so the same manifest verifies whichever one we end up starting.
+    const installed = await ensureInstalledDriver(this.layout.appPath, signal);
+    if (installed) this.layout = { ...this.layout, appPath: installed, binaryPath: join(installed, 'Contents/MacOS/cua-driver') };
     const lock = await verifyDriver(this.layout.appPath);
     await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', this.layout.appPath], { signal, timeout: 10000 });
     const signature = await exec('/usr/bin/codesign', ['-dvv', this.layout.appPath], { signal, timeout: 10000 });
