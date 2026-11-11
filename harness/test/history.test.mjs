@@ -80,6 +80,9 @@ test('session deletion protects the first chat, restores safely and keeps memori
   await assert.rejects(history.remove('../../memory.json'), /SESSION_NOT_FOUND/);
   await history.remove(second.id);
   assert.equal((await history.list()).activeId, first.id);
+  // 同一个会话再删一次：它已经隐起来了，结果和第一次一样，不该报错。
+  // 忙碌时点一下、忙完再点一下就会走到这里。
+  await history.remove(second.id);
   assert.equal((await new SessionHistory(root).list()).items.length, 1);
   await assert.rejects(history.open(second.id, true), /SESSION_NOT_FOUND/);
   assert.equal(await readFile(pointer.path, 'utf8'), log);

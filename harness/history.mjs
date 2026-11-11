@@ -223,10 +223,15 @@ export class SessionHistory {
   }
   async remove(id) {
     const { items, activeId, defaultId } = await this.inventory();
-    const item = items.find(s => s.id === id);
-    if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    if (id === defaultId) throw new Error('DEFAULT_SESSION_PROTECTED');
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     const index = await readJson(this.indexPath, { defaultId, deleted: [] });
+    // 已经隐起来的再删一次，结果和第一次一样，那就当成功。
+    // 用户在忙碌时点了一下（那时前端拦住不给删）、忙完再点一下，很容易落到这里；
+    // 报一句「没能删除，请重试」只是在说一件已经成了的事。
+    if (index.deleted.includes(id) && id !== index.defaultId) return this.list();
+    const item = items.find(s => s.id === id);
+    if (!item) throw new Error('SESSION_NOT_FOUND');
+    if (id === defaultId) throw new Error('DEFAULT_SESSION_PROTECTED');
     // Retain the PI log for undo and for scheduler references. Only remove it
     // from user-visible history; never touch memories, configuration or tasks.
     if (activeId === id) {
