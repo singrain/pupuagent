@@ -162,8 +162,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 刚删掉的会话。删除请求还在路上时，一次早出发的刷新可能带回行还在的旧快照；
   /// 那一行会重新冒出来（「删了又出来了」）。这里记一笔，刷新应用它。
   final Set<String> _deletedSessions = {};
-  Timer? _hoverReset;
-  String? _pendingLeaveId;
+  /// 每一行自己的离开延迟。
+  ///
+  /// 以前全页共用一个 Timer 和一个“待离开的 id”：鼠标划过好几行时，后一行的
+  /// enter 会把前一行的定时器 cancel 掉，那一行就再也没人把它从 _hoveredSessions
+  /// 里拿走了——图标就一直亮着。每行各管自己的，互不干扰。
+  final Map<String, Timer> _hoverReset = {};
   final TextEditingController _renameController = TextEditingController();
   // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
   // single tap wait for the double-tap timeout, which delays ordinary row selection.
@@ -2234,6 +2238,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _input.dispose();
     _previewInput.dispose();
     _inputFocus.dispose();
+    for (final timer in _hoverReset.values) {
+      timer.cancel();
+    }
+    _hoverReset.clear();
     _harness.dispose();
     super.dispose();
   }
@@ -2879,21 +2887,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// 整行和行内那个小图标的悬停状态算在一起。分开算的话，鼠标从行移到图标上，
   /// 行会说「我走了」，图标自身那一瞬又还没报进来，图标就会闪一下、点击也跟着丢。
-  void _hoverSession(String id, bool inside) {    // 交给下一帧再定：外层退出和内层进入会在同一帧发生，先退后进。
+  void _hoverSession(String id, bool inside) {
     if (inside) {
-      _hoverReset?.cancel();
+      _hoverReset.remove(id)?.cancel();
       if (!_hoveredSessions.contains(id)) {
         setState(() => _hoveredSessions.add(id));
-      } else {
-        _pendingLeaveId = null;
       }
       return;
     }
-    _pendingLeaveId = id;
-    _hoverReset?.cancel();
-    _hoverReset = Timer(const Duration(milliseconds: 80), () {
-      if (!mounted || _pendingLeaveId != id) return;
-      _pendingLeaveId = null;
+    _hoverReset.remove(id)?.cancel();
+    _hoverReset[id] = Timer(const Duration(milliseconds: 80), () {
+      _hoverReset.remove(id);
+      if (!mounted) return;
+      // 这 80ms 里指针同时落在行和内层图标上时，两处各报一次 enter/exit。
+      // 只要期间又有 enter，定时器已经被取消了，走不到这里。
       if (_hoveredSessions.contains(id)) {
         setState(() => _hoveredSessions.remove(id));
       }
