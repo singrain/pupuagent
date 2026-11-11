@@ -86,6 +86,18 @@ export function boundedManifest(pid, windowId = null, control = false) {
 // normal core profile and its prompting startup are intentionally not loaded in this read-only stage.
 export class ReadOnlyDriver {
   constructor(root, pid) { this.root = root; this.pid = pid; this.client = null; }
+
+  // `permissions grant` cannot be used from here: it waits on a system prompt that never appears
+  // for a background process, so it hangs until the caller gives up. The grant itself is handled by
+  // the host (the CuaDriver entry in Screen Recording), so this only needs to make sure no stale
+  // daemon is holding an outdated TCC view — a daemon started before the grant keeps reporting the
+  // old answer forever.
+  async refreshDriverDaemon(signal) {
+    try {
+      await exec(this.layout.binaryPath, ['stop'],
+        { env: driverEnvironment(this.runtimeHome || this.dir), timeout: 4000, signal });
+    } catch { /* Nothing running, or it refused: the launch below replaces it either way. */ }
+  }
   async start(signal) {
     signal?.throwIfAborted();
     const { resolveDriverLayout } = await import('@amaster.ai/pi-computer-use');
@@ -98,6 +110,11 @@ export class ReadOnlyDriver {
     // policy. No build/cache artifacts live here; this private, short directory is per read.
     this.dir = await mkdtemp('/private/tmp/pupu-cua-');
     this.socket = join(this.dir, 'driver.sock');
+    // Screen Recording is granted to the CuaDriver bundle itself, not to pupu: screenshots are taken
+    // by a separate process whose TCC identity is com.trycua.driver. A daemon left over from before
+    // the grant keeps reporting the old answer, so clear it before launching the one that will be
+    // used for this read. The grant is not requested here — see refreshDriverDaemon.
+    await this.refreshDriverDaemon(signal);
     const manifest = join(this.dir, 'read-only.json');
     if (!this.catalogMode) await writeFile(manifest, JSON.stringify(boundedManifest(this.pid, this.windowId, this.control === true)), { mode: 0o600 });
     this.env = { ...driverEnvironment(this.runtimeHome || this.dir), CUA_DRIVER_PERMISSION_MODE: this.catalogMode ? 'standard' : 'bounded',
