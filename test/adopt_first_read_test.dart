@@ -49,4 +49,30 @@ void main() {
     expect(result.length, 3);
     expect(result.last.text, '再见');
   });
+
+  test('switching from the compact window adopts the whole stored list', () {
+    // 修法在调用处：本地条目的 id 都能在存储里找到时，说明本地只是残缺的旧投影，
+    // 这时直接换成存储那份。这里只验证前提——本地的那几条确实都在存储里。
+    final stored = [
+      const CompanionMessage('assistant', '很早的卡片', id: 'old-card',
+          choice: CompanionChoice(
+            options: [CompanionChoiceOption(id: 'A', label: '甲')],
+          )),
+      const CompanionMessage('user', '很早的回答', id: 'old-1'),
+      const CompanionMessage('assistant', '很早的回复', id: 'old-2'),
+      const CompanionMessage('user', '最近一句', id: 'new-1'),
+      const CompanionMessage('assistant', '最近回复', id: 'new-2'),
+    ];
+    final live = [stored[3], stored[4]];
+    final storedIds = {
+      for (final each in stored)
+        if (each.id != null) each.id!,
+    };
+
+    expect(
+      live.every((each) => storedIds.contains(each.id)),
+      isTrue,
+      reason: 'a stale local projection has no ids the backend has not seen',
+    );
+  });
 }

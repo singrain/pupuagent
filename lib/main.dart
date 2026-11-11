@@ -2594,9 +2594,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // What this card is showing. A collaboration turn for any other chat is ignored.
         _activeSessionId = id;
         if (messages != null) {
+          // 本地那几条是不是「这一轮刚发出的、后端还没见过」的东西。只有这种才需要
+          // 保留下来跟存储对齐；如果它们全都能在存储里找到，就说明本地只是一份
+          // 残缺的旧投影（小窗切大窗就是这样），直接换成完整的那份。
+          final storedIds = {
+            for (final each in messages)
+              if (each.id != null) each.id!,
+          };
+          final hasLocalOnly = _thread.any(
+            (each) => each.id != null && !storedIds.contains(each.id),
+          );
           _thread = wasWorking || _busy || _collaborationBusy
               ? mergeChatHistory(messages, _thread)
-              : adoptStoredImages(_thread, messages);
+              : (hasLocalOnly
+                    ? adoptStoredImages(_thread, messages)
+                    : messages);
         }
         _historyError = null;
       });
