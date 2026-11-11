@@ -629,7 +629,7 @@ void main() {
     );
     // Session and settings rows must use the same design token, even when its tint changes.
     final tints = {tileWith('默认会话').hoverColor, tileWith('设置').hoverColor};
-    expect(tints, {PupuColors.hover});
+    expect(tints, {PupuColors.light.hover});
     await tester.pumpWidget(const SizedBox());
   });
 

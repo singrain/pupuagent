@@ -1,28 +1,186 @@
 import 'package:flutter/material.dart';
 
 /// 共享视觉词汇。布局可以不同，交互状态不能。
-/// 中性灰阶：白底上不用冷色点缀，靠明度差和字重分层次，只有错误/成功保留语义色。
-abstract final class PupuColors {
-  static const text = Color(0xFF28313A);
-  static const secondary = Color(0xFF6A6E73);
-  static const muted = Color(0xFF8C9095);
-  static const disabled = Color(0xFFB0B3B7);
-  static const accent = Color(0xFF2E3338);
-  static const accentSoft = Color(0xFFF0F1F3);
-  static const surface = Colors.white;
-  static const sidebar = Color(0xFFF6F7F9);
-  static const canvas = Color(0xFFFCFDFE);
-  static const panel = Color(0xFFF7F9FA);
-  static const border = Color(0xFFE7EBEF);
-  static const hover = Color(0x0E000000);
-  static const pressed = Color(0x18000000);
-  static const focus = Color(0xFF5A6169);
-  static const error = Color(0xFFAA514D);
-  static const errorSoft = Color(0xFFFCF0EE);
-  static const success = Color(0xFF39754F);
-  static const successSoft = Color(0xFFECF5EF);
+/// 中性灰阶：不靠彩色点缀，靠明度差和字重分层次，只有错误/成功保留语义色。
+///
+/// 一套配色。亮色和深色各有自己的一份，界面只问语义，不问现在是哪一档。
+///
+/// 以前这些是 static const，编译期就定死了，所以只可能有一种外观。改成按主题
+/// 提供之后，同一个名字在深色下自然换成深色那一档，调用处不必自己判断。
+class PupuColors extends ThemeExtension<PupuColors> {
+  const PupuColors({
+    required this.text,
+    required this.secondary,
+    required this.muted,
+    required this.disabled,
+    required this.accent,
+    required this.accentSoft,
+    required this.surface,
+    required this.sidebar,
+    required this.canvas,
+    required this.panel,
+    required this.border,
+    required this.hover,
+    required this.pressed,
+    required this.focus,
+    required this.error,
+    required this.errorSoft,
+    required this.success,
+    required this.successSoft,
+  });
+
+  final Color text;
+  final Color secondary;
+  final Color muted;
+  final Color disabled;
+  final Color accent;
+  final Color accentSoft;
+  final Color surface;
+  final Color sidebar;
+  final Color canvas;
+  final Color panel;
+  final Color border;
+  final Color hover;
+  final Color pressed;
+  final Color focus;
+  final Color error;
+  final Color errorSoft;
+  final Color success;
+  final Color successSoft;
+
+  /// 压在 [accent] 上的前景（图标、字符）。亮色下强调是深灰，写白；深色下强调
+  /// 是浅灰，写深——不然浅底白图标就看不见了。
+  Color get onAccent => text.computeLuminance() > 0.5
+      ? const Color(0xFF1C1E20)
+      : const Color(0xFFFFFFFF);
+
+  /// 亮色：白底，靠明度差和字重分层次，只有错误/成功保留语义色。
+  static const light = PupuColors(
+    text: Color(0xFF28313A),
+    secondary: Color(0xFF6A6E73),
+    muted: Color(0xFF8C9095),
+    disabled: Color(0xFFB0B3B7),
+    accent: Color(0xFF2E3338),
+    accentSoft: Color(0xFFF0F1F3),
+    surface: Color(0xFFFFFFFF),
+    sidebar: Color(0xFFF6F7F9),
+    canvas: Color(0xFFFCFDFE),
+    panel: Color(0xFFF7F9FA),
+    border: Color(0xFFE7EBEF),
+    hover: Color(0x0E000000),
+    pressed: Color(0x18000000),
+    focus: Color(0xFF5A6169),
+    error: Color(0xFFAA514D),
+    errorSoft: Color(0xFFFCF0EE),
+    success: Color(0xFF39754F),
+    successSoft: Color(0xFFECF5EF),
+  );
+
+  /// 深色：不是把亮色反相，而是另定一组中性灰。
+  ///
+  /// 背景从外到内分三层（canvas < surface < panel），相邻两档只差一点明度——
+  /// 和亮色下的做法一样，靠层次而不是靠描边区分。文字用近白而不是纯白，
+  /// 长时间盯着不刺眼；accent 反过来用浅灰，否则深底上的按钮和选中态会糊成一团。
+  static const dark = PupuColors(
+    text: Color(0xFFE3E5E7),
+    secondary: Color(0xFFA8ACB0),
+    muted: Color(0xFF82868B),
+    disabled: Color(0xFF5C6064),
+    accent: Color(0xFFD5D8DB),
+    accentSoft: Color(0xFF2A2D30),
+    surface: Color(0xFF1C1E20),
+    sidebar: Color(0xFF151718),
+    canvas: Color(0xFF191B1D),
+    panel: Color(0xFF232527),
+    border: Color(0xFF2E3134),
+    hover: Color(0x14FFFFFF),
+    pressed: Color(0x24FFFFFF),
+    focus: Color(0xFF9AA0A6),
+    error: Color(0xFFE0807B),
+    errorSoft: Color(0xFF3A2A29),
+    success: Color(0xFF73B98D),
+    successSoft: Color(0xFF22302A),
+  );
+
+  /// 当前主题的那一套。找不到扩展就退回亮色——宁可颜色旧一点，也不要为了
+  /// 一个没挂上扩展的测试环境把界面画成透明。
+  static PupuColors of(BuildContext context) =>
+      Theme.of(context).extension<PupuColors>() ?? light;
+
+  @override
+  PupuColors copyWith({
+    Color? text,
+    Color? secondary,
+    Color? muted,
+    Color? disabled,
+    Color? accent,
+    Color? accentSoft,
+    Color? surface,
+    Color? sidebar,
+    Color? canvas,
+    Color? panel,
+    Color? border,
+    Color? hover,
+    Color? pressed,
+    Color? focus,
+    Color? error,
+    Color? errorSoft,
+    Color? success,
+    Color? successSoft,
+  }) => PupuColors(
+    text: text ?? this.text,
+    secondary: secondary ?? this.secondary,
+    muted: muted ?? this.muted,
+    disabled: disabled ?? this.disabled,
+    accent: accent ?? this.accent,
+    accentSoft: accentSoft ?? this.accentSoft,
+    surface: surface ?? this.surface,
+    sidebar: sidebar ?? this.sidebar,
+    canvas: canvas ?? this.canvas,
+    panel: panel ?? this.panel,
+    border: border ?? this.border,
+    hover: hover ?? this.hover,
+    pressed: pressed ?? this.pressed,
+    focus: focus ?? this.focus,
+    error: error ?? this.error,
+    errorSoft: errorSoft ?? this.errorSoft,
+    success: success ?? this.success,
+    successSoft: successSoft ?? this.successSoft,
+  );
+
+  /// 主题切换的过渡。外观是跟着系统走的，系统一变就该顺过来，不该有一帧
+  /// 亮色配深色文字。
+  @override
+  PupuColors lerp(covariant ThemeExtension<PupuColors>? other, double t) {
+    if (other is! PupuColors) return this;
+    Color mix(Color a, Color b) => Color.lerp(a, b, t)!;
+    return PupuColors(
+      text: mix(text, other.text),
+      secondary: mix(secondary, other.secondary),
+      muted: mix(muted, other.muted),
+      disabled: mix(disabled, other.disabled),
+      accent: mix(accent, other.accent),
+      accentSoft: mix(accentSoft, other.accentSoft),
+      surface: mix(surface, other.surface),
+      sidebar: mix(sidebar, other.sidebar),
+      canvas: mix(canvas, other.canvas),
+      panel: mix(panel, other.panel),
+      border: mix(border, other.border),
+      hover: mix(hover, other.hover),
+      pressed: mix(pressed, other.pressed),
+      focus: mix(focus, other.focus),
+      error: mix(error, other.error),
+      errorSoft: mix(errorSoft, other.errorSoft),
+      success: mix(success, other.success),
+      successSoft: mix(successSoft, other.successSoft),
+    );
+  }
 }
 
+/// 字号、行高、字重不随主题变，只有颜色变。
+///
+/// 所以尺寸留在常量上，文字颜色从当前配色里取——每个样式因此变成一个拿 context
+/// 的函数。这样深色下不用去每个调用点改颜色，样式自己就是对的。
 abstract final class PupuType {
   static const fontFamily = '.AppleSystemUIFont';
   static const fallback = [
@@ -33,57 +191,51 @@ abstract final class PupuType {
     'Helvetica Neue',
     'Arial',
   ];
-  static const caption = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 11,
-    height: 1.45,
-    color: PupuColors.muted,
-  );
-  static const hint = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 12,
-    height: 1.5,
-    color: PupuColors.secondary,
-  );
-  static const body = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 13,
-    height: 1.5,
-    color: PupuColors.text,
-  );
-  static const label = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 13,
-    height: 1.4,
+
+  // 调用点只写 PupuType.hint(context)：颜色从当前主题里取，不必各自判断深浅。
+  static TextStyle caption(BuildContext context) =>
+      captionFrom(PupuColors.of(context));
+  static TextStyle hint(BuildContext context) =>
+      hintFrom(PupuColors.of(context));
+  static TextStyle body(BuildContext context) =>
+      bodyFrom(PupuColors.of(context));
+  static TextStyle label(BuildContext context) =>
+      labelFrom(PupuColors.of(context));
+  static TextStyle section(BuildContext context) =>
+      sectionFrom(PupuColors.of(context));
+  static TextStyle chat(BuildContext context) =>
+      chatFrom(PupuColors.of(context));
+  static TextStyle title(BuildContext context) =>
+      titleFrom(PupuColors.of(context));
+
+  // 建 ThemeData 的时候还没有 Theme widget，拿不到 context，所以另给一份
+  // 直接收配色的版本。两者算出来的是同一个样式，不存在两套字号。
+  static TextStyle captionFrom(PupuColors colors) =>
+      _base(11, 1.45).copyWith(color: colors.muted);
+  static TextStyle hintFrom(PupuColors colors) =>
+      _base(12, 1.5).copyWith(color: colors.secondary);
+  static TextStyle bodyFrom(PupuColors colors) =>
+      _base(13, 1.5).copyWith(color: colors.text);
+  static TextStyle labelFrom(PupuColors colors) => _base(13, 1.4).copyWith(
+    color: colors.text,
     fontWeight: FontWeight.w500,
-    color: PupuColors.text,
   );
-  static const section = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 13,
-    height: 1.4,
+  static TextStyle sectionFrom(PupuColors colors) => _base(13, 1.4).copyWith(
+    color: colors.text,
     fontWeight: FontWeight.w600,
-    color: PupuColors.text,
   );
-  static const chat = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 14,
-    height: 1.65,
-    color: PupuColors.text,
-  );
-  static const title = TextStyle(
-    fontFamily: fontFamily,
-    fontFamilyFallback: fallback,
-    fontSize: 18,
-    height: 1.35,
+  static TextStyle chatFrom(PupuColors colors) =>
+      _base(14, 1.65).copyWith(color: colors.text);
+  static TextStyle titleFrom(PupuColors colors) => _base(18, 1.35).copyWith(
+    color: colors.text,
     fontWeight: FontWeight.w600,
-    color: PupuColors.text,
+  );
+
+  static TextStyle _base(double size, double height) => TextStyle(
+    fontFamily: fontFamily,
+    fontFamilyFallback: fallback,
+    fontSize: size,
+    height: height,
   );
 }
 
@@ -92,38 +244,56 @@ abstract final class PupuTheme {
   static const controlShape = RoundedRectangleBorder(
     borderRadius: controlRadius,
   );
-  static Color? overlay(Set<WidgetState> states) {
+
+  /// 交互叠加层。跟着当前配色走，深色下用白色的低透明度，否则按下去会“变黑洞”。
+  static Color? overlay(BuildContext context, Set<WidgetState> states) {
+    final colors = PupuColors.of(context);
     if (states.contains(WidgetState.disabled)) return Colors.transparent;
-    if (states.contains(WidgetState.pressed)) return PupuColors.pressed;
-    if (states.contains(WidgetState.focused)) return PupuColors.accentSoft;
-    if (states.contains(WidgetState.hovered)) return PupuColors.hover;
+    if (states.contains(WidgetState.pressed)) return colors.pressed;
+    if (states.contains(WidgetState.focused)) return colors.accentSoft;
+    if (states.contains(WidgetState.hovered)) return colors.hover;
     return null;
   }
 
-  static ThemeData light() {
+  static ThemeData light() => _build(Brightness.light, PupuColors.light);
+  static ThemeData dark() => _build(Brightness.dark, PupuColors.dark);
+
+  static ThemeData _build(Brightness brightness, PupuColors colors) {
     // fromSeed 会自己派生一整套调色板，其中 secondary/tertiary/secondaryContainer 都带种子的色相；
     // 只改 primary 不够，Material 组件（选中项、下拉高亮、Chip）会继续渗出蓝色。所以派生色也全部压成中性灰。
-    final scheme = ColorScheme.fromSeed(seedColor: PupuColors.focus).copyWith(
-      primary: PupuColors.accent,
-      onPrimary: Colors.white,
-      primaryContainer: PupuColors.accentSoft,
-      onPrimaryContainer: PupuColors.text,
-      secondary: PupuColors.secondary,
-      onSecondary: Colors.white,
-      secondaryContainer: PupuColors.accentSoft,
-      onSecondaryContainer: PupuColors.text,
-      tertiary: PupuColors.secondary,
-      onTertiary: Colors.white,
-      tertiaryContainer: PupuColors.accentSoft,
-      onTertiaryContainer: PupuColors.text,
-      surface: PupuColors.surface,
-      onSurface: PupuColors.text,
-      surfaceContainerHighest: PupuColors.panel,
-      onSurfaceVariant: PupuColors.secondary,
-      outline: PupuColors.border,
-      outlineVariant: PupuColors.border,
-      error: PupuColors.error,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: colors.focus,
+          brightness: brightness,
+        ).copyWith(
+          primary: colors.accent,
+          // 按钮上的字压在 accent 上：亮色是深底白字，深色是浅底深字。
+          onPrimary: brightness == Brightness.light
+              ? Colors.white
+              : const Color(0xFF1C1E20),
+          primaryContainer: colors.accentSoft,
+          onPrimaryContainer: colors.text,
+          secondary: colors.secondary,
+          onSecondary: brightness == Brightness.light
+              ? Colors.white
+              : const Color(0xFF1C1E20),
+          secondaryContainer: colors.accentSoft,
+          onSecondaryContainer: colors.text,
+          tertiary: colors.secondary,
+          onTertiary: brightness == Brightness.light
+              ? Colors.white
+              : const Color(0xFF1C1E20),
+          tertiaryContainer: colors.accentSoft,
+          onTertiaryContainer: colors.text,
+          surface: colors.surface,
+          onSurface: colors.text,
+          surfaceContainerHighest: colors.panel,
+          onSurfaceVariant: colors.secondary,
+          outline: colors.border,
+          outlineVariant: colors.border,
+          error: colors.error,
+        );
+
     const shape = controlShape;
     final button = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(32, 32)),
@@ -132,18 +302,23 @@ abstract final class PupuTheme {
       padding: const WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       ),
-      textStyle: const WidgetStatePropertyAll(PupuType.label),
-      overlayColor: WidgetStateProperty.resolveWith(overlay),
+      textStyle: WidgetStatePropertyAll(PupuType.labelFrom(colors)),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => _overlayFor(colors, states),
+      ),
       shape: WidgetStatePropertyAll(shape),
       animationDuration: const Duration(milliseconds: 140),
     );
-    const border = OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(10)),
-      borderSide: BorderSide(color: PupuColors.border),
+    final border = OutlineInputBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      borderSide: BorderSide(color: colors.border),
     );
     return ThemeData(
       useMaterial3: true,
+      brightness: brightness,
       colorScheme: scheme,
+      extensions: <ThemeExtension<dynamic>>[colors],
+      scaffoldBackgroundColor: colors.canvas,
       fontFamily: '.AppleSystemUIFont',
       fontFamilyFallback: const [
         'PingFang SC',
@@ -153,27 +328,25 @@ abstract final class PupuTheme {
         'Helvetica Neue',
         'Arial',
       ],
-      textTheme: const TextTheme(
-        bodyLarge: PupuType.chat,
-        bodyMedium: PupuType.body,
-        bodySmall: PupuType.hint,
-        labelLarge: PupuType.label,
-        labelMedium: PupuType.hint,
-        labelSmall: PupuType.caption,
-        titleLarge: PupuType.title,
-        titleMedium: PupuType.section,
-        titleSmall: PupuType.section,
+      textTheme: TextTheme(
+        bodyLarge: PupuType.chatFrom(colors),
+        bodyMedium: PupuType.bodyFrom(colors),
+        bodySmall: PupuType.hintFrom(colors),
+        labelLarge: PupuType.labelFrom(colors),
+        labelMedium: PupuType.hintFrom(colors),
+        labelSmall: PupuType.captionFrom(colors),
+        titleLarge: PupuType.titleFrom(colors),
+        titleMedium: PupuType.sectionFrom(colors),
+        titleSmall: PupuType.sectionFrom(colors),
       ),
-      iconTheme: const IconThemeData(size: 18, color: PupuColors.secondary),
-      hoverColor: PupuColors.hover,
-      focusColor: PupuColors.accentSoft,
+      iconTheme: IconThemeData(size: 18, color: colors.secondary),
+      hoverColor: colors.hover,
+      focusColor: colors.accentSoft,
       splashFactory: NoSplash.splashFactory,
       textButtonTheme: TextButtonThemeData(style: button),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: button.copyWith(
-          side: const WidgetStatePropertyAll(
-            BorderSide(color: PupuColors.border),
-          ),
+          side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(style: button),
@@ -182,13 +355,13 @@ abstract final class PupuTheme {
         style: button.copyWith(
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
-                ? PupuColors.accentSoft
+                ? colors.accentSoft
                 : Colors.transparent,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
-                ? PupuColors.text
-                : PupuColors.secondary,
+                ? colors.text
+                : colors.secondary,
           ),
         ),
       ),
@@ -197,17 +370,17 @@ abstract final class PupuTheme {
           padding: const WidgetStatePropertyAll(EdgeInsets.all(7)),
         ),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         shape: controlShape,
         dense: true,
-        titleTextStyle: PupuType.label,
-        subtitleTextStyle: PupuType.hint,
-        iconColor: PupuColors.secondary,
+        titleTextStyle: PupuType.labelFrom(colors),
+        subtitleTextStyle: PupuType.hintFrom(colors),
+        iconColor: colors.secondary,
         minVerticalPadding: 8,
       ),
       chipTheme: ChipThemeData(
-        labelStyle: PupuType.hint,
-        backgroundColor: PupuColors.panel,
+        labelStyle: PupuType.hintFrom(colors),
+        backgroundColor: colors.panel,
         side: BorderSide.none,
         shape: shape,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
@@ -215,58 +388,65 @@ abstract final class PupuTheme {
       inputDecorationTheme: InputDecorationTheme(
         isDense: true,
         filled: true,
-        fillColor: PupuColors.surface,
+        fillColor: colors.surface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
           vertical: 11,
         ),
-        hintStyle: PupuType.hint.copyWith(color: PupuColors.muted),
-        labelStyle: PupuType.hint,
-        errorStyle: PupuType.hint.copyWith(color: PupuColors.error),
+        hintStyle: PupuType.hintFrom(colors).copyWith(color: colors.muted),
+        labelStyle: PupuType.hintFrom(colors),
+        errorStyle: PupuType.hintFrom(colors).copyWith(color: colors.error),
         border: border,
         enabledBorder: border,
         focusedBorder: border.copyWith(
-          borderSide: const BorderSide(color: PupuColors.focus, width: 1.5),
+          borderSide: BorderSide(color: colors.focus, width: 1.5),
         ),
         disabledBorder: border.copyWith(
-          borderSide: const BorderSide(color: PupuColors.border),
+          borderSide: BorderSide(color: colors.border),
         ),
         errorBorder: border.copyWith(
-          borderSide: const BorderSide(color: PupuColors.error),
+          borderSide: BorderSide(color: colors.error),
         ),
         focusedErrorBorder: border.copyWith(
-          borderSide: const BorderSide(color: PupuColors.error, width: 1.5),
+          borderSide: BorderSide(color: colors.error, width: 1.5),
         ),
       ),
-      textSelectionTheme: const TextSelectionThemeData(
-        cursorColor: PupuColors.accent,
-        selectionColor: Color(0x335A6169),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: colors.accent,
+        selectionColor: colors.focus.withValues(alpha: 0.20),
       ),
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 450),
         showDuration: const Duration(seconds: 3),
-        textStyle: PupuType.hint.copyWith(color: Colors.white),
+        // 提示条一直是「深底浅字」：亮色下是深灰，深色下要比底色更深才分得开。
+        textStyle: PupuType.hintFrom(colors).copyWith(color: const Color(0xFFF4F5F6)),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
         decoration: BoxDecoration(
-          color: PupuColors.text,
+          color: brightness == Brightness.light
+              ? colors.text
+              : const Color(0xFF35393D),
           borderRadius: BorderRadius.circular(7),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: PupuColors.text,
-        contentTextStyle: PupuType.body.copyWith(color: Colors.white),
+        backgroundColor: brightness == Brightness.light
+            ? colors.text
+            : const Color(0xFF35393D),
+        contentTextStyle: PupuType.bodyFrom(
+          colors,
+        ).copyWith(color: const Color(0xFFF4F5F6)),
         shape: shape,
         elevation: 0,
       ),
-      dividerTheme: const DividerThemeData(
-        color: PupuColors.border,
+      dividerTheme: DividerThemeData(
+        color: colors.border,
         thickness: 1,
         space: 24,
       ),
-      expansionTileTheme: const ExpansionTileThemeData(
-        iconColor: PupuColors.secondary,
-        collapsedIconColor: PupuColors.secondary,
+      expansionTileTheme: ExpansionTileThemeData(
+        iconColor: colors.secondary,
+        collapsedIconColor: colors.secondary,
         shape: controlShape,
         collapsedShape: controlShape,
         clipBehavior: Clip.antiAlias,
@@ -274,34 +454,49 @@ abstract final class PupuTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.disabled)
-              ? PupuColors.disabled
-              : Colors.white,
+              ? colors.disabled
+              // 亮色下白色滑块压在深色轨道上；深色下反过来，滑块要暗，
+              // 否则浅色轨道配白滑块就分不出开没开。
+              : brightness == Brightness.light
+              ? Colors.white
+              : const Color(0xFF1C1E20),
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? PupuColors.accent
-              : const Color(0xFFCCD3DA),
+              ? colors.accent
+              : brightness == Brightness.light
+              ? const Color(0xFFCCD3DA)
+              : const Color(0xFF3A3E42),
         ),
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: PupuColors.surface,
+        backgroundColor: colors.surface,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: PupuColors.border),
+          side: BorderSide(color: colors.border),
         ),
-        titleTextStyle: PupuType.title.copyWith(fontSize: 18),
-        contentTextStyle: PupuType.body,
+        titleTextStyle: PupuType.titleFrom(colors).copyWith(fontSize: 18),
+        contentTextStyle: PupuType.bodyFrom(colors),
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: PupuColors.accent,
-        linearTrackColor: PupuColors.accentSoft,
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colors.accent,
+        linearTrackColor: colors.accentSoft,
       ),
     );
   }
+
+  static Color? _overlayFor(PupuColors colors, Set<WidgetState> states) {
+    if (states.contains(WidgetState.disabled)) return Colors.transparent;
+    if (states.contains(WidgetState.pressed)) return colors.pressed;
+    if (states.contains(WidgetState.focused)) return colors.accentSoft;
+    if (states.contains(WidgetState.hovered)) return colors.hover;
+    return null;
+  }
 }
+
 
 /// Material is intentional: ListTile ink must remain visible inside the panel.
 class PupuPanel extends StatelessWidget {
@@ -317,10 +512,10 @@ class PupuPanel extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: margin,
     child: Material(
-      color: PupuColors.surface,
+      color: PupuColors.of(context).surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: PupuColors.border),
+        side: BorderSide(color: PupuColors.of(context).border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: padding, child: child),
@@ -343,10 +538,10 @@ class PupuHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = tone == PupuTone.error
-        ? PupuColors.error
+        ? PupuColors.of(context).error
         : tone == PupuTone.success
-        ? PupuColors.success
-        : PupuColors.secondary;
+        ? PupuColors.of(context).success
+        : PupuColors.of(context).secondary;
     return Semantics(
       liveRegion: tone == PupuTone.error,
       child: Container(
@@ -356,18 +551,18 @@ class PupuHint extends StatelessWidget {
             : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: tone == PupuTone.error
-              ? PupuColors.errorSoft
+              ? PupuColors.of(context).errorSoft
               : tone == PupuTone.success
-              ? PupuColors.successSoft
+              ? PupuColors.of(context).successSoft
               : tone == PupuTone.information
-              ? PupuColors.accentSoft
+              ? PupuColors.of(context).accentSoft
               : null,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(text, style: PupuType.hint.copyWith(color: color)),
+            Text(text, style: PupuType.hint(context).copyWith(color: color)),
             if (onRetry != null)
               TextButton(onPressed: onRetry, child: const Text('重试')),
           ],
@@ -386,21 +581,21 @@ class PupuBadge extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
     decoration: BoxDecoration(
       color: switch (tone) {
-        PupuTone.error => PupuColors.errorSoft,
-        PupuTone.success => PupuColors.successSoft,
-        PupuTone.information => PupuColors.accentSoft,
+        PupuTone.error => PupuColors.of(context).errorSoft,
+        PupuTone.success => PupuColors.of(context).successSoft,
+        PupuTone.information => PupuColors.of(context).accentSoft,
         _ => const Color(0xFFEDF0F3),
       },
       borderRadius: BorderRadius.circular(6),
     ),
     child: Text(
       text,
-      style: PupuType.caption.copyWith(
+      style: PupuType.caption(context).copyWith(
         color: switch (tone) {
-          PupuTone.error => PupuColors.error,
-          PupuTone.success => PupuColors.success,
-          PupuTone.information => PupuColors.accent,
-          _ => PupuColors.secondary,
+          PupuTone.error => PupuColors.of(context).error,
+          PupuTone.success => PupuColors.of(context).success,
+          PupuTone.information => PupuColors.of(context).accent,
+          _ => PupuColors.of(context).secondary,
         },
       ),
     ),
@@ -438,7 +633,7 @@ class _PupuInputSurfaceState extends State<PupuInputSurface> {
             ? Duration.zero
             : const Duration(milliseconds: 140),
         decoration: BoxDecoration(
-          color: widget.enabled ? PupuColors.surface : PupuColors.panel,
+          color: widget.enabled ? PupuColors.of(context).surface : PupuColors.of(context).panel,
           boxShadow: _focused && widget.enabled
               ? const [
                   BoxShadow(
@@ -451,10 +646,10 @@ class _PupuInputSurfaceState extends State<PupuInputSurface> {
           borderRadius: BorderRadius.circular(widget.radius),
           border: Border.all(
             color: _focused && widget.enabled
-                ? PupuColors.focus
+                ? PupuColors.of(context).focus
                 : _hover && widget.enabled
                 ? const Color(0xFFB6C3CE)
-                : PupuColors.border,
+                : PupuColors.of(context).border,
           ),
         ),
         child: widget.child,
@@ -481,20 +676,20 @@ class PupuQuickAction extends StatelessWidget {
       avatar: IconTheme(
         data: IconThemeData(
           size: 14,
-          color: enabled ? PupuColors.secondary : PupuColors.disabled,
+          color: enabled ? PupuColors.of(context).secondary : PupuColors.of(context).disabled,
         ),
         child: icon,
       ),
       label: Text(
         label,
-        style: PupuType.hint.copyWith(
-          color: enabled ? PupuColors.secondary : PupuColors.disabled,
+        style: PupuType.hint(context).copyWith(
+          color: enabled ? PupuColors.of(context).secondary : PupuColors.of(context).disabled,
         ),
       ),
       onPressed: onPressed,
       color: WidgetStateProperty.resolveWith(
         (states) => Color.alphaBlend(
-          PupuTheme.overlay(states) ?? Colors.transparent,
+          PupuTheme.overlay(context, states) ?? Colors.transparent,
           Colors.transparent,
         ),
       ),
@@ -531,10 +726,10 @@ class PupuNavigationTile extends StatelessWidget {
     minLeadingWidth: 16,
     horizontalTitleGap: 10,
     shape: PupuTheme.controlShape,
-    hoverColor: PupuColors.hover,
+    hoverColor: PupuColors.of(context).hover,
     selectedTileColor: const Color(0xFFE9EDF1),
-    textColor: PupuColors.secondary,
-    selectedColor: PupuColors.text,
+    textColor: PupuColors.of(context).secondary,
+    selectedColor: PupuColors.of(context).text,
     title: title,
     leading: leading,
     subtitle: subtitle,
@@ -568,8 +763,8 @@ class PupuSelect<T> extends StatelessWidget {
     borderRadius: PupuTheme.controlRadius,
     padding: const EdgeInsets.symmetric(horizontal: 12),
     underline: const SizedBox.shrink(),
-    style: PupuType.body,
-    dropdownColor: PupuColors.surface,
+    style: PupuType.body(context),
+    dropdownColor: PupuColors.of(context).surface,
     menuMaxHeight: 320,
   );
 }
@@ -622,12 +817,12 @@ class PupuPageHeader extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(child: Text(title, style: PupuType.title)),
+            Expanded(child: Text(title, style: PupuType.title(context))),
             ?action,
           ],
         ),
         const SizedBox(height: 8),
-        Text(subtitle, style: PupuType.hint),
+        Text(subtitle, style: PupuType.hint(context)),
       ],
     ),
   );
@@ -641,7 +836,7 @@ class PupuSectionLabel extends StatelessWidget {
     padding: const EdgeInsets.only(left: 2, top: 8, bottom: 10),
     child: Text(
       text,
-      style: PupuType.caption.copyWith(
+      style: PupuType.caption(context).copyWith(
         fontWeight: FontWeight.w600,
         letterSpacing: 0.3,
       ),

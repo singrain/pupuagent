@@ -205,7 +205,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 child: PupuDisclosure(
                   initiallyExpanded: widget.initialConnectionExpanded,
-                  title: Text(tr("在手机上继续聊天"), style: PupuType.label),
+                  title: Text(tr("在手机上继续聊天"), style: PupuType.label(context)),
                   trailing: const PupuIcon(PupuSymbol.chevronDown, size: 15),
                   children: [RemoteSettings(harness: widget.harness)],
                 ),
@@ -252,14 +252,14 @@ class _AbilityCenterState extends State<AbilityCenter> {
             height: 32,
             margin: const EdgeInsets.only(top: 2),
             decoration: BoxDecoration(
-              color: PupuColors.panel,
+              color: PupuColors.of(context).panel,
               borderRadius: BorderRadius.circular(9),
             ),
             alignment: Alignment.center,
             child: PupuIcon(
               _symbol(item['id']),
               size: 17,
-              color: enabled ? PupuColors.secondary : PupuColors.disabled,
+              color: enabled ? PupuColors.of(context).secondary : PupuColors.of(context).disabled,
             ),
           ),
           const SizedBox(width: 12),
@@ -267,7 +267,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(tr(item['title']), style: PupuType.section),
+                Text(tr(item['title']), style: PupuType.section(context)),
                 const SizedBox(height: 5),
                 Tooltip(
                   message: _purpose(item),
@@ -275,7 +275,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
                     _purpose(item),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: PupuType.hint,
+                    style: PupuType.hint(context),
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -286,14 +286,14 @@ class _AbilityCenterState extends State<AbilityCenter> {
                   children: [
                     Text(
                       status,
-                      style: PupuType.caption.copyWith(
+                      style: PupuType.caption(context).copyWith(
                         color: enabled
-                            ? PupuColors.secondary
-                            : PupuColors.muted,
+                            ? PupuColors.of(context).secondary
+                            : PupuColors.of(context).muted,
                       ),
                     ),
                     if (item['source'] != 'Pupu 内置')
-                      Text(item['source'], style: PupuType.caption),
+                      Text(item['source'], style: PupuType.caption(context)),
                     if (item['manage'] != null && widget.onManage != null)
                       TextButton(
                         onPressed: () => widget.onManage!(
@@ -314,8 +314,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
                               : item['manage'] == 'tasks'
                               ? tr("查看任务")
                               : tr("管理权限"),
-                          style: PupuType.caption.copyWith(
-                            color: PupuColors.accent,
+                          style: PupuType.caption(context).copyWith(
+                            color: PupuColors.of(context).accent,
                           ),
                         ),
                       ),

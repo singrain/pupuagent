@@ -72,7 +72,7 @@ class WecomBinding extends StatelessWidget {
             // “已连接”和“未连接”除了一个 6pt 的小圆点完全看不出区别。
             const PupuIcon(PupuSymbol.wecom, size: 18),
             const SizedBox(width: 8),
-            Text(tr('企业微信'), style: PupuType.label),
+            Text(tr('企业微信'), style: PupuType.label(context)),
             const SizedBox(width: 8),
             Container(
               width: 6,
@@ -80,12 +80,12 @@ class WecomBinding extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: connected
-                    ? PupuColors.success
-                    : PupuColors.muted,
+                    ? PupuColors.of(context).success
+                    : PupuColors.of(context).muted,
               ),
             ),
             const SizedBox(width: 4),
-            Text(stateText, style: PupuType.caption),
+            Text(stateText, style: PupuType.caption(context)),
             const Spacer(),
             if (busy)
               const SizedBox(
@@ -105,12 +105,12 @@ class WecomBinding extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           tr('在企业微信后台创建智能机器人，选择「API 模式 → 长连接」，把 BotID 和 Secret 填在这里。Secret 只保存在本机。'),
-          style: PupuType.hint,
+          style: PupuType.hint(context),
         ),
         const SizedBox(height: 4),
         Text(
           tr('连接后，企业微信里的对话会成为独立会话，并在侧栏标注来源。'),
-          style: PupuType.caption,
+          style: PupuType.caption(context),
         ),
         if (error != null && error!.isNotEmpty) ...[
           const SizedBox(height: 6),
@@ -132,21 +132,21 @@ class WecomBinding extends StatelessWidget {
                     ? null
                     : () => _openDialog(context),
                 icon: const PupuIcon(PupuSymbol.plus, size: 15),
-                label: Text(tr('连接企业微信'), style: PupuType.hint),
+                label: Text(tr('连接企业微信'), style: PupuType.hint(context)),
               )
             else
               TextButton(
                 onPressed: busy || onDisconnect == null
                     ? null
                     : () => onDisconnect!(false),
-                child: Text(tr('断开'), style: PupuType.hint),
+                child: Text(tr('断开'), style: PupuType.hint(context)),
               ),
             if (configured)
               TextButton(
                 onPressed: busy || onDisconnect == null
                     ? null
                     : () => onDisconnect!(true),
-                child: Text(tr('忘记这个机器人'), style: PupuType.caption),
+                child: Text(tr('忘记这个机器人'), style: PupuType.caption(context)),
               ),
           ],
         ),
@@ -215,7 +215,7 @@ class _WecomDialogState extends State<_WecomDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('连接企业微信'), style: PupuType.label),
+    title: Text(tr('连接企业微信'), style: PupuType.label(context)),
     content: SizedBox(
       width: 380,
       child: Column(
@@ -224,7 +224,7 @@ class _WecomDialogState extends State<_WecomDialog> {
         children: [
           Text(
             tr('在企业微信后台创建智能机器人，选择「API 模式 → 长连接」，复制 BotID 和 Secret。'),
-            style: PupuType.hint,
+            style: PupuType.hint(context),
           ),
           const SizedBox(height: 12),
           TextField(

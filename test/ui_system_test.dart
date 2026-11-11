@@ -9,13 +9,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 import 'package:pupu/widgets/pupu_icon.dart';
 
-Widget gallery({
+Widget gallery(
+  BuildContext context, {
   required WidgetStatesController states,
   required VoidCallback onAction,
 }) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
   children: [
-    const Text('Pupu · 界面组件', style: PupuType.title),
+    Text('Pupu · 界面组件', style: PupuType.title(context)),
     const SizedBox(height: 8),
     const PupuHint('统一文字、颜色与交互状态，让每个入口都像同一个产品。'),
     const SizedBox(height: 16),
@@ -23,7 +24,7 @@ Widget gallery({
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('按钮与状态', style: PupuType.section),
+          Text('按钮与状态', style: PupuType.section(context)),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -62,7 +63,7 @@ Widget gallery({
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('输入与焦点', style: PupuType.section),
+          Text('输入与焦点', style: PupuType.section(context)),
           const SizedBox(height: 12),
           const TextField(
             decoration: InputDecoration(
@@ -118,7 +119,10 @@ void main() {
             body: SingleChildScrollView(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: gallery(states: states, onAction: () => calls++),
+                child: Builder(
+                  builder: (context) =>
+                      gallery(context, states: states, onAction: () => calls++),
+                ),
               ),
             ),
           ),
@@ -159,7 +163,7 @@ void main() {
       final decoration =
           tester.widget<AnimatedContainer>(surface).decoration!
               as BoxDecoration;
-      expect((decoration.border! as Border).top.color, PupuColors.focus);
+      expect((decoration.border! as Border).top.color, PupuColors.of(tester.element(surface)).focus);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -194,11 +198,14 @@ void main() {
             body: RepaintBoundary(
               key: boundary,
               child: Material(
-                color: Colors.white,
+                color: PupuColors.light.surface,
                 child: SingleChildScrollView(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
-                    child: gallery(states: states, onAction: () {}),
+                    child: Builder(
+                      builder: (context) =>
+                          gallery(context, states: states, onAction: () {}),
+                    ),
                   ),
                 ),
               ),

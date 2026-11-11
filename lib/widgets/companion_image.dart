@@ -96,10 +96,10 @@ class _CompanionImageState extends State<CompanionImage> {
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: PupuColors.panel,
+          color: PupuColors.of(context).panel,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Text(tr('这张图暂时打不开'), style: PupuType.caption),
+        child: Text(tr('这张图暂时打不开'), style: PupuType.caption(context)),
       );
     }
     final bytes = _bytes;
@@ -110,7 +110,7 @@ class _CompanionImageState extends State<CompanionImage> {
         width: 220,
         height: 140,
         decoration: BoxDecoration(
-          color: PupuColors.panel,
+          color: PupuColors.of(context).panel,
           borderRadius: BorderRadius.circular(10),
         ),
       );
@@ -131,8 +131,8 @@ class _CompanionImageState extends State<CompanionImage> {
               width: 260,
               errorBuilder: (_, _, _) => Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                color: PupuColors.panel,
-                child: Text(tr('这张图暂时打不开'), style: PupuType.caption),
+                color: PupuColors.of(context).panel,
+                child: Text(tr('这张图暂时打不开'), style: PupuType.caption(context)),
               ),
             ),
           ),

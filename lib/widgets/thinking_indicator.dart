@@ -115,7 +115,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: PupuType.chat),
+          Text(label, style: PupuType.chat(context)),
           const SizedBox(width: 3),
           AnimatedBuilder(
             animation: _animation,
@@ -128,14 +128,14 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
                     : 0.0;
                 return Transform.translate(
                   offset: Offset(0, -lift),
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 5,
                     height: 23,
                     child: Align(
                       alignment: Alignment(0, 0.4),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: PupuColors.secondary,
+                          color: PupuColors.of(context).secondary,
                           shape: BoxShape.circle,
                         ),
                         child: SizedBox(width: 3, height: 3),
@@ -178,10 +178,10 @@ class _ElapsedBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: const TextStyle(
+    style: TextStyle(
       fontSize: 10.5,
       height: 1.5,
-      color: PupuColors.muted,
+      color: PupuColors.of(context).muted,
       fontFeatures: [FontFeature.tabularFigures()],
     ),
   );

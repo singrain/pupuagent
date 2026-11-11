@@ -53,8 +53,8 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
     children: [
       Container(
         width: double.infinity,
-        decoration: const BoxDecoration(
-          color: PupuColors.panel,
+        decoration: BoxDecoration(
+          color: PupuColors.of(context).panel,
           borderRadius: BorderRadius.all(Radius.circular(10)),
         ),
         // Extra right padding keeps the first line clear of the copy button.
@@ -63,10 +63,10 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
           scrollDirection: Axis.horizontal,
           child: Text(
             widget.code,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 12,
-              color: PupuColors.text,
+              color: PupuColors.of(context).text,
             ),
           ),
         ),
@@ -81,7 +81,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
             _copied ? PupuSymbol.check : PupuSymbol.copy,
             size: 13,
           ),
-          color: PupuColors.secondary,
+          color: PupuColors.of(context).secondary,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
           visualDensity: VisualDensity.compact,
@@ -146,17 +146,19 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
       h3: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
       listBullet: body,
       a: body.copyWith(
-        color: PupuColors.accent,
+        color: PupuColors.of(context).accent,
         decoration: TextDecoration.underline,
       ),
-      code: const TextStyle(
+      code: TextStyle(
         fontFamily: 'monospace',
         fontSize: 12,
-        color: PupuColors.text,
-        backgroundColor: PupuColors.panel,
+        color: PupuColors.of(context).text,
+        backgroundColor: PupuColors.of(context).panel,
       ),
       blockquote: body,
-      blockquoteDecoration: const BoxDecoration(color: PupuColors.panel),
+      blockquoteDecoration: BoxDecoration(
+        color: PupuColors.of(context).panel,
+      ),
       blockSpacing: 12,
     );
     return _styleSheet!;
@@ -212,7 +214,7 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
 
   @override
   Widget build(BuildContext context) {
-    const body = PupuType.chat;
+    final body = PupuType.chat(context);
     final anchor = _anchor;
     final size = _boxSize ?? Size.zero;
     final left = anchor == null
@@ -276,7 +278,7 @@ class _QuoteAffordance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: PupuColors.panel,
+    color: PupuColors.of(context).panel,
     elevation: 2,
     borderRadius: BorderRadius.all(Radius.circular(10)),
     child: InkWell(
@@ -289,7 +291,7 @@ class _QuoteAffordance extends StatelessWidget {
           children: [
             Text(
               tr("引用"),
-              style: TextStyle(fontSize: 12, color: PupuColors.text),
+              style: TextStyle(fontSize: 12, color: PupuColors.of(context).text),
             ),
           ],
         ),

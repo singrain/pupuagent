@@ -64,9 +64,9 @@ class ChoiceCard extends StatelessWidget {
       margin: const EdgeInsets.only(top: 2, bottom: 4),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
-        color: PupuColors.panel,
+        color: PupuColors.of(context).panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: PupuColors.border),
+        border: Border.all(color: PupuColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,22 +74,26 @@ class ChoiceCard extends StatelessWidget {
         children: [
           for (var i = 0; i < choice.options.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
-            _option(choice.options[i], resolvedLabel),
+            _option(context, choice.options[i], resolvedLabel),
           ],
           if (_skipped) ...[
             const SizedBox(height: 8),
-            const Text('这张卡当时没用上', style: PupuType.caption),
+            Text('这张卡当时没用上', style: PupuType.caption(context)),
           ],
           if (_live && choice.allowFreeText) ...[
             const SizedBox(height: 8),
-            const Text('也可以直接打字，不用管这些选项', style: PupuType.caption),
+            Text('也可以直接打字，不用管这些选项', style: PupuType.caption(context)),
           ],
         ],
       ),
     );
   }
 
-  Widget _option(CompanionChoiceOption option, String? resolved) {
+  Widget _option(
+    BuildContext context,
+    CompanionChoiceOption option,
+    String? resolved,
+  ) {
     final skipped = resolved != null && resolved.isEmpty;
     final chosen = resolved != null && resolved == option.label;
     // 选过之后只留选中那行有实感，其余淡下去——不做删除线，那不是「作废」，是「没走这条」。
@@ -104,18 +108,18 @@ class ChoiceCard extends StatelessWidget {
           height: 20,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: chosen ? PupuColors.accent : PupuColors.surface,
+            color: chosen ? PupuColors.of(context).accent : PupuColors.of(context).surface,
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
-              color: chosen ? PupuColors.accent : PupuColors.border,
+              color: chosen ? PupuColors.of(context).accent : PupuColors.of(context).border,
             ),
           ),
           child: Text(
             option.id,
-            style: PupuType.caption.copyWith(
+            style: PupuType.caption(context).copyWith(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: chosen ? PupuColors.surface : PupuColors.secondary,
+              color: chosen ? PupuColors.of(context).surface : PupuColors.of(context).secondary,
             ),
           ),
         ),
@@ -127,8 +131,8 @@ class ChoiceCard extends StatelessWidget {
             children: [
               Text(
                 option.label,
-                style: PupuType.body.copyWith(
-                  color: dimmed ? PupuColors.disabled : PupuColors.text,
+                style: PupuType.body(context).copyWith(
+                  color: dimmed ? PupuColors.of(context).disabled : PupuColors.of(context).text,
                   fontWeight: chosen ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
@@ -136,8 +140,8 @@ class ChoiceCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   option.hint,
-                  style: PupuType.caption.copyWith(
-                    color: dimmed ? PupuColors.disabled : PupuColors.secondary,
+                  style: PupuType.caption(context).copyWith(
+                    color: dimmed ? PupuColors.of(context).disabled : PupuColors.of(context).secondary,
                   ),
                 ),
               ],
@@ -196,9 +200,9 @@ class _PressableTileState extends State<_PressableTile> {
           duration: const Duration(milliseconds: 90),
           decoration: BoxDecoration(
             color: _down
-                ? PupuColors.pressed
+                ? PupuColors.of(context).pressed
                 : _hover
-                ? PupuColors.hover
+                ? PupuColors.of(context).hover
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),

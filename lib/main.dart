@@ -61,6 +61,9 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
     debugShowCheckedModeBanner: false,
     title: 'pupu',
     theme: PupuTheme.light(),
+    darkTheme: PupuTheme.dark(),
+    // 跟随系统：不提供开关，系统改了外观就跟着改。
+    themeMode: ThemeMode.system,
     locale: switch (PupuL10n.locale) {
       'zh-Hans' => const Locale.fromSubtags(
         languageCode: 'zh',
@@ -1908,7 +1911,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(tr("排队中的消息"), style: PupuType.label),
+        title: Text(tr("排队中的消息"), style: PupuType.label(context)),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
@@ -2248,7 +2251,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: _expanded ? Colors.white : Colors.transparent,
+    // 大窗的底色就是内容面的颜色：亮色下是白，深色下是深灰。
+    backgroundColor: _expanded
+        ? PupuColors.of(context).surface
+        : Colors.transparent,
     body: _expanded
         ? _largeWindow()
         : _island
@@ -2448,20 +2454,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 ? tr("收起")
                                 : tr("点击聊天"),
                             child: _working
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 12,
                                     height: 12,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 1.5,
-                                      color: PupuColors.focus,
+                                      color: PupuColors.of(context).focus,
                                     ),
                                   )
                                 : _showCompleted
-                                ? const PupuIcon(
+                                ? PupuIcon(
                                     PupuSymbol.check,
-                                    key: ValueKey('island-completed'),
+                                    key: const ValueKey('island-completed'),
                                     size: 16,
-                                    color: Color(0xFF7FB897),
+                                    color: PupuColors.of(context).success,
                                   )
                                 : PupuIcon(
                                     _voiceListening
@@ -2473,8 +2479,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                         : PupuSymbol.chat,
                                     size: 14,
                                     color: _voiceListening || _notice != null
-                                        ? PupuColors.focus
-                                        : const Color(0xFFB7B7B7),
+                                        ? PupuColors.of(context).focus
+                                        : PupuColors.of(context).muted,
                                   ),
                           ),
                         ),
@@ -2923,7 +2929,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // 企微标志细节密，15pt 下糊成一团，给它多 3pt 才认得出；
         // 其余图标保持原尺寸，不然整列都跟着变大。
         size: session.sourceChannel == 'wecom' ? 18 : 15,
-        color: PupuColors.secondary,
+        color: PupuColors.of(context).secondary,
       ),
       title: _renamingSession == session.id
           ? TextField(
@@ -2987,10 +2993,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                       _harness.backgroundBusy))
                           ? null
                           : () => _deleteSession(session),
-                  icon: const PupuIcon(
+                  icon: PupuIcon(
                     PupuSymbol.trash,
                     size: 14,
-                    color: PupuColors.muted,
+                    color: PupuColors.of(context).muted,
                   ),
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -3003,13 +3009,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       subtitle: session.isDefault
           ? Text(
               tr("默认会话"),
-              style: TextStyle(fontSize: 10, color: PupuColors.muted),
+              style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
             )
           : session.sourceLabel.isNotEmpty
           ? Text(
               // Comes from the backend, which already knows which channel owns this session.
               session.sourceLabel,
-              style: TextStyle(fontSize: 10, color: PupuColors.muted),
+              style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
             )
           : null,
       onTap: () => _tapSession(session),
@@ -3026,9 +3032,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       children: [
       Container(
         width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
-        decoration: const BoxDecoration(
-          color: PupuColors.sidebar,
-          border: Border(right: BorderSide(color: PupuColors.border)),
+        decoration: BoxDecoration(
+          color: PupuColors.of(context).sidebar,
+          border: Border(right: BorderSide(color: PupuColors.of(context).border)),
         ),
         child: Material(
           color: Colors.transparent,
@@ -3047,11 +3053,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         mood: PupuMood.think,
                         gaze: Offset.zero,
                         press: 0,
-                        tint: PupuColors.text,
+                        tint: PupuColors.of(context).text,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const PupuWordmark(color: PupuColors.text),
+                    PupuWordmark(color: PupuColors.of(context).text),
                   ],
                 ),
               ),
@@ -3059,7 +3065,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: PupuColors.text,
+                    foregroundColor: PupuColors.of(context).text,
                     alignment: Alignment.centerLeft,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -3081,7 +3087,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(22, 24, 16, 10),
-                child: Text(tr("一起聊过的"), style: PupuType.caption),
+                child: Text(tr("一起聊过的"), style: PupuType.caption(context)),
               ),
               if (_historyError != null)
                 Padding(
@@ -3107,7 +3113,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         padding: const EdgeInsets.all(12),
                         child: Text(
                           tr("聊起来后，会话会保存在这里。"),
-                          style: PupuType.hint,
+                          style: PupuType.hint(context),
                         ),
                       );
                     }
@@ -3119,7 +3125,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: Text(tr("设置"), style: PupuType.label),
+                  title: Text(tr("设置"), style: PupuType.label(context)),
                   onTap: _openSettings,
                 ),
               ),
@@ -3294,7 +3300,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: user ? PupuColors.muted : PupuColors.secondary,
+                        color: user ? PupuColors.of(context).muted : PupuColors.of(context).secondary,
                       ),
                     ),
                     const SizedBox(height: 5),
@@ -3313,7 +3319,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       Container(
                         constraints: const BoxConstraints(maxWidth: 600),
                         decoration: BoxDecoration(
-                          color: PupuColors.panel,
+                          color: PupuColors.of(context).panel,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         padding: const EdgeInsets.symmetric(
@@ -3322,9 +3328,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         ),
                         child: SelectableText(
                           message.text,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
-                            color: PupuColors.text,
+                            color: PupuColors.of(context).text,
                             height: 1.65,
                           ),
                         ),
@@ -3389,7 +3395,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 message: _lastMessage!,
                 child: SelectableText(
                   tr("你：{0}", [_lastMessage]),
-                  style: PupuType.hint,
+                  style: PupuType.hint(context),
                 ),
               ),
             ),
@@ -3649,7 +3655,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             children: [
               Text(
                 tr("到点时这条提醒发去你选的地方。选不了的地方说明还没接入。"),
-                style: PupuType.hint,
+                style: PupuType.hint(context),
               ),
               const SizedBox(height: 8),
               for (final option in options)
@@ -3661,7 +3667,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   onChanged: (_) => Navigator.of(dialogContext).pop(option),
                   title: Text(
                     option.isLocal ? tr("本机") : option.label,
-                    style: PupuType.body,
+                    style: PupuType.body(context),
                   ),
                 ),
             ],
@@ -3710,11 +3716,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(task.title ?? task.text ?? '', style: PupuType.section),
+                  Text(task.title ?? task.text ?? '', style: PupuType.section(context)),
                   const SizedBox(height: 12),
                   SelectableText(
                     approval['detail'] as String? ?? '',
-                    style: PupuType.body,
+                    style: PupuType.body(context),
                   ),
                   if (windows.isNotEmpty)
                     DropdownButton<int>(
@@ -3838,10 +3844,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   title.isEmpty ? tr("未命名任务") : title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: PupuColors.text,
+                    color: PupuColors.of(context).text,
                   ),
                 ),
               ),
@@ -3852,7 +3858,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (meta.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 5),
-              child: Text(meta.join(' · '), style: PupuType.hint),
+              child: Text(meta.join(' · '), style: PupuType.hint(context)),
             ),
           if (task.status == 'waiting_approval' && task.approval != null)
             TextButton(
@@ -3905,9 +3911,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 task.resultTruncated ? tr("{0}…（已截断）", [result]) : result,
                 maxLines: 8,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: PupuColors.secondary,
+                  color: PupuColors.of(context).secondary,
                   height: 1.35,
                 ),
               ),
@@ -3918,7 +3924,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Widget _taskPageBody() {
-    const hint = PupuType.hint;
+    final hint = PupuType.hint(context);
     if (_taskLoading && _taskItems.isEmpty) {
       return Text(tr("正在读取任务列表…"), style: hint);
     }
@@ -3955,7 +3961,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           padding: EdgeInsets.symmetric(vertical: 18),
           child: Text(
             tr("当前没有待执行任务"),
-            style: TextStyle(fontSize: 14, color: PupuColors.secondary),
+            style: TextStyle(fontSize: 14, color: PupuColors.of(context).secondary),
           ),
         ),
       );
@@ -3996,14 +4002,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ? PupuSymbol.chevronDown
                     : PupuSymbol.chevronRight,
                 size: 16,
-                color: PupuColors.secondary,
+                color: PupuColors.of(context).secondary,
               ),
               label: Text(
                 tr("已结束 · {0}", [items.length]),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: PupuColors.secondary,
+                  color: PupuColors.of(context).secondary,
                 ),
               ),
             ),
@@ -4017,10 +4023,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           padding: const EdgeInsets.only(bottom: 5),
           child: Text(
             '${group.$2} · ${items.length}',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: PupuColors.secondary,
+              color: PupuColors.of(context).secondary,
             ),
           ),
         ),
@@ -4073,9 +4079,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     children: [
       Text(
         '${index + 1}',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
-          color: PupuColors.muted,
+          color: PupuColors.of(context).muted,
           fontFeatures: [FontFeature.tabularFigures()],
         ),
       ),
@@ -4085,7 +4091,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _displayText(item.text),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12, color: PupuColors.text),
+          style: TextStyle(fontSize: 12, color: PupuColors.of(context).text),
         ),
       ),
       IconButton(
@@ -4108,14 +4114,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     child: Container(
       constraints: _expanded ? const BoxConstraints(maxWidth: 880) : null,
       decoration: BoxDecoration(
-        color: _expanded ? PupuColors.surface : PupuColors.canvas,
+        color: _expanded ? PupuColors.of(context).surface : PupuColors.of(context).canvas,
         borderRadius: BorderRadius.circular(_expanded ? 0 : 22),
-        border: _expanded ? null : Border.all(color: PupuColors.border),
+        border: _expanded ? null : Border.all(color: PupuColors.of(context).border),
         boxShadow: _expanded
             ? null
             : [
                 BoxShadow(
-                  color: Color(0x14000000),
+                  // 深色下不能用黑色阴影——黑底加黑阴影等于没阴影，改用稍亮的光。
+                  color: PupuColors.of(context).hover,
                   blurRadius: 24,
                   offset: Offset(0, 8),
                 ),
@@ -4145,7 +4152,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      color: PupuColors.secondary,
+                      color: PupuColors.of(context).secondary,
                     ),
                   ),
                 ),
@@ -4164,7 +4171,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                       : tr("任务记录"))
                                 : _headerLabel))
                       : (_notice!.kind == 'reminder' ? tr("到点提醒") : tr("任务结果")),
-                  style: PupuType.caption,
+                  style: PupuType.caption(context),
                 ),
                 IconButton(
                   tooltip: tr("设置"),
@@ -4286,7 +4293,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       child: TextButton(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          foregroundColor: PupuColors.secondary,
+                          foregroundColor: PupuColors.of(context).secondary,
                         ),
                         onPressed: _openQueueSheet,
                         child: Text(
@@ -4385,7 +4392,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         obscureText: _harness.sensitiveInput,
                         autocorrect: !_harness.sensitiveInput,
                         enableSuggestions: !_harness.sensitiveInput,
-                        style: PupuType.chat,
+                        style: PupuType.chat(context),
                         decoration: InputDecoration(
                           hintText: _previewSession != null
                               // Say the turn is still running, not just that this view is temporary:
@@ -4421,9 +4428,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               : _guidance.isNotEmpty
                               ? tr("已引导 {0} 条，等待采纳", [_guidance.length])
                               : tr("跟 pupu 说句话…"),
-                          hintStyle: const TextStyle(
+                          hintStyle: TextStyle(
                             fontSize: 13,
-                            color: PupuColors.muted,
+                            color: PupuColors.of(context).muted,
                           ),
                           contentPadding: EdgeInsets.symmetric(
                             vertical: _expanded ? 19 : 12,
@@ -4448,7 +4455,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       icon: PupuIcon(
                         _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
                         size: 17,
-                        color: _voiceListening ? PupuColors.accent : null,
+                        color: _voiceListening ? PupuColors.of(context).accent : null,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -4464,10 +4471,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             ? PupuSymbol.stop
                             : PupuSymbol.send,
                         size: 18,
-                        color: Colors.white,
+                        color: PupuColors.of(context).onAccent,
                       ),
                       style: IconButton.styleFrom(
-                        backgroundColor: PupuColors.text,
+                        backgroundColor: PupuColors.of(context).text,
                         shape: const CircleBorder(),
                         minimumSize: const Size(32, 32),
                       ),
@@ -4558,7 +4565,7 @@ class _MessageMetaState extends State<_MessageMeta> {
   Widget build(BuildContext context) {
     final at = widget.message.at;
     final time = at == null ? '' : companionTimeLabel(at);
-    const muted = Color(0xFF9A9A9A);
+    final muted = PupuColors.of(context).muted;
     return MouseRegion(
       onEnter: (_) {
         if (!_hover) setState(() => _hover = true);
@@ -4611,7 +4618,7 @@ class _MessageMetaState extends State<_MessageMeta> {
                         const SizedBox(width: 6),
                         Text(
                           time,
-                          style: const TextStyle(fontSize: 10.5, color: muted),
+                          style: TextStyle(fontSize: 10.5, color: muted),
                         ),
                       ],
                     ],

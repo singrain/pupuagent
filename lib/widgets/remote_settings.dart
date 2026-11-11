@@ -21,7 +21,6 @@ class _RemoteSettingsState extends State<RemoteSettings> {
   bool _busy = false;
   bool _advanced = false;
   final _url = TextEditingController();
-  static const _hint = PupuType.hint;
   @override
   void initState() {
     super.initState();
@@ -85,6 +84,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final hint = PupuType.hint(context);
     final enabled = _state['enabled'] == true;
     final devices = (_state['devices'] as List?) ?? [];
     final publicURL = _state['publicURL'] as String?;
@@ -94,8 +94,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         SwitchListTile(
           shape: PupuTheme.controlShape,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          title: Text(tr("手机远程连接"), style: PupuType.section),
-          subtitle: Text(tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"), style: _hint),
+          title: Text(tr("手机远程连接"), style: PupuType.section(context)),
+          subtitle: Text(tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"), style: hint),
           value: enabled,
           onChanged: _busy
               ? null
@@ -110,7 +110,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         if (_notice != null) PupuHint(_notice!),
         if (enabled) ...[
           const SizedBox(height: 12),
-          Text(tr("连接地址"), style: PupuType.section),
+          Text(tr("连接地址"), style: PupuType.section(context)),
           const SizedBox(height: 6),
           if (publicURL != null)
             SelectableText(
@@ -138,10 +138,10 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           Text(
             tr("在手机打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。"),
-            style: _hint,
+            style: hint,
           ),
           const SizedBox(height: 16),
-          Text(tr("一次性配对码 · 5 分钟有效"), style: PupuType.section),
+          Text(tr("一次性配对码 · 5 分钟有效"), style: PupuType.section(context)),
           if (_state['code'] != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -160,11 +160,11 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           Text(
             tr("手机配对时可选择「永久」或「24 小时」，默认永久。永久登录可随时在下方撤销；清除浏览器数据后需要重新配对。"),
-            style: _hint,
+            style: hint,
           ),
           if (devices.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(tr("已连接的设备"), style: PupuType.section),
+            Text(tr("已连接的设备"), style: PupuType.section(context)),
             for (final device in devices)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -174,7 +174,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
                   tr("手机浏览器 · {0}", [device['id'].toString().substring(0, 8)]),
                   style: const TextStyle(fontSize: 12),
                 ),
-                subtitle: Text(_expiry(device['expires']), style: _hint),
+                subtitle: Text(_expiry(device['expires']), style: hint),
                 trailing: TextButton(
                   onPressed: _busy
                       ? null
@@ -186,7 +186,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           const SizedBox(height: 12),
           Text(
             tr("Mac 需要保持联网、运行 Pupu 且不进入睡眠。首次系统隐私权限仍需在 Mac 开启。"),
-            style: _hint,
+            style: hint,
           ),
           const SizedBox(height: 8),
           PupuDisclosure(
@@ -198,11 +198,11 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             ),
             title: Text(tr("高级连接设置"), style: const TextStyle(fontSize: 12)),
             children: [
-              Text(tr("已有固定域名时，在这里保存 HTTPS 地址。使用临时链接无需填写。"), style: _hint),
+              Text(tr("已有固定域名时，在这里保存 HTTPS 地址。使用临时链接无需填写。"), style: hint),
               const SizedBox(height: 8),
               TextField(
                 controller: _url,
-                style: PupuType.body,
+                style: PupuType.body(context),
                 decoration: InputDecoration(
                   hintText: 'https://…',
                   labelText: tr("自定义连接地址"),
@@ -218,13 +218,13 @@ class _RemoteSettingsState extends State<RemoteSettings> {
               ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text(tr("本机测试地址"), style: _hint),
+                child: Text(tr("本机测试地址"), style: hint),
               ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: SelectableText(
                   '${_state['localURL'] ?? ''}',
-                  style: _hint,
+                  style: hint,
                 ),
               ),
             ],
