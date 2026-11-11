@@ -2912,11 +2912,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 duration: const Duration(milliseconds: 120),
                 // 图标自带鼠标区域，指针落上去时外层那圈 MouseRegion 会收到 onExit，
                 // hovered 跟着变 false，IgnoringPointer 就地把点击挡掉——
-                // 这正是「点了没反应」的来源。它自己报 true 就只能报一次，
-                // 所以退出去的时候也得说清楚，不能一直赖着不走。
+                // 这正是「点了没反应」的来源。它自己报 true 把自己撑住，
+                // 指针真的离开时再交还给外层去判断。
                 child: MouseRegion(
                   onEnter: (_) => _hoverSession(session.id, true),
-                  onExit: (_) => _hoverSession(session.id, true),
+                  onExit: (_) => _hoverSession(session.id, false),
                   child: IconButton(
                   tooltip: tr("删除会话"),
                   // 删别的会话跟正在跑的那一轮不相干，不必等它跑完；只有删当前这一条

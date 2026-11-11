@@ -120,7 +120,7 @@ test('a failed screenshot read reports itself and leaves the session usable',asy
  await assert.doesNotReject(f.read());
 });
 test('a failed screenshot read is not an observation mismatch and grants no recovery',()=>{
- for(const name of ['get_window_state','list_windows','check_permissions']){
+ for(const name of ['get_window_state','list_windows','check_permissions','zoom','move_cursor','get_screen_size']){
   const outcome=batchFailure(name,{pid:42,window_id:7},{isError:true,structuredContent:{}});
   assert.equal(outcome.reason,'read_unavailable',name);assert.equal(outcome.recoverable,true,name);
   assert.equal(outcome.nextStep,'continue',name);assert.equal(outcome.action,'not_dispatched',name);

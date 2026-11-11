@@ -7,8 +7,12 @@ const observationCodes = new Set(['ambiguous','not_found','not_addressable','sti
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 // Reads have no effect to be unsure about: nothing was dispatched, so a failure is simply a failed
 // read and the turn can carry on. Treating them as unknown actions strands every later tool in the
-// turn behind a stop, which is far worse than the read that actually failed.
-const reads = new Set(['list_windows', 'get_window_state', 'check_permissions']);
+// turn behind a stop, which is far worse than the read that actually failed. Cursor and capture
+// helpers belong here too: moving an agent cursor or cropping a screenshot changes no application
+// state, and a bad coordinate used to cost the whole turn.
+const reads = new Set(['list_windows', 'get_window_state', 'check_permissions', 'zoom',
+  'get_screen_size', 'get_cursor_position', 'get_accessibility_tree', 'get_desktop_state',
+  'health_report', 'get_config', 'parse_visual_regions', 'move_cursor']);
 export function stepAction(args) {
   const step = args.steps?.[0]; if (!record(step)) return null;
   if (actions.has(step.tool) && record(step.args)) return { name: step.tool, args: step.args };
