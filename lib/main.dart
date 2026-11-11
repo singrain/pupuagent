@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'agent/companion_harness.dart';
+import 'agent/emoji_only.dart';
 import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
 import 'agent/queued_attachments.dart';
@@ -2213,6 +2214,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _partial = '';
       _mood = PupuMood.idle;
       if (reply == null || reply.isEmpty) return;
+      // 贴表情那一轮，reply 就是那个表情。它已经挂在上面那条消息下了（历史里是
+      // react 字段），这里再铺一条「Pupu + 表情」的气泡，同一个回应就在屏幕上
+      // 出现两次。只吞纯表情；带字的回复（「好的 👍」）照常显示。
+      if (isEmojiOnlyReply(reply)) return;
       _reply = reply;
       if ((_taskView || _memoryView || _abilityView) && _conversation != null) {
         _conversation = (reply: reply, message: _lastMessage);
