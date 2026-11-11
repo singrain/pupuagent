@@ -2828,8 +2828,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// 整行和行内那个小图标的悬停状态算在一起。分开算的话，鼠标从行移到图标上，
   /// 行会说「我走了」，图标自身那一瞬又还没报进来，图标就会闪一下、点击也跟着丢。
-  void _hoverSession(String id, bool inside) {
-    // 交给下一帧再定：外层退出和内层进入会在同一帧发生，先退后进。
+  void _hoverSession(String id, bool inside) {    // 交给下一帧再定：外层退出和内层进入会在同一帧发生，先退后进。
     if (inside) {
       _hoverReset?.cancel();
       if (!_hoveredSessions.contains(id)) {
@@ -2903,17 +2902,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         children: [
           if (!session.isDefault)
             // Hidden until the pointer is on the row. Opacity rather than a conditional child:
-            // the slot stays reserved, so nothing shifts when the icon appears. Pointer events are
-            // off while it is invisible, so a blind click cannot delete a conversation.
-            IgnorePointer(
-              ignoring: !hovered,
-              child: AnimatedOpacity(
-                opacity: hovered ? 1 : 0,
-                duration: const Duration(milliseconds: 120),
-                // 图标自带鼠标区域，指针落上去时外层那圈 MouseRegion 会收到 onExit，
-                // hovered 跟着变 false，IgnoringPointer 就地把点击挡掉——
-                // 这正是「点了没反应」的来源。它自己报 true 把自己撑住，
-                // 指针真的离开时再交还给外层去判断。
+            // the slot stays reserved, so nothing shifts when the icon appears.
+            //
+            // Deliberately NOT wrapped in IgnorePointer. Excluding the slot from hit testing while
+            // it is invisible also stops the icon's own MouseRegion from ever hearing the pointer
+            // arrive, and Flutter will not replay that enter for a pointer that never moved again —
+            // so the icon stayed inert and clicks fell through to the row. The row decides whether
+            // the tap is allowed instead, via onPressed below.
+            AnimatedOpacity(
+              opacity: hovered ? 1 : 0,
+              duration: const Duration(milliseconds: 120),
+                // 图标自带鼠标区域：指针落到图标上时报一次 enter，把这一行钉住，
+                // 免得外层收到 onExit 就把整行判成「离开了」。指针真的走开时再交还原位。
                 child: MouseRegion(
                   onEnter: (_) => _hoverSession(session.id, true),
                   onExit: (_) => _hoverSession(session.id, false),
@@ -2922,11 +2922,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   // 删别的会话跟正在跑的那一轮不相干，不必等它跑完；只有删当前这一条
                   // 会把正在进行的对话从脚下抽走，才需要等。
                   onPressed:
-                      _historyLoading ||
-                          ((_busy || _harness.backgroundBusy) &&
-                              session.id == _selectedSession)
-                      ? null
-                      : () => _deleteSession(session),
+                      !hovered ||
+                              _historyLoading ||
+                              ((_busy || _harness.backgroundBusy) &&
+                                  session.id == _selectedSession)
+                          ? null
+                          : () => _deleteSession(session),
                   icon: const PupuIcon(
                     PupuSymbol.trash,
                     size: 14,
@@ -2935,7 +2936,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   padding: const EdgeInsets.all(4),
-                ),
                 ),
               ),
             ),
