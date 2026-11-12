@@ -11,6 +11,8 @@ const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
+/// 手机上一次取多少条。窗口一直就是这个数，只是以前在本机取完整份再切。
+const PAGE = 60;
 // One bridge belongs to the existing harness. There is no second agent or data writer.
 export class RemoteBridge {
   context = new AsyncLocalStorage();
@@ -241,11 +243,16 @@ export class RemoteBridge {
     if (url.pathname === '/api/query') {
       if (!['list_sessions', 'open_session'].includes(body.method) || (body.method === 'open_session' && typeof body.sessionId !== 'string')) throw failure('METHOD_NOT_ALLOWED');
       if (body.before !== undefined && (!Number.isSafeInteger(body.before) || body.before < 0)) throw failure('INVALID_HISTORY_CURSOR');
-      const value = await withLocale(body.locale, () => this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false }, true));
+      // 只取这一页。以前是先让后端把整个会话投影出来、再把 60 条切出去——手机流量省了，
+      // Mac 那边每次都照样付 78MB 的代价。窗口直接下给读取方，切的就在源头。
+      const window = { limit: PAGE };
+      if (body.before !== undefined) window.before = body.before;
+      const value = await withLocale(body.locale, () => this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false, ...window }, true));
       if (body.method === 'open_session') {
-        const end = body.before === undefined ? value.messages.length : Math.min(body.before, value.messages.length);
-        const start = Math.max(0, end - 60);
-        this.json(res, 200, { ...value, messages: value.messages.slice(start, end), nextBefore: start > 0 ? start : null });
+        const total = Number.isSafeInteger(value.total) ? value.total : value.messages.length;
+        const end = body.before === undefined ? total : Math.min(body.before, total);
+        const nextBefore = end - value.messages.length;
+        this.json(res, 200, { ...value, total, nextBefore: nextBefore > 0 ? nextBefore : null });
       } else this.json(res, 200, value);
       return;
     }

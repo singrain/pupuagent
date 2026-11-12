@@ -57,3 +57,32 @@ test('一窗比会话还长时就是全部', async t => {
   const page = await history.open(id, false, { limit: 300, offset: 0 });
   assert.equal(page.messages.length, 3);
 });
+
+// 手机那条链路用的是绝对位置（before），跟从末尾数的 offset 是两套算法，最终必须落到同一段。
+test('before 指的是「这一页截止在哪」，从那儿往前取', async t => {
+  const { history, id } = await session(t, 12);
+  const newest = await history.open(id, false, { limit: 4, before: 12 });
+  assert.deepEqual(newest.messages.map(m => m.text), ['第8条', '第9条', '第10条', '第11条']);
+  const earlier = await history.open(id, false, { limit: 4, before: 8 });
+  assert.deepEqual(earlier.messages.map(m => m.text), ['第4条', '第5条', '第6条', '第7条']);
+});
+
+test('before 越过末尾就取末尾那一段，不会空', async t => {
+  const { history, id } = await session(t, 12);
+  const page = await history.open(id, false, { limit: 3, before: 99 });
+  assert.deepEqual(page.messages.map(m => m.text), ['第9条', '第10条', '第11条']);
+});
+
+test('before 到 0 就是到头了', async t => {
+  const { history, id } = await session(t, 12);
+  const page = await history.open(id, false, { limit: 4, before: 0 });
+  assert.deepEqual(page.messages, []);
+  assert.equal(page.total, 12);
+});
+
+test('offset 和 before 两种说法取到同一段', async t => {
+  const { history, id } = await session(t, 20);
+  const byOffset = await history.open(id, false, { limit: 5, offset: 4 });
+  const byBefore = await history.open(id, false, { limit: 5, before: 16 });
+  assert.deepEqual(byOffset.messages.map(m => m.text), byBefore.messages.map(m => m.text));
+});

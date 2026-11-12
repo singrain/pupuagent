@@ -532,7 +532,12 @@ remote = new RemoteBridge({
   host: requestHost,
   abilities: controlAbilities,
   dispatch: (request, query = false) => query
-    ? (request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
+    ? (request.method === 'list_sessions'
+        ? history.list()
+        : history.open(request.sessionId, false,
+            request.limit || request.before != null
+              ? { limit: request.limit, before: request.before }
+              : null))
     : handleRequest(request),
 });
 input.on('line', line => { let request; try { request = JSON.parse(line); } catch { return; } handleRequest(request); });

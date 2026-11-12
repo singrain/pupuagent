@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RemoteBridge } from '../remote.mjs';
+import { SessionManager } from '@earendil-works/pi-coding-agent';
+import { SessionHistory } from '../history.mjs';
 
 async function fixture(t, tasks) {
   const calls = [];
@@ -197,16 +199,74 @@ test('expiry rejects codes, devices and late approvals', async t => {
   now += 86400001; assert.equal((await f.request('/api/state')).response.status, 401);
 });
 
-test('mobile history serves recent messages first and loads earlier pages without changing the active session', async t => {
+test('mobile history asks for one page at a time instead of the whole conversation', async t => {
   const f = await fixture(t); await f.pair(f.info.code);
   const messages = Array.from({ length: 150 }, (_, i) => ({ id: String(i), role: 'assistant', text: `fixture ${i}` }));
   let reads = 0;
-  f.bridge.dispatch = (request, query) => { assert.equal(query, true); assert.equal(request.activate, false); reads++; return { id: 'fixture-session', messages }; };
+  // The window goes to the reader, not applied over its answer: a fixture that returns everything
+  // and lets the bridge slice would prove nothing — that is the shape this replaced.
+  const asked = [];
+  f.bridge.dispatch = (request, query) => {
+    assert.equal(query, true); assert.equal(request.activate, false);
+    asked.push({ limit: request.limit, before: request.before });
+    reads++;
+    const total = messages.length;
+    const end = request.before == null ? total : Math.min(request.before, total);
+    const start = Math.max(0, end - request.limit);
+    return { id: 'fixture-session', messages: messages.slice(start, end), total };
+  };
   const query = before => f.request('/api/query', { method: 'open_session', sessionId: 'fixture-session', ...(before === undefined ? {} : { before }) });
   const first = (await query()).value; assert.equal(first.messages.length, 60); assert.equal(first.messages[0].id, '90'); assert.equal(first.nextBefore, 90);
   const second = (await query(first.nextBefore)).value; assert.equal(second.messages[0].id, '30'); assert.equal(second.nextBefore, 30);
   const third = (await query(second.nextBefore)).value; assert.equal(third.messages.length, 30); assert.equal(third.nextBefore, null);
+  assert.deepEqual(asked, [{ limit: 60, before: undefined }, { limit: 60, before: 90 }, { limit: 60, before: 30 }]);
   assert.equal((await query(-1)).response.status, 400); assert.equal(reads, 3);
+});
+
+test('a reader that answers with everything is still paged, not truncated silently', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  const messages = Array.from({ length: 90 }, (_, i) => ({ id: String(i), role: 'assistant', text: `fixture ${i}` }));
+  // No total and no window: the oldest shape. The bridge must not claim there is less than there is.
+  f.bridge.dispatch = () => ({ id: 'fixture-session', messages });
+  const value = (await f.request('/api/query', { method: 'open_session', sessionId: 'fixture-session' })).value;
+  assert.equal(value.messages.length, 90);
+  assert.equal(value.total, 90);
+  assert.equal(value.nextBefore, null);
+});
+
+// 最关键的一条：手机那一半（窗口参数）和读取那一半（真实会话文件）真的对得上吗。
+// 走到真实 history.open，逐页往回翻，检查有没有漏条、重复、或跳过。
+test('paging back over a real session reaches every message exactly once', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-remote-window-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const manager = SessionManager.create(root, join(root, 'sessions'));
+  const count = 130;
+  for (let i = 0; i < count; i += 1) {
+    manager.appendMessage({ role: i % 2 ? 'assistant' : 'user', content: `第${i}条`, timestamp: Date.now() });
+  }
+  const history = new SessionHistory(root);
+  const { items } = await history.inventory();
+  const id = items[0].id;
+  const f = await fixture(t); await f.pair(f.info.code);
+  // 跟 server.mjs 里那条分发一模一样：窗口原样下给读取方。
+  f.bridge.dispatch = (request, query) => query
+    ? history.open(request.sessionId, false, request.limit ? { limit: request.limit, before: request.before } : null)
+    : undefined;
+  const seen = [];
+  let before;
+  let pages = 0;
+  for (let guard = 0; guard < 20; guard += 1) {
+    const value = (await f.request('/api/query', { method: 'open_session', sessionId: id, ...(before === undefined ? {} : { before }) })).value;
+    // 第一页就得是 60 条，不是整份：不查这个的话，一次性把 130 条全返回也能让下面的断言通过。
+    if (pages === 0) assert.equal(value.messages.length, 60, '一页就是 60 条');
+    pages += 1;
+    seen.unshift(...value.messages.map(m => m.text));
+    if (value.nextBefore === null) break;
+    before = value.nextBefore;
+  }
+  assert.equal(pages, 3, '130 条分三页：60 + 60 + 10');
+  assert.equal(seen.length, count, '一条不多、一条不少');
+  assert.deepEqual(seen, Array.from({ length: count }, (_, i) => `第${i}条`), '顺序也必须是原来的');
 });
 
 

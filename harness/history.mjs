@@ -213,8 +213,13 @@ export class SessionHistory {
     // 往上翻再要 offset 更大的一段。不传窗口就还是老行为。
     const total = messages.length;
     if (!window) return { id: item.id, title: item.title, kind: item.kind, messages, total, revision };
-    const end = Math.max(0, total - Math.max(0, window.offset || 0));
-    const start = Math.max(0, end - Math.max(0, window.limit || total));
+    // 两种指定方式：从最新一端数的 offset（Mac 窗口往上翻），或者一个绝对位置 before
+    // （手机那条链路一直这么算）。两者最终都落到同一段 [start, end)。
+    const limit = Math.max(0, window.limit || total);
+    const end = window.before == null
+      ? Math.max(0, total - Math.max(0, window.offset || 0))
+      : Math.min(Math.max(0, window.before), total);
+    const start = Math.max(0, end - limit);
     return { id: item.id, title: item.title, kind: item.kind, messages: messages.slice(start, end), total, revision };
   }
   /// 单块的图片数据按需取，不进消息列表。
