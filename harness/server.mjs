@@ -111,7 +111,7 @@ function requestHostDirect(method, args) {
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : ['remoteGrantFolder', 'codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['requestFolder', 'remoteGrantFolder', 'codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();

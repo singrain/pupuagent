@@ -1401,6 +1401,56 @@ class MainFlutterWindow: NSWindow {
           do { try self.fileAccess.add([url]); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: PupuNative.text("系统未允许访问此文件夹，请在 Mac 检查权限。", locale: uiLocale), details: nil)) }
         }
+      case "requestFolder":
+        // 模型自己发起的授权请求。它知道要哪个目录、也知道为什么，但权限只能从用户手里拿：
+        // 给了具体且合法的目录就弹一次确认；没给或者路径不可用，就让他自己选一个。
+        guard let args = call.arguments as? [String: Any] else {
+          result(FlutterError(code: "folder", message: PupuNative.text("文件夹请求无效。", locale: uiLocale), details: nil)); return
+        }
+        let reason = (args["reason"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hinted = (args["path"] as? String).flatMap { value -> URL? in
+          guard value.hasPrefix("/") else { return nil }
+          return URL(fileURLWithPath: value).resolvingSymlinksInPath().standardizedFileURL
+        }
+        func grantable(_ url: URL) -> Bool {
+          guard url.path != "/", url.path != NSHomeDirectory(), !NSHomeDirectory().hasPrefix(url.path + "/"),
+                (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+                (try? PupuFileAccess.check(url.path, roots: [url.path], protected: PupuStorage.support.path)) != nil else { return false }
+          return true
+        }
+        self.ignoresMouseEvents = false
+        NSApp.activate(ignoringOtherApps: true)
+        if let url = hinted, grantable(url) {
+          let alert = NSAlert()
+          alert.messageText = PupuNative.text("Pupu 想要访问这个文件夹", locale: uiLocale)
+          alert.informativeText = reason.isEmpty
+            ? PupuNative.text("Mac 路径：{0}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。", [String(describing: url.path)], locale: uiLocale)
+            : PupuNative.text("Mac 路径：{0}\n原因：{1}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。", [String(describing: url.path), String(describing: reason)], locale: uiLocale)
+          alert.addButton(withTitle: PupuNative.text("授权", locale: uiLocale))
+          alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale))
+          alert.beginSheetModal(for: self) { response in
+            guard response == .alertFirstButtonReturn else {
+              result(FlutterError(code: "folder", message: PupuNative.text("用户没有授权这个文件夹，不要重复请求。", locale: uiLocale), details: nil)); return
+            }
+            do { try self.fileAccess.add([url]); result(self.fileAccess.paths) }
+            catch { result(FlutterError(code: "folder", message: PupuNative.text("系统未允许访问此文件夹，请在 Mac 检查权限。", locale: uiLocale), details: nil)) }
+          }
+        } else {
+          let panel = NSOpenPanel()
+          panel.title = PupuNative.text("让 Pupu 访问文件夹", locale: uiLocale)
+          panel.message = reason.isEmpty ? PupuNative.text("可按住 Command 多选；新授权会保留已有文件夹。", locale: uiLocale) : reason
+          panel.prompt = PupuNative.text("授权文件夹", locale: uiLocale)
+          panel.canChooseDirectories = true
+          panel.canChooseFiles = false
+          panel.allowsMultipleSelection = true
+          panel.begin { response in
+            guard response == .OK, !panel.urls.isEmpty else {
+              result(FlutterError(code: "folder", message: PupuNative.text("用户没有授权文件夹，不要重复请求。", locale: uiLocale), details: nil)); return
+            }
+            do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
+            catch { result(FlutterError(code: "folder", message: PupuNative.text("所选文件夹没能全部完成授权，已有授权保持不变。", locale: uiLocale), details: nil)) }
+          }
+        }
       case "chooseFolder":
         self.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)

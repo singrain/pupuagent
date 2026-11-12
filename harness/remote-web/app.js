@@ -127,7 +127,7 @@ async function history(older = false, force = false, follow = false) {
     const button = document.createElement('button'); button.className = 'load-earlier'; button.textContent = tr("加载更早的消息");
     button.onclick = async () => { button.disabled = true; try { await history(true); } catch(e) { error(e.message); button.disabled = false; } }; pane.append(button);
   }
-  for (const m of data.messages) bubble(m.role, m.text);
+  for (const m of data.messages) bubble(m.role, m.text || (m.images?.length ? tr('图片') : ''));
   pane.append(...previous);
   pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
 }

@@ -5,7 +5,7 @@ import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from './capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
@@ -307,11 +307,14 @@ import { readJson, writeJson } from './store.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';
-import { FileAccess } from './files.mjs';
+import { FileAccess, imageMimeOf } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
+
+/// 发图的上限。整张图会以 base64 写进会话文件，再大的东西不适合往对话里塞。
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 // Capability wording lives only in the runtime info. An older install may still
 // carry a stale capability sentence inside its saved persona, so drop it by shape
@@ -518,6 +521,74 @@ export class PiEngine {
       },
     }];
   }
+  /// 把一张图发给用户看。
+  ///
+  /// 跟 react 走同一条路：写成一条自定义记录，由 history.mjs 投影成一条助手消息带图。
+  /// 图不进消息列表——一张图接近 1MB，每次刷新都拖一遍没有必要，界面按消息 id 单独取。
+  /// 图片受文件夹授权约束：能读成图的，才能发出去；不能因为“只是看看”就绕过授权的目录。
+  imageTools({ manager, files } = {}) {
+    if (!manager || !files) return [];
+    return [{
+      name: 'send_image', label: '给用户看图',
+      description: '把一张图显示在对话里给用户看。适合：让他确认截图效果、展示刚生成的图表、让他看某个图片文件长什么样。图片必须已经存在、并且在已授权的文件夹里。caption 一句话说清这是什么，不要配大段说明。读不到或不是图片时就如实说，不要拿文字描述代替图片。',
+      parameters: Type.Object({
+        path: Type.String({ maxLength: 4000, description: '图片路径：绝对路径，或相对于已授权文件夹的路径' }),
+        caption: Type.Optional(Type.String({ maxLength: 300, description: '一句话说明，显示在图下方' })),
+      }),
+      execute: async (_id, { path, caption }) => {
+        let canonical, stats, bytes;
+        try {
+          canonical = await files.guard(String(path));
+          stats = await files.stats(canonical);
+          bytes = await files.read(canonical);
+        } catch (error) {
+          throw new Error(`没能读到这张图：${error.message}`);
+        }
+        const mimeType = imageMimeOf(canonical);
+        if (!mimeType) throw new Error('这个文件不是图片格式，发不了。');
+        if (stats.size > MAX_IMAGE_BYTES) {
+          throw new Error(`图片有 ${(stats.size / 1048576).toFixed(1)}MB，超过 ${MAX_IMAGE_BYTES / 1048576}MB 发不了，先压缩再发。`);
+        }
+        const text = String(caption ?? '').trim();
+        manager.appendCustomEntry('pupu-image', { caption: text, mimeType, data: bytes.toString('base64'), name: basename(canonical) });
+        return jsonToolResult({
+          shown: true, mimeType, bytes: stats.size,
+          note: '图已经显示在对话里了。用户看得见，不要再描述一遍图里有什么；需要补充的只有他没看到的信息。',
+        });
+      },
+    }];
+  }
+  /// 请求一个还没有授权的文件夹。
+  ///
+  /// 以前只能由用户自己在设置里添加：模型知道要哪个目录、也知道为什么，却只能请他去做一次
+  /// 与本轮无关的操作。这里把请求直接送到用户面前，他选了就当场生效。
+  /// 一轮最多一次：反复弹窗比不弹更糟。拒绝也不再重试，这是他的决定，不是待办事项。
+  folderTools({ files } = {}) {
+    if (!files?.host) return [];
+    let used = false;
+    return [{
+      name: 'request_folder', label: '请求文件夹授权',
+      description: '要读写还没被授权的文件夹时用它请用户授权。用户选了立刻生效，不用再让他去设置里添加。reason 要写清楚这个文件夹是用来做什么的；知道具体路径就填 path。一轮最多请求一次；用户拒绝或取消后不要再试，改问他要哪个目录。',
+      parameters: Type.Object({
+        reason: Type.String({ maxLength: 200, description: '为什么需要这个文件夹，会显示给用户看' }),
+        path: Type.Optional(Type.String({ maxLength: 4000, description: '希望授权的具体路径；不确定就不填，交给用户选' })),
+      }),
+      execute: async (_id, { reason, path }) => {
+        if (used) throw new Error('这一轮已经请求过一次文件夹授权了，不要反复弹窗。');
+        used = true;
+        const roots = await files.host('requestFolder', {
+          reason: String(reason ?? '').trim(),
+          ...(path ? { path: String(path) } : {}),
+        });
+        const granted = Array.isArray(roots) ? roots : [];
+        if (granted.length) await files.setRoots(granted);
+        return jsonToolResult({
+          granted,
+          note: granted.length ? '这些文件夹现在可以读写，接着做原来那件事。' : '用户没有授权新的文件夹。不要重复请求：换用已授权的目录，或者把需要的东西说清楚让他自己挑。',
+        });
+      },
+    }];
+  }
   /// Whether a reaction is allowed right now, expressed as one line for the per-turn block.
   ///
   /// The rules cannot be checked by the model itself: it does not see how many user messages ago
@@ -561,13 +632,13 @@ export class PiEngine {
     const desktopAllowed = foreground || scheduledAuthority(options);
     const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
-    const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...this.reactTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
+    const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
     // A scheduled task runs unattended: nobody is looking at the chat, so a question card would
     // sit there forever. It has to decide on its own, or report back and ask in a real conversation.
-    const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel', 'ask_choice', 'react'].includes(tool.name)) : candidates;
+    const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel', 'ask_choice', 'react', 'request_folder'].includes(tool.name)) : candidates;
     // A chat channel (企业微信/飞书) is an input path, not a reduced account: the person who owns
     // this Mac signed in there the same way they sign in on the phone, so a channel turn gets the
     // same tools as a paired-device turn. Side effects are still gated the way they always are —

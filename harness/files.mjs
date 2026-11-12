@@ -12,6 +12,8 @@ const IMAGE_MIME = {
   '.webp': 'image/webp', '.bmp': 'image/bmp', '.heic': 'image/heic', '.heif': 'image/heif',
   '.tif': 'image/tiff', '.tiff': 'image/tiff', '.avif': 'image/avif', '.ico': 'image/x-icon',
 };
+/// 同一个白名单给发图工具用：能读成图的，才可能发给用户看。
+export const imageMimeOf = path => IMAGE_MIME[extname(String(path)).toLowerCase()] ?? null;
 
 export class FileAccess {
   constructor(protectedRoot, host) { this.protectedRoot = resolve(protectedRoot); this.roots = []; this.host = host; }

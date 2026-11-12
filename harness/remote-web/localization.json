@@ -5646,5 +5646,37 @@
     "ko": "이전 메시지를 불러오지 못했어요. 다시 시도해 주세요.",
     "pt": "Não foi possível carregar as mensagens anteriores agora. Tente novamente.",
     "zh-Hant": "更早的訊息暫時沒讀到，請重試。"
+  },
+  "Pupu 想要访问这个文件夹": {
+    "en": "Pupu would like access to this folder",
+    "es": "Pupu quiere acceder a esta carpeta",
+    "ja": "Pupu がこのフォルダへのアクセスを求めています",
+    "ko": "Pupu가 이 폴더에 접근하려고 합니다",
+    "pt": "O Pupu quer acessar esta pasta",
+    "zh-Hant": "Pupu 想要存取這個資料夾"
+  },
+  "Mac 路径：{0}\n原因：{1}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。": {
+    "en": "Mac path: {0}\nWhy: {1}\nOnce allowed, this folder can be read and written. Commands and computer actions still need separate approval.",
+    "es": "Ruta en el Mac: {0}\nMotivo: {1}\nUna vez permitida, se podrá leer y escribir en esta carpeta. Los comandos y las acciones en el ordenador siguen necesitando aprobación aparte.",
+    "ja": "Mac のパス：{0}\n理由：{1}\n許可するとこのフォルダを読み書きできます。コマンドとパソコン操作は引き続き個別の承認が必要です。",
+    "ko": "Mac 경로: {0}\n이유: {1}\n허용하면 이 폴더를 읽고 쓸 수 있습니다. 명령과 컴퓨터 작업은 계속 별도로 승인해야 합니다.",
+    "pt": "Caminho no Mac: {0}\nMotivo: {1}\nDepois de permitir, será possível ler e escrever nesta pasta. Comandos e ações no computador continuam exigindo aprovação separada.",
+    "zh-Hant": "Mac 路徑：{0}\n原因：{1}\n授權後可以讀寫此資料夾。指令與電腦操作仍需單獨批准。"
+  },
+  "用户没有授权这个文件夹，不要重复请求。": {
+    "en": "The user did not allow this folder. Do not ask again.",
+    "es": "El usuario no permitió esta carpeta. No vuelvas a pedirlo.",
+    "ja": "ユーザーはこのフォルダを許可しませんでした。再度求めないでください。",
+    "ko": "사용자가 이 폴더를 허용하지 않았습니다. 다시 요청하지 마세요.",
+    "pt": "O usuário não permitiu esta pasta. Não peça de novo.",
+    "zh-Hant": "使用者沒有授權這個資料夾，不要重複請求。"
+  },
+  "用户没有授权文件夹，不要重复请求。": {
+    "en": "The user did not allow a folder. Do not ask again.",
+    "es": "El usuario no permitió ninguna carpeta. No vuelvas a pedirlo.",
+    "ja": "ユーザーはフォルダを許可しませんでした。再度求めないでください。",
+    "ko": "사용자가 폴더를 허용하지 않았습니다. 다시 요청하지 마세요.",
+    "pt": "O usuário não permitiu nenhuma pasta. Não peça de novo.",
+    "zh-Hant": "使用者沒有授權資料夾，不要重複請求。"
   }
 }

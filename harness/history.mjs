@@ -176,6 +176,13 @@ export class SessionHistory {
         }
         return [];
       }
+      if (e.type === 'custom' && e.customType === 'pupu-image' && typeof e.data?.data === 'string') {
+        // 助手发出来的图。跟用户发的图一样，消息里只带「有一张、类型、字节数」，
+        // 图本身按消息 id 单独取；否则每次刷新都要把这张 base64 再传一遍。
+        return [{ id: e.id, role: 'assistant', text: typeof e.data.caption === 'string' ? e.data.caption : '',
+          images: [{ index: 0, mimeType: typeof e.data.mimeType === 'string' ? e.data.mimeType : '', bytes: e.data.data.length }],
+          createdAt: e.timestamp }];
+      }
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp }];
       }
@@ -232,8 +239,13 @@ export class SessionHistory {
     if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
     const { value } = await boundSnapshot(item.path, async () => {
       const manager = SessionManager.open(item.path, this.directory, this.root);
-      const entry = manager.getBranch().find(e => e.type === 'message' && e.id === messageId);
-      return entry ? imageBlocks(entry.message?.content) : [];
+      // 图有两个来源：别人发进来的消息，和我发出去的 pupu-image 记录。
+      // 两者必须走同一道门：参数只能是会话 id + 消息 id，拼不出路径。
+      const entry = manager.getBranch().find(e => e.id === messageId
+        && (e.type === 'message' || (e.type === 'custom' && e.customType === 'pupu-image')));
+      if (!entry) return [];
+      if (entry.type === 'custom') return entry.data?.data ? [{ type: 'image', mimeType: entry.data.mimeType, data: entry.data.data }] : [];
+      return imageBlocks(entry.message?.content);
     });
     const block = value[index];
     if (!block) throw new Error('IMAGE_NOT_FOUND');
