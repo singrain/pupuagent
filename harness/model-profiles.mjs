@@ -62,3 +62,14 @@ export function profilesWithCurrent(list, config) {
     profiles: items.map(item => ({ ...item, current: item.id === current })),
   };
 }
+
+/**
+ * Switching mid-turn is refused, and it says so with its own code.
+ *
+ * The turn would otherwise finish on a config it started without — half the run on one service,
+ * half on another — and the switch itself would queue a probe behind the work already running.
+ * Same shape as the ability switches, which have always refused while busy.
+ */
+export function refuseWhileWorking(working) {
+  if (working) throw Error('MODEL_BUSY');
+}

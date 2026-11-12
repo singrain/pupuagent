@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { AbilityCenter } from './ability-center.mjs';
 import { RemoteBridge } from './remote.mjs';
 import { AppStore } from './store.mjs';
+import { refuseWhileWorking } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { PiEngine } from './pi-engine.mjs';
 import { Companion } from './companion.mjs';
@@ -148,12 +149,19 @@ let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+/**
+ * 「正在干活」的统一口径。
+ *
+ * 改配置的操作都拿它挡一下：一轮跑到一半被换掉，那一轮就可能前半截用旧配置、后半截用新的。
+ * engine.session 只在一轮进行中存在（结束时 finally 里置空），所以空闲时不会误挡。
+ */
+const working = () => agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0;
 function abilityState() {
   return abilityCenter.list({ pendingTasks: scheduler.tasks.filter(task => task.status === 'pending').length,
     modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop });
 }
 async function controlAbilities(request) {
-  if (request.action === 'set') await abilityCenter.set({ ...request, id: request.abilityId }, { busy: () => agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0 });
+  if (request.action === 'set') await abilityCenter.set({ ...request, id: request.abilityId }, { busy: working });
   else if (request.action !== 'list') throw Error('ABILITY_INVALID');
   return abilityState();
 }
@@ -177,6 +185,9 @@ async function controlModelProfiles(request) {
   const profile = store.findModelProfile(request.profileId);
   if (!profile) throw new Error('MODEL_PROFILE_NOT_FOUND');
   if (profile.current) return { ...store.modelProfiles, switched: false };
+  // Refused before the key is even read and before the probe: switching under a running turn is
+  // the thing that must not happen, so the check sits ahead of everything with a side effect.
+  refuseWhileWorking(working());
   const key = typeof request.key === 'string' ? request.key.trim() : '';
   if (!key) throw new Error('MODEL_KEY_MISSING');
   const candidate = { provider: profile.provider, model: profile.model,
@@ -352,7 +363,8 @@ function handleLocalizedRequest(request) {
   // open_session 在 activate 时必须排队：它写「当前会话 / 已读位置」，那是运行中那一轮
   // 也在读写的同一份状态，插队会撞上。不带 activate 的预览读只是看内容，可以走快速通道。
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
-    Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false))
+    const window = request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null;
+    Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false, window))
       .then(result => output({ id: request.id, result }))
       .catch(() => output({ id: request.id, error: '会话记录暂时无法读取，请重试。' }));
     return;
@@ -416,7 +428,8 @@ function handleLocalizedRequest(request) {
       // Dock 角标只认这一个数：所有会话里「读之后才到的回复」总数。
       else if (request.method === 'unread_total') result = { unread: await history.unreadTotal() };
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
-      else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true);
+      else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true,
+        request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null);
       // 历史里那张图要真显示出来。单独取，不进消息列表：一条图近 1MB，
       // 跟着每次列表刷新传会让每次轮询都拖几百兆。
       else if (request.method === 'message_image') result = await history.messageImage(request.sessionId, request.messageId, request.index || 0);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { profileIdentity, profilesWithCurrent, rememberProfile, serviceAccount } from '../model-profiles.mjs';
+import { profileIdentity, profilesWithCurrent, refuseWhileWorking, rememberProfile, serviceAccount } from '../model-profiles.mjs';
 
 const deepseek = { provider: 'pupu-custom', model: 'deepseek-v4.1-flash', baseUrl: 'https://opencode.ai/zen/go/v1', api: 'openai-completions' };
 const official = { provider: 'deepseek', model: 'deepseek-flash' };
@@ -69,4 +69,13 @@ test('the remembered entry carries connection metadata but never a key', () => {
   const serialized = JSON.stringify(entry);
   assert.ok(!serialized.includes('sk-'));
   assert.ok(!/key/i.test(Object.keys(entry).join(',')));
+});
+
+test('a switch is refused while a turn is running', () => {
+  // Halfway through a run, the config the run started with must not change under it.
+  assert.throws(() => refuseWhileWorking(true), /MODEL_BUSY/);
+});
+
+test('an idle app switches without complaint', () => {
+  assert.doesNotThrow(() => refuseWhileWorking(false));
 });

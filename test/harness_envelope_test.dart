@@ -40,4 +40,18 @@ void main() {
     expect(source.contains("'profileId': id"), isTrue);
     expect(source.contains("'action': action, 'id': id}"), isFalse);
   });
+
+  group('harnessFailure', () {
+    test('carries the code the backend sent', () {
+      // Without this, "a turn is running" and "that key expired" arrive as the same exception.
+      expect(harnessFailure('MODEL_BUSY').message, 'MODEL_BUSY');
+    });
+
+    test('trims and never leaves the message empty', () {
+      expect(harnessFailure(' SESSION_NOT_FOUND ').message, 'SESSION_NOT_FOUND');
+      expect(harnessFailure(null).message, 'harness request failed');
+      expect(harnessFailure('   ').message, 'harness request failed');
+      expect(harnessFailure(42).message, 'harness request failed');
+    });
+  });
 }

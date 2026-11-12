@@ -144,7 +144,7 @@ export class SessionHistory {
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     return { id: item.id, path: item.path };
   }
-  async open(id, activate = false) {
+  async open(id, activate = false, window = null) {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
@@ -208,7 +208,14 @@ export class SessionHistory {
       // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。表情不单独成条，只跟着用户消息走。
       return projected.filter(m => m.text.trim() || m.images.length || m.choice || m.react);
     });
-    return { id: item.id, title: item.title, kind: item.kind, messages, revision };
+    // 一次只搬一窗。二十年式长的会话整份投影后有 78MB，越进程边界要序列化、要在 UI 线程
+    // 反序列化，打开一个会话就卡住几百毫秒。窗口从最新一端算起：offset 0 是最近的那段，
+    // 往上翻再要 offset 更大的一段。不传窗口就还是老行为。
+    const total = messages.length;
+    if (!window) return { id: item.id, title: item.title, kind: item.kind, messages, total, revision };
+    const end = Math.max(0, total - Math.max(0, window.offset || 0));
+    const start = Math.max(0, end - Math.max(0, window.limit || total));
+    return { id: item.id, title: item.title, kind: item.kind, messages: messages.slice(start, end), total, revision };
   }
   /// 单块的图片数据按需取，不进消息列表。
   ///

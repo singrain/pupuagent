@@ -234,6 +234,22 @@ class CompanionReact {
       CompanionReact(emoji: data['emoji'] as String? ?? '');
 }
 
+/// 一页历史。
+///
+/// 很长的会话不像这样整份搬：一份投影后的消息列表能到 78MB，跨进程传一次、在 UI 线程反序列化
+/// 一次，打开会话就卡住一阵子。窗口从最新一端算起，往上翻再要更早的一段。
+class CompanionHistoryPage {
+  const CompanionHistoryPage({required this.messages, required this.total});
+
+  final List<CompanionMessage> messages;
+
+  /// 会话里一共有多少条，不包含前面剩下的那一大段。
+  final int total;
+
+  /// 屏幕上能看到更早的内容，只是还没取。
+  bool get hasEarlier => messages.length < total;
+}
+
 /// 历史消息里的一张图：除了位置和类型，什么也不知道。
 class CompanionImageRef {
   const CompanionImageRef({
@@ -656,6 +672,17 @@ abstract class CompanionHarness {
     String id, {
     bool activate = false,
   }) async => [];
+
+  /// 打开会话时只取最近一窗。默认实现退回整份读取，所以不关心这件事的实现不用改。
+  Future<CompanionHistoryPage> openSessionWindow(
+    String id, {
+    bool activate = false,
+    int limit = 300,
+    int offset = 0,
+  }) async {
+    final messages = await openSession(id, activate: activate);
+    return CompanionHistoryPage(messages: messages, total: messages.length);
+  }
   Future<CompanionSession?> newSession() async => null;
   /// 返回删除之后后端的真实列表。调用方用它直接覆盖侧栏，而不是自己刨一行：
   /// 后端确认过的列表才不会被一次早晚不齐的刷新把行重新带回来。

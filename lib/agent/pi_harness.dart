@@ -23,6 +23,16 @@ Map<String, dynamic> harnessEnvelope(
   Map<String, Object?> args,
 ) => {...args, 'id': id, 'method': method, 'locale': locale};
 
+/// The failure a reply carries, keeping the backend's own code.
+///
+/// Pages tell "a turn is running" from "that key no longer works" by reading this code. Wrapping
+/// every failure in one fixed sentence made those cases indistinguishable, so a switch refused
+/// because Pupu was busy was reported as an expired key.
+StateError harnessFailure(Object? reason) {
+  final text = reason is String ? reason.trim() : '';
+  return StateError(text.isEmpty ? 'harness request failed' : text);
+}
+
 class PiHarness extends CompanionHarness {
   static const _data = MethodChannel('pupu/data');
   Process? _process;
@@ -354,7 +364,11 @@ class PiHarness extends CompanionHarness {
                   final request = _pending.remove(event['id']);
                   if (request == null) return;
                   if (event['error'] != null) {
-                    request.completeError(StateError('harness request failed'));
+                    // Keep the code the backend reported: callers distinguish "a turn is running"
+                    // from "that key no longer works", and a fixed string made every one of those
+                    // look identical — the ability switches were already matching on codes that
+                    // never arrived.
+                    request.completeError(harnessFailure(event['error']));
                   } else {
                     request.complete(
                       Map<String, dynamic>.from(event['result'] as Map),
@@ -944,33 +958,58 @@ class PiHarness extends CompanionHarness {
       'sessionId': id,
       'activate': activate,
     });
-    return (result['messages'] as List)
-        .map(
-          (item) => CompanionMessage(
-            item['role'] as String,
-            item['text'] as String,
-            id: item['id'] as String?,
-            at: DateTime.tryParse('${item['createdAt'] ?? ''}')?.toLocal(),
-            images: (item['images'] as List? ?? [])
-                .whereType<Map>()
-                .map((raw) => CompanionImageRef.fromJson(
-                  Map<String, dynamic>.from(raw),
-                ))
-                .toList(),
-            choice: item['choice'] == null
-                ? null
-                : CompanionChoice.fromJson(
-                    Map<String, dynamic>.from(item['choice'] as Map),
-                  ),
-            react: item['react'] == null
-                ? null
-                : CompanionReact.fromJson(
-                    Map<String, dynamic>.from(item['react'] as Map),
-                  ),
-          ),
-        )
-        .toList();
+    return _parseMessages(result['messages'] as List);
   }
+
+  @override
+  Future<CompanionHistoryPage> openSessionWindow(
+    String id, {
+    bool activate = false,
+    int limit = 300,
+    int offset = 0,
+  }) async {
+    final result = await _request('open_session', {
+      'sessionId': id,
+      'activate': activate,
+      'limit': limit,
+      'offset': offset,
+    });
+    final messages = _parseMessages(result['messages'] as List);
+    // 老版本后端不带 total，那就当它把全部给了我，不假装还有更早的。
+    final total = result['total'] is int
+        ? result['total'] as int
+        : offset + messages.length;
+    return CompanionHistoryPage(messages: messages, total: total);
+  }
+
+  List<CompanionMessage> _parseMessages(List raw) => raw
+      .map(
+        (item) => CompanionMessage(
+          item['role'] as String,
+          item['text'] as String,
+          id: item['id'] as String?,
+          at: DateTime.tryParse('${item['createdAt'] ?? ''}')?.toLocal(),
+          images: (item['images'] as List? ?? [])
+              .whereType<Map>()
+              .map(
+                (raw) => CompanionImageRef.fromJson(
+                  Map<String, dynamic>.from(raw),
+                ),
+              )
+              .toList(),
+          choice: item['choice'] == null
+              ? null
+              : CompanionChoice.fromJson(
+                  Map<String, dynamic>.from(item['choice'] as Map),
+                ),
+          react: item['react'] == null
+              ? null
+              : CompanionReact.fromJson(
+                  Map<String, dynamic>.from(item['react'] as Map),
+                ),
+        ),
+      )
+      .toList();
 
   @override
   Future<CompanionImageData?> messageImage(

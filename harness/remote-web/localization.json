@@ -5622,5 +5622,29 @@
     "ko": "아직 설정한 모델이 없습니다. 위의 \"모델 설정\"으로 연결하면 그때부터 여기에 남습니다.",
     "pt": "Nenhum modelo configurado ainda. Conecte um com \"Configurar modelo\" acima e ele fica aqui a partir de então.",
     "zh-Hant": "還沒有設定過模型。用上面的「設定模型」連好一個，之後就會一直留在這裡。"
+  },
+  "Pupu 正在做任务，完成后再切换；当前任务会继续。": {
+    "en": "Pupu is working. Switch models after it finishes; the current task will continue.",
+    "es": "Pupu está trabajando. Cambia de modelo cuando termine; la tarea actual continuará.",
+    "ja": "Pupu は作業中です。完了後にモデルを切り替えてください。現在の作業は続行します。",
+    "ko": "Pupu가 작업 중이에요. 완료 후 모델을 바꿔 주세요. 현재 작업은 계속 진행돼요.",
+    "pt": "O Pupu está trabalhando. Troque de modelo após o término; a tarefa atual continuará.",
+    "zh-Hant": "Pupu 正在做任務，完成後再切換；當前任務會繼續。"
+  },
+  "载入更早的消息": {
+    "en": "Load earlier messages",
+    "es": "Cargar mensajes anteriores",
+    "ja": "以前のメッセージを読み込む",
+    "ko": "이전 메시지 불러오기",
+    "pt": "Carregar mensagens anteriores",
+    "zh-Hant": "載入更早的訊息"
+  },
+  "更早的消息暂时没读到，请重试。": {
+    "en": "Couldn't load the earlier messages just now. Try again.",
+    "es": "Ahora no se pudieron cargar los mensajes anteriores. Inténtalo de nuevo.",
+    "ja": "以前のメッセージを読み込めませんでした。もう一度お試しください。",
+    "ko": "이전 메시지를 불러오지 못했어요. 다시 시도해 주세요.",
+    "pt": "Não foi possível carregar as mensagens anteriores agora. Tente novamente.",
+    "zh-Hant": "更早的訊息暫時沒讀到，請重試。"
   }
 }

@@ -97,11 +97,18 @@ class _ModelSectionState extends State<ModelSection> {
       await _load();
       if (!mounted) return;
       setState(() => _switching = null);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
+      // A refused switch and a dead key both arrive here, and they need different words: one is
+      // "wait a moment", the other is "set it up again".
+      final reason = error.toString();
       setState(() {
         _switching = null;
-        _error = tr("这个密钥没能连上服务，可能已经失效。可以重新设置一次。");
+        _error = reason.contains('MODEL_BUSY')
+            ? tr("Pupu 正在做任务，完成后再切换；当前任务会继续。")
+            : reason.contains('MODEL_KEY_MISSING')
+            ? tr("这个服务没有可用的密钥，重新设置一次就好。")
+            : tr("这个密钥没能连上服务，可能已经失效。可以重新设置一次。");
       });
     }
   }

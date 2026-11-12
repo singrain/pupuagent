@@ -146,6 +146,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _voiceSuffix = '';
   bool _historyLoading = false;
   int _historyRevision = 0;
+  // 一窗历史的大小。长会话整份搬过进程边界要序列化 78MB、再在 UI 线程反序列化，
+  // 打开一下卡几百毫秒；只取最近这一段，更早的按需再要。
+  static const _historyWindow = 300;
+  // 会话里一共多少条（不含还没取的更早部分），用来判断要不要给「载入更早」。
+  int _historyTotal = 0;
+  bool _historyLoadingEarlier = false;
   String? _historyError;
   String? _selectedSession;
   bool _viewingTask = false;
@@ -2636,12 +2642,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted || revision != _historyRevision) return;
       final id = _viewingTask ? _selectedSession : catalog.activeId;
       final wasWorking = _busy || _collaborationBusy;
-      final messages = loadMessages && id != null
-          ? await _harness.openSession(
+      // 刷新也走窗口：这条路径每轮、每次活动都会跑，整份读一次的代价会反复付。
+      // 上限取「屏幕上的条数」和默认窗口里的较大者，已经往上翻过的那一段不会因为
+      // 一次刷新被抽掉。
+      final window = _thread.length > _historyWindow
+          ? _thread.length
+          : _historyWindow;
+      final page = loadMessages && id != null
+          ? await _harness.openSessionWindow(
               id,
               activate: !_viewingTask && canActivate,
+              limit: window,
             )
           : null;
+      final messages = page?.messages;
       if (!mounted || revision != _historyRevision) return;
       setState(() {
         // 删过的不再回来：删除请求发出去到后端真的写进索引之间，可能会有一次
@@ -2671,6 +2685,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ? adoptStoredImages(_thread, messages)
                     : messages);
           _closeCardsBeforeLatestUser();
+          if (page != null) _historyTotal = page.total;
         }
         _historyError = null;
       });
@@ -2700,6 +2715,50 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _closeCardsBeforeLatestUser() {
     for (final id in staleChoiceIds(_thread)) {
       _choicesMade.putIfAbsent(id, () => '');
+    }
+  }
+
+  /// 还能往上翻多少：屏幕上的条数比会话里的少，就说明前面还有没取的那一段。
+  bool get _hasEarlierMessages {
+    final held = _thread.where((each) => each.id != null).length;
+    return held < _historyTotal;
+  }
+
+  /// 载入更早的一段。
+  ///
+  /// 消息列表是倒序的（最新在底部），往前插一段不会改变已有项在屏幕上的位置：
+  /// 每一项的索引都是从末尾算的，前面插多少都不动它。
+  Future<void> _loadEarlierMessages() async {
+    final id = _selectedSession;
+    if (id == null || _historyLoadingEarlier) return;
+    final held = _thread.where((each) => each.id != null).length;
+    if (held >= _historyTotal) return;
+    setState(() => _historyLoadingEarlier = true);
+    try {
+      final page = await _harness.openSessionWindow(
+        id,
+        limit: _historyWindow,
+        offset: held,
+      );
+      if (!mounted || page.messages.isEmpty) return;
+      final known = {
+        for (final each in _thread)
+          if (each.id != null) each.id,
+      };
+      setState(() {
+        _thread = [
+          for (final each in page.messages)
+            if (each.id == null || !known.contains(each.id)) each,
+          ..._thread,
+        ];
+        _historyTotal = page.total;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _historyError = tr("更早的消息暂时没读到，请重试。"));
+      }
+    } finally {
+      if (mounted) setState(() => _historyLoadingEarlier = false);
     }
   }
 
@@ -3296,11 +3355,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ...visibleThread,
         if (live) CompanionMessage('assistant', current),
       ];
+      // 多出来的一行在最上面（倒序列表里索引最大的那一头），只在一段历史被留在后端时出现。
+      final earlier = _hasEarlierMessages;
       return ListView.builder(
         controller: _threadScroll,
         reverse: true,
-        itemCount: messages.length,
+        itemCount: messages.length + (earlier ? 1 : 0),
         itemBuilder: (_, index) {
+          if (earlier && index == messages.length) return _earlierRow();
           final message = messages[messages.length - 1 - index];
           final user = message.role == 'user';
           return Padding(
@@ -3939,6 +4001,36 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// 列表顶部那一行：更早的内容还在后端，点一下再取一窗。
+  ///
+  /// 不自动随滚动加载：长会话往上翻时反复补页不好控制，而且这块没有能盯住的大窗测试。
+  /// 点一下是明确的动作，取多少、何时取都看得见。
+  Widget _earlierRow() {
+    final colors = PupuColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Center(
+        child: _historyLoadingEarlier
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.muted,
+                ),
+              )
+            : TextButton(
+                key: const ValueKey('load-earlier'),
+                onPressed: _loadEarlierMessages,
+                child: Text(
+                  tr("载入更早的消息"),
+                  style: PupuType.hint(context),
+                ),
+              ),
       ),
     );
   }
