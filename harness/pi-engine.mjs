@@ -596,6 +596,13 @@ export class PiEngine {
     return { harness: 'PI SDK', version: '1.2.0', model: config?.model || null, provider: config?.provider || null,
       contextWindow: limits?.contextWindow || null,
       contextSource: limits?.source || 'PI model catalog',
+      // 容量识别不出来时，光看结果没法区分是「名字没认出来」还是「地址没认出来」。
+      // 把输入的这两项一并报出来（去掉协议后的主机名，不含路径与查询，更不含密钥），
+      // 才能对着看是哪一步落到了保守回退。
+      modelId: config?.model ?? null,
+      endpoint: (() => {
+        try { return new URL(config?.baseUrl).hostname || null; } catch { return null; }
+      })(),
       compaction: limits ? { ...compactionBudget(limits), threshold: limits.contextWindow - compactionBudget(limits).reserveTokens } : null,
       modelIdentity: '这里是服务配置的模型标识，服务后台的实际映射无法独立确认',
       authorizedFolders: files?.roots || [], files: [['file_read','读取'],['file_ls','列出'],['file_search','搜索'],['file_write','创建'],['file_edit','修改'],['file_move','移动']].filter(([name])=>names.has(name)).map(([,label])=>label),

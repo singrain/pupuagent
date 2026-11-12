@@ -2,19 +2,103 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { customModelLimits, compactionBudget } from '../model-limits.mjs';
 
-test('provider-specific 1M capacity is not inferred for unrelated compatible endpoints', () => {
+test('a known model keeps its capacity behind any relay hostname', () => {
   for (const baseUrl of ['https://opencode.ai/inference/go/v1', 'https://opencode.ai/zen/go/v1']) {
     const model = customModelLimits({ baseUrl, model: 'deepseek-v4.1-flash' });
     assert.equal(model.contextWindow, 1_000_000);
     assert.equal(model.maxTokens, 16384);
+    assert.equal(model.source, 'bundled-provider-catalog');
     const budget = compactionBudget(model);
     assert.equal(model.contextWindow - budget.reserveTokens, 150000);
     assert.equal(budget.keepRecentTokens, 32000);
   }
-  for (const baseUrl of ['https://other.example/v1', 'https://opencode.ai.evil.example/v1', 'http://opencode.ai/zen/go/v1']) {
-    assert.equal(customModelLimits({ baseUrl, model: 'deepseek-v4.1-flash' }).contextWindow, 32000);
+  // A gateway or self-hosted relay serves the same model, so the window must not
+  // collapse to the conservative fallback just because the hostname is unknown.
+  // Recognising only provider domains made compaction request a summary larger
+  // than the window it had guessed, and the summary then failed for good.
+  for (const baseUrl of [
+    'https://relay.example/v1',
+    'https://pupu-custom.example/openai/v1',
+    'http://127.0.0.1:8787/v1',
+    'https://opencode.ai.evil.example/v1',
+    'http://opencode.ai/zen/go/v1',
+  ]) {
+    const model = customModelLimits({ baseUrl, model: 'deepseek-v4.1-flash' });
+    assert.equal(model.contextWindow, 1_000_000, baseUrl);
+    assert.equal(model.maxTokens, 16384, baseUrl);
+    assert.equal(model.source, 'bundled-model-catalog', baseUrl);
+    assert.equal(model.contextWindow - compactionBudget(model).reserveTokens, 150000, baseUrl);
+  }
+});
+
+test('an unknown model on an unknown endpoint still falls back conservatively', () => {
+  for (const model of ['custom-model', 'deepseek-v4.1', undefined]) {
+    const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
+    assert.equal(limits.contextWindow, 32000);
+    assert.equal(limits.maxTokens, 4096);
+    assert.equal(limits.source, 'conservative-fallback');
   }
   const budget = compactionBudget({ contextWindow: 32000, maxTokens: 4096 });
   assert.equal(budget.reserveTokens, 8000);
   assert.equal(budget.keepRecentTokens, 6400);
+});
+
+test('a known model is recognised however its name is spelled', () => {
+  // 用户填的是自由文本。同一模型写成 `deepseek/xxx`、`DeepSeek-Xxx`、`4-1` 都应该
+  // 拿到真实容量；认不出来就会退到 32K，长会话直接超窗。
+  for (const model of [
+    'deepseek-v4.1-flash',
+    'deepseek/deepseek-v4.1-flash',
+    'opencode/deepseek-v4.1-flash',
+    'DeepSeek-V4.1-Flash',
+    'deepseek-v4-1-flash',
+    'deepseek_v4_1_flash',
+    '  deepseek-v4.1-flash  ',
+  ]) {
+    const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
+    assert.equal(limits.contextWindow, 1_000_000, model);
+    assert.equal(limits.maxTokens, 16384, model);
+  }
+});
+
+test('normalising the name does not make unknown models look known', () => {
+  // 归一化要窄：不能把 `deepseek-v4.1`、`deepseek-v4.1-pro` 这种也当成 flash。
+  for (const model of [
+    'deepseek-v4.1',
+    'deepseek-v4.1-pro',
+    'deepseek-v5-flash',
+    'claude/deepseek-v4.1-flash-32k',
+  ]) {
+    const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
+    assert.equal(limits.contextWindow, 32000, model);
+    assert.equal(limits.source, 'conservative-fallback', model);
+  }
+});
+
+test('the old name for the same model keeps its capacity on any endpoint', () => {
+  // `deepseek-flash` 是官方接口的叫法，`deepseek-v4.1-flash` 是 opencode 的叫法。
+  // 改地址时名字往往还是旧的，不能因为换了服务商就当陌生模型退回 32K。
+  for (const baseUrl of [
+    'https://opencode.ai/zen/go/v1',
+    'https://opencode.ai/inference/go/v1',
+    'https://api.deepseek.com',
+    'https://relay.example/v1',
+  ]) {
+    for (const model of ['deepseek-flash', 'deepseek-v4.1-flash']) {
+      const limits = customModelLimits({ baseUrl, model });
+      assert.equal(limits.contextWindow, 1_000_000, `${baseUrl} ${model}`);
+    }
+  }
+});
+
+test('a declared capacity outranks the bundled catalog', () => {
+  const declared = customModelLimits({
+    baseUrl: 'https://relay.example/v1', model: 'deepseek-v4.1-flash', contextWindow: 200000, maxTokens: 8192 });
+  assert.equal(declared.contextWindow, 200000);
+  assert.equal(declared.maxTokens, 8192);
+  assert.match(declared.source, /bundled-model-catalog\+user-declared/);
+  const conservative = customModelLimits({
+    baseUrl: 'https://relay.example/v1', model: 'custom-model', contextWindow: 64000 });
+  assert.equal(conservative.contextWindow, 64000);
+  assert.equal(conservative.source, 'user-declared');
 });

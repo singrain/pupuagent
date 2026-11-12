@@ -15,6 +15,43 @@ export function declaredModelLimits(config) {
   };
 }
 
+// Capacity that belongs to a model, not to the hostname that happens to serve it.
+// A gateway or relay passes these requests to the same model, so recognizing only
+// two provider domains made every other endpoint look like a 32K model: summaries
+// then overflowed the window they were computed for and compaction failed for good.
+// Matching the model name keeps the real capacity; unknown names stay conservative.
+const KNOWN_MODELS = {
+  'deepseek-v4.1-flash': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 384000 },
+  // 同一个模型的旧称。官方接口一直叫 deepseek-flash，换到 opencode 那边叫
+  // deepseek-v4.1-flash。设过一次容量后接着改地址，名字往往还是原来的，这时也
+  // 不能当陌生模型退回 32K。
+  'deepseek-flash': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 384000 },
+};
+const CONSERVATIVE_LIMITS = { contextWindow: 32000, maxTokens: 4096 };
+
+// 同一个模型换一种写法就不该换一套容量。用户填的是一个自由文本框，实际见到的
+// 写法有 `deepseek/deepseek-v4.1-flash`（带服务商前缀）、`DeepSeek-V4.1-Flash`
+// （大小写不一样）、`deepseek-v4-1-flash`（点写成横线）。精确匹配会把这些全当
+// 陌生模型，退到 32K——于是长会话一进去就超窗，压缩又只留 6400 token，装不下
+// 当前这轮的工具结果，就报「这轮没处理完」。
+const normalizeModelName = id => {
+  if (typeof id !== 'string') return '';
+  let name = id.trim().toLowerCase();
+  // 去掉服务商前缀：`deepseek/deepseek-v4.1-flash` 后面那截才是模型本身。
+  const slash = name.lastIndexOf('/');
+  if (slash >= 0) name = name.slice(slash + 1);
+  // 点、下划线、横线都当分隔符，`4.1` 和 `4-1` 归一。
+  return name.replace(/[._]/g, '-');
+};
+const lookupKnownModel = id => {
+  const name = normalizeModelName(id);
+  if (!name) return null;
+  for (const [key, limits] of Object.entries(KNOWN_MODELS)) {
+    if (normalizeModelName(key) === name) return limits;
+  }
+  return null;
+};
+
 export function customModelLimits(config) {
   config = config || {};
   let url;
@@ -22,11 +59,15 @@ export function customModelLimits(config) {
   const openCode = url?.hostname === 'opencode.ai' &&
     /^\/(?:inference|zen)\/(?:go\/)?v1\/?$/.test(url.pathname);
   const deepSeek = url?.hostname === 'api.deepseek.com';
-  const catalog = url?.protocol === 'https:' &&
-      (openCode && config.model === 'deepseek-v4.1-flash' ||
-       deepSeek && ['deepseek-flash', 'deepseek-v4.1-flash'].includes(config.model))
-    ? { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 384000, source: 'bundled-provider-catalog' }
-    : { contextWindow: 32000, maxTokens: 4096, source: 'conservative-fallback' };
+  const providerCatalog = url?.protocol === 'https:' &&
+      (openCode && normalizeModelName(config.model) === 'deepseek-v4-1-flash' ||
+       deepSeek && ['deepseek-flash', 'deepseek-v4-1-flash'].includes(normalizeModelName(config.model)))
+    ? { ...KNOWN_MODELS['deepseek-v4.1-flash'], source: 'bundled-provider-catalog' }
+    : null;
+  const modelCatalog = lookupKnownModel(config.model)
+    ? { ...lookupKnownModel(config.model), source: 'bundled-model-catalog' }
+    : null;
+  const catalog = providerCatalog ?? modelCatalog ?? { ...CONSERVATIVE_LIMITS, source: 'conservative-fallback' };
   const declared = declaredModelLimits(config);
   if (!declared.contextWindow && !declared.maxTokens) return catalog;
   const contextWindow = declared.contextWindow || catalog.contextWindow;
