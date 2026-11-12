@@ -81,3 +81,13 @@ test('相对路径按授权文件夹算', async t => {
   const opened = await f.history.open(f.id, true);
   assert.equal(opened.messages.at(-1).images.length, 1);
 });
+
+// 模型能看 HEIC，界面画不出来。发进去只会是一个破框，不如当场说清楚。
+test('界面画不了的格式不往对话里塞', async t => {
+  const f = await fixture(t);
+  const heic = join(f.folder, 'photo.heic');
+  await writeFile(heic, PNG);
+  await assert.rejects(() => f.tool.execute('call-1', { path: heic }), /显示不了/);
+  const opened = await f.history.open(f.id, true);
+  assert.equal(opened.messages.length, 0);
+});

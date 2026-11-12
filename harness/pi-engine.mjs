@@ -315,6 +315,9 @@ import { createTaskContinuation, taskExecutionPrompt } from './task-continuation
 
 /// 发图的上限。整张图会以 base64 写进会话文件，再大的东西不适合往对话里塞。
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/// 能真正显示出来的格式。上面的白名单是「模型能看图」的范围，比界面能画的宽：
+/// HEIC / TIFF 这类读得进去但画不出来，发到对话里只会是一个破框。
+const SENDABLE_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']);
 
 // Capability wording lives only in the runtime info. An older install may still
 // carry a stale capability sentence inside its saved persona, so drop it by shape
@@ -546,6 +549,9 @@ export class PiEngine {
         }
         const mimeType = imageMimeOf(canonical);
         if (!mimeType) throw new Error('这个文件不是图片格式，发不了。');
+        if (!SENDABLE_IMAGE_MIME.has(mimeType)) {
+          throw new Error(`${mimeType} 的图界面上显示不了，先转成 PNG 或 JPEG 再发。`);
+        }
         if (stats.size > MAX_IMAGE_BYTES) {
           throw new Error(`图片有 ${(stats.size / 1048576).toFixed(1)}MB，超过 ${MAX_IMAGE_BYTES / 1048576}MB 发不了，先压缩再发。`);
         }
