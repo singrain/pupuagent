@@ -71,7 +71,7 @@ test('a setup can be forgotten, but not the one currently in use', async t => {
   assert.equal(await store.forgetModelProfile('svc-nope:model'), false);
 });
 
-test('a config that predates the list still shows up as the one in use', async t => {
+test('a config that predates the list is adopted, so it can be switched away from', async t => {
   const { root, store } = await freshStore(t);
   // An install upgraded into this feature: model.json exists, models.json does not.
   const { writeFile } = await import('node:fs/promises');
@@ -80,8 +80,18 @@ test('a config that predates the list still shows up as the one in use', async t
   assert.equal(reopened.modelProfiles.profiles.length, 1);
   assert.equal(reopened.modelProfiles.profiles[0].current, true);
   assert.equal(reopened.modelProfiles.profiles[0].model, 'deepseek-v4.1-flash');
-  // Reading it does not create the file: nothing was saved, so nothing is written.
-  await assert.rejects(readFile(join(root, 'models.json'), 'utf8'));
+  // Written, not just merged on read: a row you can see but cannot act on is not a history.
+  const written = JSON.parse(await readFile(join(root, 'models.json'), 'utf8'));
+  assert.deepEqual(written.map(item => item.model), ['deepseek-v4.1-flash']);
+});
+
+test('adopting on startup does not pile up duplicates', async t => {
+  const { root, store } = await freshStore(t);
+  await store.saveConfig(official);
+  const reopened = new AppStore(root); await reopened.init();
+  const again = new AppStore(root); await again.init();
+  assert.equal(again.modelProfiles.profiles.length, 1);
+  assert.equal(JSON.parse(await readFile(join(root, 'models.json'), 'utf8')).length, 1);
 });
 
 test('the account of a saved setup matches the one the key was filed under', async t => {

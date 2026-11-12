@@ -82,6 +82,10 @@ export class AppStore {
     // what the model page offers, so it is read eagerly and kept in memory alongside the config.
     this.modelHistory = await readJson(join(this.root, 'models.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
     if (!Array.isArray(this.modelHistory)) this.modelHistory = [];
+    // 这台机器上本来就已经配好的那个，不能因为它早于这份清单而消失。只在内存里合并显示是
+    // 不够的：用户看到一条、点不下去，实际上他确实还用过别的。启动时补写一次，以后就
+    // 不用再靠“当时正好保存过”这种运气。
+    await this.adoptCurrentModel();
     this.memory = new MemoryRepository(this.root);
     await this.memory.init(async () => {
       const stored = await readJson(join(this.root, 'memory.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
@@ -118,10 +122,24 @@ export class AppStore {
       await writeJson(join(this.root, 'models.json'), this.modelHistory);
     }
   }
+  /**
+   * 把已经配好的那个补进清单。
+   *
+   * 清单只记「保存时顺手记一笔」，而这份配置可能早于清单存在——升级上来的人就是这种。
+   * 结果是他明明用过两个服务，列表里只有一条，也就无从切回去。启动时补一次，之后正常
+   * 走保存那条路。
+   */
+  async adoptCurrentModel() {
+    if (!this.config?.model) return;
+    const remembered = rememberProfile(this.modelHistory, this.config);
+    if (JSON.stringify(remembered) === JSON.stringify(this.modelHistory)) return;
+    this.modelHistory = remembered;
+    await writeJson(join(this.root, 'models.json'), this.modelHistory);
+  }
   /** The remembered setups, with the one currently in service marked. */
   get modelProfiles() {
-    // The config can predate this list — an install upgraded into it already has a model chosen
-    // with no history file. Merging on read keeps that setup visible without writing on startup.
+    // Reading still merges, so a setup reached between two launches shows up immediately rather
+    // than only after the next restart.
     const merged = rememberProfile(this.modelHistory, this.config || {});
     return profilesWithCurrent(merged, this.config);
   }
