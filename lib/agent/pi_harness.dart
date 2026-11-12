@@ -11,6 +11,18 @@ import 'connection_watchdog.dart';
 
 /// PI runs behind a line-based host boundary; app-owned data and Keychain stay
 /// separate from the model provider and from PI's global configuration.
+/// The line sent to the harness for one request.
+///
+/// The envelope wins over the arguments. A method that happens to take an `id` of its own — the
+/// model list does — would otherwise ship its own id as the request id, and the reply would arrive
+/// addressed to nobody: the call then sits until it times out for no visible reason.
+Map<String, dynamic> harnessEnvelope(
+  int id,
+  String method,
+  String? locale,
+  Map<String, Object?> args,
+) => {...args, 'id': id, 'method': method, 'locale': locale};
+
 class PiHarness extends CompanionHarness {
   static const _data = MethodChannel('pupu/data');
   Process? _process;
@@ -158,13 +170,13 @@ class PiHarness extends CompanionHarness {
 
   @override
   Future<Map<String, dynamic>> modelProfiles({String action = 'list', String? id}) =>
-      _request('model_profiles', {'action': action, 'id': id});
+      _request('model_profiles', {'action': action, 'profileId': id});
 
   @override
   Future<Map<String, dynamic>?> switchModel(String id, String key) async {
     final result = await _request('model_profiles', {
       'action': 'switch',
-      'id': id,
+      'profileId': id,
       'key': key,
     });
     if (result['switched'] != true) return result;
@@ -665,12 +677,7 @@ class PiHarness extends CompanionHarness {
     final result = Completer<Map<String, dynamic>>();
     _pending[id] = result;
     _process!.stdin.writeln(
-      jsonEncode({
-        'id': id,
-        'method': method,
-        'locale': PupuL10n.locale,
-        ...args,
-      }),
+      jsonEncode(harnessEnvelope(id, method, PupuL10n.locale, args)),
     );
     try {
       // A live agent may legitimately take many minutes; heartbeat and process

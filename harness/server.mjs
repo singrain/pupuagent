@@ -170,11 +170,11 @@ function handleRequest(request) {
 async function controlModelProfiles(request) {
   if (request.action === 'list') return store.modelProfiles;
   if (request.action === 'forget') {
-    if (!(await store.forgetModelProfile(request.id))) throw new Error('MODEL_PROFILE_NOT_FOUND');
+    if (!(await store.forgetModelProfile(request.profileId))) throw new Error('MODEL_PROFILE_NOT_FOUND');
     return store.modelProfiles;
   }
   if (request.action !== 'switch') throw new Error('MODEL_PROFILE_INVALID');
-  const profile = store.findModelProfile(request.id);
+  const profile = store.findModelProfile(request.profileId);
   if (!profile) throw new Error('MODEL_PROFILE_NOT_FOUND');
   if (profile.current) return { ...store.modelProfiles, switched: false };
   const key = typeof request.key === 'string' ? request.key.trim() : '';
