@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'agent/choice_lifecycle.dart';
 import 'agent/companion_harness.dart';
 import 'agent/emoji_only.dart';
 import 'agent/pi_harness.dart';
@@ -1521,13 +1522,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Staged quotes belong to this message, not to the clipboard history: they are
     // folded in at send time and cleared with the composer.
     final text = fromComposer ? _composeWithQuotes(typed) : typed;
-    // 用户不点卡片、直接打字了：那张卡不会再有人回答，就不要留在那里装得“还能点”。
+    // 用户没点卡片、直接打字了：那张卡不会再有人回答，就不要留在那里装得“还能点”。
     // 不给他记成“选了 X”——他没选，记了就是编。
-    if (fromComposer) {
-      for (final m in _thread) {
-        if (m.choice != null && !_choicesMade.containsKey(m.id)) {
-          _choicesMade[m.id] = '';
-        }
+    //
+    // 不管这条是怎么发出去的都算：设置页点「设置模型」、快捷入口、定时任务，同样是他
+    // 走开了。只认输入框的话，从设置页发一句话，几轮前的旧卡会重新变成可点的样子。
+    for (final m in _thread) {
+      if (m.choice != null && !_choicesMade.containsKey(m.id)) {
+        _choicesMade[m.id] = '';
       }
     }
     // An image the configured model cannot read never enters a request. On its own it is not a
@@ -2668,6 +2670,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               : (hasLocalOnly
                     ? adoptStoredImages(_thread, messages)
                     : messages);
+          _closeCardsBeforeLatestUser();
         }
         _historyError = null;
       });
@@ -2686,6 +2689,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               : tr("会话列表更新失败"),
         );
       }
+    }
+  }
+
+  /// 一张卡只在它自己那一轮里有效。
+  ///
+  /// “已经答过”只记在内存里，活不过重启：重新读回历史时，几轮前的旧问题会整整齐齐地
+  /// 又能点。用位置判：最新一条用户消息之前的卡，都是用户已经用别的话走过去的，一律
+  /// 当作翻篇；那一轮之后的才可能是还在等回答的。
+  void _closeCardsBeforeLatestUser() {
+    for (final id in staleChoiceIds(_thread)) {
+      _choicesMade.putIfAbsent(id, () => '');
     }
   }
 
