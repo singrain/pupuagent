@@ -3204,6 +3204,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (_settings) {
       return PupuSettings(
+        harness: _harness,
         scrollStorageKey: PageStorageKey(
           'pupu-settings-${_settingsSection ?? 'general'}',
         ),

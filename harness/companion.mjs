@@ -1,6 +1,7 @@
 import { tr, canonicalAction, currentLocale } from './localization.mjs';
 import { capabilityText } from './capabilities.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
+import { serviceAccount } from './model-profiles.mjs';
 
 const providers = [
   { id: 'deepseek', names: /deepseek|深度求索/i },
@@ -131,8 +132,12 @@ export class Companion {
       try {
         await this.engine.run(this.pending, text, 'OK', () => {}, true);
         await this.store.saveConfig(this.pending);
+        // The account travels with the acknowledgement so the app can file the key under the
+        // service it belongs to as well as under the active slot. Without it, switching back to
+        // this setup later would find the model remembered but the key already overwritten.
+        const keyAccount = serviceAccount(this.pending || {});
         this.key = text; this.stage = null; this.pending = null;
-        return this.view(tr("连接成功，我准备好啦。你想让我怎么称呼你？"), { mood: 'happy', acceptedKey: true });
+        return this.view(tr("连接成功，我准备好啦。你想让我怎么称呼你？"), { mood: 'happy', acceptedKey: true, keyAccount });
       } catch (error) { return this.view(friendlyError(error)); }
     }
     if (!this.stage && (!this.store.config || !this.key)) { this.stage = 'provider'; this.pending = {}; }

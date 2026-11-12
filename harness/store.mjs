@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemoryRepository } from './memory.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
+import { profileIdentity, profilesWithCurrent, rememberProfile } from './model-profiles.mjs';
 import { sessionSummaries } from './session-summary.mjs';
 
 export async function readJson(path, fallback, { recover = false, onRecovery } = {}) {
@@ -77,6 +78,10 @@ export class AppStore {
     this.character = await readJson(join(this.root, 'character.json'), defaultCharacter, { recover: true, onRecovery: path => this.recoveries.push(path) });
     await writeJson(join(this.root, 'character.json'), this.character);
     this.config = await readJson(join(this.root, 'model.json'), null, { recover: true, onRecovery: path => this.recoveries.push(path) });
+    // Every setup the user has completed, most recent first. Switching back to one of these is
+    // what the model page offers, so it is read eagerly and kept in memory alongside the config.
+    this.modelHistory = await readJson(join(this.root, 'models.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
+    if (!Array.isArray(this.modelHistory)) this.modelHistory = [];
     this.memory = new MemoryRepository(this.root);
     await this.memory.init(async () => {
       const stored = await readJson(join(this.root, 'memory.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
@@ -105,6 +110,35 @@ export class AppStore {
       ...(declared.maxTokens ? { maxTokens: declared.maxTokens } : {}),
       ...(declared.modelMaxOutput ? { modelMaxOutput: declared.modelMaxOutput } : {}) };
     await writeJson(join(this.root, 'model.json'), this.config);
+    // Remembering happens here rather than at the end of the setup conversation so that a config
+    // reached by any route — setup, a capacity edit, a future import — lands in the same list.
+    const remembered = rememberProfile(this.modelHistory, this.config);
+    if (JSON.stringify(remembered) !== JSON.stringify(this.modelHistory)) {
+      this.modelHistory = remembered;
+      await writeJson(join(this.root, 'models.json'), this.modelHistory);
+    }
+  }
+  /** The remembered setups, with the one currently in service marked. */
+  get modelProfiles() {
+    // The config can predate this list — an install upgraded into it already has a model chosen
+    // with no history file. Merging on read keeps that setup visible without writing on startup.
+    const merged = rememberProfile(this.modelHistory, this.config || {});
+    return profilesWithCurrent(merged, this.config);
+  }
+  findModelProfile(id) {
+    if (typeof id !== 'string' || !id) return null;
+    if (profileIdentity(this.config || {}) === id) return { ...this.config, id, current: true };
+    return this.modelHistory.find(item => item?.id === id) || null;
+  }
+  async forgetModelProfile(id) {
+    // The active setup cannot be forgotten: it is still configured, so it would reappear on the
+    // next read and the button would look broken. Switch away first.
+    if (profileIdentity(this.config || {}) === id) return false;
+    const before = this.modelHistory.length;
+    this.modelHistory = this.modelHistory.filter(item => item?.id !== id);
+    if (this.modelHistory.length === before) return false;
+    await writeJson(join(this.root, 'models.json'), this.modelHistory);
+    return true;
   }
   checkMemoryText(text) {
     const value = String(text ?? '').trim();

@@ -156,6 +156,35 @@ class PiHarness extends CompanionHarness {
     'deviceId': deviceId,
   });
 
+  @override
+  Future<Map<String, dynamic>> modelProfiles({String action = 'list', String? id}) =>
+      _request('model_profiles', {'action': action, 'id': id});
+
+  @override
+  Future<Map<String, dynamic>?> switchModel(String id, String key) async {
+    final result = await _request('model_profiles', {
+      'action': 'switch',
+      'id': id,
+      'key': key,
+    });
+    if (result['switched'] != true) return result;
+    // The active slot is what the next launch reads before it knows any config, so a switch that
+    // only updated the named slot would come back on the old key after a restart.
+    await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
+    return result;
+  }
+
+  @override
+  Future<String?> keyFor(String account) async {
+    try {
+      return await _data.invokeMethod<String>('getKey', {'account': account});
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<void> _start() async {
     _data.setMethodCallHandler((call) async {
       if (call.method == 'taskEnvironmentReady') {
@@ -726,7 +755,18 @@ class PiHarness extends CompanionHarness {
       _apply(result);
       if (result['acceptedKey'] == true) {
         try {
-          await _data.invokeMethod<void>('saveKey', message.trim());
+          final key = message.trim();
+          // Two slots, deliberately: the active one is what the next launch reads before it knows
+          // any config, and the named one is what a later switch back to this service reads.
+          // Writing only the active slot is what made the previous service unreachable.
+          await _data.invokeMethod<void>('saveKey', {'key': key});
+          final account = result['keyAccount'] as String?;
+          if (account != null && account.isNotEmpty) {
+            await _data.invokeMethod<void>('saveKey', {
+              'key': key,
+              'account': account,
+            });
+          }
         } on PlatformException {
           return CompanionReply(
             tr("已经连上啦，不过密钥没能保存到钥匙串。本次可以使用，下次打开需要重新提供。"),

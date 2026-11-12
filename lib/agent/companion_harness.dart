@@ -505,6 +505,23 @@ abstract class CompanionHarness {
     String? url,
     String? deviceId,
   }) async => {'enabled': false};
+
+  /// The remembered model setups, with exactly one marked as `current`.
+  ///
+  /// Defaults to empty so the preview backend and every test fake keep compiling without a
+  /// model page; an empty list simply means there is nothing to switch between.
+  Future<Map<String, dynamic>> modelProfiles({String action = 'list', String? id}) async =>
+      {'current': null, 'profiles': <dynamic>[]};
+
+  /// Switches to a remembered setup. The key has to come from the caller because only the app
+  /// process can read the system keychain; returns null when the service rejects it.
+  Future<Map<String, dynamic>?> switchModel(
+    String id,
+    String key,
+  ) async => null;
+
+  /// The key filed under one service, or null when none was ever stored for it.
+  Future<String?> keyFor(String account) async => null;
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
   String get label => '本地互动预览';
   bool get sensitiveInput => false;

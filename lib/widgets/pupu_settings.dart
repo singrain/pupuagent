@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'pupu_channel_binding.dart';
 import 'pupu_icon.dart';
+import 'model_section.dart';
+import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 
 class PupuSettings extends StatelessWidget {
@@ -43,7 +45,10 @@ class PupuSettings extends StatelessWidget {
     this.onChannelConnect,
     this.onChannelDisconnect,
     this.onChannelRefresh,
+    // The model list is optional so the layout tests can build this page without a backend.
+    this.harness,
   });
+  final CompanionHarness? harness;
   final Map<String, dynamic>? channelStatus;
   final bool channelBusy;
   final String? channelError;
@@ -114,6 +119,12 @@ class PupuSettings extends StatelessWidget {
                   onTap: () => onAction('能力中心'),
                 ),
               ], compact: true),
+              if (harness != null) ...[
+                PupuSectionLabel(tr("模型")),
+                _section([
+                  ModelSection(harness: harness!),
+                ], compact: true),
+              ],
               PupuSectionLabel(tr("陪伴方式")),
               _section([
                 Text(tr("显示模式"), style: PupuType.section(context)),

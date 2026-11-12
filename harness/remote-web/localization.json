@@ -5550,5 +5550,77 @@
     "ko": "그냥 직접 입력해도 됩니다. 이 선택지는 무시하세요",
     "pt": "Você também pode digitar direto e ignorar estas opções",
     "zh-Hant": "也可以直接打字，不用管這些選項"
+  },
+  "模型": {
+    "en": "Model",
+    "es": "Modelo",
+    "ja": "モデル",
+    "ko": "모델",
+    "pt": "Modelo",
+    "zh-Hant": "模型"
+  },
+  "使用中": {
+    "en": "In use",
+    "es": "En uso",
+    "ja": "使用中",
+    "ko": "사용 중",
+    "pt": "Em uso",
+    "zh-Hant": "使用中"
+  },
+  "未命名模型": {
+    "en": "Unnamed model",
+    "es": "Modelo sin nombre",
+    "ja": "名前のないモデル",
+    "ko": "이름 없는 모델",
+    "pt": "Modelo sem nome",
+    "zh-Hant": "未命名模型"
+  },
+  "模型列表暂时没读到，请重试。": {
+    "en": "Could not read the model list. Try again.",
+    "es": "No se pudo leer la lista de modelos. Inténtalo de nuevo.",
+    "ja": "モデル一覧を読み取れませんでした。もう一度お試しください。",
+    "ko": "모델 목록을 읽지 못했습니다. 다시 시도해 주세요.",
+    "pt": "Não foi possível ler a lista de modelos. Tente novamente.",
+    "zh-Hant": "模型清單暫時沒讀到，請重試。"
+  },
+  "这个服务没有可用的密钥，重新设置一次就好。": {
+    "en": "No key is stored for this service. Setting it up once more will fix that.",
+    "es": "No hay ninguna clave guardada para este servicio. Configúralo otra vez y quedará resuelto.",
+    "ja": "このサービスのキーが保存されていません。もう一度設定すれば解決します。",
+    "ko": "이 서비스의 키가 저장되어 있지 않습니다. 한 번만 다시 설정하면 됩니다.",
+    "pt": "Não há nenhuma chave guardada para este serviço. Configurá-lo outra vez resolve isso.",
+    "zh-Hant": "這個服務沒有可用的金鑰，重新設定一次就好。"
+  },
+  "没有切换成功，请稍后重试。": {
+    "en": "The switch did not go through. Try again in a moment.",
+    "es": "No se pudo cambiar. Inténtalo de nuevo en un momento.",
+    "ja": "切り替えできませんでした。しばらくしてからもう一度お試しください。",
+    "ko": "전환하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    "pt": "A troca não foi concluída. Tente novamente em instantes.",
+    "zh-Hant": "沒有切換成功，請稍後重試。"
+  },
+  "这个密钥没能连上服务，可能已经失效。可以重新设置一次。": {
+    "en": "This key could not reach the service and may have expired. Setting it up again will work.",
+    "es": "Esta clave no pudo conectar con el servicio y puede haber caducado. Configúralo de nuevo y funcionará.",
+    "ja": "このキーではサービスに接続できませんでした。期限切れの可能性があります。もう一度設定してください。",
+    "ko": "이 키로는 서비스에 연결하지 못했습니다. 만료되었을 수 있습니다. 다시 설정해 주세요.",
+    "pt": "Esta chave não conseguiu conectar ao serviço e pode ter expirado. Configurar novamente resolve.",
+    "zh-Hant": "這個金鑰沒能連上服務，可能已經失效。可以重新設定一次。"
+  },
+  "密钥按服务分别保存在系统钥匙串里；这里只记录你选过什么。": {
+    "en": "Keys are kept per service in the system keychain; this list only records what you have chosen.",
+    "es": "Las claves se guardan por servicio en el llavero del sistema; esta lista solo registra lo que has elegido.",
+    "ja": "キーはサービスごとにシステムキーチェーンに保存されます。この一覧は選んだ内容だけを記録します。",
+    "ko": "키는 서비스별로 시스템 키체인에 보관됩니다. 이 목록은 선택한 내용만 기록합니다.",
+    "pt": "As chaves ficam por serviço no chaveiro do sistema; esta lista registra apenas o que você escolheu.",
+    "zh-Hant": "金鑰按服務分別儲存在系統鑰匙圈裡；這裡只記錄你選過什麼。"
+  },
+  "还没有设置过模型。用上面的「设置模型」连好一个，之后就会一直留在这里。": {
+    "en": "No model set up yet. Connect one with \"Set up model\" above and it stays here from then on.",
+    "es": "Aún no hay ningún modelo configurado. Conecta uno con «Configurar modelo» arriba y se quedará aquí a partir de entonces.",
+    "ja": "まだモデルを設定していません。上の「モデルを設定」で接続すると、以後ここに残ります。",
+    "ko": "아직 설정한 모델이 없습니다. 위의 \"모델 설정\"으로 연결하면 그때부터 여기에 남습니다.",
+    "pt": "Nenhum modelo configurado ainda. Conecte um com \"Configurar modelo\" acima e ele fica aqui a partir de então.",
+    "zh-Hant": "還沒有設定過模型。用上面的「設定模型」連好一個，之後就會一直留在這裡。"
   }
 }

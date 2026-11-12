@@ -160,7 +160,43 @@ async function controlAbilities(request) {
 function handleRequest(request) {
   return withLocale(request.locale, () => handleLocalizedRequest(request));
 }
+/**
+ * Lists and switches the remembered model setups.
+ *
+ * Switching needs the credential, and only the app can reach the system keychain, so the key
+ * arrives with the request. It is used for one probe and then dropped — it is never written to
+ * models.json, which holds connection metadata only.
+ */
+async function controlModelProfiles(request) {
+  if (request.action === 'list') return store.modelProfiles;
+  if (request.action === 'forget') {
+    if (!(await store.forgetModelProfile(request.id))) throw new Error('MODEL_PROFILE_NOT_FOUND');
+    return store.modelProfiles;
+  }
+  if (request.action !== 'switch') throw new Error('MODEL_PROFILE_INVALID');
+  const profile = store.findModelProfile(request.id);
+  if (!profile) throw new Error('MODEL_PROFILE_NOT_FOUND');
+  if (profile.current) return { ...store.modelProfiles, switched: false };
+  const key = typeof request.key === 'string' ? request.key.trim() : '';
+  if (!key) throw new Error('MODEL_KEY_MISSING');
+  const candidate = { provider: profile.provider, model: profile.model,
+    ...(profile.baseUrl ? { baseUrl: profile.baseUrl } : {}), ...(profile.api ? { api: profile.api } : {}) };
+  // A stored key can be revoked or expired long after it was saved; the switch only sticks when
+  // the service actually answers, so a dead profile cannot silently replace a working one.
+  await engine.run(candidate, key, 'OK', () => {}, true);
+  await store.saveConfig(candidate);
+  // A setup conversation left half-finished must not survive the switch: the next message would
+  // otherwise be answered as a step of that abandoned flow rather than as chat.
+  companion.key = key;
+  companion.stage = null;
+  companion.pending = null;
+  return { ...store.modelProfiles, switched: true, account: profile.account };
+}
 function handleLocalizedRequest(request) {
+  if (request.method === 'model_profiles') {
+    controlModelProfiles(request).then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: error.message })); return;
+  }
   if (request.method === 'ability_control') {
     controlAbilities(request).then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: error.message })); return;

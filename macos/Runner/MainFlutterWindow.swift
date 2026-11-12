@@ -905,6 +905,20 @@ class MainFlutterWindow: NSWindow {
   private var commandAlerts: [String: NSAlert] = [:]
   private let fileQueue = DispatchQueue(label: "pupu.files")
   private let credentialQueue = DispatchQueue(label: "pupu.credentials")
+  /// The keychain slot for one service.
+  ///
+  /// A nil account means the slot of whichever service is currently active, which is also the
+  /// shape older callers send. Named slots exist so a second service can keep its own key: with
+  /// a single slot, setting up another service silently erased the first one's credential and
+  /// made switching back impossible without asking for it again.
+  private func credentialQuery(_ arguments: Any?) -> [String: Any] {
+    let account = (arguments as? [String: Any])?["account"] as? String
+      ?? arguments as? String
+      ?? "current"
+    return [kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.personalagent.pupu.model",
+      kSecAttrAccount as String: account]
+  }
   private var statusItem: NSStatusItem?
   private var pointerTimer: Timer?
   private var transitionTimer: Timer?
@@ -1035,8 +1049,6 @@ class MainFlutterWindow: NSWindow {
         return
       }
       let uiLocale = PupuNative.resolve((call.arguments as? [String: Any])?["_locale"] as? String ?? PupuNative.systemLocale)
-      let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.personalagent.pupu.model", kSecAttrAccount as String: "current"]
       switch call.method {
       case "paths":
         do {
@@ -1749,6 +1761,7 @@ class MainFlutterWindow: NSWindow {
           }
         }
       case "getKey":
+        let query = self.credentialQuery(call.arguments)
         self.credentialQueue.async {
           var request = query
           request[kSecReturnData as String] = true
@@ -1763,9 +1776,15 @@ class MainFlutterWindow: NSWindow {
           }
         }
       case "saveKey":
-        guard let key = call.arguments as? String, let bytes = key.data(using: .utf8) else {
+        // Either a bare string (the active slot, the shape older builds send) or a map naming an
+        // account. Named accounts let one service's key sit beside another's instead of the
+        // newer setup erasing the older one.
+        let account = (call.arguments as? [String: Any])?["account"] as? String
+        let secret = (call.arguments as? [String: Any])?["key"] as? String ?? call.arguments as? String
+        guard let key = secret, !key.isEmpty, let bytes = key.data(using: .utf8) else {
           result(FlutterError(code: "keychain", message: PupuNative.text("密钥格式不正确。", locale: uiLocale), details: nil)); return
         }
+        let query = self.credentialQuery(account)
         var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
         if status == errSecItemNotFound {
           var item = query
