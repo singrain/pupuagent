@@ -3885,7 +3885,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (task.repeatMinutes != null) tr("每 {0} 分钟", [task.repeatMinutes]),
       if (task.nextAttemptAt != null && task.nextAttemptAt != task.dueAt)
         tr("下次 {0}", [companionTimeLabel(task.nextAttemptAt!)]),
-      if (task.attempts != null) tr("尝试 {0} 次", [task.attempts]),
+      // 跑过几次比“重试几次”有用：重复任务每趟会重置重试计数，天天失败也显成 0。
+      if (task.runs != null && task.runs! > 1)
+        tr("已运行 {0} 次", [task.runs])
+      else if (task.attempts != null)
+        tr("尝试 {0} 次", [task.attempts]),
       if (task.deliveryStatus != null)
         tr("投递 {0}", [
           switch (task.deliveryStatus) {

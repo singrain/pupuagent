@@ -5678,5 +5678,69 @@
     "ko": "사용자가 폴더를 허용하지 않았습니다. 다시 요청하지 마세요.",
     "pt": "O usuário não permitiu nenhuma pasta. Não peça de novo.",
     "zh-Hant": "使用者沒有授權資料夾，不要重複請求。"
+  },
+  "文件夹请求无效。": {
+    "en": "That folder request is not valid.",
+    "es": "Esa solicitud de carpeta no es válida.",
+    "ja": "そのフォルダ要求は無効です。",
+    "ko": "유효하지 않은 폴더 요청입니다.",
+    "pt": "Esse pedido de pasta não é válido.",
+    "zh-Hant": "資料夾請求無效。"
+  },
+  "{0}\n\n（原定发到{1}，但该渠道未接入，结果留在本机任务里。）": {
+    "en": "{0}\n\n(Meant for {1}, but that channel is not connected; the result is in the task on this Mac.)",
+    "es": "{0}\n\n(Iba para {1}, pero ese canal no está conectado; el resultado queda en la tarea de este Mac.)",
+    "ja": "{0}\n\n（{1} に送る予定でしたが、その経路が未接続です。結果はこの Mac のタスクに残っています。）",
+    "ko": "{0}\n\n({1}(으)로 보낼 예정이었지만 해당 채널이 연결되지 않았습니다. 결과는 이 Mac의 작업에 남아 있습니다.)",
+    "pt": "{0}\n\n(Sería para {1}, mas esse canal não está conectado; o resultado ficou na tarefa deste Mac.)",
+    "zh-Hant": "{0}\n\n（原定發到{1}，但該渠道未接入，結果留在本機任務裡。）"
+  },
+  "{0}\n\n（原定发到{1}，没发出去：{2}，结果留在本机任务里。）": {
+    "en": "{0}\n\n(Meant for {1}, not sent: {2}. The result is in the task on this Mac.)",
+    "es": "{0}\n\n(Iba para {1}, no se envió: {2}. El resultado queda en la tarea de este Mac.)",
+    "ja": "{0}\n\n（{1} に送る予定でしたが送れませんでした：{2}。結果はこの Mac のタスクに残っています。）",
+    "ko": "{0}\n\n({1}(으)로 보내려 했지만 실패했습니다: {2}. 결과는 이 Mac의 작업에 남아 있습니다.)",
+    "pt": "{0}\n\n(Sería para {1}, não foi enviado: {2}. O resultado ficou na tarefa deste Mac.)",
+    "zh-Hant": "{0}\n\n（原定發到{1}，沒發出去：{2}，結果留在本機任務裡。）"
+  },
+  "工具报错：{0}": {
+    "en": "Tool error: {0}",
+    "es": "Error de herramienta: {0}",
+    "ja": "ツールエラー：{0}",
+    "ko": "도구 오류: {0}",
+    "pt": "Erro de ferramenta: {0}",
+    "zh-Hant": "工具報錯：{0}"
+  },
+  "这是第 {0} 次执行": {
+    "en": "This was run #{0}",
+    "es": "Esta fue la ejecución n.º {0}",
+    "ja": "これが {0} 回目の実行です",
+    "ko": "{0}번째 실행입니다",
+    "pt": "Esta foi a execução n.º {0}",
+    "zh-Hant": "這是第 {0} 次執行"
+  },
+  "\n\n（过程中 {0} 次工具报错，结果按可用信息给出：{1}）": {
+    "en": "\n\n({0} tool errors along the way; the result is based on what was available: {1})",
+    "es": "\n\n({0} errores de herramienta en el camino; el resultado se basa en lo disponible: {1})",
+    "ja": "\n\n（途中でツールエラーが {0} 回ありました。結果は得られた情報に基づきます：{1}）",
+    "ko": "\n\n(도중에 도구 오류가 {0}회 있었습니다. 결과는 확보한 정보를 바탕으로 합니다: {1})",
+    "pt": "\n\n({0} erros de ferramenta pelo caminho; o resultado usa o que estava disponível: {1})",
+    "zh-Hant": "\n\n（過程中 {0} 次工具報錯，結果按可用信息給出：{1}）"
+  },
+  "「{0}」已完成：\n{1}{2}": {
+    "en": "“{0}” is done:\n{1}{2}",
+    "es": "«{0}» está hecho:\n{1}{2}",
+    "ja": "「{0}」が完了しました：\n{1}{2}",
+    "ko": "'{0}' 완료:\n{1}{2}",
+    "pt": "“{0}” está concluído:\n{1}{2}",
+    "zh-Hant": "「{0}」已完成：\n{1}{2}"
+  },
+  "已运行 {0} 次": {
+    "en": "Ran {0} times",
+    "es": "Ejecutada {0} veces",
+    "ja": "{0} 回実行済み",
+    "ko": "{0}회 실행됨",
+    "pt": "Executada {0} vezes",
+    "zh-Hant": "已執行 {0} 次"
   }
 }

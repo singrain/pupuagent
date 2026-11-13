@@ -292,6 +292,10 @@ class CompanionHistory {
 /// UI has to say 未知 rather than map an enum it does not know onto a state the task may not be in.
 /// [attempts] stays null when the backend reports no number — filling in 0 would look like a
 /// statement about the task.
+/// [runs] is the honest count of how many times this task actually ran. A repeating task resets
+/// [attempts] for each occurrence's retry budget, so attempts alone cannot tell "never ran" from
+/// "ran and failed every day" — which is exactly how a daily failure looked like a task that
+/// never started.
 class CompanionTask {
   const CompanionTask({
     required this.id,
@@ -302,6 +306,7 @@ class CompanionTask {
     this.repeatMinutes,
     this.status,
     this.attempts,
+    this.runs,
     this.lastRunStatus,
     this.nextAttemptAt,
     this.result,
@@ -327,7 +332,7 @@ class CompanionTask {
       result,
       deliveryStatus;
   final DateTime? dueAt, nextAttemptAt;
-  final int? repeatMinutes, attempts;
+  final int? repeatMinutes, attempts, runs;
   final bool resultTruncated;
 
   /// The statuses this build knows how to label. Anything else is displayed as 未知 together with
@@ -354,6 +359,7 @@ class CompanionTask {
     repeatMinutes: _taskInt(data['repeatMinutes']),
     status: data['status'] as String?,
     attempts: _taskInt(data['attempts']),
+    runs: _taskInt(data['runs']),
     lastRunStatus: data['lastRunStatus'] as String?,
     nextAttemptAt: _taskTime(data['nextAttemptAt']),
     result: data['result'] as String?,

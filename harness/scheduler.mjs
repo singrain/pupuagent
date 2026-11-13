@@ -53,7 +53,7 @@ export class Scheduler {
     const group = t => t.status === 'running' ? 0 : t.status === 'pending' ? 1 : 2;
     const date = t => Number.isFinite(Date.parse(t.dueAt)) ? Date.parse(t.dueAt) : Infinity;
     const tasks = [...this.tasks].sort((a, b) => group(a) - group(b) || (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) || String(a.id).localeCompare(String(b.id)));
-    const fields = ['approvalDeviceId', 'revision', 'id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
+    const fields = ['approvalDeviceId', 'revision', 'id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'runs', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
     return { now: new Date(this.now()).toISOString(), scope: 'current', total: tasks.length,
       nextOffset: offset + limit < tasks.length ? offset + limit : null,
       tasks: tasks.slice(offset, offset + limit).map(task => {
@@ -200,6 +200,38 @@ export class Scheduler {
     if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
     return tr("{0}\n\n（原定发到{1}，没发出去：{2}，改在本机提醒。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
   }
+  /// 动作任务的结果也要回到它被创建的地方。
+  ///
+  /// 以前只有提醒会推回渠道：在手机上设的动作任务到点了自己在本机跑完，结果只留在
+  /// Mac 的任务页，手机上什么都收不到——看起来就是"从没投递过"。跑失败也一样，
+  /// 没人告诉你，只能第二天再等一次沉默。
+  async deliverOutcome(task, text) {
+    const target = task.target || { channelId: 'local' };
+    if (!target.channelId || target.channelId === 'local') return text;
+    if (!this.sendToChat) return tr("{0}\n\n（原定发到{1}，但该渠道未接入，结果留在本机任务里。）", [text, channelLabel(target.channelId)]);
+    let outcome;
+    try {
+      outcome = await this.sendToChat({ channelId: target.channelId, chatKey: target.chatKey, content: text });
+    } catch (error) {
+      outcome = { ok: false, reason: 'SEND_FAILED' };
+    }
+    if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
+    return tr("{0}\n\n（原定发到{1}，没发出去：{2}，结果留在本机任务里。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
+  }
+  /// 失败要说清楚是什么失败：哪一类原因、哪个工具、这是第几次执行。
+  /// 以前只给一句“请查看任务会话”，而重复任务跑完就把 attempts 清零，
+  /// 看着像从未执行过；人就没法判断是权限、网络还是任务本身的问题。
+  async failureResult(task) {
+    const notes = [];
+    const toolErrors = Array.isArray(task.toolErrors) ? task.toolErrors : [];
+    if (toolErrors.length) {
+      const last = toolErrors.slice(-3).map(e => (e.message ? `${e.tool}（${e.message}）` : e.tool)).join('；');
+      notes.push(tr("工具报错：{0}", [last]));
+    }
+    if ((task.runs || 0) > 1) notes.push(tr("这是第 {0} 次执行", [task.runs]));
+    const text = tr("「{0}」没能完成：{1}。已执行的操作不会自动重做。", [task.title, tr(task.lastError.message)]);
+    return notes.length ? `${text}\n\n${notes.join('；')}` : text;
+  }
   async bindDevice(id, deviceId) {
     const task = this.tasks.find(t => t.id === id);
     if (!task || task.status === 'running' || task.status === 'cancelled') throw new Error('TASK_NOT_WAITING');
@@ -221,7 +253,7 @@ export class Scheduler {
     }
     await this.save(); return { ok: true };
   }
-  list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, nextAttemptAt, lastError, delivery }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, nextAttemptAt, lastError, delivery })); }
+  list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, runs, nextAttemptAt, lastError, delivery }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, runs, nextAttemptAt, lastError, delivery })); }
   // Browsing the archive: counts first, then the most recently archived tasks. The
   // archive is lossless, so there is nothing retired to report.
   async listForAgent({ includeArchived = false, limit = 50 } = {}) {
@@ -250,7 +282,7 @@ export class Scheduler {
     if (!task) return;
     return withLocale(task.locale || currentLocale(), async () => {
     const isAction = task.kind === 'action';
-    task.status = 'running'; task.attempts = (task.attempts || 0) + 1; delete task.nextAttemptAt;
+    task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
     if (isAction) { this.running = true; this.onActivity?.(true); }
     try {
       await this.save();
@@ -261,7 +293,14 @@ export class Scheduler {
           if (!receipt || !['queued', 'received'].includes(receipt.status) || receipt.id !== id) throw new Error('INVALID_DELIVERY_RECEIPT');
           task.delivery = { requestId: id, status: receipt.status };
           task.result = receipt.status === 'received' ? tr("Codex 已收到这条通知；收到不代表验收通过。") : tr("通知已进入持久队列，等待 Codex 接收；尚不代表已收到。");
-        } else task.result = task.kind === 'reminder' ? await this.deliverReminder(task) : tr("「{0}」已完成：\n{1}", [task.title, await this.execute(task)]);
+        } else if (task.kind === 'reminder') task.result = await this.deliverReminder(task);
+        else {
+          const produced = await this.execute(task);
+          const notes = (task.toolErrors || []).length
+            ? tr("\n\n（过程中 {0} 次工具报错，结果按可用信息给出：{1}）", [task.toolErrors.length, task.toolErrors.map(e => e.tool).join('、')])
+            : '';
+          task.result = await this.deliverOutcome(task, tr("「{0}」已完成：\n{1}{2}", [task.title, produced, notes]));
+        }
         task.status = 'completed';
       } catch (error) {
         const paused = taskSuspension(error);
@@ -281,7 +320,9 @@ export class Scheduler {
           task.result = tr("这次连接未完成，将在 {0} 重试（第{1}/4次）；不会重复已执行的任务动作。", [task.nextAttemptAt, task.attempts + 1]);
           await this.save(); return;
         }
-        task.status = 'failed'; task.result = tr("「{0}」没能完成：{1}。已执行的操作不会自动重做。", [task.title, tr(task.lastError.message)]);
+        task.status = 'failed';
+        task.result = await this.failureResult(task);
+        if (isAction) task.result = await this.deliverOutcome(task, task.result);
       }
       const event = this.event(task, task.result);
       this.events.push(event);

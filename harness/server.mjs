@@ -133,7 +133,8 @@ const scheduler = new Scheduler(root, {
     const runtime = new ScheduledExecution(task, () => scheduler.save(), Date.now, id => !!remote?.deviceById(id));
     await scheduler.save();
     try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
-    finally { await runtime.finishSlice(); }
+    // 工具报错是诊断信息，要留在任务上：否则失败只剩一句“执行未完成”，没法查。
+    finally { task.toolErrors = (engine.lastRunToolErrors || []).slice(0, 5); await runtime.finishSlice(); }
   }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
   sendToChat: args => channels.sendToChat(args),
   bindings: () => channels.registry.bindings(),

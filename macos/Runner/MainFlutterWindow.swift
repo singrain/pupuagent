@@ -1424,7 +1424,7 @@ class MainFlutterWindow: NSWindow {
           let alert = NSAlert()
           alert.messageText = PupuNative.text("Pupu 想要访问这个文件夹", locale: uiLocale)
           alert.informativeText = reason.isEmpty
-            ? PupuNative.text("Mac 路径：{0}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。", [String(describing: url.path)], locale: uiLocale)
+            ? PupuNative.text("Mac 路径：{0}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。移除授权不会删除文件；macOS 隐私权限首次仍需在 Mac 本机开启。", [String(describing: url.path)], locale: uiLocale)
             : PupuNative.text("Mac 路径：{0}\n原因：{1}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。", [String(describing: url.path), String(describing: reason)], locale: uiLocale)
           alert.addButton(withTitle: PupuNative.text("授权", locale: uiLocale))
           alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale))

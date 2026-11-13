@@ -787,12 +787,13 @@ test('failed scheduled model runs mark whole-task retry safe only before any sid
 
 test('an old task tool failure cannot poison a later run of the same persisted task session', async t => {
   const {engine,root}=await fixture(t);const {Type}=await import('@earendil-works/pi-ai');let phase=0,calls=0;
-  engine.files={roots:[],tools:()=>[{name:'file_read',description:'public test fixture',parameters:Type.Object({}),execute:async()=>({content:[{type:'text',text:'fixture read unavailable'}],details:{},isError:true})}]};
+  // 用写工具：可能已经产生了效果的那种。读工具报错不该让整轮作废，见下一条。
+  engine.files={roots:[],tools:()=>[{name:'file_write',description:'public test fixture',parameters:Type.Object({}),execute:async()=>({content:[{type:'text',text:'fixture write refused'}],details:{},isError:true})}]};
   const server=createServer(async(req,res)=>{
     let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);
     if(completionCheck(body,res))return;
     calls++;
-    if(phase===0&&calls===1)stream(res,{role:'assistant',tool_calls:[{index:0,id:'old-failure',type:'function',function:{name:'file_read',arguments:'{}'}}]},'tool_calls');
+    if(phase===0&&calls===1)stream(res,{role:'assistant',tool_calls:[{index:0,id:'old-failure',type:'function',function:{name:'file_write',arguments:'{}'}}]},'tool_calls');
     else stream(res,{role:'assistant',content:phase===0?'earlier attempt failed':'new occurrence completed'});
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();server.close();});
@@ -802,6 +803,25 @@ test('an old task tool failure cannot poison a later run of the same persisted t
   phase=1;
   assert.equal(await engine.run(config,'test-only','current task',()=>{},false,{taskId:'retained-tool-error'}),'new occurrence completed');
   assert.equal(JSON.parse(await readFile(join(root,'task-session-retained-tool-error.json'),'utf8')).path,first);
+});
+
+// 多步骤取数任务里，某个文件不存在、某个搜索没命中都是常事，模型看得见错误也会绕开。
+// 以前只要有一次工具报错，整轮就作废：长的动作任务几乎必然失败，短的提醒从不失手。
+test('a read that fails is information for the model, not the end of the task', async t => {
+  const {engine}=await fixture(t);const {Type}=await import('@earendil-works/pi-ai');let calls=0;
+  engine.files={roots:[],tools:()=>[{name:'file_read',description:'public test fixture',parameters:Type.Object({}),execute:async()=>({content:[{type:'text',text:'没有这个文件'}],details:{},isError:true})}]};
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);
+    if(completionCheck(body,res))return;
+    calls++;
+    if(calls===1)stream(res,{role:'assistant',tool_calls:[{index:0,id:'missing-file',type:'function',function:{name:'file_read',arguments:'{}'}}]},'tool_calls');
+    else stream(res,{role:'assistant',content:'那个文件没找到，我改用了汇总表'});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();server.close();});
+  const config={provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`};
+  assert.equal(await engine.run(config,'test-only','取数任务',()=>{},false,{taskId:'read-only-failure'}),'那个文件没找到，我改用了汇总表');
+  assert.deepEqual(engine.lastRunToolErrors.map(e=>e.tool),['file_read'],'报错要记下来，才能当线索');
+  assert.match(engine.lastRunToolErrors[0].message,/没有这个文件/);
 });
 
 test('finish work, verify saved result, then deliver that frozen result at a fixed time without the provider', async t => {

@@ -692,6 +692,7 @@ export class PiEngine {
   }
   async run(config, key, message, onDelta = () => {}, probe = false, options = {}) {
     this.lastRunCompleted = false;
+    this.lastRunToolErrors = [];
     if (options.taskRuntime && !scheduledAuthority(options)) throw new Error('INVALID_TASK_CONTEXT');
     const model = await this.model(config, key);
     const root = this.store.root;
@@ -826,6 +827,10 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // tool has even started. Never replay the original action after an uncertain write.
     let taskSideEffectStarted = false;
     let taskToolFailed = false;
+    // 读工具报错不算这一趟失败：模型看得见错误，自己能换路径。以前任何一次工具报错
+    // 都会把整轮作废，多步骤取数任务几乎必然撞上（某个文件不存在、某个搜索没命中），
+    // 于是长任务长期"执行失败"，短的提醒却从不失手。
+    const taskToolErrors = [];
     const safeTaskReads = new Set(['file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state', 'capability_help', 'search_memory', 'read_memory']);
     if (options.taskId) for (const tool of customTools) {
       const execute = tool.execute;
@@ -881,7 +886,13 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (event.type === 'message_start' && event.message.role === 'assistant') {
         session.setAutoRetryEnabled(!probe && !this._stopped && !timedOut);
       }
-      if (event.type === 'tool_execution_end' && event.isError) taskToolFailed = true;
+      if (event.type === 'tool_execution_end' && event.isError) {
+        const name = String(event.toolName || '');
+        const message = (event.result?.content || []).filter(c => c.type === 'text').map(c => c.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+        taskToolErrors.push({ tool: name, message });
+        // 只把"可能已经产生了效果"的工具算失败：那是不确定，不能当完成。读失败是信息。
+        if (!safeTaskReads.has(name)) taskToolFailed = true;
+      }
       if (event.type === 'compaction_start') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'compaction_end') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'message_end' && event.message.role === 'assistant') {
@@ -1043,6 +1054,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (recoveryFailed && last?.stopReason !== 'stop') throw new Error('CONTEXT_RECOVERY_FAILED');
       if (last?.stopReason === 'length') throw new Error('RESPONSE_TRUNCATED');
       if (options.taskId && taskToolFailed) throw new Error('TASK_TOOL_FAILED');
+      this.lastRunToolErrors = taskToolErrors;
       const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
