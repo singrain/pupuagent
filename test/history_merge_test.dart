@@ -219,5 +219,28 @@ void main() {
       expect(adopted.map((m) => m.id), ['u1', 'c1', null]);
       expect(adopted.last.text, '刚敲进去的话');
     });
+
+    // 我自己发出去的图也是后端写下的一条，本地那一轮从未见过它：
+    // 只按 id 替换永远命中不了，于是图写进去了、屏幕上什么都没有。
+    test('an image Pupu sent itself appears on the next read', () {
+      const sent = CompanionMessage(
+        'assistant',
+        '就是这张',
+        id: 'i1',
+        images: [CompanionImageRef(index: 0, mimeType: 'image/png')],
+      );
+      final adopted = adoptStoredImages([asked, answer], [asked, sent, answer]);
+      expect(adopted.map((m) => m.id), ['u1', 'i1', 'a1'], reason: '要落在它写下的位置');
+      expect(adopted[1].hasImages, isTrue);
+      expect(adopted[1].text, '就是这张');
+    });
+
+    // 用户自己发的图不在这一支补：那条本地就有，再补一次就是同一张图两句。
+    test('a user image that is already on screen is not added twice', () {
+      const mine = CompanionMessage('user', '看看这个', id: 'u2', images: [CompanionImageRef(index: 0, mimeType: 'image/png')]);
+      final adopted = adoptStoredImages([mine], [mine]);
+      expect(adopted.length, 1);
+      expect(adopted.single.id, 'u2');
+    });
   });
 }

@@ -84,13 +84,15 @@ List<CompanionMessage> adoptStoredImages(
     for (final message in merged)
       if (message.id != null) message.id!,
   };
-  // 卡片和表情也是后端写下的条目，本地那一轮从来没见过它们，光按图补不够。
-  // 只认这两类：重读的时机有好几个，凭空多出普通消息比少显示一条更让人迷惑。
+  // 卡片、表情，和我自己发出去的图，都是后端写下的条目，本地那一轮从来没见过它们，
+  // 光按图补不够——本地那条消息本来就不带图，「按 id 替换」根本没机会命中。
+  // 只认这几类：重读的时机有好几个，凭空多出普通消息比少显示一条更让人迷憨。
+  // 助手带的图可以补，用户自己发的图不在这里补：那条本地就有，再补一次就是两句。
   final missing = <String, CompanionMessage>{};
   for (final message in stored) {
     final id = message.id;
     if (id == null || present.contains(id)) continue;
-    if (message.choice == null && message.react == null) continue;
+    if (message.choice == null && message.react == null && !(message.role == 'assistant' && message.hasImages)) continue;
     missing[id] = message;
   }
   if (missing.isEmpty) return merged;
