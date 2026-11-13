@@ -5790,5 +5790,13 @@
         "ko": "너무 커서 보낼 수 없습니다. 한 번에 5장, 합계 20MB까지입니다.",
         "pt": "Grande demais para enviar. No máximo 5 imagens, 20MB no total.",
         "zh-Hant": "圖太大，發不出去。一次最多 5 張、合計 20MB。"
+  },
+  "这张图读不出来，换一张试试。": {
+        "en": "This picture cannot be read. Try another one.",
+        "es": "No se puede leer esta imagen. Prueba con otra.",
+        "ja": "この画像は読み込めません。別の画像をお試しください。",
+        "ko": "이 사진을 읽을 수 없습니다. 다른 사진으로 시도하세요.",
+        "pt": "Não dá para ler esta imagem. Tente outra.",
+        "zh-Hant": "這張圖讀不出來，換一張試試。"
   }
 }

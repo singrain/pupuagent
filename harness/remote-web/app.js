@@ -285,7 +285,9 @@ function stage(files) {
 }
 // 只降尺寸，不换格式：截图保持无损，照片本来就能压。
 async function shrink(file) {
-  const bitmap = await createImageBitmap(file);
+  let bitmap;
+  // iPhone 相册里的 HEIC 有时会原样递过来，浏览器解不了：说人能看懂的话，不漏原始错误。
+  try { bitmap = await createImageBitmap(file); } catch { throw Error(tr("这张图读不出来，换一张试试。")); }
   const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
