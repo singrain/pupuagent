@@ -421,3 +421,51 @@ test('scheduled approvals use an explicit paired-device binding, offered windows
   assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 400);
   await f.bridge.revoke(); assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 401);
 });
+
+// 手机看图：图不进消息列表，按「会话 + 消息 + 第几张」单独取。
+// 一条图近 1MB，跟着每次轮询传会把对话拖慢；而取图这一跳必须是同一道鉴权门。
+test('a picture is fetched by message id, and only for a paired device', async t => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const seen = [];
+  const bridge = new RemoteBridge({ port: 0, available: () => true, folders: () => [], revision: () => null, dispatch: (request, query) => {
+    seen.push(request.method);
+    if (request.method === 'message_image') {
+      if (request.sessionId !== 's1' || request.messageId !== 'm1') throw new Error('IMAGE_NOT_FOUND');
+      return { mimeType: 'image/png', data: png };
+    }
+    return query ? { items: [] } : undefined;
+  } });
+  const info = await bridge.enable();
+  t.after(() => bridge.disable());
+  const base = info.localURL;
+  let cookie = '', csrf = '';
+  const raw = path => new Promise((resolve, reject) => {
+    const req = httpRequest(base + path, { headers: { Cookie: cookie } }, response => {
+      const chunks = []; response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode, type: response.headers['content-type'], cache: response.headers['cache-control'], body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject); req.end();
+  });
+  // 没配对：连字节都不给。
+  assert.equal((await raw('/api/image?sessionId=s1&messageId=m1')).status, 401);
+  const paired = await new Promise((resolve, reject) => {
+    const req = httpRequest(base + '/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base } }, response => {
+      let text = ''; response.setEncoding('utf8'); response.on('data', c => text += c);
+      response.on('end', () => resolve({ cookie: response.headers['set-cookie'][0].split(';')[0], csrf: JSON.parse(text).csrf }));
+    });
+    req.on('error', reject); req.end(JSON.stringify({ code: info.code }));
+  });
+  cookie = paired.cookie; csrf = paired.csrf;
+  const hit = await raw('/api/image?sessionId=s1&messageId=m1&index=0');
+  assert.equal(hit.status, 200);
+  assert.equal(hit.type, 'image/png', '取回来必须是图本身，不是 base64 文本');
+  assert.equal(hit.body.toString('base64'), png, '字节要和写进去那张一模一样');
+  assert.match(hit.cache, /max-age=31536000/, '图跟着消息走，可以长久缓存');
+  // 取不到的就是 404，消息里不夹带任何细节。
+  assert.equal((await raw('/api/image?sessionId=s1&messageId=nope')).status, 404);
+  // id 只认形状，拼不出别的路径，也不会把请求带给后端。
+  seen.length = 0;
+  assert.equal((await raw('/api/image?sessionId=../etc&messageId=m1')).status, 404);
+  assert.equal((await raw('/api/image?sessionId=s1&messageId=m1&index=9')).status, 404);
+  assert.deepEqual(seen, [], '形状不对就不该走到读盘');
+});

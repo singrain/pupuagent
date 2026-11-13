@@ -185,6 +185,27 @@ export class RemoteBridge {
     const token = /(?:^|;\s*)pupu_remote=([^;]+)/.exec(req.headers.cookie || '')?.[1] || '';
     const device = this.devices.get(hash(token).toString('hex'));
     if (!device || !deviceValid(device, this.clock())) throw failure('PAIR_REQUIRED', 401);
+    // 手机看图：图本身不进消息列表——一张近 1MB，跟着每次轮询传会把对话拖慢。
+    // 这里按「会话 + 消息 + 第几张」单独取，字节就是当时那张。
+    // 参数只接受 id 形状的字符串，拼不出路径；取不到的图一律 404，不回细节。
+    if (req.method === 'GET' && url.pathname === '/api/image') {
+      const sessionId = String(url.searchParams.get('sessionId') || '');
+      const messageId = String(url.searchParams.get('messageId') || '');
+      const index = Number(url.searchParams.get('index') ?? 0);
+      const shaped = value => /^[\w-]{1,64}$/.test(value);
+      if (!shaped(sessionId) || !shaped(messageId) || !Number.isSafeInteger(index) || index < 0 || index > 8) throw failure('IMAGE_NOT_FOUND', 404);
+      let image;
+      try { image = await this.dispatch({ method: 'message_image', sessionId, messageId, index }); }
+      catch { throw failure('IMAGE_NOT_FOUND', 404); }
+      const base64 = typeof image?.data === 'string' ? image.data : '';
+      const bytes = base64 ? Buffer.from(base64, 'base64') : Buffer.alloc(0);
+      if (!bytes.length) throw failure('IMAGE_NOT_FOUND', 404);
+      const mimeType = typeof image.mimeType === 'string' && /^image\/[a-z0-9.+-]{1,40}$/i.test(image.mimeType) ? image.mimeType : 'application/octet-stream';
+      // 图跟着消息走，消息不改图也不会变，所以能长久缓存；private 保证只在这台设备上。
+      res.writeHead(200, { 'Content-Type': mimeType, 'Content-Length': bytes.length,
+        'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+      res.end(bytes); return;
+    }
     if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
     if (req.method === 'GET' && url.pathname === '/api/state') {
       // Browsers cap persistent cookies. Renew on use; the host-side permanent grant

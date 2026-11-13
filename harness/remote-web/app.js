@@ -101,7 +101,23 @@ function render(el, text) {
     }
   }
 }
-function bubble(role, text) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else el.textContent = text; $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else if (text) el.textContent = text; for (const image of message?.images || []) el.append(picture(sessionId, message, image)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+// 图不进消息列表，只在这里按「会话 + 消息 + 第几张」去取。取值在浏览器里做：
+// 图和文字分开抵达，一张图没读到不该把整条消息变成错误；点一下就能放大看。
+function picture(sessionId, message, image) {
+  const frame = document.createElement('button'); frame.type = 'button'; frame.className = 'message-image';
+  const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = tr('图片');
+  img.src = `api/image?sessionId=${encodeURIComponent(sessionId)}&messageId=${encodeURIComponent(message.id)}&index=${image.index}`;
+  img.onerror = () => { frame.classList.add('broken'); frame.disabled = true; frame.textContent = tr("这张图没读到，稍后重试。"); };
+  img.onclick = () => viewer(img.src);
+  frame.append(img); return frame;
+}
+function viewer(src) {
+  const layer = document.createElement('div'); layer.className = 'viewer';
+  const img = document.createElement('img'); img.src = src; img.alt = tr('图片');
+  layer.append(img); $('viewer')?.remove(); layer.id = 'viewer';
+  layer.onclick = () => layer.remove(); document.body.append(layer);
+}
 async function history(older = false, force = false, follow = false) {
   if (!current || (runId && !force)) return;
   const selected = current;
@@ -127,7 +143,7 @@ async function history(older = false, force = false, follow = false) {
     const button = document.createElement('button'); button.className = 'load-earlier'; button.textContent = tr("加载更早的消息");
     button.onclick = async () => { button.disabled = true; try { await history(true); } catch(e) { error(e.message); button.disabled = false; } }; pane.append(button);
   }
-  for (const m of data.messages) bubble(m.role, m.text || (m.images?.length ? tr('图片') : ''));
+  for (const m of data.messages) bubble(m.role, m.text, m, selected);
   pane.append(...previous);
   pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
 }

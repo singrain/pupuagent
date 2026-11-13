@@ -35,6 +35,12 @@ nav select { flex:1 }
 .bubble { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; margin:16px 0 24px; padding:14px 18px; max-width:94%; width:fit-content; user-select:text; font-size:15px }
 .user { margin-left:auto; background:var(--panel); border-radius:16px }
 .assistant { padding-left:0 }
+/* 图跟在文字下面，靠左对齐；不要撑破气泡，也不要把宽度占满（小图不该被拉大）。 */
+.message-image { display:block; padding:0; margin-top:12px; border:0; background:transparent; max-width:100%; cursor:zoom-in }
+.message-image img { display:block; max-width:100%; height:auto; border-radius:12px; border:1px solid var(--border) }
+.message-image.broken { cursor:default; font-size:13px; color:var(--muted); line-height:1.6 }
+.viewer { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(16,18,20,.9); padding:16px; cursor:zoom-out }
+.viewer img { max-width:100%; max-height:100%; border-radius:8px }
 #composer { display:flex; gap:10px; align-items:end; padding-top:10px }
 textarea { resize:none; flex:1; max-height:180px }
 #message { border-radius:16px; padding:14px 16px; font-size:15px }
