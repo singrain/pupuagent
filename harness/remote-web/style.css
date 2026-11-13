@@ -39,6 +39,14 @@ nav select { flex:1 }
 .message-image { display:block; padding:0; margin-top:12px; border:0; background:transparent; max-width:100%; cursor:zoom-in }
 .message-image img { display:block; max-width:100%; height:auto; border-radius:12px; border:1px solid var(--border) }
 .message-image.broken { cursor:default; font-size:13px; color:var(--muted); line-height:1.6 }
+/* 选好后、还没发出去的那几张：小缩略图，右上一颗叉。 */
+#pictures { display:flex; flex-wrap:wrap; gap:8px; padding:10px 5vw 0 }
+/* 没有待发的图时整条收起；只在 id 上写 display 会盖掉 [hidden]，留一段空白。 */
+#pictures[hidden] { display:none }
+#pictures .staged { position:relative; margin:0; width:64px; height:64px }
+#pictures .staged img { width:100%; height:100%; object-fit:cover; border-radius:10px; border:1px solid var(--border) }
+#pictures .staged button { position:absolute; top:-6px; right:-6px; width:22px; height:22px; padding:0; border-radius:11px; font-size:12px; line-height:1; background:var(--text); color:white; border:0 }
+#pick { background:var(--accent-soft); color:var(--accent); border-radius:14px; padding:0 14px; height:46px; border:0 }
 .viewer { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(16,18,20,.9); padding:16px; cursor:zoom-out }
 .viewer img { max-width:100%; max-height:100%; border-radius:8px }
 #composer { display:flex; gap:10px; align-items:end; padding-top:10px }

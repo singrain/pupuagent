@@ -11,6 +11,34 @@ const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
+
+// 手机发图：一条消息最多带 5 张、合计 20MB，和引擎里的 LIMITS 同一个口径。
+// 这里只做粗筛（形状 + 大小），能不能真用由引擎再判一次：它是唯一一处决定
+// 「这张图到底进不进模型」的地方，手机上另写一套判断只会两边不一致。
+const MAX_PICTURES = 5;
+const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+const MAX_PICTURE_TOTAL = 20 * 1024 * 1024;
+// base64 比原字节多三分之一，再加上文字和 JSON 本身的余量。
+const MAX_SEND_BODY = Math.ceil(MAX_PICTURE_TOTAL * 4 / 3) + 300000;
+
+/// 手机上带上来的是字节，不是路径：那边的文件系统跟这台 Mac 没有关系。
+function phonePictures(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_PICTURES) throw failure('ATTACHMENT_INVALID');
+  const accepted = [];
+  let total = 0;
+  for (const item of value) {
+    const name = item && typeof item.name === 'string' ? item.name.slice(0, 120) : '';
+    const mime = item && typeof item.mime === 'string' ? item.mime : '';
+    const raw = item && typeof item.bytesBase64 === 'string' ? item.bytesBase64 : '';
+    if (!/^image\/[a-z0-9.+-]{1,40}$/i.test(mime) || !raw || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) throw failure('ATTACHMENT_INVALID');
+    const size = Math.floor(raw.length * 3 / 4);
+    total += size;
+    if (size > MAX_PICTURE_BYTES || total > MAX_PICTURE_TOTAL) throw failure('ATTACHMENT_TOO_LARGE', 413);
+    accepted.push({ name: name || '照片', mime, bytesBase64: raw });
+  }
+  return accepted;
+}
 /// 手机上一次取多少条。窗口一直就是这个数，只是以前在本机取完整份再切。
 const PAGE = 60;
 // One bridge belongs to the existing harness. There is no second agent or data writer.
@@ -130,9 +158,9 @@ export class RemoteBridge {
     if (Object.keys(safe).length > 1) { this.events.push({ seq: ++this.sequence, deviceId: operation.deviceId, ...safe }); if (this.events.length > 1000) this.events.shift(); }
   }
   json(res, status, value) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); }
-  async body(req) {
+  async body(req, limit = 240000) {
     if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw failure('JSON_REQUIRED', 415);
-    let body = ''; for await (const chunk of req) { body += chunk; if (Buffer.byteLength(body) > 240000) throw failure('BODY_TOO_LARGE', 413); }
+    let body = ''; for await (const chunk of req) { body += chunk; if (Buffer.byteLength(body) > limit) throw failure('BODY_TOO_LARGE', 413); }
     try { return JSON.parse(body); } catch { throw failure('INVALID_JSON'); }
   }
   async handle(req, res) {
@@ -221,7 +249,7 @@ export class RemoteBridge {
       this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.tasks?.listTasks({ limit: 100 }).tasks.filter(t => ['waiting_approval','waiting_environment','needs_verification','budget_exhausted'].includes(t.status)).map(t => ({ ...t, approval: t.approval && t.approvalDeviceId === device.id ? t.approval : null, boundHere: t.approvalDeviceId === device.id })), folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
-    const body = await this.body(req);
+    const body = await this.body(req, url.pathname === '/api/send' ? MAX_SEND_BODY : 240000);
     if (url.pathname === '/api/task') {
       if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');
       if (body.action === 'bind') await this.tasks.bindDevice(body.taskId, device.id);
@@ -279,20 +307,25 @@ export class RemoteBridge {
     }
     if (url.pathname === '/api/send' || url.pathname === '/api/folder') {
       if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) throw failure('INVALID_REQUEST_ID');
-      const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, body.message, body.path])).toString('hex');
+      const pictures = url.pathname === '/api/send' ? phonePictures(body.attachments) : [];
+      const text = typeof body.message === 'string' ? body.message : '';
+      // 图也算这条消息的一部分：同一句文字配上不同的图是两个请求，不能被当成重放。
+      const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, text, body.path,
+        pictures.map(picture => hash(picture.bytesBase64).toString('hex'))])).toString('hex');
       const key = `${device.id}:${body.requestId}`, known = this.operations.get(key);
       if (known) { await this.admissions.get(key); if (known.fingerprint !== fingerprint) throw failure('REQUEST_ID_CONFLICT', 409); this.json(res, 200, { runId: known.runId, duplicate: true }); return; }
       if ([...this.operations.values()].some(o => !o.ended) || !this.available()) throw failure('PUPU_BUSY_OR_UNAVAILABLE', 409);
       for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
       const runId = `remote_${randomBytes(16).toString('hex')}`;
-      if (url.pathname === '/api/send' && (typeof body.message !== 'string' || !body.message.trim() || body.message.length > 30000 || typeof body.sessionId !== 'string')) throw failure('INVALID_MESSAGE');
+      // 只发图不打字也算一句话：图上那一轮本来就不需要文字。
+      if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
       if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !body.path.startsWith('/') || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
       const context = this.newContext(device, runId, resolveLocale(body.locale));
       this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, ended: false });
       const admission = this.persist(); this.admissions.set(key, admission);
       try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
-      const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: body.message, sessionId: body.sessionId } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
+      const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: text, sessionId: body.sessionId, ...(pictures.length ? { attachments: pictures } : {}) } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
       this.context.run(context, () => this.dispatch(request));
       this.json(res, 202, { runId }); return;
     }

@@ -34,9 +34,10 @@ let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0;
 function error(message) { $('error').textContent = message; }
-const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。") };
-async function api(path, body) {
-  const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: AbortSignal.timeout(20000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
+const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
+async function api(path, body, timeout) {
+  const limit = AbortSignal.timeout(timeout ?? 20000);
+  const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
   if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(tr(errors[value.error] || value.error || '暂时没连上 Mac。')); }
   return value;
@@ -102,12 +103,14 @@ function render(el, text) {
   }
 }
 function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else if (text) el.textContent = text; for (const image of message?.images || []) el.append(picture(sessionId, message, image)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+// 刚发出去的那张在本地就能看到（对象 URL），不必等 Mac 把文件写完再回来取。
 // 图不进消息列表，只在这里按「会话 + 消息 + 第几张」去取。取值在浏览器里做：
 // 图和文字分开抵达，一张图没读到不该把整条消息变成错误；点一下就能放大看。
 function picture(sessionId, message, image) {
   const frame = document.createElement('button'); frame.type = 'button'; frame.className = 'message-image';
   const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = tr('图片');
-  img.src = `api/image?sessionId=${encodeURIComponent(sessionId)}&messageId=${encodeURIComponent(message.id)}&index=${image.index}`;
+  // 刚发出去的那张先在本地显示（手机自己有对象 URL），别等 Mac 回来才看得见。
+  img.src = image.url || `api/image?sessionId=${encodeURIComponent(sessionId)}&messageId=${encodeURIComponent(message.id)}&index=${image.index}`;
   img.onerror = () => { frame.classList.add('broken'); frame.disabled = true; frame.textContent = tr("这张图没读到，稍后重试。"); };
   img.onclick = () => viewer(img.src);
   frame.append(img); return frame;
@@ -258,7 +261,68 @@ async function poll() {
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
 $('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error(tr("先等待当前任务完成，再切换手机上的对话。")); return; } viewGeneration += 1; current = $('sessions').value; await history().catch(e => error(e.message)); };
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
-$('composer').onsubmit = async e => { e.preventDefault(); const text = $('message').value.trim(); if (!text || !current) return; $('send').disabled = true; viewGeneration += 1; try { if (pendingSend && (pendingSend.message !== text || pendingSend.sessionId !== current)) throw Error(tr("上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。")); pendingSend ||= { requestId: crypto.randomUUID(), sessionId: current, message: text }; sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend)); const response = await api('send', pendingSend); runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); bubble('user', text); $('message').value = ''; } catch(e) { error(e.message); } };
+// 手机上选图：先存本地预览，发的时候再缩。照片动辄 4–8MB，直接传既慢又容易被上限拦住，
+// 而手机上根本不需要那么大：长边 2048 够看清细节，也比 Mac 那边 8192 像素的上限安全得多。
+let staged = [];
+function renderStaged() {
+  $('pictures').replaceChildren();
+  $('pictures').hidden = !staged.length;
+  staged.forEach((item, index) => {
+    const chip = document.createElement('figure'); chip.className = 'staged';
+    const img = document.createElement('img'); img.src = item.url; img.alt = tr('图片');
+    const drop = document.createElement('button'); drop.type = 'button'; drop.textContent = '✕'; drop.setAttribute('aria-label', tr("移除这张图"));
+    drop.onclick = () => { URL.revokeObjectURL(item.url); staged.splice(index, 1); renderStaged(); };
+    chip.append(img, drop); $('pictures').append(chip);
+  });
+}
+function stage(files) {
+  for (const file of files) {
+    if (staged.length >= 5) { error(tr("一次最多 5 张图。")); break; }
+    if (!file.type.startsWith('image/')) { error(tr("只发得了图片。")); continue; }
+    staged.push({ file, url: URL.createObjectURL(file) });
+  }
+  renderStaged();
+}
+// 只降尺寸，不换格式：截图保持无损，照片本来就能压。
+async function shrink(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  const data = canvas.toDataURL(mime, 0.85);
+  return { name: file.name || '照片', mime, bytesBase64: data.slice(data.indexOf(',') + 1) };
+}
+$('pick').onclick = () => $('pictureInput').click();
+$('pictureInput').onchange = event => { stage([...event.target.files]); event.target.value = ''; };
+$('composer').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('message').value.trim();
+  if ((!text && !staged.length) || !current || $('send').disabled) return;
+  $('send').disabled = true; viewGeneration += 1;
+  const pictures = [...staged];
+  try {
+    let attachments;
+    if (pictures.length) {
+      attachments = [];
+      for (const item of pictures) attachments.push(await shrink(item.file));
+    }
+    // 没确认的那一条必须原样重发：文字、图的数量、每张图的大小都得对上，否则就不是同一个请求。
+    const shape = item => JSON.stringify([item.message, (item.attachments || []).map(each => [each.mime, each.bytesBase64.length])]);
+    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}) };
+    if (pendingSend && shape(pendingSend) !== shape(candidate)) throw Error(tr("上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。"));
+    pendingSend ||= candidate;
+    sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend));
+    const response = await api('send', pendingSend, 120000);
+    runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
+    bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })) });
+    $('message').value = '';
+    staged = []; renderStaged();
+  } catch(e) { error(e.message); $('send').disabled = false; }
+};
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
 function closeFolders() { $('folders').close(); if (foldersFromAbilities) { foldersFromAbilities = false; $('abilities').showModal(); } }
 $('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = tr("返回对话"); $('folders').showModal(); };

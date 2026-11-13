@@ -469,3 +469,39 @@ test('a picture is fetched by message id, and only for a paired device', async t
   assert.equal((await raw('/api/image?sessionId=s1&messageId=m1&index=9')).status, 404);
   assert.deepEqual(seen, [], '形状不对就不该走到读盘');
 });
+
+// 手机发图：图跟着这条消息一起进来，走到 Mac 上同一段附件通道。
+// 这里只验运输层（形状、大小、身份）；能不能真进模型由引擎再判一次。
+test('a picture from the phone travels with the message, and changes its identity', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  const picture = { name: 'shot.png', mime: 'image/png', bytesBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' };
+  const send = body => f.request('/api/send', { requestId: 'picture_request_0001', sessionId: 'fixture-session', ...body });
+  // 只发图不打字也算一句话；形状不对的（不是图、不是 base64）就整条拒掉，不能把半个东西带下去。
+  assert.equal((await send({ attachments: [{ ...picture, mime: 'application/zip' }] })).response.status, 400);
+  assert.equal((await send({ attachments: [{ ...picture, bytesBase64: 'not base64!!' }] })).response.status, 400);
+  assert.equal((await send({ attachments: [1, 2, 3, 4, 5, 6] })).response.status, 400);
+  assert.equal(f.calls.length, 0, '形状不对就不该派发');
+  const first = await send({ attachments: [picture] });
+  assert.equal(first.response.status, 202);
+  assert.deepEqual(f.calls[0].request.attachments, [{ name: 'shot.png', mime: 'image/png', bytesBase64: picture.bytesBase64 }]);
+  assert.equal(f.calls[0].request.message, '');
+  // 同一句文字、换一张图，是另一个请求——不能被当成上一次的重放。
+  const other = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AARAAJ/wH0mB0AAAAASUVORK5CYII=';
+  f.bridge.operations.forEach(op => { op.ended = true; });
+  const second = await send({ attachments: [{ ...picture, bytesBase64: other }] });
+  assert.equal(second.response.status, 409);
+  assert.equal(second.value.error, 'REQUEST_ID_CONFLICT');
+});
+
+test('the upload cap is a picture cap, not a hole in the text limit', async t => {
+  const f = await fixture(t); await f.pair(f.info.code);
+  // 文字上限还是 30000：读大一点不等于什么都收。
+  const long = '一'.repeat(30001);
+  assert.equal((await f.request('/api/send', { requestId: 'picture_request_0002', sessionId: 'fixture-session', message: long })).response.status, 400);
+  // 单张超过 10MB 拒，合计超过 20MB 也拒。
+  const huge = { name: 'huge.png', mime: 'image/png', bytesBase64: Buffer.alloc(11 * 1024 * 1024).toString('base64') };
+  const over = await f.request('/api/send', { requestId: 'picture_request_0003', sessionId: 'fixture-session', attachments: [huge] });
+  assert.equal(over.response.status, 413);
+  assert.equal(over.value.error, 'ATTACHMENT_TOO_LARGE');
+  assert.equal(f.calls.length, 0);
+});

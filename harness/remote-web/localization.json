@@ -5750,5 +5750,45 @@
         "ko": "이 사진을 불러오지 못했습니다. 나중에 다시 시도하세요.",
         "pt": "Não foi possível carregar esta imagem. Tente mais tarde.",
         "zh-Hant": "這張圖沒讀到，稍後再試。"
+  },
+  "移除这张图": {
+        "en": "Remove this picture",
+        "es": "Quitar esta imagen",
+        "ja": "この画像を外す",
+        "ko": "이 사진 빼기",
+        "pt": "Remover esta imagem",
+        "zh-Hant": "移除這張圖"
+  },
+  "一次最多 5 张图。": {
+        "en": "At most 5 pictures at a time.",
+        "es": "Como máximo 5 imágenes a la vez.",
+        "ja": "一度に画像は 5 枚までです。",
+        "ko": "한 번에 사진 5장까지입니다.",
+        "pt": "No máximo 5 imagens por vez.",
+        "zh-Hant": "一次最多 5 張圖。"
+  },
+  "只发得了图片。": {
+        "en": "Only pictures can be sent.",
+        "es": "Solo se pueden enviar imágenes.",
+        "ja": "画像だけ送れます。",
+        "ko": "사진만 보낼 수 있습니다.",
+        "pt": "Só é possível enviar imagens.",
+        "zh-Hant": "只發得了圖片。"
+  },
+  "这几张图发不了，换一张或减少数量再试。": {
+        "en": "These pictures cannot be sent. Try another one or fewer of them.",
+        "es": "Estas imágenes no se pueden enviar. Prueba con otra o con menos.",
+        "ja": "この画像は送れません。別の画像か、枚数を減らしてお試しください。",
+        "ko": "이 사진들은 보낼 수 없습니다. 다른 사진이나 더 적은 수로 시도하세요.",
+        "pt": "Estas imagens não podem ser enviadas. Tente outra ou menos imagens.",
+        "zh-Hant": "這幾張圖發不了，換一張或減少數量再試。"
+  },
+  "图太大，发不出去。一次最多 5 张、合计 20MB。": {
+        "en": "Too large to send. At most 5 pictures, 20MB in total.",
+        "es": "Demasiado grande para enviar. Como máximo 5 imágenes, 20MB en total.",
+        "ja": "大きすぎて送れません。一度に 5 枚、合計 20MB までです。",
+        "ko": "너무 커서 보낼 수 없습니다. 한 번에 5장, 합계 20MB까지입니다.",
+        "pt": "Grande demais para enviar. No máximo 5 imagens, 20MB no total.",
+        "zh-Hant": "圖太大，發不出去。一次最多 5 張、合計 20MB。"
   }
 }
