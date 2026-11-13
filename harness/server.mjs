@@ -535,10 +535,14 @@ remote = new RemoteBridge({
   dispatch: (request, query = false) => query
     ? (request.method === 'list_sessions'
         ? history.list()
-        : history.open(request.sessionId, false,
-            request.limit || request.before != null
-              ? { limit: request.limit, before: request.before }
-              : null))
+        // 图也得走这条：主请求处理只把结果 output 出去、不 return，
+        // 从这里要回来的永远是 undefined，手机那头就成了「没读到」。
+        : request.method === 'message_image'
+          ? history.messageImage(request.sessionId, request.messageId, request.index || 0)
+          : history.open(request.sessionId, false,
+              request.limit || request.before != null
+                ? { limit: request.limit, before: request.before }
+                : null))
     : handleRequest(request),
 });
 input.on('line', line => { let request; try { request = JSON.parse(line); } catch { return; } handleRequest(request); });

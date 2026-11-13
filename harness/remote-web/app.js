@@ -110,10 +110,16 @@ function picture(sessionId, message, image) {
   const frame = document.createElement('button'); frame.type = 'button'; frame.className = 'message-image';
   const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = tr('图片');
   // 刚发出去的那张先在本地显示（手机自己有对象 URL），别等 Mac 回来才看得见。
-  img.src = image.url || `api/image?sessionId=${encodeURIComponent(sessionId)}&messageId=${encodeURIComponent(message.id)}&index=${image.index}`;
-  img.onerror = () => { frame.classList.add('broken'); frame.disabled = true; frame.textContent = tr("这张图没读到，稍后重试。"); };
+  const source = image.url || `api/image?sessionId=${encodeURIComponent(sessionId)}&messageId=${encodeURIComponent(message.id)}&index=${image.index}`;
+  const load = source => { img.onerror = () => fail(); img.onload = () => { frame.classList.remove('broken'); frame.append(img); }; img.src = source; };
+  // 一次没读到不该变成永久失败：点一下重取（带个参数绕开失败缓存）。
+  const fail = () => {
+    frame.classList.add('broken'); frame.disabled = false; frame.textContent = tr("这张图没读到，动手点一下重试。");
+    frame.onclick = () => { frame.replaceChildren(); frame.classList.remove('broken'); frame.onclick = null; load(`${source}${source.includes('?') ? '&' : '?'}retry=${Date.now()}`); };
+  };
   img.onclick = () => viewer(img.src);
-  frame.append(img); return frame;
+  load(source);
+  return frame;
 }
 function viewer(src) {
   const layer = document.createElement('div'); layer.className = 'viewer';
@@ -299,6 +305,9 @@ async function shrink(file) {
   return { name: file.name || '照片', mime, bytesBase64: data.slice(data.indexOf(',') + 1) };
 }
 $('pick').onclick = () => $('pictureInput').click();
+// 输入框跟着字长高，但不超过六行左右：手机上不要一开始就占掉半屏。
+const grow = () => { const el = $('message'); el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; };
+$('message').addEventListener('input', grow);
 $('pictureInput').onchange = event => { stage([...event.target.files]); event.target.value = ''; };
 $('composer').onsubmit = async e => {
   e.preventDefault();
@@ -321,7 +330,7 @@ $('composer').onsubmit = async e => {
     const response = await api('send', pendingSend, 120000);
     runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
     bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })) });
-    $('message').value = '';
+    $('message').value = ''; grow();
     staged = []; renderStaged();
   } catch(e) { error(e.message); $('send').disabled = false; }
 };

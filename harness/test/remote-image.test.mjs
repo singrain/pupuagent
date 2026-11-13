@@ -37,8 +37,10 @@ test('the phone reads back the exact bytes Pupu sent', async t => {
   assert.ok(shown, '消息里要带「有一张图」这条信息');
 
   const bridge = new RemoteBridge({ port: 0, root, available: () => true, folders: () => [], revision: () => null,
+    // 跟真后端一个脾气：只有查询口会 return 结果，主请求处理只往 stdout 丢一行。
+    // 之前这里不分青红皂白就给数据，于是「图取回来是空的」这个 bug 在测试里根本不存在。
     dispatch: (request, query) => request.method === 'message_image'
-      ? history.messageImage(request.sessionId, request.messageId, request.index)
+      ? (query === true ? history.messageImage(request.sessionId, request.messageId, request.index) : undefined)
       : { items: [{ id, title: 'x', kind: 'chat' }], activeId: id } });
   const info = await bridge.enable();
   // 拆的顺序不能反：桥关的时候还会往 root 里写一次状态，先把目录删了就报 ENOENT。

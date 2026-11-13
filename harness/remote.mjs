@@ -223,7 +223,9 @@ export class RemoteBridge {
       const shaped = value => /^[\w-]{1,64}$/.test(value);
       if (!shaped(sessionId) || !shaped(messageId) || !Number.isSafeInteger(index) || index < 0 || index > 8) throw failure('IMAGE_NOT_FOUND', 404);
       let image;
-      try { image = await this.dispatch({ method: 'message_image', sessionId, messageId, index }); }
+      // 必须走只读查询口：主请求处理不返回结果（它只往 stdout 丢一行），
+      // 从那里拿图永远是空的，于是每张图都成了「没读到」。
+      try { image = await this.dispatch({ method: 'message_image', sessionId, messageId, index }, true); }
       catch { throw failure('IMAGE_NOT_FOUND', 404); }
       const base64 = typeof image?.data === 'string' ? image.data : '';
       const bytes = base64 ? Buffer.from(base64, 'base64') : Buffer.alloc(0);

@@ -5798,5 +5798,13 @@
         "ko": "이 사진을 읽을 수 없습니다. 다른 사진으로 시도하세요.",
         "pt": "Não dá para ler esta imagem. Tente outra.",
         "zh-Hant": "這張圖讀不出來，換一張試試。"
+  },
+  "这张图没读到，动手点一下重试。": {
+        "en": "This picture did not load. Tap to try again.",
+        "es": "Esta imagen no cargó. Toca para reintentar.",
+        "ja": "この画像を読み込めませんでした。タップで再試行。",
+        "ko": "이 사진을 불러오지 못했습니다. 눌러서 다시 시도하세요.",
+        "pt": "Esta imagem não carregou. Toque para tentar de novo.",
+        "zh-Hant": "這張圖沒讀到，動手點一下重試。"
   }
 }

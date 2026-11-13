@@ -2,13 +2,23 @@
   --text:#28313a; --secondary:#6a6e73; --muted:#8c9095;
   --accent:#2e3338; --accent-soft:#f0f1f3; --panel:#f7f9fa;
   --border:#e7ebef; --focus:#5a6169; --error:#aa514d; --error-soft:#fcf0ee;
+  --bg:#fcfdfe; --card:#ffffff; --solid:#2e3338; --solid-text:#ffffff;
   font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  color:var(--text); background:#fcfdfe; color-scheme:light;
+  color:var(--text); background:var(--bg); color-scheme:light dark;
+}
+/* 跟着系统走，不给开关：手机上切了深色，这里也跟着暗。 */
+@media(prefers-color-scheme:dark) {
+  :root {
+    --text:#e5e8ea; --secondary:#a0a5aa; --muted:#7c8187;
+    --accent:#e5e8ea; --accent-soft:#26292c; --panel:#232629;
+    --border:#31353a; --focus:#8f969d; --error:#e08b86; --error-soft:#33211f;
+    --bg:#17191b; --card:#1d2023; --solid:#e5e8ea; --solid-text:#17191b;
+  }
 }
 * { box-sizing:border-box }
-body { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden; line-height:1.6 }
-header { min-height:72px; flex-shrink:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px 5vw; border-bottom:1px solid var(--border); background:white }
-header strong { font-size:21px; letter-spacing:-.6px }
+body { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden; line-height:1.6; background:var(--bg) }
+header { min-height:64px; flex-shrink:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 5vw; border-bottom:1px solid var(--border); background:var(--card) }
+header strong { font-size:19px; letter-spacing:-.4px }
 #connection { font-size:12px; color:var(--secondary); flex:1 }
 .pet { display:grid; place-items:center; object-fit:contain; background:transparent; border-radius:48% 48% 43% 43%; width:39px; height:34px }
 button,input,textarea,select { font:inherit }
@@ -19,7 +29,7 @@ button:focus-visible,select:focus-visible { outline:2px solid var(--focus); outl
 button:disabled { opacity:.45; cursor:default }
 button.danger { background:var(--error-soft); color:var(--error) }
 header button { font-size:13px; padding:8px 10px; background:transparent; color:var(--secondary) }
-input,textarea,select { min-height:44px; border:1px solid var(--border); border-radius:12px; background:white; padding:13px; color:inherit; min-width:0; font-size:16px; transition:border-color .14s ease,box-shadow .14s ease }
+input,textarea,select { min-height:44px; border:1px solid var(--border); border-radius:12px; background:var(--card); padding:13px; color:inherit; min-width:0; font-size:16px; transition:border-color .14s ease,box-shadow .14s ease }
 input:hover,textarea:hover,select:hover { border-color:#c9ccd0 }
 input:focus,textarea:focus,select:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 2px #5a61692b }
 input { display:block; width:100%; margin:9px 0 16px }
@@ -31,29 +41,39 @@ main { max-width:860px; width:100%; margin:0 auto; min-height:0; flex:1; display
 main[hidden] { display:none }
 nav { display:flex; gap:10px }
 nav select { flex:1 }
-#messages { overflow:auto; flex:1; padding:20px 0; overscroll-behavior:contain }
-.bubble { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; margin:16px 0 24px; padding:14px 18px; max-width:94%; width:fit-content; user-select:text; font-size:15px }
-.user { margin-left:auto; background:var(--panel); border-radius:16px }
-.assistant { padding-left:0 }
+#messages { overflow:auto; flex:1; padding:18px 0 8px; overscroll-behavior:contain }
+.bubble { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.72; margin:0 0 20px; padding:0; max-width:100%; width:fit-content; user-select:text; font-size:15.5px }
+.user { margin-left:auto; background:var(--panel); border:1px solid var(--border); border-radius:20px; padding:10px 14px; max-width:86% }
 /* 图跟在文字下面，靠左对齐；不要撑破气泡，也不要把宽度占满（小图不该被拉大）。 */
 .message-image { display:block; padding:0; margin-top:12px; border:0; background:transparent; max-width:100%; cursor:zoom-in }
-.message-image img { display:block; max-width:100%; height:auto; border-radius:12px; border:1px solid var(--border) }
+.message-image img { display:block; max-width:100%; max-height:60vh; width:auto; height:auto; border-radius:14px; border:1px solid var(--border) }
 .message-image.broken { cursor:default; font-size:13px; color:var(--muted); line-height:1.6 }
 /* 选好后、还没发出去的那几张：小缩略图，右上一颗叉。 */
-#pictures { display:flex; flex-wrap:wrap; gap:8px; padding:10px 5vw 0 }
+#pictures { display:flex; flex-wrap:wrap; gap:8px; padding:0 2px 8px }
 /* 没有待发的图时整条收起；只在 id 上写 display 会盖掉 [hidden]，留一段空白。 */
 #pictures[hidden] { display:none }
-#pictures .staged { position:relative; margin:0; width:64px; height:64px }
-#pictures .staged img { width:100%; height:100%; object-fit:cover; border-radius:10px; border:1px solid var(--border) }
-#pictures .staged button { position:absolute; top:-6px; right:-6px; width:22px; height:22px; padding:0; border-radius:11px; font-size:12px; line-height:1; background:var(--text); color:white; border:0 }
-#pick { background:var(--accent-soft); color:var(--accent); border-radius:14px; padding:0 14px; height:46px; border:0 }
+#pictures .staged { position:relative; margin:0; width:56px; height:56px }
+#pictures .staged img { width:100%; height:100%; object-fit:cover; border-radius:12px; border:1px solid var(--border) }
+#pictures .staged button { position:absolute; top:-5px; right:-5px; width:21px; height:21px; padding:0; border-radius:11px; font-size:11px; line-height:1; background:var(--solid); color:var(--solid-text); border:0 }
 .viewer { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(16,18,20,.9); padding:16px; cursor:zoom-out }
 .viewer img { max-width:100%; max-height:100%; border-radius:8px }
-#composer { display:flex; gap:10px; align-items:end; padding-top:10px }
-textarea { resize:none; flex:1; max-height:180px }
-#message { border-radius:16px; padding:14px 16px; font-size:15px }
-#send { background:var(--text); color:white; border-radius:14px }
+#composer { display:flex; align-items:flex-end; gap:4px; padding:5px 6px 5px 4px; border:1px solid var(--border); border-radius:26px; background:var(--card); transition:border-color .14s ease }
+#composer:focus-within { border-color:var(--focus) }
+#composer .field { flex:1; min-width:0; display:flex }
+#composer .actions { display:flex; align-items:center; gap:2px }
+textarea { resize:none; flex:1; max-height:140px; border:0; background:transparent; box-shadow:none }
+#message { min-height:0; border:0; background:transparent; box-shadow:none; border-radius:22px; padding:11px 8px 11px 12px; font-size:16px; line-height:1.45 }
+#message:focus { outline:none; border:0; box-shadow:none }
+#pick, #send, #stop { width:38px; height:38px; min-height:0; padding:0; border-radius:19px; display:grid; place-items:center; background:transparent }
+#pick { color:var(--secondary) }
+#pick:hover:not(:disabled) { background:var(--accent-soft) }
+#pick svg, #send svg, #stop svg { width:20px; height:20px; stroke:currentColor; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round }
+#send { background:var(--solid); color:var(--solid-text); border-radius:19px }
+#send:hover:not(:disabled) { background:var(--solid); opacity:.9 }
+#send:disabled { background:var(--accent-soft); color:var(--muted); opacity:1 }
 #stop { background:var(--error-soft); color:var(--error) }
+/* 带 hidden 的控件必须真的消失：上面几条按 id 写了 display，会盖掉浏览器默认的 [hidden]。 */
+#stop[hidden], #pictureInput[hidden] { display:none }
 #error { position:fixed; bottom:100px; left:5%; max-width:90%; background:var(--error-soft); color:var(--error); padding:10px 16px; border-radius:10px; pointer-events:none }
 #error:empty { display:none }
 #approvals { max-height:53vh; overflow:auto }
@@ -62,7 +82,7 @@ textarea { resize:none; flex:1; max-height:180px }
 .approval button { margin:8px 8px 0 0; max-width:100%; white-space:normal; overflow-wrap:anywhere }
 .approval select { width:100% }
 .approval .scope { white-space:pre-wrap; font-size:13px; overflow-wrap:anywhere; color:var(--secondary) }
-dialog { border:1px solid var(--border); border-radius:18px; max-width:500px; max-height:85dvh; overflow:auto; width:calc(100% - 24px); padding:24px; background:#fcfdfe }
+dialog { border:1px solid var(--border); border-radius:18px; max-width:500px; max-height:85dvh; overflow:auto; width:calc(100% - 24px); padding:24px; background:var(--card) }
 dialog::backdrop { background:#00000055 }
 dialog h2 { font-size:22px; letter-spacing:-.5px; margin-top:6px }
 dialog > p { color:var(--secondary); font-size:13px }
@@ -76,9 +96,9 @@ dialog > p { color:var(--secondary); font-size:13px }
 #permissionList article { border:1px solid var(--border); border-radius:12px; padding:12px; margin:10px 0; overflow-wrap:anywhere }
 #permissionList small { display:block; white-space:pre-wrap; color:var(--secondary); margin-bottom:10px }
 #abilityList .ability-section { font-size:12px; font-weight:600; color:var(--muted); margin:24px 2px 10px }
-#abilityList .ability-group { border:1px solid var(--border); border-radius:14px; overflow:hidden; background:white }
-#abilityList .ability-row { display:grid; grid-template-columns:28px minmax(0,1fr) auto; gap:12px; margin:0; padding:16px 14px; background:white }
-#abilityList .ability-row + .ability-row { border-top:1px solid #f1f3f5 }
+#abilityList .ability-group { border:1px solid var(--border); border-radius:14px; overflow:hidden; background:var(--card) }
+#abilityList .ability-row { display:grid; grid-template-columns:28px minmax(0,1fr) auto; gap:12px; margin:0; padding:16px 14px; background:var(--card) }
+#abilityList .ability-row + .ability-row { border-top:1px solid var(--border) }
 #abilityList .ability-icon { width:28px; height:28px; padding:5px; color:var(--secondary); background:var(--panel); border-radius:8px; stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round }
 #abilityList h3 { font-size:14px; font-weight:600; margin:0 0 4px }
 #abilityList p { font-size:12px; margin:0; line-height:1.65 }
