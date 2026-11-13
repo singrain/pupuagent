@@ -245,6 +245,16 @@ function handleLocalizedRequest(request) {
       .catch(() => output({ id: request.id, error: 'INVALID_OPTIONS' }));
     return;
   }
+  // 取图不进那串行队列：一张图是只读，却要排在一整轮模型回答后面——
+  // 那一轮跑几分钟，屏幕上就是几分钟的灰块，看着像“图时有时无”。
+  // 图一旦写进会话就不会再改，先读先显示没有顺序上的风险。
+  if (ready && request.method === 'message_image') {
+    Promise.resolve()
+      .then(() => history.messageImage(request.sessionId, request.messageId, request.index || 0))
+      .then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: error.message }));
+    return;
+  }
   // 改一条任务的提醒去向。不走模型、不占引擎：这是本地设置，改完立即生效。
   if (request.method === 'set_task_channel') {
     const taskId = String(request.taskId || ''), channelId = String(request.channelId || '');
@@ -431,9 +441,7 @@ function handleLocalizedRequest(request) {
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true,
         request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null);
-      // 历史里那张图要真显示出来。单独取，不进消息列表：一条图近 1MB，
-      // 跟着每次列表刷新传会让每次轮询都拖几百兆。
-      else if (request.method === 'message_image') result = await history.messageImage(request.sessionId, request.messageId, request.index || 0);
+      // 取图走队列外面那条（上面），不然它会排在一整轮回答后面。
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'clear_attachments') {
         // Busy comes from the real run state, not from "which session is active": the default

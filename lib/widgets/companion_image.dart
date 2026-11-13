@@ -39,6 +39,12 @@ class _CompanionImageState extends State<CompanionImage> {
   bool _failed = false;
   bool _loading = false;
 
+  /// 一次请求最多等这么久。
+  ///
+  /// 后端以前把取图排在一整轮回答后面，那一轮跑多久，屏幕上就是多久的灰块；
+  /// 万一应答还会丢，那个灰块就是永久的。等不到就当这次没取到，给人一个能重点的地方。
+  static const _loadTimeout = Duration(seconds: 15);
+
   @override
   void initState() {
     super.initState();
@@ -77,7 +83,7 @@ class _CompanionImageState extends State<CompanionImage> {
       widget.sessionId,
       widget.messageId,
       widget.index,
-    );
+    ).timeout(_loadTimeout, onTimeout: () => null);
     _loading = false;
     if (!mounted) return;
     setState(() {
@@ -92,14 +98,24 @@ class _CompanionImageState extends State<CompanionImage> {
   @override
   Widget build(BuildContext context) {
     if (_failed) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: PupuColors.of(context).panel,
-          borderRadius: BorderRadius.circular(10),
+      // 取不到不是终局：点一下重试。网络、忙、文件正在写都可能是一次性的。
+      return GestureDetector(
+        onTap: () => setState(() {
+          _failed = false;
+          _load();
+        }),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: PupuColors.of(context).panel,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(tr('这张图暂时打不开'), style: PupuType.caption(context)),
+          ),
         ),
-        child: Text(tr('这张图暂时打不开'), style: PupuType.caption(context)),
       );
     }
     final bytes = _bytes;

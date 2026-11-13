@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -85,5 +86,39 @@ void main() {
   test('no loader registered means the picture is unavailable, not a crash', () async {
     CompanionImageLoader.register(null);
     expect(await CompanionImageLoader.load('s', 'm', 0), isNull);
+  });
+
+  // 取图卡住时不能把一块灰永远留在屏上。后端以前把取图排在一整轮回答后面，
+  // 那一轮跑几分钟，屏幕上就是几分钟的空块；应答要是丢了，它就是永久的。
+  testWidgets('a picture that never arrives stops being an empty block', (
+    tester,
+  ) async {
+    var calls = 0;
+    CompanionImageLoader.register((_, _, _) {
+      calls += 1;
+      // 第一次永远不回来，第二次给真的。
+      if (calls == 1) return Completer<CompanionImageData?>().future;
+      return Future.value(
+        CompanionImageData(Uint8List.fromList([1, 2, 3]), 'image/png'),
+      );
+    });
+    addTearDown(() => CompanionImageLoader.register(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CompanionImage(sessionId: 's', messageId: 'm', index: 0),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('这张图暂时打不开'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 16));
+    expect(find.text('这张图暂时打不开'), findsOneWidget);
+
+    // 一次没取到不是终局：点一下就该重试，而不是留一句死话。
+    await tester.tap(find.text('这张图暂时打不开'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(Image), findsOneWidget);
   });
 }
