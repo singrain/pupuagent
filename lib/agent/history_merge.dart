@@ -29,6 +29,55 @@ List<CompanionMessage> mergeChatHistory(
   return [...stored, ...live.skip(overlap)];
 }
 
+/// 把本地正在显示的那一份，跟刚读到的窗口对上。
+///
+/// 读回来的是这个会话最新的 [stored]；屏幕上那条线索是 [live]，可能比它新（刚发
+/// 出去还没落盘、这一轮刚插进来的），也可能比它旧。
+///
+/// 以前这里只看「本地有没有存储里找不到的 id」：有，就当成本地更新，把整条本地
+/// 线索留下来（只往后补卡片和表情）。可本地也可能是更早的那一段——你离开窗口
+/// 很久，中间写进了几百条，读回来的窗口已经整体往后挪了。这时候留下来的就是那段
+/// 旧对话，最新的整段一条都不在屏幕上；下一次刷新碰巧又正常，看起来像自己好的。
+///
+/// 所以先找最后一条两边都认得的消息：排在它后面的本地消息才是更新的，前面的那些
+/// 是掉在窗口外面的旧条目，不该再占着屏幕。
+List<CompanionMessage> alignThread(
+  List<CompanionMessage> live,
+  List<CompanionMessage> stored, {
+  required bool busy,
+}) {
+  if (stored.isEmpty) return live;
+  if (live.isEmpty) return stored;
+  final storedIds = {
+    for (final message in stored)
+      if (message.id != null) message.id!,
+  };
+  var anchor = -1;
+  for (var i = live.length - 1; i >= 0; i--) {
+    final id = live[i].id;
+    if (id != null && storedIds.contains(id)) {
+      anchor = i;
+      break;
+    }
+  }
+  // 没有共同点的时候，本地那些带 id 的谁都不认识，不能说它更新：只留下还没落盘的。
+  final tail = anchor < 0
+      ? live.where((m) => m.id == null).toList()
+      : live.skip(anchor + 1).toList();
+  final orphan = live.where(
+    (m) => m.id != null && !storedIds.contains(m.id),
+  );
+  final fellBehind =
+      anchor < 0 || orphan.any((m) => !tail.any((each) => identical(each, m)));
+  // 落后了：以存储为准。本地那些「共同点之前」的旧条目一条也不留。
+  if (fellBehind) return mergeChatHistory(stored, tail);
+  // 共同点之后本地还有东西（刚发出去的、这一轮刚插进来的）：接在后面。
+  if (tail.isNotEmpty) return mergeChatHistory(stored, tail);
+  if (busy) return mergeChatHistory(stored, live);
+  if (orphan.isNotEmpty) return adoptStoredImages(live, stored);
+  return stored;
+}
+
 /// 把后端比本地多出来的东西补回正在显示的消息流。
 ///
 /// 这一轮结束时重新读的历史里，后端已经有这条带图的消息了；本地那条还只有文字。

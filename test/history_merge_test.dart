@@ -243,4 +243,49 @@ void main() {
       expect(adopted.single.id, 'u2');
     });
   });
+
+  // 切回窗口时，屏幕上可能是很久以前那段；最新的整段不在。这个 bug 看起来像
+  // 「自己过一会儿好了」，因为下一次刷新碰巧走了另一条路。
+  test('a thread that fell behind the window shows the window, not the older part', () {
+    const stale = [
+      CompanionMessage('user', '早先的一句', id: 'a1'),
+      CompanionMessage('assistant', '早先的回答', id: 'a2'),
+    ];
+    const stored = [
+      CompanionMessage('user', '刚说的', id: 'z1'),
+      CompanionMessage('assistant', '刚答的', id: 'z2'),
+    ];
+    final aligned = alignThread(stale, stored, busy: false);
+    expect(aligned.map((m) => m.id).toList(), ['z1', 'z2']);
+  });
+
+  // 有重叠也要以窗口为准：窗口整体往后挪了，屏幕上不该留着窗口之前的那几百条。
+  test('an overlap does not keep the part that slid out of the window', () {
+    final stale = [
+      CompanionMessage('user', '一', id: 'm1'),
+      CompanionMessage('assistant', '二', id: 'm2'),
+      CompanionMessage('user', '三', id: 'm3'),
+    ];
+    final stored = [
+      CompanionMessage('assistant', '二', id: 'm2'),
+      CompanionMessage('user', '三', id: 'm3'),
+      CompanionMessage('assistant', '四', id: 'm4'),
+    ];
+    final aligned = alignThread(stale, stored, busy: false);
+    expect(aligned.map((m) => m.id).toList(), ['m2', 'm3', 'm4']);
+  });
+
+  // 本地真的更新的那几条（刚发出去还没落盘）不能被窗口刷掉。
+  test('a message typed after the window stays on screen', () {
+    final live = [
+      CompanionMessage('assistant', '二', id: 'm2'),
+      const CompanionMessage('user', '我刚发的一句'),
+    ];
+    final stored = [
+      CompanionMessage('assistant', '二', id: 'm2'),
+      CompanionMessage('assistant', '三', id: 'm3'),
+    ];
+    final aligned = alignThread(live, stored, busy: false);
+    expect(aligned.map((m) => m.text).toList(), ['二', '三', '我刚发的一句']);
+  });
 }
