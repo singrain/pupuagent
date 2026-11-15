@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { customModelLimits, compactionBudget } from '../model-limits.mjs';
+import { catalogModelLimits, customModelLimits, compactionBudget } from '../model-limits.mjs';
 
 test('a known model keeps its capacity behind any relay hostname', () => {
   for (const baseUrl of ['https://opencode.ai/inference/go/v1', 'https://opencode.ai/zen/go/v1']) {
@@ -107,7 +107,7 @@ test('a GLM model gets its real 1M window instead of the 32K fallback', () => {
   // 认不出来就退回 32K：长会话一进去就超窗，模型只能反复说“这轮还没做完”。
   for (const model of ['glm-5.3', 'GLM-5.3', 'zai-org/GLM-5.3', 'glm-5-3']) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
-    assert.equal(limits.contextWindow, 1048576, model);
+    assert.equal(limits.contextWindow, 1000000, model);
     assert.equal(limits.modelMaxOutput, 131072, model);
     assert.equal(limits.source, 'bundled-model-catalog', model);
   }
@@ -115,6 +115,37 @@ test('a GLM model gets its real 1M window instead of the 32K fallback', () => {
     baseUrl: 'https://relay.example/v1', model: 'GLM-5.3' }));
   assert.equal(budget.keepRecentTokens, 32000, 'a 1M window must not be squeezed into 6K');
   assert.ok(budget.reserveTokens > 800000);
+});
+
+test('a model the SDK catalog knows brings its own capacity to a custom endpoint', () => {
+  // 自定义地址时手上只有一个名字。以前只能查手写的表，表里没有就按 32K 算，
+  // 一个 1M 上下文的模型被当成 32K，长会话一进去就超窗。
+  const catalog = [
+    // 同一个名字也会挂在写小了的中转下，而且可能排在前面：不能因为它把长会话当成超窗。
+    { id: 'glm-5.3', type: 'chat', contextWindow: 200000, maxTokens: 64000 },
+    { id: 'glm-5.3', type: 'chat', contextWindow: 1000000, maxTokens: 131072 },
+    { id: 'glm-5.3', type: 'chat', contextWindow: 4096, maxTokens: 1024 },
+  ];
+  const known = catalogModelLimits(catalog, 'zai-org/GLM-5.3');
+  assert.equal(known.contextWindow, 1000000);
+  const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model: 'GLM-5.3' }, known);
+  assert.equal(limits.contextWindow, 1000000);
+  assert.equal(limits.source, 'sdk-model-catalog');
+});
+
+test('the catalog covers names the hand-written table never heard of', () => {
+  const known = catalogModelLimits(
+    [{ id: 'brand-new-model', type: 'chat', contextWindow: 262144, maxTokens: 32768 }],
+    'brand-new-model');
+  const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model: 'brand-new-model' }, known);
+  assert.equal(limits.contextWindow, 262144);
+  assert.equal(limits.maxTokens, 32768);
+});
+
+test('a declared capacity still outranks the catalog', () => {
+  const known = catalogModelLimits([{ id: 'glm-5.3', type: 'chat', contextWindow: 1000000, maxTokens: 131072 }], 'glm-5.3');
+  const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model: 'glm-5.3', contextWindow: 256000 }, known);
+  assert.equal(limits.contextWindow, 256000);
 });
 
 test('a model nobody knows is still not given a made-up window', () => {

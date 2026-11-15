@@ -310,7 +310,7 @@ import { SearchAccess, nativeSearchProvider } from './search.mjs';
 import { FileAccess, imageMimeOf } from './files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
-import { compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
+import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
 
 /// 发图的上限。整张图会以 base64 写进会话文件，再大的东西不适合往对话里塞。
@@ -368,7 +368,7 @@ export class PiEngine {
           // step with `supportsImages()` below — two separate checks read these two places, and
           // fixing only one leaves half the app blind.
           input: ['text', 'image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          ...customModelLimits(config) }],
+          ...customModelLimits(config, this.knownLimits(config.model)) }],
       });
     }
     const provider = config.baseUrl ? 'pupu-custom' : config.provider;
@@ -382,12 +382,24 @@ export class PiEngine {
     if (!limits) return model;
     return { ...model, contextWindow: limits.contextWindow, maxTokens: limits.maxTokens };
   }
+  /// SDK 自带的模型目录里这个名字的真实容量。
+  ///
+  /// 自定义地址时手上只有一个名字，以前只能查手写的表：表里没写过的模型一律按
+  /// 32K 算，于是一个 1M 上下文的模型被当成 32K，长会话一进去就超窗，每轮都断在
+  /// 半路。目录里本来就写着每个模型的容量，拿它就行——以后换什么模型都自动对上。
+  knownLimits(model) {
+    if (!model) return null;
+    try {
+      const models = this.runtime.getModels().filter(each => each?.provider !== 'pupu-custom');
+      return catalogModelLimits(models, model);
+    } catch { return null; }
+  }
   // Single source of truth for effective capacity: the runtime prompt and the
   // session the model actually runs in must never disagree. Declared capacity
   // applies to named services too, not only to custom endpoints.
   limitsFor(config) {
     if (!config) return null;
-    if (config.baseUrl) return customModelLimits(config);
+    if (config.baseUrl) return customModelLimits(config, this.knownLimits(config.model));
     const base = this.runtime.getModel(config.provider, config.model);
     if (!base) return null;
     const catalog = { contextWindow: base.contextWindow, maxTokens: base.maxTokens,

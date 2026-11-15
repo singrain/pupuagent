@@ -29,8 +29,8 @@ const KNOWN_MODELS = {
   // 智谱 GLM-5.3：1M 上下文，单次最多 128K 输出。官方文档写的是 1,048,576。
   // 认不出名字就退回 32K——那是长对话一进去就超窗、模型只能反复说“这轮还没
   // 做完”的原因。5.2 与它同基座、同规格，一并认。
-  'glm-5.3': { contextWindow: 1_048_576, maxTokens: 16384, modelMaxOutput: 131_072 },
-  'glm-5.2': { contextWindow: 1_048_576, maxTokens: 16384, modelMaxOutput: 131_072 },
+  'glm-5.3': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 131_072 },
+  'glm-5.2': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 131_072 },
 };
 const CONSERVATIVE_LIMITS = { contextWindow: 32000, maxTokens: 4096 };
 
@@ -57,7 +57,28 @@ const lookupKnownModel = id => {
   return null;
 };
 
-export function customModelLimits(config) {
+/// 从 SDK 自带的模型目录里挑出这个名字的真实容量。
+///
+/// 同一个名字可能挂在好几个服务商下（官方、网关、中转）。容量是模型自己的属性，
+/// 服务商能给的只会少不会多，所以取最大的那一份：不想因为某个中转写小了，就把
+/// 长会话当成超窗。
+export function catalogModelLimits(models, id) {
+  const name = normalizeModelName(id);
+  if (!name || !Array.isArray(models)) return null;
+  let best = null;
+  for (const model of models) {
+    if (!model) continue;
+    if (model.type !== undefined && model.type !== 'chat') continue;
+    if (normalizeModelName(model.id) !== name) continue;
+    if (!Number.isFinite(model.contextWindow) || model.contextWindow < 1024) continue;
+    if (!best || model.contextWindow > best.contextWindow) best = model;
+  }
+  if (!best) return null;
+  return { contextWindow: best.contextWindow, maxTokens: best.maxTokens,
+    ...(best.modelMaxOutput ? { modelMaxOutput: best.modelMaxOutput } : {}) };
+}
+
+export function customModelLimits(config, known) {
   config = config || {};
   let url;
   try { url = new URL(config.baseUrl); } catch { /* Unknown endpoint uses conservative limits. */ }
@@ -72,7 +93,16 @@ export function customModelLimits(config) {
   const modelCatalog = lookupKnownModel(config.model)
     ? { ...lookupKnownModel(config.model), source: 'bundled-model-catalog' }
     : null;
-  const catalog = providerCatalog ?? modelCatalog ?? { ...CONSERVATIVE_LIMITS, source: 'conservative-fallback' };
+  // 模型自己声明的容量（[known]，从 SDK 自带目录里查）优先于手写的表：
+  // 表只认得我们亲自加进去的几个名字，目录认得所有服务商、所有型号，而且跟着
+  // 依赖升级。两处都不是猜，但目录比表能跟得上。
+  const sdkCatalog = known && known.contextWindow
+    ? { contextWindow: known.contextWindow,
+        maxTokens: known.maxTokens && known.maxTokens <= known.contextWindow ? known.maxTokens : known.contextWindow,
+        ...(known.modelMaxOutput ? { modelMaxOutput: known.modelMaxOutput } : {}),
+        source: 'sdk-model-catalog' }
+    : null;
+  const catalog = providerCatalog ?? sdkCatalog ?? modelCatalog ?? { ...CONSERVATIVE_LIMITS, source: 'conservative-fallback' };
   const declared = declaredModelLimits(config);
   if (!declared.contextWindow && !declared.maxTokens) return catalog;
   const contextWindow = declared.contextWindow || catalog.contextWindow;
