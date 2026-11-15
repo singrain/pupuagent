@@ -31,6 +31,9 @@ const KNOWN_MODELS = {
   // 做完”的原因。5.2 与它同基座、同规格，一并认。
   'glm-5.3': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 131_072 },
   'glm-5.2': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 131_072 },
+  // Gemini 4 Argon（2026-10 上线，目录里还没有这个名）：上下文 1,048,576，单次输
+  // 出封顶 65,536。认不出就是 32K，长会话一进去就超窗。
+  'gemini-4-argon': { contextWindow: 1_048_576, maxTokens: 65536, modelMaxOutput: 65536 },
 };
 const CONSERVATIVE_LIMITS = { contextWindow: 32000, maxTokens: 4096 };
 

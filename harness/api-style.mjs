@@ -47,8 +47,12 @@ export function apiStyleForUrl(raw) {
   }
 
   const lower = path.toLowerCase();
-  if (/\/v1beta\d*$/.test(lower) || /\/google(\/|$)/.test(lower)) {
-    return { api: 'google-generative-ai', baseUrl: rebuild(url, path) };
+  // 有人只贴到模型名（`.../v1beta/models/gemini-4-argon`），方法尾巴没带；一样得把模型名
+  // 一起去掉，否则请求会拼成 `.../models/gemini-4-argon/models/gemini-4-argon:generateContent`。
+  const googleBase = path.replace(/\/models\/[^/]+$/i, '');
+  const googleLower = googleBase.toLowerCase();
+  if (/\/v1beta\d*$/.test(googleLower) || /\/google(\/|$)/.test(googleLower)) {
+    return { api: 'google-generative-ai', baseUrl: rebuild(url, googleBase) };
   }
   if (/\/anthropic(\/|$)/.test(lower)) {
     return { api: 'anthropic-messages', baseUrl: rebuild(url, path) };

@@ -26,6 +26,14 @@ test('a bare base keeps the suffix in the path and still says which family it is
     { api: 'google-generative-ai', baseUrl: 'https://relay.example/google/v1beta' });
 });
 
+// 贴到模型名为止也算贴对了；模型名不能留在一个会被拼接的地址里。
+test('a gemini address that stops at the model name still yields the right base', () => {
+  assert.deepEqual(apiStyleForUrl('https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon'),
+    { api: 'google-generative-ai', baseUrl: 'https://opencode.ai/inference/go/google/v1beta' });
+  assert.deepEqual(apiStyleForUrl('https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon:generateContent'),
+    { api: 'google-generative-ai', baseUrl: 'https://opencode.ai/inference/go/google/v1beta' });
+});
+
 // `/openai/v1` 后面既能接 chat 也能接 responses，同一个地址两种协议都对：
 // 认不出来就必须问一句，不能替他挑一个然后失败。
 test('an ambiguous base is left for the user to answer', () => {
