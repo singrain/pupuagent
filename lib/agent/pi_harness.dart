@@ -315,6 +315,13 @@ class PiHarness extends CompanionHarness {
                       targetRunId: guidance['targetRunId'] as String?,
                     ),
                   );
+                } else if (event['react'] is Map) {
+                  // 表情已经挂在用户那条消息上了。这是实时事件，不是一条消息：
+                  // 模型把表情也写成了正文时，那一条气泡在这里被收回。
+                  final react = CompanionReact.fromJson(
+                    Map<String, dynamic>.from(event['react'] as Map),
+                  );
+                  if (react.emoji.isNotEmpty) onReact?.call(react);
                 } else if (event['remoteTurn'] is Map ||
                     event['collaboration'] is Map) {
                   // Both arrive outside a local send; retain their origin so the UI

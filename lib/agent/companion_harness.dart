@@ -178,6 +178,17 @@ class CompanionMessage {
         choice: choice,
         react: react,
       );
+
+  /// 同一条消息，贴上一个表情。回看与实时走同一条规则：表情挂在用户那句话下面。
+  CompanionMessage withReact(CompanionReact react) => CompanionMessage(
+        role,
+        text,
+        id: id,
+        at: at,
+        images: images,
+        choice: choice,
+        react: react,
+      );
 }
 
 /// 一条选择题：问题在消息的 text 里，选项在这里。
@@ -574,6 +585,10 @@ abstract class CompanionHarness {
   void Function(CompanionCollaboration)? onCollaboration;
   void Function(CompanionRun)? onRun;
   void Function(CompanionGuidance)? onGuidance;
+
+  /// 贴表情已经落在用户那条消息上了。实时的纯表情气泡（模型把表情也写成了正文）
+  /// 应当在这一刻撒掉，不然同一个回应会在屏幕上出现两次。
+  void Function(CompanionReact)? onReact;
 
   /// The backend process went away (exit, stream end, watchdog or connection error).
   /// The UI returns un-adopted guidance exactly once and releases the binding; the

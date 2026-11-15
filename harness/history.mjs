@@ -8,6 +8,7 @@ import { interruptionType } from './run-interruption.mjs';
 import { stripTurnContext } from './turn-context.mjs';
 import { hasUnreadMessages } from './unread.mjs';
 import { sessionSummaries } from './session-summary.mjs';
+import { isEmojiOnly } from './emoji-only.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -169,11 +170,20 @@ export class SessionHistory {
       const projected = [];
       const project = e => {
       if (e.type === 'custom' && e.customType === 'pupu-react' && typeof e.data?.emoji === 'string') {
+        let target = -1;
         for (let i = projected.length - 1; i >= 0; i -= 1) {
           if (projected[i].role !== 'user') continue;
-          projected[i] = { ...projected[i], react: { emoji: e.data.emoji } };
+          target = i;
           break;
         }
+        if (target < 0) return [];
+        // 同一轮里模型既调了 react、又把表情写成了正文：那条纯表情的助手消息和挂在
+        // 用户消息下的表情是同一个回应。屏幕上应該只出现一次，所以丢掉气泡。
+        for (let i = projected.length - 1; i > target; i -= 1) {
+          if (!isEmojiOnly(projected[i].text)) break;
+          projected.splice(i, 1);
+        }
+        projected[target] = { ...projected[target], react: { emoji: e.data.emoji } };
         return [];
       }
       if (e.type === 'custom' && e.customType === 'pupu-image' && typeof e.data?.data === 'string') {

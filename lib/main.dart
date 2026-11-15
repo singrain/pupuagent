@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'agent/choice_lifecycle.dart';
 import 'agent/companion_harness.dart';
 import 'agent/emoji_only.dart';
+import 'agent/react_fold.dart';
 import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
 import 'agent/queued_attachments.dart';
@@ -409,6 +410,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() => _run = run.phase == 'ended' ? null : run);
     };
     _harness.onGuidance = _onGuidance;
+    _harness.onReact = _onReact;
     _harness.onAttachmentResult = (results) {
       if (!mounted) return;
       setState(() {
@@ -2052,6 +2054,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (_pendingAttachments.contains(draft)) continue;
       _pendingAttachments.add(draft);
     }
+  }
+
+  /// 贴表情已经在后端落在你那条消息上了。实时这条路上，模型可能把表情也写成了
+  /// 正文，那一条气泡刚刚已经铺进了消息流；等历史里再把表情挂回来就会显得同一个
+  /// 回应说了两遍。收到事件就把它收回，并顺手把表情挂到最后一条用户消息上——
+  /// 和重读历史的规则一致。
+  void _onReact(CompanionReact react) {
+    if (!mounted) return;
+    setState(() {
+      _thread = foldReaction(_thread, react);
+      // 小窗的实时正文读的是 turnMessages（不是线程），同一个表情也得从这里收走，
+      // 否则大窗只有一份、小窗还在自己下面又顶一个。
+      _turnMessages.removeWhere(isEmojiOnlyReply);
+    });
   }
 
   void _onGuidance(CompanionGuidance event) {
