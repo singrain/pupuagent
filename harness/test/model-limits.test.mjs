@@ -102,3 +102,24 @@ test('a declared capacity outranks the bundled catalog', () => {
   assert.equal(conservative.contextWindow, 64000);
   assert.equal(conservative.source, 'user-declared');
 });
+
+test('a GLM model gets its real 1M window instead of the 32K fallback', () => {
+  // 认不出来就退回 32K：长会话一进去就超窗，模型只能反复说“这轮还没做完”。
+  for (const model of ['glm-5.3', 'GLM-5.3', 'zai-org/GLM-5.3', 'glm-5-3']) {
+    const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
+    assert.equal(limits.contextWindow, 1048576, model);
+    assert.equal(limits.modelMaxOutput, 131072, model);
+    assert.equal(limits.source, 'bundled-model-catalog', model);
+  }
+  const budget = compactionBudget(customModelLimits({
+    baseUrl: 'https://relay.example/v1', model: 'GLM-5.3' }));
+  assert.equal(budget.keepRecentTokens, 32000, 'a 1M window must not be squeezed into 6K');
+  assert.ok(budget.reserveTokens > 800000);
+});
+
+test('a model nobody knows is still not given a made-up window', () => {
+  const limits = customModelLimits({
+    baseUrl: 'https://relay.example/v1', model: 'glm-9.9-mystery' });
+  assert.equal(limits.contextWindow, 32000);
+  assert.equal(limits.source, 'conservative-fallback');
+});

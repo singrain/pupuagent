@@ -26,6 +26,11 @@ const KNOWN_MODELS = {
   // deepseek-v4.1-flash。设过一次容量后接着改地址，名字往往还是原来的，这时也
   // 不能当陌生模型退回 32K。
   'deepseek-flash': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 384000 },
+  // 智谱 GLM-5.3：1M 上下文，单次最多 128K 输出。官方文档写的是 1,048,576。
+  // 认不出名字就退回 32K——那是长对话一进去就超窗、模型只能反复说“这轮还没
+  // 做完”的原因。5.2 与它同基座、同规格，一并认。
+  'glm-5.3': { contextWindow: 1_048_576, maxTokens: 16384, modelMaxOutput: 131_072 },
+  'glm-5.2': { contextWindow: 1_048_576, maxTokens: 16384, modelMaxOutput: 131_072 },
 };
 const CONSERVATIVE_LIMITS = { contextWindow: 32000, maxTokens: 4096 };
 

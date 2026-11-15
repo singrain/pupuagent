@@ -38,12 +38,20 @@ class _CompanionImageState extends State<CompanionImage> {
   Uint8List? _bytes;
   bool _failed = false;
   bool _loading = false;
+  int _attempt = 0;
 
   /// 一次请求最多等这么久。
   ///
   /// 后端以前把取图排在一整轮回答后面，那一轮跑多久，屏幕上就是多久的灰块；
   /// 万一应答还会丢，那个灰块就是永久的。等不到就当这次没取到，给人一个能重点的地方。
   static const _loadTimeout = Duration(seconds: 15);
+
+  /// 没取到就先自己再试一次，不用等人去滑动或切会话。
+  ///
+  /// 第一次落空多半是赶上了：图片刚写进会话，索引或文件还没跟上。
+  /// 以前这种一次性的失败会一直挂在屏幕上，非得把这一行重建一次才会重新取。
+  static const _retryDelay = Duration(milliseconds: 1200);
+  static const _attempts = 2;
 
   @override
   void initState() {
@@ -73,12 +81,13 @@ class _CompanionImageState extends State<CompanionImage> {
   }
 
   Future<void> _load() async {
-    if (_loading || _bytes != null || _failed) return;
+    if (_loading || _bytes != null) return;
     // 刚发出的消息还没有 id——id 要等落盘后才有。拿空 id 去要图必然落空，
     // 而一旦落空就会被当成「取不到」写死，屏幕上就先跳一句"暂时打不开"，
     // 等真 id 到了再消失。看不清的东西就继续占位，不要去问一个问不出答案的问题。
     if (widget.messageId.isEmpty) return;
     _loading = true;
+    _attempt += 1;
     final data = await CompanionImageLoader.load(
       widget.sessionId,
       widget.messageId,
@@ -86,6 +95,12 @@ class _CompanionImageState extends State<CompanionImage> {
     ).timeout(_loadTimeout, onTimeout: () => null);
     _loading = false;
     if (!mounted) return;
+    if (data == null && _attempt < _attempts) {
+      // 一次落空不是定论：隔一小会儿自己再问一遍。
+      await Future<void>.delayed(_retryDelay);
+      if (!mounted || _bytes != null) return;
+      return _load();
+    }
     setState(() {
       if (data == null) {
         _failed = true;
@@ -102,6 +117,7 @@ class _CompanionImageState extends State<CompanionImage> {
       return GestureDetector(
         onTap: () => setState(() {
           _failed = false;
+          _attempt = 0;
           _load();
         }),
         child: MouseRegion(

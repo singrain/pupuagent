@@ -90,7 +90,9 @@ void main() {
 
   // 取图卡住时不能把一块灰永远留在屏上。后端以前把取图排在一整轮回答后面，
   // 那一轮跑几分钟，屏幕上就是几分钟的空块；应答要是丢了，它就是永久的。
-  testWidgets('a picture that never arrives stops being an empty block', (
+  // 一次落空多半是赶上了：图刚写进会话，索引或文件还没跟上。不能等人去滑动
+  // 或者切个会话再来一次——隔一小会儿自己再问，屏幕上的图就该出来了。
+  testWidgets('a picture that missed the first time comes in by itself', (
     tester,
   ) async {
     var calls = 0;
@@ -110,12 +112,38 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('这张图暂时打不开'), findsNothing);
+    expect(find.byType(Image), findsNothing);
 
-    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(Image), findsOneWidget);
+  });
+
+  // 两次都落空才叫真的取不到：这时给一句话，而且点一下还能再试。
+  testWidgets('a picture that keeps failing says so and can be retried', (
+    tester,
+  ) async {
+    var calls = 0;
+    CompanionImageLoader.register((_, _, _) {
+      calls += 1;
+      if (calls <= 2) return Completer<CompanionImageData?>().future;
+      return Future.value(
+        CompanionImageData(Uint8List.fromList([1, 2, 3]), 'image/png'),
+      );
+    });
+    addTearDown(() => CompanionImageLoader.register(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CompanionImage(sessionId: 's', messageId: 'm', index: 0),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 15));
     expect(find.text('这张图暂时打不开'), findsOneWidget);
 
-    // 一次没取到不是终局：点一下就该重试，而不是留一句死话。
     await tester.tap(find.text('这张图暂时打不开'));
     await tester.pump();
     await tester.pump();

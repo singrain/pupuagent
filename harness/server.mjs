@@ -248,7 +248,8 @@ function handleLocalizedRequest(request) {
   // 取图不进那串行队列：一张图是只读，却要排在一整轮模型回答后面——
   // 那一轮跑几分钟，屏幕上就是几分钟的灰块，看着像“图时有时无”。
   // 图一旦写进会话就不会再改，先读先显示没有顺序上的风险。
-  if (ready && request.method === 'message_image') {
+  if (request.method === 'message_image') {
+    if (!ready) return; // 还没 init 时没人能答，交给下面的兜底分支。
     Promise.resolve()
       .then(() => history.messageImage(request.sessionId, request.messageId, request.index || 0))
       .then(result => output({ id: request.id, result }))
@@ -441,7 +442,9 @@ function handleLocalizedRequest(request) {
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true,
         request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null);
-      // 取图走队列外面那条（上面），不然它会排在一整轮回答后面。
+      // 取图平时走队列外面那条（上面）；还没 init 的时候落到这里，
+      // 否则这条请求就没人回了，客户端只能干等。
+      else if (request.method === 'message_image') result = await history.messageImage(request.sessionId, request.messageId, request.index || 0);
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'clear_attachments') {
         // Busy comes from the real run state, not from "which session is active": the default

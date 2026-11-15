@@ -53,17 +53,33 @@ List<CompanionMessage> alignThread(
       if (message.id != null) message.id!,
   };
   var anchor = -1;
+  var anchorInStored = -1;
   for (var i = live.length - 1; i >= 0; i--) {
     final id = live[i].id;
     if (id != null && storedIds.contains(id)) {
       anchor = i;
+      anchorInStored = stored.indexWhere((each) => each.id == id);
       break;
     }
   }
+  // 锚点之后存储里已经有的那些，本地很可能还拿着一份不带 id、不带图的旧版
+  // （回复刚进屏幕时就是这样的）。同一句话不能因为本地那份没 id 就再显示一次：
+  // 留着它，屏幕上就是“一份灰块 + 一份真图”，而且灰块永远不会自己好，
+  // 要切会话重读才会消失。
+  final settled = anchorInStored >= 0
+      ? stored.skip(anchorInStored + 1).toList()
+      : const <CompanionMessage>[];
+  bool draft(CompanionMessage message) =>
+      message.id == null &&
+      !settled.any(
+        (each) => each.role == message.role && each.text == message.text,
+      );
   // 没有共同点的时候，本地那些带 id 的谁都不认识，不能说它更新：只留下还没落盘的。
-  final tail = anchor < 0
-      ? live.where((m) => m.id == null).toList()
-      : live.skip(anchor + 1).toList();
+  final tail = (anchor < 0
+          ? live.where((m) => m.id == null)
+          : live.skip(anchor + 1))
+      .where((m) => m.id != null || draft(m))
+      .toList();
   final orphan = live.where(
     (m) => m.id != null && !storedIds.contains(m.id),
   );

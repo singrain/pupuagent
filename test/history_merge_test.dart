@@ -288,4 +288,26 @@ void main() {
     final aligned = alignThread(live, stored, busy: false);
     expect(aligned.map((m) => m.text).toList(), ['二', '三', '我刚发的一句']);
   });
+
+  // 回复刚上屏时，本地那份没有 id、也不带图；后端落盘后就多了一条带图的同文消息。
+  // 两份都留着，就是“一块永远不动的灰块 + 一份真图”，只有切会话重读才会消失。
+  test('the reply on screen is replaced by the stored one, not shown twice', () {
+    final live = [
+      CompanionMessage('user', '把图发我', id: 'u1'),
+      const CompanionMessage('assistant', '给你，这是那张图'),
+    ];
+    final stored = [
+      CompanionMessage('user', '把图发我', id: 'u1'),
+      CompanionMessage(
+        'assistant',
+        '给你，这是那张图',
+        id: 'a1',
+        images: const [CompanionImageRef(index: 0, mimeType: 'image/png')],
+      ),
+    ];
+    final aligned = alignThread(live, stored, busy: false);
+    expect(aligned.length, 2);
+    expect(aligned.last.id, 'a1');
+    expect(aligned.last.hasImages, isTrue);
+  });
 }
