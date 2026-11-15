@@ -1451,10 +1451,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text(tr("清除本会话附件")),
+            title: Text(tr("清除本会话的图片")),
             content: Text(
               tr(
-                "会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。服务商侧已上传的内容不在本次范围内。另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。",
+                "这个会话里的图片会被清空，文字和聊天记录保留。本机没有备份，清除后无法恢复。已发给服务商的图片不在本次范围内。",
               ),
             ),
             actions: [
@@ -1479,10 +1479,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Report what actually happened. "已清除" on a session with nothing to clear was a claim the
       // result could not back up, and a partial clear has to say so rather than look complete.
       final message = cleared == 0
-          ? tr("这个会话没有可清除的附件。")
+          ? tr("这个会话没有可清除的图片。")
           : partial
-          ? tr("清除了 {0} 处附件，但有些内容读不出来，可能还有残留。", [cleared])
-          : tr("已清除 {0} 处附件（回收约 {1} 字节）。", [cleared, result['reclaimedBytes']]);
+          ? tr("清除了 {0} 张图片，但有些内容读不出来，可能还有残留。", [cleared])
+          : tr("已清除 {0} 张图片。", [cleared]);
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
@@ -2970,7 +2970,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。")),
+        content: Text(tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话的图片」。")),
         duration: const Duration(seconds: 3),
         persist: false,
         action: SnackBarAction(

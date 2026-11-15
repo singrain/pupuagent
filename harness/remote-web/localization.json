@@ -551,13 +551,13 @@
     "pt": "Este registro, suas versões anteriores e o índice de busca serão apagados. O histórico de conversas fica e não será memorizado novamente de forma automática.",
     "zh-Hant": "會刪除這條記憶、舊版本和檢索索引。歷史聊天仍保留；不會自動從舊聊天重新記住。"
   },
-  "会清除本地会话记录中的附件内容（本机没有另外保存副本），清除后无法恢复。服务商侧已上传的内容不在本次范围内。另外：删除会话只是隐藏，图片仍会保留，要真正清理请用这里。": {
-    "en": "Remove attachment content from local chat records. No extra copy is kept, and removal cannot be undone. Provider uploads are not included. Hiding a chat keeps its images; use this action to remove them.",
-    "es": "Se eliminará el contenido de los adjuntos de los registros locales. No hay otra copia y no se puede deshacer. No incluye lo subido al proveedor. Ocultar un chat conserva sus imágenes; usa esta acción para eliminarlas.",
-    "ja": "ローカルの会話履歴から添付内容を削除します。別のコピーはなく、元に戻せません。提供元にアップロード済みの内容は対象外です。会話を非表示にしても画像は残るため、削除にはこの操作を使ってください。",
-    "ko": "로컬 대화 기록의 첨부 내용을 삭제해요. 별도 사본이 없으며 복구할 수 없어요. 서비스 제공자에게 업로드된 내용은 포함되지 않아요. 대화를 숨겨도 이미지는 남으므로 이 기능으로 삭제해 주세요.",
-    "pt": "Remove o conteúdo dos anexos dos registros locais. Não há cópia extra e a remoção é irreversível. Não inclui uploads do provedor. Ocultar uma conversa mantém as imagens; use esta ação para removê-las.",
-    "zh-Hant": "會清除本地會話記錄中的附件內容（本機沒有另外保存副本），清除後無法恢復。服務提供者側已上傳的內容不在本次範圍內。另外：刪除會話只是隱藏，圖片仍會保留，要真正清理請用這裡。"
+  "这个会话里的图片会被清空，文字和聊天记录保留。本机没有备份，清除后无法恢复。已发给服务商的图片不在本次范围内。": {
+    "zh-Hant": "這個會話裡的圖片會被清空，文字和聊天記錄保留。本機沒有備份，清除後無法恢復。已發給服務商的圖片不在本次範圍內。",
+    "en": "The pictures in this chat will be erased; the text and chat history stay. There is no backup on this Mac, so it cannot be undone. Pictures already sent to the provider are outside this action.",
+    "es": "Las imágenes de este chat se borrarán; el texto y el historial se quedan. No hay copia de seguridad en este Mac, así que no se puede deshacer. Las imágenes ya enviadas al proveedor quedan fuera de esta acción.",
+    "pt": "As imagens desta conversa serão apagadas; o texto e o histórico ficam. Não há backup neste Mac, então não dá para desfazer. Imagens já enviadas ao provedor ficam fora desta ação.",
+    "ja": "この会話の画像は消え、文字と会話履歴は残ります。この Mac にバックアップはないため、元に戻せません。すでにサービス提供元へ送った画像は対象外です。",
+    "ko": "이 대화의 이미지는 지워지고 글과 대화 기록은 남아요. 이 Mac에는 백업이 없어서 되돌릴 수 없어요. 이미 서비스 제공자에게 보낸 이미지는 이번 대상이 아니에요."
   },
   "会话": {
     "en": "Chat",
@@ -575,21 +575,21 @@
     "pt": "Não foi possível atualizar as conversas",
     "zh-Hant": "會話列表更新失敗"
   },
-  "会话已隐藏；图片仍在本地，要真正清理请用「清除本会话附件」。": {
-    "en": "Chat hidden. Its images remain locally; use “Clear this chat’s attachments” to remove them.",
-    "es": "Chat oculto. Sus imágenes siguen guardadas; usa «Borrar adjuntos de este chat» para eliminarlas.",
-    "ja": "会話を非表示にしました。画像はローカルに残っています。削除するには「この会話の添付を削除」を使ってください。",
-    "ko": "대화를 숨겼어요. 이미지는 로컬에 남아 있어요. 삭제하려면 ‘이 대화의 첨부 삭제’를 이용해 주세요.",
-    "pt": "Conversa oculta. As imagens continuam no dispositivo; use “Limpar anexos desta conversa” para removê-las.",
-    "zh-Hant": "會話已隱藏；圖片仍在本地，要真正清理請用「清除本會話附件」。"
+  "会话已隐藏；图片仍在本地，要真正清理请用「清除本会话的图片」。": {
+    "zh-Hant": "會話已隱藏；圖片仍在本地，要真正清理請用「清除本會話的圖片」。",
+    "en": "Chat hidden. Its pictures remain on this Mac; use “Clear this chat’s pictures” to remove them.",
+    "es": "Chat oculto. Sus imágenes siguen en este Mac; usa «Borrar las imágenes de este chat» para eliminarlas.",
+    "pt": "Conversa oculta. As imagens continuam neste Mac; use “Limpar as imagens desta conversa” para removê-las.",
+    "ja": "会話を非表示にしました。画像はこの Mac に残っています。削除するには「この会話の画像を削除」を使ってください。",
+    "ko": "대화를 숨겼어요. 이미지는 이 Mac에 남아 있어요. 삭제하려면 ‘이 대화의 이미지 삭제’를 이용해 주세요."
   },
-  "会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。": {
-    "en": "Manage chat attachments here. Hiding a chat keeps its image content in local records. No separate copy is kept; clearing cannot be undone.",
-    "es": "Gestiona aquí los adjuntos. Ocultar un chat conserva sus imágenes en los registros locales. No hay otra copia; el borrado no se puede deshacer.",
-    "ja": "会話の添付はここで管理します。会話を非表示にしても画像はローカルの履歴に残ります。別のコピーはなく、削除は元に戻せません。",
-    "ko": "대화의 첨부 파일은 여기서 관리해요. 대화를 숨겨도 이미지는 로컬 기록에 남아요. 별도 사본이 없고, 삭제 후에는 복구할 수 없어요.",
-    "pt": "Gerencie os anexos aqui. Ocultar uma conversa mantém as imagens nos registros locais. Não há cópia separada; a limpeza é irreversível.",
-    "zh-Hant": "會話里的附件在這裡統一處理，不佔會話列表。刪除只是從列表裡隱藏，圖片內容仍在本地會話記錄中，本機沒有另外保存副本；清除後無法恢復。"
+  "清除只删图片本身：这个会话里的图片会清空，文字和聊天记录都留着，清了无法恢复。删除会话只是从列表隐藏，图片不会消失。": {
+    "zh-Hant": "清除只刪圖片本身：這個會話裡的圖片會清空，文字和聊天記錄都留著，清了無法恢復。刪除會話只是從列表隱藏，圖片不會消失。",
+    "en": "Clearing removes only the pictures themselves: images in this chat are erased, while the text and chat history stay. It cannot be undone. Deleting a chat only hides it from the list; the pictures remain.",
+    "es": "Borrar elimina solo las imágenes: las de este chat se borran, el texto y el historial se quedan. No se puede deshacer. Eliminar un chat solo lo oculta de la lista; las imágenes siguen ahí.",
+    "pt": "Limpar remove apenas as imagens: as desta conversa são apagadas, o texto e o histórico ficam. Não dá para desfazer. Excluir uma conversa só a oculta da lista; as imagens continuam.",
+    "ja": "削除するのは画像そのものだけです。この会話の画像は消え、文字と会話履歴は残ります。元に戻せません。会話の削除は一覧から隠すだけで、画像は残ります。",
+    "ko": "삭제는 이미지 자체만 지워요. 이 대화의 이미지는 지워지고 글과 대화 기록은 남아요. 되돌릴 수 없어요. 대화 삭제는 목록에서 숨길 뿐 이미지는 그대로예요."
   },
   "位置 ({0}, {1}) · {2} × {3}": {
     "en": "Position ({0}, {1}) · {2} × {3}",
@@ -1959,13 +1959,13 @@
     "pt": "Salve um endereço HTTPS se você tiver um domínio fixo. Não é necessário para links temporários.",
     "zh-Hant": "已有固定域名時，在這裡保存 HTTPS 地址。使用臨時連結無需填寫。"
   },
-  "已清除 {0} 处附件（回收约 {1} 字节）。": {
-    "en": "Cleared {0} attachments (about {1} bytes reclaimed).",
-    "es": "Se borraron {0} adjuntos (unos {1} bytes liberados).",
-    "ja": "添付 {0} 件を削除しました（約 {1} バイト解放）。",
-    "ko": "첨부 {0}개를 삭제했어요(약 {1}바이트 확보).",
-    "pt": "{0} anexos removidos (cerca de {1} bytes liberados).",
-    "zh-Hant": "已清除 {0} 處附件（回收約 {1} 字節）。"
+  "已清除 {0} 张图片。": {
+    "zh-Hant": "已清除 {0} 張圖片。",
+    "en": "Cleared {0} pictures.",
+    "es": "Se borraron {0} imágenes.",
+    "pt": "{0} imagens removidas.",
+    "ja": "画像 {0} 枚を削除しました。",
+    "ko": "이미지 {0}장을 삭제했어요."
   },
   "已清除声明的容量，之后按服务商规格或保守回退处理。": {
     "en": "Custom capacity cleared. Provider specifications or a conservative fallback will be used.",
@@ -3703,21 +3703,21 @@
     "pt": "Limpar",
     "zh-Hant": "清除"
   },
-  "清除了 {0} 处附件，但有些内容读不出来，可能还有残留。": {
-    "en": "Cleared {0} attachments, but some content could not be read and may remain.",
-    "es": "Se borraron {0} adjuntos, pero parte del contenido no se pudo leer y puede permanecer.",
-    "ja": "添付 {0} 件を削除しましたが、読み取れなかった内容が残っている可能性があります。",
-    "ko": "첨부 {0}개를 삭제했지만 일부 내용을 읽지 못해 남아 있을 수 있어요.",
-    "pt": "{0} anexos removidos, mas parte do conteúdo não pôde ser lida e pode permanecer.",
-    "zh-Hant": "清除了 {0} 處附件，但有些內容讀不出來，可能還有殘留。"
+  "清除了 {0} 张图片，但有些内容读不出来，可能还有残留。": {
+    "zh-Hant": "清除了 {0} 張圖片，但有些內容讀不出來，可能還有殘留。",
+    "en": "Cleared {0} pictures, but some content could not be read and may remain.",
+    "es": "Se borraron {0} imágenes, pero parte del contenido no se pudo leer y puede quedar.",
+    "pt": "{0} imagens removidas, mas parte do conteúdo não pôde ser lida e pode permanecer.",
+    "ja": "画像 {0} 枚を削除しましたが、読み取れなかった内容が残っている可能性があります。",
+    "ko": "이미지 {0}장을 삭제했지만 일부 내용을 읽지 못해 남아 있을 수 있어요."
   },
-  "清除本会话附件": {
-    "en": "Clear this chat’s attachments",
-    "es": "Borrar adjuntos de este chat",
-    "ja": "この会話の添付を削除",
-    "ko": "이 대화의 첨부 삭제",
-    "pt": "Limpar anexos desta conversa",
-    "zh-Hant": "清除本會話附件"
+  "清除本会话的图片": {
+    "zh-Hant": "清除本會話的圖片",
+    "en": "Clear this chat’s pictures",
+    "es": "Borrar las imágenes de este chat",
+    "pt": "Limpar as imagens desta conversa",
+    "ja": "この会話の画像を削除",
+    "ko": "이 대화의 이미지 삭제"
   },
   "滚动": {
     "en": "Scroll",
@@ -4727,13 +4727,13 @@
     "pt": "O texto do Word é longo demais (mais de 8MB) e não foi incluído.",
     "zh-Hant": "這個 Word 的文字太長（超過 8MB），沒有內嵌"
   },
-  "这个会话没有可清除的附件。": {
-    "en": "This chat has no attachments to clear.",
-    "es": "Este chat no tiene adjuntos que borrar.",
-    "ja": "この会話には削除できる添付がありません。",
-    "ko": "이 대화에는 삭제할 첨부가 없어요.",
-    "pt": "Esta conversa não tem anexos para limpar.",
-    "zh-Hant": "這個會話沒有可清除的附件。"
+  "这个会话没有可清除的图片。": {
+    "zh-Hant": "這個會話沒有可清除的圖片。",
+    "en": "This chat has no pictures to clear.",
+    "es": "Este chat no tiene imágenes que borrar.",
+    "pt": "Esta conversa não tem imagens para limpar.",
+    "ja": "この会話には削除できる画像がありません。",
+    "ko": "이 대화에는 삭제할 이미지가 없어요."
   },
   "这个名字没改成，请重试。": {
     "en": "Could not rename this chat. Try again.",

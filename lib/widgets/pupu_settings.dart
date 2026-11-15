@@ -341,7 +341,7 @@ class PupuSettings extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   tr(
-                    "会话里的附件在这里统一处理，不占会话列表。删除只是从列表里隐藏，图片内容仍在本地会话记录中，本机没有另外保存副本；清除后无法恢复。",
+                    "清除只删图片本身：这个会话里的图片会清空，文字和聊天记录都留着，清了无法恢复。删除会话只是从列表隐藏，图片不会消失。",
                   ),
                   style: PupuType.hint(context),
                 ),
@@ -349,7 +349,7 @@ class PupuSettings extends StatelessWidget {
                 if (onClearAttachments != null)
                   TextButton(
                     onPressed: onClearAttachments,
-                    child: Text(tr("清除本会话附件"), style: PupuType.hint(context)),
+                    child: Text(tr("清除本会话的图片"), style: PupuType.hint(context)),
                   ),
               ]),
             ],
