@@ -45,3 +45,36 @@ test('exactly 4096 bytes are allowed and one more is not', () => {
   assert.deepEqual(engine.steer('a'.repeat(4096)), { accepted: true });
   assert.deepEqual(engine.steer('b'.repeat(4097)), { accepted: false, reason: 'TOO_LARGE' });
 });
+
+// A 1x1 PNG: the platform checks the declared type against the real bytes, so a made-up
+// base64 string would be refused for the wrong reason.
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const picture = id => ({ id, name: `${id}.png`, mime: 'image/png', bytesBase64: png });
+
+test('a picture sent with the guidance rides the same user message', () => {
+  const { engine, steered } = engineWithStub();
+  assert.deepEqual(engine.steer('这一步按这张图改', [picture('a1')]), { accepted: true });
+  assert.equal(steered.length, 1);
+  const content = steered[0].content;
+  assert.ok(Array.isArray(content), 'a message carrying a picture is a block list');
+  assert.deepEqual(content[0], { type: 'text', text: '这一步按这张图改' });
+  assert.deepEqual(content[1], { type: 'image', data: png, mimeType: 'image/png' });
+});
+
+test('a picture alone is guidance enough', () => {
+  const { engine, steered } = engineWithStub();
+  assert.deepEqual(engine.steer('', [picture('a2')]), { accepted: true });
+  const content = steered[0].content;
+  assert.equal(content.length, 1);
+  assert.equal(content[0].type, 'image');
+});
+
+test('a picture that cannot be used is refused instead of quietly sending the words', () => {
+  const { engine, steered } = engineWithStub();
+  const broken = { ...picture('a3'), bytesBase64: '' };
+  assert.deepEqual(engine.steer('看这张', [broken]), { accepted: false, reason: 'ATTACHMENT_REFUSED' });
+  const lying = { ...picture('a4'), mime: 'image/jpeg' };
+  assert.deepEqual(engine.steer('看这张', [lying]), { accepted: false, reason: 'ATTACHMENT_REFUSED' });
+  assert.deepEqual(steered, [], 'nothing reaches the running turn when the picture was refused');
+});
+

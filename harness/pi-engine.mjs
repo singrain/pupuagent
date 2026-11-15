@@ -1127,18 +1127,32 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     this.continuation?.stop();
     try { await this.desktop?.closeControl?.(); } finally { await this.session?.abort(); }
   }
-  /// Queues literal user guidance into the running turn. Returns an explicit reason
-  /// when there is nothing to steer, so a caller never silently downgrades to a send.
-  steer(text) {
+  /// Queues literal user guidance into the running turn, with any pictures staged beside it.
+  /// Returns an explicit reason when there is nothing to steer, so a caller never silently
+  /// downgrades to a send.
+  steer(text, attachments = []) {
     if (!this.session) return { accepted: false, reason: 'NOT_ACTIVE' };
     const guidance = String(text ?? '').trim();
-    if (!guidance) return { accepted: false, reason: 'EMPTY' };
+    // Pictures staged beside the guidance ride along. Guidance is a user turn like any
+    // other, so the same acceptance rules apply as for a send — a picture that would have
+    // been refused there must not slip through here and arrive as a claim of delivery.
+    const staged = Array.isArray(attachments) ? attachments : [];
+    const offeredImages = staged.filter(item => typeof item?.mime === 'string' && item.mime.startsWith('image/'));
+    const images = deliverableImages(partitionAttachments(staged).accepted, true);
+    if (offeredImages.length > 0 && images.length === 0) return { accepted: false, reason: 'ATTACHMENT_REFUSED' };
+    if (!guidance && images.length === 0) return { accepted: false, reason: 'EMPTY' };
     if (Buffer.byteLength(guidance) > 4096) return { accepted: false, reason: 'TOO_LARGE' };
     // Literal text only. The session's own steer path runs input handlers and expands
     // skills/templates; guidance must never be able to reach that.
     if (guidance.startsWith('/')) return { accepted: false, reason: 'NOT_PLAIN_TEXT' };
-    this.session.agent.steer({ role: 'user', content: guidance, timestamp: Date.now() });
-    this._memoryUserMessages?.add(guidance);
+    // A string when there is only text, blocks when a picture comes with it: the SDK reads
+    // `content` either way, and every reader of this message picks out the text blocks.
+    const content = images.length === 0
+      ? guidance
+      : [...(guidance ? [{ type: 'text', text: guidance }] : []),
+        ...images.map(image => ({ type: 'image', data: image.data, mimeType: image.mimeType }))];
+    this.session.agent.steer({ role: 'user', content, timestamp: Date.now() });
+    if (guidance) this._memoryUserMessages?.add(guidance);
     return { accepted: true };
   }
   /// True while the running turn still holds guidance that has not been adopted.

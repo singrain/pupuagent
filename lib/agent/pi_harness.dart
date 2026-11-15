@@ -636,6 +636,7 @@ class PiHarness extends CompanionHarness {
     required String sessionId,
     required String targetRunId,
     required int runEpoch,
+    List<CompanionAttachmentDraft> attachments = const [],
   }) async {
     // Its own request id and result: the running send keeps its own ACK untouched.
     try {
@@ -645,6 +646,10 @@ class PiHarness extends CompanionHarness {
         'sessionId': sessionId,
         'targetRunId': targetRunId,
         'runEpoch': runEpoch,
+        // Pictures staged next to the guidance go with it; before this they stayed behind
+        // in the composer while the text was already inside the running turn.
+        if (attachments.isNotEmpty)
+          'attachments': [for (final draft in attachments) draft.toJson()],
       });
       if (data['accepted'] == true &&
           !_adopted.contains(guidanceId) &&

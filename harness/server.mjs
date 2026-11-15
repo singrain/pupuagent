@@ -146,6 +146,13 @@ let queue = Promise.resolve(), ready = false, tickQueued = false;
 // steer arriving after the run ends is rejected instead of leaking into the next one.
 const GUIDANCE_PENDING_LIMIT = 3;
 const validGuidanceId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+// A retry of the same steer must be recognised as the same message, pictures included:
+// comparing text alone would accept a second copy that carries different images.
+const guidanceSignature = (text, attachments) => {
+  const list = Array.isArray(attachments) ? attachments : [];
+  const bytes = list.reduce((sum, item) => sum + (typeof item?.bytesBase64 === 'string' ? item.bytesBase64.length : 0), 0);
+  return `${text}\u0000${list.length}\u0000${bytes}`;
+};
 let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
@@ -395,16 +402,18 @@ function handleLocalizedRequest(request) {
       || request.sessionId !== activeRun.sessionId) { reject('RUN_ENDED'); return; }
     if (!validGuidanceId(request.guidanceId)) { reject('INVALID_ID'); return; }
     const text = typeof request.text === 'string' ? request.text : '';
+    const attachments = Array.isArray(request.attachments) ? request.attachments : [];
+    const signature = guidanceSignature(text, attachments);
     const known = activeRun.guidance.get(request.guidanceId);
     if (known !== undefined) {
-      if (known !== text) { reject('GUIDANCE_ID_CONFLICT'); return; }
+      if (known !== signature) { reject('GUIDANCE_ID_CONFLICT'); return; }
       reply({ accepted: true, duplicate: true, phase: 'queued', pending: activeRun.queued.length, targetRunId: activeRun.requestId });
       return;
     }
     if (activeRun.queued.length >= GUIDANCE_PENDING_LIMIT) { reject('QUEUE_FULL'); return; }
-    const outcome = engine.steer(text);
+    const outcome = engine.steer(text, attachments);
     if (!outcome.accepted) { reject(outcome.reason); return; }
-    activeRun.guidance.set(request.guidanceId, text);
+    activeRun.guidance.set(request.guidanceId, signature);
     // The engine trims before queueing, so remember the trimmed text: adoption matching
     // later compares it against the SDK's own user message.
     activeRun.queued.push({ guidanceId: request.guidanceId, text: text.trim() });

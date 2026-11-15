@@ -9,6 +9,7 @@ import 'package:pupu/widgets/message_markdown.dart';
 
 class SteerFixture extends PreviewHarness {
   String? guidance;
+  List<CompanionAttachmentDraft> steeredAttachments = const [];
   bool accept = true;
   Completer<CompanionSteerResult>? gate;
   String active = 'live';
@@ -35,8 +36,10 @@ class SteerFixture extends PreviewHarness {
     required String sessionId,
     required String targetRunId,
     required int runEpoch,
+    List<CompanionAttachmentDraft> attachments = const [],
   }) async {
     guidance = text;
+    steeredAttachments = [...attachments];
     if (gate != null) return gate!.future;
     return accept
         ? const CompanionSteerResult(

@@ -588,6 +588,7 @@ abstract class CompanionHarness {
     required String sessionId,
     required String targetRunId,
     required int runEpoch,
+    List<CompanionAttachmentDraft> attachments = const [],
   }) async => const CompanionSteerResult(
     accepted: false,
     reason: 'NOT_SUPPORTED',

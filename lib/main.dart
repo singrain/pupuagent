@@ -260,6 +260,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Which run/session each pending guidance belongs to, and where text returns when its
   // own session is not the one on screen. Both are cleared together with _guidance.
   final _guidanceSession = <String, String?>{};
+  // Pictures that went out with a guidance: they left the composer on the ACK, so an
+  // interrupted delivery has to be able to put them back where the text goes.
+  final _guidanceAttachments = <String, List<CompanionAttachmentDraft>>{};
   // Why the last steering attempt was refused; shown verbatim instead of silently
   // sending the text as an ordinary message.
   String? _steerRefusal;
@@ -2002,6 +2005,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _run = null;
     for (final entry in orphaned) {
       final session = _guidanceSession.remove(entry.key);
+      _restoreGuidanceAttachments(entry.key);
       final text = entry.value;
       if (text.isEmpty) continue;
       // Back to its own session's draft — never into a chat the user is looking at now.
@@ -2039,6 +2043,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
+  /// Puts the pictures of a guidance that never landed back into the composer. They left on
+  /// the ACK, so without this an interrupted steering would keep the words and lose the image.
+  void _restoreGuidanceAttachments(String guidanceId) {
+    final drafts = _guidanceAttachments.remove(guidanceId);
+    if (drafts == null || drafts.isEmpty) return;
+    for (final draft in drafts) {
+      if (_pendingAttachments.contains(draft)) continue;
+      _pendingAttachments.add(draft);
+    }
+  }
+
   void _onGuidance(CompanionGuidance event) {
     if (!mounted) return;
     // Guidance belongs to one session and one run: an event from another chat or from an
@@ -2069,6 +2084,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _guidance.remove(event.guidanceId);
         _guidanceSession.remove(event.guidanceId);
+        _guidanceAttachments.remove(event.guidanceId);
         _thread = [..._thread, CompanionMessage('user', event.text)];
       });
       return;
@@ -2077,7 +2093,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // once, but an untracked delivery must still not be dropped on the floor.
     _guidance.remove(event.guidanceId);
     _guidanceSession.remove(event.guidanceId);
-    setState(() {});
+    setState(() => _restoreGuidanceAttachments(event.guidanceId));
     if (event.text.isEmpty || _input.text.contains(event.text)) {
       return;
     }
@@ -2099,16 +2115,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // The staged quotes travel with the guidance exactly as they would with a normal
     // send. Without this they would be cleared on ACK while never reaching the model.
     final text = _composeWithQuotes(typed);
+    // Pictures staged beside the guidance go with it. Before this only the words made the
+    // trip: the running turn got the text and the picture sat in the composer, so a steering
+    // message with an image arrived without it.
+    final steeredImages = _pendingAttachments
+        .where(
+          (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'),
+        )
+        .toList();
+    final guidanceId = 'g${DateTime.now().microsecondsSinceEpoch}';
     final result = await _harness.steer(
-      guidanceId: 'g${DateTime.now().microsecondsSinceEpoch}',
+      guidanceId: guidanceId,
       text: text,
       sessionId: run.sessionId!,
       targetRunId: run.requestId,
       runEpoch: run.epoch,
+      attachments: steeredImages,
     );
     if (!mounted) return;
     if (!result.accepted) {
-      // A refusal leaves the whole draft, quotes included, untouched.
+      // A refusal leaves the whole draft, pictures included, untouched.
       setState(() => _steerRefusal = result.reason);
       return;
     }
@@ -2126,6 +2152,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         );
       }
       _steerRefusal = null;
+      // The pictures are inside the running turn now; they must not also stay staged.
+      if (steeredImages.isNotEmpty) {
+        final ids = steeredImages.map((draft) => draft.id).toSet();
+        _pendingAttachments.removeWhere((draft) => ids.contains(draft.id));
+        _guidanceAttachments[guidanceId] = steeredImages;
+      }
     });
     // Only consume the box if it still holds exactly what was steered: a draft typed
     // while the ACK was in flight must survive.

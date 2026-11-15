@@ -156,3 +156,24 @@ test('peek exposes only the next guidance in FIFO order', async () => {
   await run;
   await agent.waitForIdle();
 });
+
+// A guidance carrying a picture is a block list, not a string. If the SDK dropped the
+// image block on the way into the turn, the user would see their own message in the
+// transcript while the model never got the picture.
+test('a steered picture reaches the next turn intact', async () => {
+  const { agent, seen } = makeAgent({ turns: 2 });
+  const picture = { type: 'image', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', mimeType: 'image/png' };
+  const run = agent.prompt('第一条');
+  await sleep(15);
+  agent.steer({ role: 'user', content: [{ type: 'text', text: '这张图里的按钮偏了' }, picture], timestamp: Date.now() });
+  await run;
+  await agent.waitForIdle();
+
+  const injected = agent.state.messages.find(m => m.role === 'user' && Array.isArray(m.content)
+    && m.content.some(block => block.type === 'image') && m.content.length === 2);
+  assert.ok(injected, 'the transcript keeps the picture block, not just the words');
+  assert.equal(injected.content[0].text, '这张图里的按钮偏了');
+  assert.deepEqual(injected.content[1], picture);
+  assert.ok(seen.contexts.at(-1).some(text => text.includes('"type":"image"')),
+    'the model was given the picture, not only the sentence beside it');
+});

@@ -13,6 +13,7 @@ class _SteeringHarness extends CompanionHarness {
     duplicate: false,
   );
   int steerCalls = 0;
+  List<CompanionAttachmentDraft> steeredAttachments = const [];
 
   @override
   Future<CompanionReply> respond(String message) async =>
@@ -36,8 +37,10 @@ class _SteeringHarness extends CompanionHarness {
     required String sessionId,
     required String targetRunId,
     required int runEpoch,
+    List<CompanionAttachmentDraft> attachments = const [],
   }) async {
     steerCalls++;
+    steeredAttachments = [...attachments];
     return steerResult;
   }
 }
