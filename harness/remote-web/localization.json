@@ -5744,67 +5744,99 @@
     "zh-Hant": "已執行 {0} 次"
   },
   "这张图没读到，稍后重试。": {
-        "en": "This picture could not be loaded. Try again later.",
-        "es": "No se pudo cargar esta imagen. Inténtalo más tarde.",
-        "ja": "この画像を読み込めませんでした。あとでもう一度お試しください。",
-        "ko": "이 사진을 불러오지 못했습니다. 나중에 다시 시도하세요.",
-        "pt": "Não foi possível carregar esta imagem. Tente mais tarde.",
-        "zh-Hant": "這張圖沒讀到，稍後再試。"
+    "en": "This picture could not be loaded. Try again later.",
+    "es": "No se pudo cargar esta imagen. Inténtalo más tarde.",
+    "ja": "この画像を読み込めませんでした。あとでもう一度お試しください。",
+    "ko": "이 사진을 불러오지 못했습니다. 나중에 다시 시도하세요.",
+    "pt": "Não foi possível carregar esta imagem. Tente mais tarde.",
+    "zh-Hant": "這張圖沒讀到，稍後再試。"
   },
   "移除这张图": {
-        "en": "Remove this picture",
-        "es": "Quitar esta imagen",
-        "ja": "この画像を外す",
-        "ko": "이 사진 빼기",
-        "pt": "Remover esta imagem",
-        "zh-Hant": "移除這張圖"
+    "en": "Remove this picture",
+    "es": "Quitar esta imagen",
+    "ja": "この画像を外す",
+    "ko": "이 사진 빼기",
+    "pt": "Remover esta imagem",
+    "zh-Hant": "移除這張圖"
   },
   "一次最多 5 张图。": {
-        "en": "At most 5 pictures at a time.",
-        "es": "Como máximo 5 imágenes a la vez.",
-        "ja": "一度に画像は 5 枚までです。",
-        "ko": "한 번에 사진 5장까지입니다.",
-        "pt": "No máximo 5 imagens por vez.",
-        "zh-Hant": "一次最多 5 張圖。"
+    "en": "At most 5 pictures at a time.",
+    "es": "Como máximo 5 imágenes a la vez.",
+    "ja": "一度に画像は 5 枚までです。",
+    "ko": "한 번에 사진 5장까지입니다.",
+    "pt": "No máximo 5 imagens por vez.",
+    "zh-Hant": "一次最多 5 張圖。"
   },
   "只发得了图片。": {
-        "en": "Only pictures can be sent.",
-        "es": "Solo se pueden enviar imágenes.",
-        "ja": "画像だけ送れます。",
-        "ko": "사진만 보낼 수 있습니다.",
-        "pt": "Só é possível enviar imagens.",
-        "zh-Hant": "只發得了圖片。"
+    "en": "Only pictures can be sent.",
+    "es": "Solo se pueden enviar imágenes.",
+    "ja": "画像だけ送れます。",
+    "ko": "사진만 보낼 수 있습니다.",
+    "pt": "Só é possível enviar imagens.",
+    "zh-Hant": "只發得了圖片。"
   },
   "这几张图发不了，换一张或减少数量再试。": {
-        "en": "These pictures cannot be sent. Try another one or fewer of them.",
-        "es": "Estas imágenes no se pueden enviar. Prueba con otra o con menos.",
-        "ja": "この画像は送れません。別の画像か、枚数を減らしてお試しください。",
-        "ko": "이 사진들은 보낼 수 없습니다. 다른 사진이나 더 적은 수로 시도하세요.",
-        "pt": "Estas imagens não podem ser enviadas. Tente outra ou menos imagens.",
-        "zh-Hant": "這幾張圖發不了，換一張或減少數量再試。"
+    "en": "These pictures cannot be sent. Try another one or fewer of them.",
+    "es": "Estas imágenes no se pueden enviar. Prueba con otra o con menos.",
+    "ja": "この画像は送れません。別の画像か、枚数を減らしてお試しください。",
+    "ko": "이 사진들은 보낼 수 없습니다. 다른 사진이나 더 적은 수로 시도하세요.",
+    "pt": "Estas imagens não podem ser enviadas. Tente outra ou menos imagens.",
+    "zh-Hant": "這幾張圖發不了，換一張或減少數量再試。"
   },
   "图太大，发不出去。一次最多 5 张、合计 20MB。": {
-        "en": "Too large to send. At most 5 pictures, 20MB in total.",
-        "es": "Demasiado grande para enviar. Como máximo 5 imágenes, 20MB en total.",
-        "ja": "大きすぎて送れません。一度に 5 枚、合計 20MB までです。",
-        "ko": "너무 커서 보낼 수 없습니다. 한 번에 5장, 합계 20MB까지입니다.",
-        "pt": "Grande demais para enviar. No máximo 5 imagens, 20MB no total.",
-        "zh-Hant": "圖太大，發不出去。一次最多 5 張、合計 20MB。"
+    "en": "Too large to send. At most 5 pictures, 20MB in total.",
+    "es": "Demasiado grande para enviar. Como máximo 5 imágenes, 20MB en total.",
+    "ja": "大きすぎて送れません。一度に 5 枚、合計 20MB までです。",
+    "ko": "너무 커서 보낼 수 없습니다. 한 번에 5장, 합계 20MB까지입니다.",
+    "pt": "Grande demais para enviar. No máximo 5 imagens, 20MB no total.",
+    "zh-Hant": "圖太大，發不出去。一次最多 5 張、合計 20MB。"
   },
   "这张图读不出来，换一张试试。": {
-        "en": "This picture cannot be read. Try another one.",
-        "es": "No se puede leer esta imagen. Prueba con otra.",
-        "ja": "この画像は読み込めません。別の画像をお試しください。",
-        "ko": "이 사진을 읽을 수 없습니다. 다른 사진으로 시도하세요.",
-        "pt": "Não dá para ler esta imagem. Tente outra.",
-        "zh-Hant": "這張圖讀不出來，換一張試試。"
+    "en": "This picture cannot be read. Try another one.",
+    "es": "No se puede leer esta imagen. Prueba con otra.",
+    "ja": "この画像は読み込めません。別の画像をお試しください。",
+    "ko": "이 사진을 읽을 수 없습니다. 다른 사진으로 시도하세요.",
+    "pt": "Não dá para ler esta imagem. Tente outra.",
+    "zh-Hant": "這張圖讀不出來，換一張試試。"
   },
   "这张图没读到，动手点一下重试。": {
-        "en": "This picture did not load. Tap to try again.",
-        "es": "Esta imagen no cargó. Toca para reintentar.",
-        "ja": "この画像を読み込めませんでした。タップで再試行。",
-        "ko": "이 사진을 불러오지 못했습니다. 눌러서 다시 시도하세요.",
-        "pt": "Esta imagem não carregou. Toque para tentar de novo.",
-        "zh-Hant": "這張圖沒讀到，動手點一下重試。"
+    "en": "This picture did not load. Tap to try again.",
+    "es": "Esta imagen no cargó. Toca para reintentar.",
+    "ja": "この画像を読み込めませんでした。タップで再試行。",
+    "ko": "이 사진을 불러오지 못했습니다. 눌러서 다시 시도하세요.",
+    "pt": "Esta imagem não carregou. Toque para tentar de novo.",
+    "zh-Hant": "這張圖沒讀到，動手點一下重試。"
+  },
+  "把服务的 API 地址发给我，例如 https://你的服务/v1。接口方式我按地址判断；判断不出来再问你一句。": {
+    "en": "Send me the service API address, e.g. https://your-service/v1. I work out which protocol from the address; if it is not clear I will ask once.",
+    "es": "Envíame la dirección de la API del servicio, por ejemplo https://tu-servicio/v1. Deduzco el protocolo por la dirección; si no queda claro te pregunto una vez.",
+    "ja": "サービスの API アドレスを送ってください（例：https://あなたのサービス/v1）。プロトコルはアドレスから判断し、分からなければ一度だけ聞きます。",
+    "ko": "서비스 API 주소를 보내 주세요. 예: https://your-service/v1. 프로토콜은 주소로 판단하고, 알 수 없으면 한 번 물어볼게요.",
+    "pt": "Envie o endereço da API do serviço, por exemplo https://seu-servico/v1. Eu deduzo o protocolo pelo endereço; se não ficar claro, pergunto uma vez.",
+    "zh-Hant": "把服務的 API 位址發給我，例如 https://你的服務/v1。介面方式我按位址判斷；判斷不出來再問你一句。"
+  },
+  "这个地址用哪种接口？回 OpenAI、Responses、Anthropic 或 Gemini；不确定就回「默认」，按 OpenAI 兼容连。": {
+    "en": "Which protocol does this address speak? Answer OpenAI, Responses, Anthropic or Gemini; if unsure, say \"default\" for OpenAI-compatible.",
+    "es": "¿Qué protocolo usa esta dirección? Responde OpenAI, Responses, Anthropic o Gemini; si no estás seguro, di «predeterminado» para compatible con OpenAI.",
+    "ja": "このアドレスはどのプロトコルですか？OpenAI、Responses、Anthropic、Gemini のいずれかを答えてください。不明なら「既定」で OpenAI 互換になります。",
+    "ko": "이 주소는 어떤 프로토콜인가요? OpenAI, Responses, Anthropic, Gemini 중 하나로 답해 주세요. 모르면 「기본」이라고 하면 OpenAI 호환으로 연결합니다.",
+    "pt": "Qual protocolo este endereço usa? Responda OpenAI, Responses, Anthropic ou Gemini; se não souber, diga «predefinido» para compatível com OpenAI.",
+    "zh-Hant": "這個位址用哪種介面？回 OpenAI、Responses、Anthropic 或 Gemini；不確定就回「預設」，按 OpenAI 相容連。"
+  },
+  "没听懂是哪种接口。回 OpenAI、Responses、Anthropic 或 Gemini 之一就好。": {
+    "en": "I did not catch which protocol that is. Just answer one of OpenAI, Responses, Anthropic or Gemini.",
+    "es": "No entendí qué protocolo es. Responde solo uno de OpenAI, Responses, Anthropic o Gemini.",
+    "ja": "どのプロトコルか分かりませんでした。OpenAI、Responses、Anthropic、Gemini のどれかを答えてください。",
+    "ko": "어떤 프로토콜인지 못 알아들었어요. OpenAI, Responses, Anthropic, Gemini 중 하나만 답해 주세요.",
+    "pt": "Não entendi qual protocolo é. Responda apenas um entre OpenAI, Responses, Anthropic ou Gemini.",
+    "zh-Hant": "沒聽懂是哪種介面。回 OpenAI、Responses、Anthropic 或 Gemini 之一就好。"
+  },
+  "好，按 {0} 方式连接。接着告诉我这个服务的模型名称。": {
+    "en": "Good, connecting with {0}. Now tell me the model name for this service.",
+    "es": "Bien, conectando con {0}. Ahora dime el nombre del modelo de este servicio.",
+    "ja": "了解、{0} で接続します。次にこのサービスのモデル名を教えてください。",
+    "ko": "좋아요, {0} 방식으로 연결합니다. 이제 이 서비스의 모델 이름을 알려 주세요.",
+    "pt": "Certo, conectando com {0}. Agora diga o nome do modelo deste serviço.",
+    "zh-Hant": "好，按 {0} 方式連接。接著告訴我這個服務的模型名稱。"
   }
 }

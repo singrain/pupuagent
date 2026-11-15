@@ -1,6 +1,7 @@
 import { tr, canonicalAction, currentLocale } from './localization.mjs';
 import { capabilityText } from './capabilities.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
+import { API_STYLES, apiStyleForUrl, apiStyleFromText } from './api-style.mjs';
 import { serviceAccount } from './model-profiles.mjs';
 
 const providers = [
@@ -50,7 +51,7 @@ export class Companion {
     }
     return { text, mood: 'listen', labelKey: this.stage ? '连接中' : this.store.config && this.key ? '陪着你' : '待连接', label: this.stage ? tr("连接中") : this.store.config && this.key ? tr("陪着你") : tr("待连接"),
       suggestions: this.stage === 'key' || this.stage === 'url' ? ['取消设置'] :
-        this.stage === 'model' ? ['有哪些模型', '取消设置'] :
+        this.stage === 'model' || this.stage === 'api' ? ['有哪些模型', '取消设置'] :
         this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['跳一下', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
       sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
   }
@@ -161,8 +162,22 @@ export class Companion {
           !(url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
         return this.view(tr("请使用不含密钥的 HTTPS API 地址；本机服务也可以用 HTTP。"));
       }
-      this.pending.baseUrl = url.href.replace(/\/$/, ''); this.stage = 'model';
-      return this.view(tr("收到。接着告诉我这个服务的模型名称。"));
+      // 同一个地址长得像，走的协议却可能不同：把整个端点贴进来的直接认，
+      // 只贴了根地址的（`/openai/v1` 后面既能再接 chat 也能再接 responses）再问一句。
+      const style = apiStyleForUrl(url.href);
+      this.pending.baseUrl = (style?.baseUrl || url.href).replace(/\/$/, '');
+      if (style?.api) {
+        this.pending.api = style.api; this.stage = 'model';
+        return this.view(tr("好，按 {0} 方式连接。接着告诉我这个服务的模型名称。", [API_STYLES[style.api]]));
+      }
+      this.stage = 'api';
+      return this.view(tr("这个地址用哪种接口？回 OpenAI、Responses、Anthropic 或 Gemini；不确定就回「默认」，按 OpenAI 兼容连。"));
+    }
+    if (this.stage === 'api') {
+      const api = apiStyleFromText(text);
+      if (!api) return this.view(tr("没听懂是哪种接口。回 OpenAI、Responses、Anthropic 或 Gemini 之一就好。"));
+      this.pending.api = api; this.stage = 'model';
+      return this.view(tr("好，按 {0} 方式连接。接着告诉我这个服务的模型名称。", [API_STYLES[api]]));
     }
     if (this.stage === 'model') {
       const models = this.engine.modelNames(this.pending.provider);

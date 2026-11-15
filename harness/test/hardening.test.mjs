@@ -172,7 +172,9 @@ test('model setup retains capacity only for the same provider endpoint and model
   const companion = new Companion(store, { modelNames: () => ['custom-model'] });
   const configure = async (provider, url, model) => {
     await companion.send('设置模型'); await companion.send(provider);
-    if (url) await companion.send(url);
+    if (url) { await companion.send(url);
+      // 地址认不出协议时（`/v1` 这种）会先问一句，答完才轮到模型名。
+      if (companion.stage === 'api') await companion.send('默认'); }
     await companion.send(model);
     return companion.pending;
   };

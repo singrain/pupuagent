@@ -32,8 +32,9 @@ test('the setup wizard walks service, address and model, and refuses a credentia
   assert.match((await companion.send('https://user:pass@example.com/v1')).text, /不含密钥/);
   assert.match((await companion.send('https://example.com/v1?x=1')).text, /不含密钥/);
   assert.equal(companion.stage, 'url');
-  assert.match((await companion.send('https://example.com/v1')).text, /模型名称/);
+  assert.match((await companion.send('https://example.com/v1')).text, /哪种接口/);
   assert.equal(companion.pending.baseUrl, 'https://example.com/v1');
+  assert.match((await companion.send('OpenAI')).text, /模型名称/);
   assert.equal(companion.stage, 'model');
   assert.match((await companion.send('my-model')).text, /密钥/);
   assert.equal(companion.stage, 'key');
@@ -43,8 +44,10 @@ test('a loopback address is accepted for a custom service; a named service drops
   const companion = new Companion(makeStore(), makeEngine());
   await companion.send('设置模型');
   await companion.send('自定义服务');
-  assert.match((await companion.send('http://localhost:8080/v1')).text, /模型名称/);
+  assert.match((await companion.send('http://localhost:8080/v1')).text, /哪种接口/);
   assert.equal(companion.pending.baseUrl, 'http://localhost:8080/v1');
+  // 地址本身说不清协议时问一句，答完才问模型名。
+  assert.match((await companion.send('默认')).text, /模型名称/);
   // Switching to a named service must not keep a previously entered custom endpoint.
   await companion.send('设置模型');
   await companion.send('DeepSeek');

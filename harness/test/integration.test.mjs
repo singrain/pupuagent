@@ -169,6 +169,20 @@ test('failed connection does not replace a working configuration or persist key'
   assert.equal(cancelled.configured, true);
 });
 
+// 用户选的方式必须原样进到 SDK 里。四种协议各有各的路径和认证头，默认成
+// chat/completions 就等于只有一种能用，另外三种连上去只会得到一个 400。
+test('a custom endpoint keeps the protocol the user chose', async t => {
+  const { engine } = await fixture(t);
+  for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']) {
+    const model = await engine.model({
+      provider: 'pupu-custom', model: 'glm-5.3',
+      baseUrl: 'https://relay.example/anthropic/v1', api,
+    }, 'test-key');
+    assert.equal(model.api, api);
+    assert.equal(model.baseUrl, 'https://relay.example/anthropic/v1');
+  }
+});
+
 test('custom endpoints reject credentials in URL; secret memory is rejected', async t => {
   const { companion, store } = await fixture(t);
   await companion.init(''); await companion.send('自定义服务');
@@ -176,6 +190,27 @@ test('custom endpoints reject credentials in URL; secret memory is rejected', as
   assert.equal((await companion.send('http://public.example/v1')).stage, 'url');
   await assert.rejects(store.remember('我的密钥是 abc'));
   assert.equal(store.memories.length, 0);
+});
+
+// 一个中转常把这四种写法并排放。只贴根地址、而且根上两种协议都可能的（`/openai/v1`）
+// 必须问一句；能认出来的就别多问。
+test('the setup asks about the protocol only when the address cannot say it', async t => {
+  const { companion } = await fixture(t);
+  await companion.init('');
+  await companion.send('自定义服务');
+
+  const asked = await companion.send('https://relay.example/openai/v1');
+  assert.equal(asked.stage, 'api');
+  const said = await companion.send('Responses');
+  assert.equal(said.stage, 'model');
+  assert.equal(companion.pending.api, 'openai-responses');
+  assert.equal(companion.pending.baseUrl, 'https://relay.example/openai/v1');
+
+  await companion.send('取消设置');
+  await companion.send('自定义服务');
+  const anthropic = await companion.send('https://relay.example/anthropic/v1');
+  assert.equal(anthropic.stage, 'model', 'a path that already says Anthropic is not asked about again');
+  assert.equal(companion.pending.api, 'anthropic-messages');
 });
 
 test('PI schedules an action and later invokes a real file tool in a separate session', async t => {
