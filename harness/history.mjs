@@ -276,7 +276,11 @@ export class SessionHistory {
   async setProject(id, { root = '', brief = '' } = {}) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     const { items } = await this.inventory();
-    if (!items.some(entry => entry.id === id)) throw new Error('SESSION_NOT_FOUND');
+    const item = items.find(entry => entry.id === id);
+    if (!item) throw new Error('SESSION_NOT_FOUND');
+    // 主会话只派活，不接活：它若同时是项目，派活就有了一条绕回自己的路。
+    if (item.isDefault) throw new Error('DEFAULT_SESSION_NOT_PROJECT');
+    if (item.kind === 'task') throw new Error('TASK_SESSION_READ_ONLY');
     const cleanRoot = String(root ?? '').trim();
     // 相对路径会被解释到进程的 cwd 上，那取决于谁在跑，不是用户选的那个目录。
     if (cleanRoot && !cleanRoot.startsWith('/')) throw new Error('PROJECT_ROOT_INVALID');

@@ -402,7 +402,13 @@ class PupuSettings extends StatelessWidget {
                         ),
                     ],
                   ),
-                ] else
+                ] else if (projectSession!.isDefault)
+                  // 主会话是派活的那一方：它能派活，就不能同时接活。
+                  Text(
+                    tr("主会话不参与项目：它负责派活，不接活。"),
+                    style: PupuType.hint(context),
+                  )
+                else
                   TextButton(
                     onPressed: () => _editProject(context, projectSession!),
                     child: Text(tr("把这个会话设为项目"), style: PupuType.hint(context)),

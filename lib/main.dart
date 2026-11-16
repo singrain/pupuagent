@@ -1510,17 +1510,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
       items: [
-        PopupMenuItem(
-          value: 'project',
-          child: Text(
-            isProject
-                ? tr("修改项目")
-                : tr("把这个会话设为项目"),
+        // 主会话只负责派活，没有项目身份可设。
+        if (!session.isDefault) ...[
+          PopupMenuItem(
+            value: 'project',
+            child: Text(
+              isProject ? tr("修改项目") : tr("把这个会话设为项目"),
+            ),
           ),
-        ),
-        if (isProject)
-          PopupMenuItem(value: 'unproject', child: Text(tr("取消项目"))),
-        const PopupMenuDivider(),
+          if (isProject)
+            PopupMenuItem(value: 'unproject', child: Text(tr("取消项目"))),
+          const PopupMenuDivider(),
+        ],
         PopupMenuItem(
           value: 'attachments',
           child: Text(tr("清除本会话的图片")),

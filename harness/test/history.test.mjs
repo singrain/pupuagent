@@ -100,6 +100,8 @@ test('a project is the same conversation with two facts attached, and removing i
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeJson(join(root, 'memory.json'), [{ text: '测试偏好' }]);
   const history = new SessionHistory(root);
+  // 第一条是主会话，它不能当项目；要升格的是第二条普通对话。
+  await history.create();
   const chat = await history.create();
   const sessions = join(root, 'sessions');
   const manager = SessionManager.open((await history.target(chat.id)).path, sessions, root);
@@ -136,6 +138,14 @@ test('a project is the same conversation with two facts attached, and removing i
   await assert.rejects(history.setProject(chat.id, { root: 'relative/dir' }), /PROJECT_ROOT_INVALID/);
   await assert.rejects(history.setProject('../../memory.json', { root: '/tmp' }), /SESSION_NOT_FOUND/);
   await assert.rejects(history.setProject('00000000-0000-0000-0000-000000000000'), /SESSION_NOT_FOUND/);
+
+  // 主会话是派活的那一方，不能自己变成项目。
+  const { defaultId } = await history.inventory();
+  await assert.rejects(
+    history.setProject(defaultId, { root: '/tmp', brief: '不该成' }),
+    /DEFAULT_SESSION_NOT_PROJECT/,
+  );
+  assert.equal((await history.inventory()).items.find(s => s.id === defaultId).kind, 'chat');
 });
 
 test('deleting the open session hands the window to another one and stays gone', async t => {

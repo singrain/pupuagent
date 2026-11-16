@@ -11,15 +11,15 @@ class _ProjectBook extends CompanionHarness {
   final projects = <String, ({String root, String brief})>{};
   final calls = <String>[];
 
-  String activeId = 'a';
+  String activeId = 'main';
 
   List<CompanionSession> get _sessions => [
-    for (final entry in {'a': '第一条', 'b': '第二条'}.entries)
+    for (final entry in {'main': '主对话', 'a': '第一条', 'b': '第二条'}.entries)
       CompanionSession(
         id: entry.key,
         title: entry.value,
         kind: projects.containsKey(entry.key) ? 'project' : 'chat',
-        isDefault: entry.key == 'a',
+        isDefault: entry.key == 'main',
         projectRoot: projects[entry.key]?.root ?? '',
         projectBrief: projects[entry.key]?.brief ?? '',
       ),
@@ -166,7 +166,32 @@ void main() {
 
     expect(harness.calls, ['b'], reason: '右键设的是右键那一条，不是当前打开的那一条');
     expect(harness.projects['b']?.brief, '结算界面');
-    expect(harness.activeId, 'a', reason: '右键设项目不该把窗口切走');
+    expect(harness.activeId, 'main', reason: '右键设项目不该把窗口切走');
+  });
+
+  testWidgets('the main conversation cannot be made a project', (tester) async {
+    await pumpApp(tester);
+
+    // 右侧菜单：主会话没有项目项，图还是能清。
+    await tester.tap(find.text('主对话'), buttons: kSecondaryButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('把这个会话设为项目'), findsNothing);
+    expect(find.text('修改项目'), findsNothing);
+    expect(find.text('清除本会话的图片'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // 设置页也不再给按钮，而是一句话说明。
+    await tester.tap(find.text('主对话'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('设置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('把这个会话设为项目'), findsNothing);
+    expect(find.text('主会话不参与项目：它负责派活，不接活。'), findsOneWidget);
   });
 
   testWidgets('setting a project does not leave a toast covering the sidebar', (
