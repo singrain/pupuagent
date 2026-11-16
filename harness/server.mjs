@@ -16,6 +16,7 @@ import { CodexTasks } from './codex-tasks.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
+import { ProjectRuns, projectTools } from './projects.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ChannelGateway } from './channels/gateway.mjs';
@@ -28,6 +29,26 @@ store.abilities = abilityCenter;
 const engine = new PiEngine(store); await engine.init();
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
+// 派活的账本。执行体是同一个进程里的独立引擎实例：模型密钥只活在内存里，子进程拿不到。
+const projectRuns = new ProjectRuns(root, {
+  history,
+  runWorker: async run => {
+    if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
+    const target = await history.target(run.projectId);
+    const worker = new PiEngine(store);
+    await worker.init();
+    try {
+      const reply = await worker.run(store.config, companion.key, run.task, () => {}, false, {
+        existingSession: target,
+        // 执行体不许写记忆、不许再派活、不许弹卡片：没人在它那一头看着。
+        delegated: true,
+      });
+      await projectRuns.finish(run.runId, { status: 'done', summary: typeof reply === 'string' ? reply : reply?.text || '' });
+    } finally {
+      await worker.dispose?.();
+    }
+  },
+});
 const callbacks = new CallbackInbox(root, {
   resolveSession: id => history.target(id),
   deliver: async (request, session) => {
@@ -509,6 +530,8 @@ function handleLocalizedRequest(request) {
             // 贴表情是挂在用户消息上的，不是一条新消息。实时告诉客户端，它才能把
             // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),
+            // 派活只给 Mac 上那个主会话：它是调度方，项目会话和任务会话都没有这两个口子。
+            ...(remoteSession ? {} : { projectTools: projectTools(projectRuns) }),
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.

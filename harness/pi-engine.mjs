@@ -652,17 +652,22 @@ export class PiEngine {
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
     const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
-      ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []),
+      ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []), ...(context.projectTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
     // A scheduled task runs unattended: nobody is looking at the chat, so a question card would
     // sit there forever. It has to decide on its own, or report back and ask in a real conversation.
     const available = options.taskId ? candidates.filter(tool => !['remember_fact', 'edit_memory', 'codex_task', 'codex_task_cancel', 'ask_choice', 'react', 'request_folder'].includes(tool.name)) : candidates;
+    // 派活的执行体那一头没有人在看：记忆只读、不弹卡片、不能再派活。要记的事写进回执，
+    // 由主会话决定落不落盘——两个执行体同时改记忆是最容易丢掉一条的方式。
+    const attended = options.delegated
+      ? available.filter(tool => !['remember_fact', 'edit_memory', 'ask_choice', 'react', 'request_folder', 'delegate_project', 'project_report', 'codex_task', 'codex_task_cancel'].includes(tool.name))
+      : available;
     // A chat channel (企业微信/飞书) is an input path, not a reduced account: the person who owns
     // this Mac signed in there the same way they sign in on the phone, so a channel turn gets the
     // same tools as a paired-device turn. Side effects are still gated the way they always are —
     // the confirmation dialog opens on this Mac, and nobody is there to answer it if the owner is
     // away, which is the same protection the phone path has.
-    const selected = (options.notification || options.repairWorkspace) ? available.filter(tool => tool.name.startsWith('file_') || tool.name.startsWith('codex_task') || ['run_command','notify_codex','report_task_state'].includes(tool.name)) : available;
+    const selected = (options.notification || options.repairWorkspace) ? attended.filter(tool => tool.name.startsWith('file_') || tool.name.startsWith('codex_task') || ['run_command','notify_codex','report_task_state'].includes(tool.name)) : attended;
     const tools = this.store.abilities?.tools(selected) ?? [...selected];
     tools.push(capabilityHelp(() => tools, () => this.capabilityContext(config, { ...options, files })));
     return tools;
@@ -821,7 +826,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         },
       })) : [];
     const codexTools = !probe ? (this.codexTasks?.tools(manager.getSessionId()) || []).filter(tool => (!options.taskId && !options.notification && !options.repairWorkspace) || tool.name !== 'codex_configure').map(tool => ({ ...tool, execute: async (...args) => { armTimeout(305000); try { return await tool.execute(...args); } finally { armTimeout(this.responseTimeoutMs); } } })) : [];
-    const customTools = this.collectTools(config, { key, options: { ...options, probe }, files, commands, sessionId: manager.getSessionId(), manager, userMessages, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools });
+    const customTools = this.collectTools(config, { key, options: { ...options, probe }, files, commands, sessionId: manager.getSessionId(), manager, userMessages, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools, projectTools: options.projectTools });
     if (!options.taskId && !options.notification && !options.repairWorkspace) for (const tool of customTools) {
       if (!['run_command', 'codex_task'].includes(tool.name)) continue;
       const execute = tool.execute;

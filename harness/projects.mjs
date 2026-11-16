@@ -1,0 +1,253 @@
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Type } from '@earendil-works/pi-ai';
+import { jsonToolResult } from './tool-result.mjs';
+
+/**
+ * 派活的账本与路由。
+ *
+ * 路由只做确定性的判断：项目由 id 认，不由名字猜。名字对不上、或者对上了两个，
+ * 一律拒绝并把候选交回去——「挑了个最像的」这种失败方式，用户是看不出来的。
+ *
+ * 执行体是同一个后端进程里的一次独立引擎实例，不是子进程：模型密钥只活在进程内存里
+ * （由宿主注入，不落盘），子进程拿不到它，也就无从认证。实例用完即释放，不与主会话
+ * 共享状态；「并发 3」就是三个实例。
+ */
+
+export const MAX_WORKERS = 3;
+const RUN_DIR = 'project-runs';
+const TERMINAL = new Set(['done', 'failed', 'cancelled']);
+
+function fail(code, message) {
+  const error = new Error(message || code);
+  error.code = code;
+  return error;
+}
+
+const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * 把一个输入解析成唯一的一条项目会话。
+ * - 形如 id 的先按 id 精确匹配；
+ * - 否则按标题匹配，命中多条就是歧义，绝不替用户选。
+ */
+export function resolveProject(items, input) {
+  const wanted = clean(input);
+  if (!wanted) throw fail('PROJECT_REQUIRED', '没有说要派给哪个项目。');
+  const projects = items.filter(item => item.kind === 'project');
+  const byId = projects.find(item => item.id === wanted);
+  if (byId) return byId;
+  const byTitle = projects.filter(item => clean(item.title) === wanted);
+  if (byTitle.length === 1) return byTitle[0];
+  if (byTitle.length > 1) {
+    throw fail('PROJECT_AMBIGUOUS', `有两个项目都叫「${wanted}」，请用 id 指定。`);
+  }
+  const known = projects.map(item => `${item.title}（${item.id}）`).join('、');
+  throw fail('PROJECT_NOT_FOUND', known ? `没有这个项目。现有：${known}` : '还没有任何项目。');
+}
+
+export class ProjectRuns {
+  /**
+   * @param {string} root 应用数据根
+   * @param {{history: {inventory: () => Promise<{items: object[]}>, target: (id: string) => Promise<object>},
+   *          runWorker: (run: object) => Promise<void>}} options
+   */
+  constructor(root, { history, runWorker }) {
+    this.root = root;
+    this.history = history;
+    this.runWorker = runWorker;
+    this.dir = join(root, RUN_DIR);
+    // 本进程里真正在跑的 runId。进程没了它就没了，这正是「重启后不会假装还在跑」的依据。
+    this.active = new Set();
+  }
+
+  async _read(runId) {
+    if (!/^[\w-]+$/.test(String(runId ?? ''))) throw fail('RUN_NOT_FOUND', '这次派活不存在。');
+    try {
+      return JSON.parse(await readFile(join(this.dir, `${runId}.json`), 'utf8'));
+    } catch {
+      throw fail('RUN_NOT_FOUND', '这次派活不存在。');
+    }
+  }
+
+  async _write(run) {
+    await mkdir(this.dir, { recursive: true });
+    await writeFile(join(this.dir, `${run.runId}.json`), `${JSON.stringify(run, null, 2)}\n`);
+    return run;
+  }
+
+  /** 全量记录，新的在前。目录不存在就是没有派过活。 */
+  async list() {
+    let names = [];
+    try {
+      names = await readdir(this.dir);
+    } catch {
+      return [];
+    }
+    const runs = [];
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        runs.push(JSON.parse(await readFile(join(this.dir, name), 'utf8')));
+      } catch {
+        // 半个文件不算一次派活：读不出来的记录不该变成一条假的进行中。
+      }
+    }
+    return runs.sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')));
+  }
+
+  /** 还活着的派活。写着 running 但本进程并没有在跑它，就是上次进程留下的。 */
+  async live() {
+    const runs = await this.list();
+    return runs.filter(run => !TERMINAL.has(run.status) && this.active.has(run.runId));
+  }
+
+  /**
+   * 派活。立即返回 runId，执行体在后台跑，这一轮对话不用等它。
+   */
+  async start({ project, task }) {
+    const wanted = clean(task);
+    if (!wanted) throw fail('TASK_EMPTY', '没有说要它做什么。');
+    if (wanted.length > 4000) throw fail('TASK_TOO_LARGE', '这次交代太长了，请拆成一件事一件地说。');
+
+    const { items } = await this.history.inventory();
+    const target = resolveProject(items, project);
+
+    const live = await this.live();
+    // 同一条会话不能有两张嘴在说话：两个执行体写同一份会话文件，历史会串。
+    const busy = live.find(run => run.projectId === target.id);
+    if (busy) {
+      throw fail('DELEGATION_BUSY', `「${target.title}」手上还有一件没做完（${busy.runId}）。`);
+    }
+    if (live.length >= MAX_WORKERS) {
+      throw fail('DELEGATION_LIMIT', `同时在做的已经有 ${live.length} 件，等一件做完再派。`);
+    }
+
+    const run = {
+      runId: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      projectId: target.id,
+      projectTitle: target.title,
+      workspace: target.project?.root || '',
+      task: wanted,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      summary: null,
+      error: null,
+    };
+    await this._write(run);
+    this.active.add(run.runId);
+
+    // 不 await：派活是异步的，主会话立刻能继续聊天。跑完由 finish 落到账本。
+    Promise.resolve()
+      .then(() => this.runWorker({ ...run }))
+      .catch(async error => {
+        await this.finish(run.runId, { status: 'failed', error: clean(error?.message || error) }).catch(() => {});
+      })
+      .finally(() => this.active.delete(run.runId));
+
+    return run;
+  }
+
+  /**
+   * 查一次。写着 running 却没在本进程跑，说明是上次进程留下的残局，
+   * 记成失败而不是永远进行中——否则这个项目会被一条幽灵记录永久占住。
+   */
+  async status(runId) {
+    const run = await this._read(runId);
+    if (TERMINAL.has(run.status) || this.active.has(run.runId)) return run;
+    return this._write({ ...run, status: 'failed', endedAt: new Date().toISOString(), error: 'INTERRUPTED' });
+  }
+
+  /** 收尾：执行体自己调用。只允许从进行中改成终态，重复收尾不覆盖已有结果。 */
+  async finish(runId, { status, summary, error }) {
+    const run = await this._read(runId);
+    if (TERMINAL.has(run.status)) return run;
+    if (!['done', 'failed'].includes(status)) throw fail('RUN_STATUS_INVALID', '收尾状态不对。');
+    this.active.delete(run.runId);
+    return this._write({
+      ...run,
+      status,
+      summary: status === 'done' ? String(summary ?? '').trim().slice(0, 1200) : null,
+      error: status === 'done' ? null : clean(error || 'UNKNOWN'),
+      endedAt: new Date().toISOString(),
+    });
+  }
+
+  /** 交给主会话看的名单：只给项目，不给一切会话。 */
+  async roster() {
+    const { items } = await this.history.inventory();
+    return items
+      .filter(item => item.kind === 'project')
+      .map(item => ({ id: item.id, title: clean(item.title), brief: clean(item.project?.brief), root: item.project?.root || '' }));
+  }
+}
+
+/**
+ * 主会话手里的两个口子：派活、查活。
+ * 执行体（自己）不拿这两个工具，否则派活可以无限套娃。
+ */
+export function projectTools(runs) {
+  const describe = run => ({
+    runId: run.runId,
+    project: run.projectTitle,
+    projectId: run.projectId,
+    workspace: run.workspace || null,
+    status: run.status,
+    task: run.task,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    report: run.summary,
+    error: run.error,
+  });
+  return [
+    {
+      name: 'delegate_project',
+      label: '派给项目',
+      description: '把一件具体的事派给某个项目会话去做，立即返回，不用等它做完；做完的结果用 project_report 取回。项目由 id 或标题指定，只认已登记的项目；同名或有歧义时不替你选，会把候选报回来。派活不改变用户原有授权：执行体的文件与命令权限跟主会话一致，项目绑了目录就以那个目录为工作区。',
+      usage: {
+        when: '用户把一件明确的事交给某个项目去做（例如「让小红书那个项目把关注作者补上」）。不确定是哪个项目时先看名单，不要拿最像的名字硬派。',
+        workflow: [
+          '确认项目：id 或完整标题；不知道有哪些就先看 project_report 给出的名单。',
+          '把任务写成一件可交付的事，带上验收标准；不要只说「继续」。',
+          '立即向用户confirm已经派出去，不要假装它已经做完。',
+          '用户问进度或下一轮开始时，用 project_report 取回结果再汇报。'
+        ],
+      },
+      parameters: Type.Object({
+        project: Type.String({ minLength: 1, maxLength: 120 }),
+        task: Type.String({ minLength: 1, maxLength: 4000 }),
+      }),
+      execute: async (_id, args) => {
+        const run = await runs.start({ project: args.project, task: args.task });
+        return jsonToolResult({
+          accepted: true,
+          runId: run.runId,
+          project: run.projectTitle,
+          projectId: run.projectId,
+          workspace: run.workspace || null,
+          note: `已派给「${run.projectTitle}」，还在做。做完再用 project_report 取回结果。`,
+        });
+      },
+    },
+    {
+      name: 'project_report',
+      label: '项目进度与回执',
+      description: '查项目派活的进度和结果。不带参数时给出项目名单与所有派活的最新状态；带 runId 时给出那一次的完整回执。回执是执行体写下的话，不是二次总结；失败会带上原因。',
+      parameters: Type.Object({ runId: Type.Optional(Type.String({ maxLength: 120 })) }),
+      execute: async (_id, args) => {
+        const roster = await runs.roster();
+        if (args.runId) {
+          const run = await runs.status(args.runId);
+          return jsonToolResult({ ...describe(run), roster });
+        }
+        const list = await runs.list();
+        return jsonToolResult({
+          roster,
+          runs: list.slice(0, 20).map(describe),
+          note: roster.length ? undefined : '还没有项目。先在侧栏右键一条会话「把这个会话设为项目」。',
+        });
+      },
+    },
+  ];
+}
