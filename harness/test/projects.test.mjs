@@ -173,6 +173,37 @@ test('a real report is the worker\'s own words, stored verbatim', async t => {
   assert.equal(raw.summary, checked.summary);
 });
 
+test('a running job says how long it has been quiet, not just "running"', async t => {
+  const f = await fixture({ runWorker: () => new Promise(() => {}) });
+  t.after(f.cleanup);
+  const run = await f.runs.start({ project: 'xhs', task: '核对关注入口' });
+  // 刚开始跑：刚心跳过，空闲时间应当很小
+  const fresh = await f.runs.status(run.runId);
+  assert.equal(fresh.status, 'running');
+  assert.ok(fresh.idleSeconds <= 1, `刚派出去就说闲置 ${fresh.idleSeconds}s`);
+
+  // 把心跳拉到 40 秒前：账本必须能说出“它已经 40 秒没动静了”
+  const file = join(f.root, 'project-runs', `${run.runId}.json`);
+  const record = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({ ...record, updatedAt: new Date(Date.now() - 40_000).toISOString() }));
+  const stale = await f.runs.status(run.runId);
+  assert.ok(stale.idleSeconds >= 39, `闲置时间算错了：${stale.idleSeconds}`);
+});
+
+test('a heartbeat is throttled and never touches a finished run', async t => {
+  const f = await fixture({ runWorker: () => new Promise(() => {}) });
+  t.after(f.cleanup);
+  const run = await f.runs.start({ project: 'xhs', task: '核对入口' });
+  // 5 秒内的第二次心跳不再写盘（一轮里 delta 很多，不值得每条都落）
+  assert.equal(await f.runs.touch(run.runId), null);
+  const done = await f.runs.finish(run.runId, { status: 'done', summary: '好了' });
+  const before = JSON.parse(await readFile(join(f.root, 'project-runs', `${run.runId}.json`), 'utf8')).updatedAt;
+  await f.runs.touch(run.runId);
+  const after = JSON.parse(await readFile(join(f.root, 'project-runs', `${run.runId}.json`), 'utf8')).updatedAt;
+  assert.equal(after, before);
+  assert.equal(done.status, 'done');
+});
+
 // 执行体最容易出的假故障：新引擎实例自己 init 出来是空的授权目录，于是回一句
 // 「本轮没有文件读取能力」，看起来像模型能力不行，其实是没接上主引擎的 roots。
 test('the worker inherits the dispatcher\'s folders and command channel', async t => {

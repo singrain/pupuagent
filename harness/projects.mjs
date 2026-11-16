@@ -26,6 +26,13 @@ function fail(code, message) {
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 
+/** 一条记录对外的样子：进行中的带上「多久没动静」，这就是「在跑」与「卡死」的分界线。 */
+function withIdle(run) {
+  if (!run || run.status !== 'running') return run;
+  const last = Date.parse(run.updatedAt || run.startedAt) || Date.now();
+  return { ...run, idleSeconds: Math.max(0, Math.round((Date.now() - last) / 1000)) };
+}
+
 /**
  * 把一个输入解析成唯一的一条项目会话。
  * - 形如 id 的先按 id 精确匹配；
@@ -59,6 +66,8 @@ export class ProjectRuns {
     this.dir = join(root, RUN_DIR);
     // 本进程里真正在跑的 runId。进程没了它就没了，这正是「重启后不会假装还在跑」的依据。
     this.active = new Set();
+    // 心跳写盘节流用：runId → 上次落盘时刻。
+    this.touched = new Map();
   }
 
   async _read(runId) {
@@ -131,12 +140,15 @@ export class ProjectRuns {
       task: wanted,
       status: 'running',
       startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
       endedAt: null,
       summary: null,
       error: null,
     };
     await this._write(run);
     this.active.add(run.runId);
+    // 派出去那一刻就算一次心跳：开头这几秒不该再写一次同样的时间。
+    this.touched.set(run.runId, Date.now());
 
     // 不 await：派活是异步的，主会话立刻能继续聊天。跑完由 finish 落到账本。
     Promise.resolve()
@@ -155,7 +167,7 @@ export class ProjectRuns {
    */
   async status(runId) {
     const run = await this._read(runId);
-    if (TERMINAL.has(run.status) || this.active.has(run.runId)) return run;
+    if (TERMINAL.has(run.status) || this.active.has(run.runId)) return withIdle(run);
     return this._write({ ...run, status: 'failed', endedAt: new Date().toISOString(), error: 'INTERRUPTED' });
   }
 
@@ -172,6 +184,22 @@ export class ProjectRuns {
       error: status === 'done' ? null : clean(error || 'UNKNOWN'),
       endedAt: new Date().toISOString(),
     });
+  }
+
+  /**
+   * 摸一下：执行体还活着、还在干活。
+   *
+   * 没有这个，账本上「在跑第 5 分钟」与「卡死第 5 分钟」长得一模一样——
+   * 而这种长相会让人（包括写它的人）把正常运行误判成挂死。
+   * 写盘节流到 5 秒一次：一轮里 delta 是几十上百条，不值得每条都落一次盘。
+   */
+  async touch(runId) {
+    const now = Date.now();
+    if (now - (this.touched.get(runId) || 0) < 5000) return null;
+    this.touched.set(runId, now);
+    const run = await this._read(runId).catch(() => null);
+    if (!run || TERMINAL.has(run.status)) return run;
+    return this._write({ ...run, updatedAt: new Date(now).toISOString() });
   }
 
   /** 交给主会话看的名单：只给项目，不给一切会话。 */
@@ -199,8 +227,11 @@ export function createRunWorker({ store, engine, history, runs, key, createEngin
     worker.files = engine.files;
     worker.commands = engine.commands;
     try {
-      const reply = await worker.run(store.config, key(), run.task, () => {}, false, {
+      // 流式输出和工具消息都算「还在动」：账本上才不会把长任务读成挂死。
+      const beat = () => { void runs().touch(run.runId).catch(() => {}); };
+      const reply = await worker.run(store.config, key(), run.task, beat, false, {
         existingSession: target,
+        onMessage: beat,
         // 执行体不许写记忆、不许再派活、不许弹卡片：没人在它那一头看着。
         delegated: true,
       });
@@ -223,6 +254,7 @@ export function projectTools(runs) {
     projectId: run.projectId,
     workspace: run.workspace || null,
     status: run.status,
+    idleSeconds: run.idleSeconds ?? null,
     task: run.task,
     startedAt: run.startedAt,
     endedAt: run.endedAt,
