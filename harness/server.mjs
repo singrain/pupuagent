@@ -505,6 +505,9 @@ function handleLocalizedRequest(request) {
         try {
           if (request.method === 'remote_send' && (!ready || companion.pending || !store.config || !companion.key)) throw new Error('REMOTE_UNAVAILABLE');
           const remoteSession = request.method === 'remote_send' ? await history.target(request.sessionId) : null;
+          // 做完的派活要在这一轮就被说出来，而不是等用户想起问。只在 Mac 主会话给：
+          // 项目会话自己也在被人派活，不该回头去催它的调度方。
+          const delegationNotes = remoteSession ? null : await projectRuns.notes();
           if (remoteSession) remoteTurn('start', request.message);
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
@@ -524,7 +527,7 @@ function handleLocalizedRequest(request) {
             // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),
             // 派活只给 Mac 上那个主会话：它是调度方，项目会话和任务会话都没有这两个口子。
-            ...(remoteSession ? {} : { projectTools: projectTools(projectRuns) }),
+            ...(remoteSession ? {} : { projectTools: projectTools(projectRuns), delegationNotes: delegationNotes?.text || '' }),
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.
@@ -536,6 +539,8 @@ function handleLocalizedRequest(request) {
             },
           });
           remoteTurn('done', result.text, engine.lastRunCompleted === true);
+          // 报过了就不再提：同一件活每轮都催一次，比不报还烦。
+          if (delegationNotes?.ids?.length) await projectRuns.reported(delegationNotes.ids);
         } catch (error) {
           remoteTurn('failed');
           throw error;

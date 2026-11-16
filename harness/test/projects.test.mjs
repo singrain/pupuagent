@@ -204,6 +204,35 @@ test('a heartbeat is throttled and never touches a finished run', async t => {
   assert.equal(done.status, 'done');
 });
 
+// 跑完了不等于交代了：没被报过的回执要在主会话下一轮自己冒出来。
+test('a finished job stays pending until it is actually reported', async t => {
+  const f = await fixture({
+    runWorker: async run => {
+      await f.runs.finish(run.runId, { status: 'done', summary: '赞赏接上了，84 项全绿。' });
+    },
+  });
+  t.after(f.cleanup);
+  const run = await f.runs.start({ project: 'xhs', task: '接赞赏' });
+  await settle();
+
+  const before = await f.runs.notes();
+  assert.equal(before.ids.length, 1);
+  assert.match(before.text, /赞赏接上了/);
+  assert.match(before.text, /小红书/);
+
+  await f.runs.reported(before.ids);
+  // 报过一次就不再提，否则每轮都在催同一件事
+  assert.equal((await f.runs.notes()).text, '');
+  assert.equal((await f.runs.unreported()).length, 0);
+});
+
+test('a job still running is not a report yet', async t => {
+  const f = await fixture({ runWorker: () => new Promise(() => {}) });
+  t.after(f.cleanup);
+  await f.runs.start({ project: 'xhs', task: '接到一半' });
+  assert.equal((await f.runs.notes()).text, '');
+});
+
 // 执行体最容易出的假故障：新引擎实例自己 init 出来是空的授权目录，于是回一句
 // 「本轮没有文件读取能力」，看起来像模型能力不行，其实是没接上主引擎的 roots。
 test('the worker inherits the dispatcher\'s folders and command channel', async t => {

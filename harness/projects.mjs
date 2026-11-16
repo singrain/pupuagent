@@ -183,7 +183,58 @@ export class ProjectRuns {
       summary: status === 'done' ? String(summary ?? '').trim().slice(0, 1200) : null,
       error: status === 'done' ? null : clean(error || 'UNKNOWN'),
       endedAt: new Date().toISOString(),
+      // 跑完了不等于交代了。留着这个标记，主会话下一次开口就能自己提起来——
+      // 否则交付得好好的活只能等用户想起问一句，看上去就像没做完。
+      notified: false,
     });
+  }
+
+  /// 已经跑完、还没告诉主会话的那些。
+  async unreported() {
+    let files = [];
+    try {
+      files = await readdir(this.dir);
+    } catch {
+      return [];
+    }
+    const runs = [];
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const run = JSON.parse(await readFile(join(this.dir, file), 'utf8'));
+        if (TERMINAL.has(run.status) && run.status !== 'running' && !run.notified) runs.push(run);
+      } catch {
+        // 一份读不动的账不影响别的
+      }
+    }
+    return runs.sort((a, b) => String(a.endedAt || '').localeCompare(String(b.endedAt || '')));
+  }
+
+  /** 给主会话每轮开头用的一段话。没有可说的事就返回空。 */
+  async notes(limit = 3) {
+    const pending = (await this.unreported()).slice(-limit);
+    if (!pending.length) return { text: '', ids: [] };
+    const lines = pending.map(run => {
+      const body = run.status === 'done'
+        ? clean(run.summary || '').slice(0, 260)
+        : `失败了：${clean(run.error || 'UNKNOWN')}`;
+      return `- ${run.projectTitle}（${run.runId}）${run.status === 'done' ? '已做完' : '没做成'}：${body}`;
+    });
+    const text = [
+      '## 你派出去的活有回执了',
+      '下面是它们自己写回来的结果，不是你记的。这一轮先用一句话告诉用户哪件完了；要细节就用 project_report 取完整回执。',
+      ...lines,
+    ].join('\n');
+    return { text, ids: pending.map(run => run.runId) };
+  }
+
+  /// 报过一次就不再提：不然每轮都在催同一件事。
+  async reported(ids) {
+    for (const id of ids) {
+      const run = await this._read(id).catch(() => null);
+      if (!run) continue;
+      await this._write({ ...run, notified: true }).catch(() => {});
+    }
   }
 
   /**
