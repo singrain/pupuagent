@@ -25,6 +25,7 @@ import 'widgets/choice_card.dart';
 import 'widgets/memory_page.dart';
 import 'widgets/ability_center.dart';
 import 'widgets/pupu_icon.dart';
+import 'widgets/project_dialog.dart';
 import 'widgets/pupu_settings.dart';
 import 'widgets/thinking_indicator.dart';
 import 'ui/pupu_ui.dart';
@@ -1456,37 +1457,84 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   /// 升格或更新项目：只改索引里的一个标记，会话文件和历史都不动。
-  Future<void> _setActiveProject({
+  /// 给某一条会话设（或改）项目身份。可以不先打开那一条——侧栏右键就直接能设。
+  Future<void> _setProject(
+    CompanionSession session, {
     required String root,
     required String brief,
   }) async {
-    final session = _activeSession;
-    if (session == null) {
-      _toast(tr("先打开一个会话，再来设置项目。"));
-      return;
-    }
     try {
       await _harness.setProject(session.id, root: root, brief: brief);
       await _loadHistory();
-      if (!mounted) return;
-      _toast(tr("已设为项目。"));
+      // 不弹提示：设置页自己就会变成「当前项目」，多一条提示只会盖住侧栏底部
+      // 那几秒——那几秒里点什么都不应。
     } catch (error) {
       if (!mounted) return;
       _toast(tr("没能设置项目：{0}", [error]));
     }
   }
 
-  Future<void> _clearActiveProject() async {
-    final session = _activeSession;
-    if (session == null) return;
+  Future<void> _clearProject(CompanionSession session) async {
     try {
       await _harness.clearProject(session.id);
       await _loadHistory();
-      if (!mounted) return;
-      _toast(tr("已取消项目，历史仍在。"));
     } catch (error) {
       if (!mounted) return;
       _toast(tr("没能取消项目：{0}", [error]));
+    }
+  }
+
+  /// 弹目录 + 职责，保存后落到指定会话上。
+  Future<void> _editProject(
+    CompanionSession session, {
+    BuildContext? from,
+  }) async {
+    final result = await showDialog<(String, String)>(
+      context: from ?? context,
+      builder: (_) => ProjectDialog(
+        title: tr("项目：{0}", [session.title]),
+        root: session.projectRoot,
+        brief: session.projectBrief,
+        onPick: _harness.pickFolder,
+      ),
+    );
+    if (result == null) return;
+    await _setProject(session, root: result.$1, brief: result.$2);
+  }
+
+  /// 侧栏一行的右键菜单。项目、图片这些按会话做事的东西放这里：
+  /// 紧跟操作对象，不用先把它打开再跑到设置页里找。
+  Future<void> _showSessionMenu(CompanionSession session, Offset at) async {
+    final isProject = session.kind == 'project';
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        PopupMenuItem(
+          value: 'project',
+          child: Text(
+            isProject
+                ? tr("修改项目")
+                : tr("把这个会话设为项目"),
+          ),
+        ),
+        if (isProject)
+          PopupMenuItem(value: 'unproject', child: Text(tr("取消项目"))),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'attachments',
+          child: Text(tr("清除本会话的图片")),
+        ),
+      ],
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'project':
+        await _editProject(session);
+      case 'unproject':
+        await _clearProject(session);
+      case 'attachments':
+        await _clearAttachments(session);
     }
   }
 
@@ -2141,11 +2189,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (event.phase == 'adopted') {
+      // 这张图得跟文字一起挂在这条用户消息上。只拼文字的话，图片看起来就是
+      // 「发出去就没了」：输入框里的图已经被收走，而屏幕上那条消息又没图；
+      // 等这一轮结束接历史时，本地这版无图消息还会把后端的带图版顶掉。
+      final pictures =
+          _guidanceAttachments[event.guidanceId] ??
+          const <CompanionAttachmentDraft>[];
       setState(() {
         _guidance.remove(event.guidanceId);
         _guidanceSession.remove(event.guidanceId);
         _guidanceAttachments.remove(event.guidanceId);
-        _thread = [..._thread, CompanionMessage('user', event.text)];
+        _thread = [
+          ..._thread,
+          CompanionMessage(
+            'user',
+            event.text,
+            images: [
+              for (var i = 0; i < pictures.length; i++)
+                CompanionImageRef(
+                  index: i,
+                  mimeType: pictures[i].mime,
+                  bytes: _tryDecode(pictures[i].bytesBase64),
+                ),
+            ],
+          ),
+        ];
       });
       return;
     }
@@ -2897,9 +2965,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
       final selected = session ?? await _harness.newSession();
       if (selected == null) return;
+      // 只有任务会话是只读记录，开它不改变「当前会话」；普通对话和项目都是真在看的会话，
+      // 必须让后端一并把它记成当前会话——不然紧接着的刷新会把选中状态拽回上一条，
+      // 屏幕上还是新会话的内容，脚下却已经换成了旧会话。
       final messages = await _harness.openSession(
         selected.id,
-        activate: selected.kind == 'chat',
+        activate: selected.kind != 'task',
       );
       if (!mounted) return;
       setState(() {
@@ -3047,7 +3118,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return MouseRegion(
       onEnter: (_) => _hoverSession(session.id, true),
       onExit: (_) => _hoverSession(session.id, false),
-      child: _sessionHistoryTileBody(session, hovered),
+      // 右键给这一行自己的菜单：设置页里那些「按会话做事」的入口（项目、图片）
+      // 放在它旁边更顺手，也不用先把这条会话打开。
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapDown: (details) =>
+            unawaited(_showSessionMenu(session, details.globalPosition)),
+        child: _sessionHistoryTileBody(session, hovered),
+      ),
     );
   }
 
@@ -3423,9 +3501,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onKeyboardSettings: () => _native('openSpeechSettings'),
         onClearAttachments: _clearActiveAttachments,
         projectSession: _activeSession,
-        onSetProject: ({required String root, required String brief}) =>
-            _setActiveProject(root: root, brief: brief),
-        onClearProject: () => unawaited(_clearActiveProject()),
+        projectSessions: [
+          for (final each in _sessions)
+            if (each.kind == 'project') each,
+        ],
+        onOpenProject: (session) => unawaited(_selectSession(session)),
+        onSetProject: ({required String root, required String brief}) {
+          final session = _activeSession;
+          if (session == null) return Future<void>.value();
+          return _setProject(session, root: root, brief: brief);
+        },
+        onClearProject: () {
+          final session = _activeSession;
+          if (session != null) unawaited(_clearProject(session));
+        },
         onPickProjectFolder: _harness.pickFolder,
         trustedOperations: _trustedOperations,
         onRevokeOperationTrust: _revokeOperationTrust,

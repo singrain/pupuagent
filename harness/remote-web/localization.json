@@ -6006,5 +6006,13 @@
     "pt": "Por exemplo: jogabilidade e fases do jogo de pedras na água",
     "ja": "例：水切りゲームの遊びとステージ",
     "ko": "예: 물수제비 게임의 플레이와 스테이지"
+  },
+  "已有项目": {
+    "zh-Hant": "已有的專案",
+    "en": "Projects",
+    "es": "Proyectos",
+    "pt": "Projetos",
+    "ja": "プロジェクト一覧",
+    "ko": "프로젝트 목록"
   }
 }
