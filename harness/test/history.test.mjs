@@ -7,6 +7,31 @@ import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory, withIndex } from '../history.mjs';
 import { writeJson } from '../store.mjs';
 
+// 大图被缩放时，SDK 会在消息里插一段尺寸换算说明。它是给模型看的，不是用户打的字。
+// 留着它，同一句话在界面上会变成两条：本地那条是原文，后端这条多了这一段，
+// 对齐靠 role + text 对不上，就当成本地更新又追加一份。
+test('a resized picture does not add words the user never typed', async t => {
+  const note = '[Image: original 2120x1520, displayed at 2000x1434. Multiply coordinates by 1.06 to map to original image.]';
+  const root = await mkdtemp(join(tmpdir(), 'pupu-history-dimension-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const history = new SessionHistory(root);
+  const session = await history.create();
+  const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
+  const manager = SessionManager.open(pointer.path, join(root, 'sessions'), root);
+  manager.appendMessage({
+    role: 'user',
+    content: [
+      { type: 'text', text: `这个问题怎么弄？\n${note}` },
+      { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' },
+    ],
+    timestamp: Date.now(),
+  });
+  const page = await history.open(session.id);
+  const message = page.messages[0];
+  assert.equal(message.text, '这个问题怎么弄？');
+  assert.equal(message.images.length, 1);
+});
+
 test('history creates, resumes and switches PI sessions without erasing memories', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-history-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));

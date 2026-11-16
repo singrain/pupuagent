@@ -5,7 +5,7 @@ import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
 import { interruptionType } from './run-interruption.mjs';
-import { stripTurnContext } from './turn-context.mjs';
+import { stripTurnContext, stripImageDimensionNote } from './turn-context.mjs';
 import { hasUnreadMessages } from './unread.mjs';
 import { sessionSummaries } from './session-summary.mjs';
 import { isEmojiOnly } from './emoji-only.mjs';
@@ -213,7 +213,7 @@ export class SessionHistory {
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       // The per-turn context block rides along in the user message so the request prefix stays
       // cacheable; it is internal, so it must not appear as something the user typed.
-      const text = stripTurnContext(contentText(e.message.content));
+      const text = stripImageDimensionNote(stripTurnContext(contentText(e.message.content)));
       // 用户发过的图以前只留文字，图直接不见了：历史里看到的和当时发的是两回事。
       // 这里只带元信息（什么类型、多大），不带 base64——一条图近 1MB，整段塞进消息列表
       // 会让每次刷新都传几百兆。真要看图时按 id 单独取，见 attachment_image。
