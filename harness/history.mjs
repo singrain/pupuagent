@@ -108,10 +108,14 @@ export class SessionHistory {
     // 一件事只算 1：一个任务中间可能来回几十轮，按条数会变成几十，而且对不上人心里那个数。
     const flags = new Map(await Promise.all(
       visible.map(async s => [s.id, await hasUnreadMessages(s.path, readAt[s.id])])));
+    // 项目 = 一条普通会话多一层身份（绑定目录 + 一句职责）。它仍然是能聊、能看的会话，
+    // 唯一的区别是主会话可以往它里面派活。任务会话只读，优先级最高。
+    const projects = index.projects || {};
     return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
         title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || tr('新对话'),
-        kind: taskPaths.has(resolve(s.path)) ? 'task' : 'chat',
+        kind: taskPaths.has(resolve(s.path)) ? 'task' : (projects[s.id] ? 'project' : 'chat'),
+        project: projects[s.id] || null,
         // Where the conversation came from. Absent means it was started in this window.
         source: index.sources?.[s.id] || null,
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount,
@@ -141,7 +145,7 @@ export class SessionHistory {
   }
   async target(id) {
     const { items } = await this.inventory();
-    const item = items.find(item => item.id === id && item.kind === 'chat');
+    const item = items.find(item => item.id === id && item.kind !== 'task');
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     return { id: item.id, path: item.path };
   }
@@ -149,7 +153,7 @@ export class SessionHistory {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    if (activate && item.kind !== 'chat') throw new Error('TASK_SESSION_READ_ONLY');
+    if (activate && item.kind === 'task') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
     // 看到的截止时间必须在读内容之前定下来：读的瞬间可能有新回复正在追加，
     // 拿读完之后的时间去记，就会把那条没来得及显示的回复当成已看过。
@@ -267,6 +271,32 @@ export class SessionHistory {
   // A user-chosen name wins over every derived title (task name / session name / first
   // message). It lives in the same index that already holds the default and hidden ids,
   // so it survives restarts; deleting a session only hides it, so the name comes back
+  /// 把一条已有对话升格为项目，或更新它的绑定目录／职责。历史原封不动：
+  /// 项目身份只是索引里的一条记录，不迁移、不复制会话文件。
+  async setProject(id, { root = '', brief = '' } = {}) {
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    const { items } = await this.inventory();
+    if (!items.some(entry => entry.id === id)) throw new Error('SESSION_NOT_FOUND');
+    const cleanRoot = String(root ?? '').trim();
+    // 相对路径会被解释到进程的 cwd 上，那取决于谁在跑，不是用户选的那个目录。
+    if (cleanRoot && !cleanRoot.startsWith('/')) throw new Error('PROJECT_ROOT_INVALID');
+    const entry = { root: cleanRoot ? resolve(cleanRoot) : '', brief: String(brief ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) };
+    await withIndex(this.indexPath, index => ({
+      ...index,
+      projects: { ...(index.projects || {}), [id]: entry },
+    }));
+    return { id, project: entry };
+  }
+  /// 取消项目身份，会话本身和它的历史都留着，只是变回普通对话。
+  async clearProject(id) {
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    await withIndex(this.indexPath, index => {
+      const projects = { ...(index.projects || {}) };
+      delete projects[id];
+      return { ...index, projects };
+    });
+    return { id, project: null };
+  }
   // with the session. Task sessions stay read-only: their title belongs to the task.
   async rename(id, title) {
     const clean = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -274,7 +304,7 @@ export class SessionHistory {
     const { items } = await this.inventory();
     const item = items.find(entry => entry.id === id);
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    if (item.kind !== 'chat') throw new Error('SESSION_RENAME_READ_ONLY');
+    if (item.kind === 'task') throw new Error('SESSION_RENAME_READ_ONLY');
     await withIndex(this.indexPath, index => ({
       ...index,
       titles: { ...(index.titles || {}), [id]: clean },

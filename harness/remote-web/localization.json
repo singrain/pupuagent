@@ -5838,5 +5838,173 @@
     "ko": "좋아요, {0} 방식으로 연결합니다. 이제 이 서비스의 모델 이름을 알려 주세요.",
     "pt": "Certo, conectando com {0}. Agora diga o nome do modelo deste serviço.",
     "zh-Hant": "好，按 {0} 方式連接。接著告訴我這個服務的模型名稱。"
+  },
+  "项目": {
+    "zh-Hant": "專案",
+    "en": "Project",
+    "es": "Proyecto",
+    "pt": "Projeto",
+    "ja": "プロジェクト",
+    "ko": "프로젝트"
+  },
+  "项目就是一条普通对话，多一层身份：绑一个目录、写一句职责，以后主会话可以把活派给它做。历史不会被挪动。": {
+    "zh-Hant": "專案就是一條普通對話，多一層身份：綁一個目錄、寫一句職責，之後主會話可以把活派給它做。歷史不會被挪動。",
+    "en": "A project is just a conversation with two things attached: a folder to work in and a line about what it is for. Later the main chat can hand it work. Its history never moves.",
+    "es": "Un proyecto es una conversación con dos datos más: una carpeta donde trabajar y una línea que dice de qué va. Más adelante el chat principal podrá encargarle trabajo. Su historial no se mueve.",
+    "pt": "Um projeto é uma conversa com mais duas coisas: uma pasta para trabalhar e uma linha dizendo do que se trata. Depois a conversa principal poderá passar trabalho para ele. O histórico não é movido.",
+    "ja": "プロジェクトは会話に二つを足しただけのものです。作業するフォルダーと、それが何なのかの一行。あとでメインの会話から仕事を投げられます。履歴は移動しません。",
+    "ko": "프로젝트는 대화에 두 가지를 더한 것이에요. 작업할 폴더와 한 줄 설명. 나중에 메인 대화에서 일을 맡길 수 있어요. 기록은 옮기지 않아요."
+  },
+  "先打开一个会话，再来设置项目。": {
+    "zh-Hant": "先開啟一個會話，再來設定專案。",
+    "en": "Open a conversation first, then set it up as a project.",
+    "es": "Abre una conversación y luego configúrala como proyecto.",
+    "pt": "Abra uma conversa e depois configure como projeto.",
+    "ja": "先に会話を開いてから、プロジェクトに設定してください。",
+    "ko": "먼저 대화를 연 다음 프로젝트로 설정해 주세요."
+  },
+  "当前项目：{0}": {
+    "zh-Hant": "目前專案：{0}",
+    "en": "Current project: {0}",
+    "es": "Proyecto actual: {0}",
+    "pt": "Projeto atual: {0}",
+    "ja": "現在のプロジェクト：{0}",
+    "ko": "현재 프로젝트: {0}"
+  },
+  "目录：未绑定（派活时沿用全局授权）": {
+    "zh-Hant": "目錄：未綁定（派活時沿用全域授權）",
+    "en": "Folder: not set (delegation uses the app-wide permissions)",
+    "es": "Carpeta: sin asignar (al delegar se usan los permisos globales)",
+    "pt": "Pasta: não definida (ao delegar, usa as permissões globais)",
+    "ja": "フォルダー：未設定（仕事を投げるときは全体の許可を使います）",
+    "ko": "폴더: 설정 안 됨(일을 맡길 때 전체 권한을 사용해요)"
+  },
+  "目录：{0}": {
+    "zh-Hant": "目錄：{0}",
+    "en": "Folder: {0}",
+    "es": "Carpeta: {0}",
+    "pt": "Pasta: {0}",
+    "ja": "フォルダー：{0}",
+    "ko": "폴더: {0}"
+  },
+  "职责：{0}": {
+    "zh-Hant": "職責：{0}",
+    "en": "Role: {0}",
+    "es": "Función: {0}",
+    "pt": "Papel: {0}",
+    "ja": "役割：{0}",
+    "ko": "역할: {0}"
+  },
+  "修改项目": {
+    "zh-Hant": "修改專案",
+    "en": "Edit project",
+    "es": "Editar proyecto",
+    "pt": "Editar projeto",
+    "ja": "プロジェクトを編集",
+    "ko": "프로젝트 수정"
+  },
+  "取消项目": {
+    "zh-Hant": "取消專案",
+    "en": "Remove project",
+    "es": "Quitar proyecto",
+    "pt": "Remover projeto",
+    "ja": "プロジェクトを解除",
+    "ko": "프로젝트 해제"
+  },
+  "把这个会话设为项目": {
+    "zh-Hant": "把這個會話設為專案",
+    "en": "Make this conversation a project",
+    "es": "Convertir esta conversación en proyecto",
+    "pt": "Tornar esta conversa um projeto",
+    "ja": "この会話をプロジェクトにする",
+    "ko": "이 대화를 프로젝트로 지정"
+  },
+  "已设为项目。": {
+    "zh-Hant": "已設為專案。",
+    "en": "Set up as a project.",
+    "es": "Configurada como proyecto.",
+    "pt": "Configurada como projeto.",
+    "ja": "プロジェクトにしました。",
+    "ko": "프로젝트로 설정했어요."
+  },
+  "没能设置项目：{0}": {
+    "zh-Hant": "沒能設定專案：{0}",
+    "en": "Could not set up the project: {0}",
+    "es": "No se pudo configurar el proyecto: {0}",
+    "pt": "Não foi possível configurar o projeto: {0}",
+    "ja": "プロジェクトを設定できませんでした：{0}",
+    "ko": "프로젝트로 설정하지 못했어요: {0}"
+  },
+  "已取消项目，历史仍在。": {
+    "zh-Hant": "已取消專案，歷史仍在。",
+    "en": "Project removed; the history stays.",
+    "es": "Proyecto quitado; el historial se queda.",
+    "pt": "Projeto removido; o histórico fica.",
+    "ja": "プロジェクトを解除しました。履歴は残っています。",
+    "ko": "프로젝트를 해제했어요. 기록은 그대로예요."
+  },
+  "没能取消项目：{0}": {
+    "zh-Hant": "沒能取消專案：{0}",
+    "en": "Could not remove the project: {0}",
+    "es": "No se pudo quitar el proyecto: {0}",
+    "pt": "Não foi possível remover o projeto: {0}",
+    "ja": "プロジェクトを解除できませんでした：{0}",
+    "ko": "프로젝트를 해제하지 못했어요: {0}"
+  },
+  "项目：{0}": {
+    "zh-Hant": "專案：{0}",
+    "en": "Project: {0}",
+    "es": "Proyecto: {0}",
+    "pt": "Projeto: {0}",
+    "ja": "プロジェクト：{0}",
+    "ko": "프로젝트: {0}"
+  },
+  "绑定的目录（可留空，派活时沿用全局授权）": {
+    "zh-Hant": "綁定的目錄（可留空，派活時沿用全域授權）",
+    "en": "Folder to work in (leave empty to use the app-wide permissions)",
+    "es": "Carpeta de trabajo (vacía para usar los permisos globales)",
+    "pt": "Pasta de trabalho (vazia para usar as permissões globais)",
+    "ja": "作業フォルダー（空なら全体の許可を使います）",
+    "ko": "작업 폴더(비워 두면 전체 권한을 사용해요)"
+  },
+  "目录路径": {
+    "zh-Hant": "目錄路徑",
+    "en": "Folder path",
+    "es": "Ruta de la carpeta",
+    "pt": "Caminho da pasta",
+    "ja": "フォルダーのパス",
+    "ko": "폴더 경로"
+  },
+  "选择…": {
+    "zh-Hant": "選擇…",
+    "en": "Choose…",
+    "es": "Elegir…",
+    "pt": "Escolher…",
+    "ja": "選択…",
+    "ko": "선택…"
+  },
+  "这个项目是干什么的（一句话）": {
+    "zh-Hant": "這個專案是幹什麼的（一句話）",
+    "en": "What this project is for (one line)",
+    "es": "Para qué es este proyecto (una línea)",
+    "pt": "Para que serve este projeto (uma linha)",
+    "ja": "このプロジェクトは何をするのか（一行）",
+    "ko": "이 프로젝트가 뭘 하는지(한 줄)"
+  },
+  "未绑定目录": {
+    "zh-Hant": "未綁定目錄",
+    "en": "No folder yet",
+    "es": "Sin carpeta",
+    "pt": "Sem pasta",
+    "ja": "フォルダー未設定",
+    "ko": "폴더 없음"
+  },
+  "例如：打水漂小游戏的玩法与关卡": {
+    "zh-Hant": "比如：打水漂小遊戲的玩法與關卡",
+    "en": "For example: gameplay and levels for the stone-skipping game",
+    "es": "Por ejemplo: jugabilidad y niveles del juego de hacer patitos",
+    "pt": "Por exemplo: jogabilidade e fases do jogo de pedras na água",
+    "ja": "例：水切りゲームの遊びとステージ",
+    "ko": "예: 물수제비 게임의 플레이와 스테이지"
   }
 }

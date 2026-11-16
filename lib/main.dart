@@ -12,6 +12,7 @@ import 'agent/choice_lifecycle.dart';
 import 'agent/companion_harness.dart';
 import 'agent/emoji_only.dart';
 import 'agent/react_fold.dart';
+import 'agent/session_order.dart';
 import 'agent/pi_harness.dart';
 import 'agent/history_merge.dart';
 import 'agent/queued_attachments.dart';
@@ -1444,6 +1445,49 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     unawaited(_clearAttachments(match.first));
+  }
+
+  /// 设置页要按窗口里那条会话显示项目状态，所以这里也得能拿到它。
+  CompanionSession? get _activeSession {
+    for (final session in _sessions) {
+      if (session.id == _activeSessionId) return session;
+    }
+    return null;
+  }
+
+  /// 升格或更新项目：只改索引里的一个标记，会话文件和历史都不动。
+  Future<void> _setActiveProject({
+    required String root,
+    required String brief,
+  }) async {
+    final session = _activeSession;
+    if (session == null) {
+      _toast(tr("先打开一个会话，再来设置项目。"));
+      return;
+    }
+    try {
+      await _harness.setProject(session.id, root: root, brief: brief);
+      await _loadHistory();
+      if (!mounted) return;
+      _toast(tr("已设为项目。"));
+    } catch (error) {
+      if (!mounted) return;
+      _toast(tr("没能设置项目：{0}", [error]));
+    }
+  }
+
+  Future<void> _clearActiveProject() async {
+    final session = _activeSession;
+    if (session == null) return;
+    try {
+      await _harness.clearProject(session.id);
+      await _loadHistory();
+      if (!mounted) return;
+      _toast(tr("已取消项目，历史仍在。"));
+    } catch (error) {
+      if (!mounted) return;
+      _toast(tr("没能取消项目：{0}", [error]));
+    }
   }
 
   Future<void> _clearAttachments(CompanionSession session) async {
@@ -3071,11 +3115,32 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               onSubmitted: (_) => _commitRename(session),
               onTapOutside: (_) => _commitRename(session),
             )
-          : Text(
-              session.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w400),
+          : Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    session.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+                // 项目只是一条会话多一层身份，标识要轻：一个灰标签就够，
+                // 不能把行高或缩进弄变。
+                if (session.kind == 'project') ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    tr("项目"),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: PupuColors.of(context).muted,
+                    ),
+                  ),
+                ],
+              ],
             ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -3133,6 +3198,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               session.sourceLabel,
               style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
             )
+          : session.kind == 'project'
+          ? Text(
+              // 项目行第二行放职责：它比目录更能说清“这行是干什么的”。
+              session.projectBrief.isNotEmpty
+                  ? session.projectBrief
+                  : (session.projectRoot.isEmpty
+                        ? tr("未绑定目录")
+                        : session.projectRoot),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
+            )
           : null,
       onTap: () => _tapSession(session),
     ),
@@ -3140,10 +3217,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Widget _largeWindow() {
     // 侧栏只列聊天会话；任务会话走任务页，不在这里重复一遍。
-    final sideSessions = [
+    // 项目会话排在默认会话后面、普通对话前面：它们是「有名字的长期工作地」，
+    // 混在一堆随手开的对话里找不到。
+    final ordered = orderSessions([
       for (final each in _sessions)
         if (each.kind != 'task') each,
-    ];
+    ]);
     return Row(
       children: [
       Container(
@@ -3220,11 +3299,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 // 是看得见的。按需建，成本只跟屏幕上的行数走。
                 child: ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  itemCount: sideSessions.isEmpty
-                      ? 1
-                      : sideSessions.length,
+                  itemCount: ordered.isEmpty ? 1 : ordered.length,
                   itemBuilder: (_, index) {
-                    if (sideSessions.isEmpty) {
+                    if (ordered.isEmpty) {
                       return Padding(
                         padding: const EdgeInsets.all(12),
                         child: Text(
@@ -3233,7 +3310,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         ),
                       );
                     }
-                    return _sessionHistoryTile(sideSessions[index]);
+                    return _sessionHistoryTile(ordered[index]);
                   },
                 ),
               ),
@@ -3345,6 +3422,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onRemoveFolder: (path) => _changeFolders(remove: path),
         onKeyboardSettings: () => _native('openSpeechSettings'),
         onClearAttachments: _clearActiveAttachments,
+        projectSession: _activeSession,
+        onSetProject: ({required String root, required String brief}) =>
+            _setActiveProject(root: root, brief: brief),
+        onClearProject: () => unawaited(_clearActiveProject()),
+        onPickProjectFolder: _harness.pickFolder,
         trustedOperations: _trustedOperations,
         onRevokeOperationTrust: _revokeOperationTrust,
         trustedCommandFolders: _commandTrustedFolders,

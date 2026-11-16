@@ -463,6 +463,9 @@ function handleLocalizedRequest(request) {
       }
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'rename_session') result = await history.rename(request.sessionId, request.title);
+      // 项目身份是索引上的一个标记，不迁会话文件：升格老对话和新建项目走同一条路。
+      else if (request.method === 'set_project') result = await history.setProject(request.sessionId, { root: request.root, brief: request.brief });
+      else if (request.method === 'clear_project') result = await history.clearProject(request.sessionId);
       else if (request.method === 'new_session') result = await history.create();
       else if (request.method === 'remote_folder') {
         const roots = await requestHost('remoteGrantFolder', { path: request.path });

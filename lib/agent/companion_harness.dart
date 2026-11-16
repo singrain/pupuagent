@@ -103,11 +103,17 @@ class CompanionSession {
     this.sourceLabel = '',
     this.sourceChannel = '',
     this.unread = 0,
+    this.projectRoot = '',
+    this.projectBrief = '',
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
   /// 这条会话里还有没有没看过的新内容。会话级，1 就算有，不管里面几轮。
   final int unread;
+  /// 项目会话绑定的目录。派活时它就是这一轮的授权根；空表示没绑，沿用全局授权。
+  final String projectRoot;
+  /// 一句话职责。派活时随任务一起给过去，也是一张卡片上唯一能说清“这个项目是干什么的”的地方。
+  final String projectBrief;
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;
 
@@ -126,6 +132,8 @@ class CompanionSession {
             (data['source'] as Map?)?['label'] as String? ?? '',
         sourceChannel:
             (data['source'] as Map?)?['channelId'] as String? ?? '',
+        projectRoot: (data['project'] as Map?)?['root'] as String? ?? '',
+        projectBrief: (data['project'] as Map?)?['brief'] as String? ?? '',
       );
 }
 
@@ -710,6 +718,19 @@ abstract class CompanionHarness {
   /// 后端确认过的列表才不会被一次早晚不齐的刷新把行重新带回来。
   Future<CompanionHistory?> deleteSession(String id) async => null;
   Future<void> renameSession(String id, String title) async {}
+
+  /// 把一条对话升格为项目（绑定目录 + 一句职责）。历史不动，只是给它一个身份。
+  Future<void> setProject(
+    String id, {
+    String root = '',
+    String brief = '',
+  }) async {}
+
+  /// 取消项目身份：会话变回普通对话，历史仍在。
+  Future<void> clearProject(String id) async {}
+
+  /// 选一个目录。只为了让用户挑路径，不靠它授予全局权限。
+  Future<String?> pickFolder() async => null;
   Future<void> restoreSession(String id) async {}
   void dispose() {}
 }

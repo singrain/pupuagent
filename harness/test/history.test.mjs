@@ -95,6 +95,49 @@ test('session deletion protects the first chat, restores safely and keeps memori
   assert.equal((await history.list()).defaultId, first.id);
 });
 
+test('a project is the same conversation with two facts attached, and removing it keeps the history', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-project-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeJson(join(root, 'memory.json'), [{ text: '测试偏好' }]);
+  const history = new SessionHistory(root);
+  const chat = await history.create();
+  const sessions = join(root, 'sessions');
+  const manager = SessionManager.open((await history.target(chat.id)).path, sessions, root);
+  manager.appendMessage({ role: 'user', content: '把结算改成按距离算分', timestamp: Date.now() });
+  manager.appendMessage({ role: 'assistant', content: '好，已经改好。', timestamp: Date.now() });
+
+  // 升格前就是一条普通对话。
+  assert.equal((await history.inventory()).items.find(s => s.id === chat.id).kind, 'chat');
+
+  const saved = await history.setProject(chat.id, { root: '/tmp/../tmp', brief: '  打水漂   的玩法  ' });
+  assert.deepEqual(saved.project, { root: '/tmp', brief: '打水漂 的玩法' });
+
+  const upgraded = (await history.inventory()).items.find(s => s.id === chat.id);
+  assert.equal(upgraded.kind, 'project');
+  assert.deepEqual(upgraded.project, { root: '/tmp', brief: '打水漂 的玩法' });
+  // 没有手动标题时，标题取自第一条消息；升格不会给它另起一个名字。
+  assert.equal(upgraded.title, '把结算改成按距离算分');
+
+  // 历史原封不动：升格只动索引，不剪接也不重写会话文件。
+  const opened = await history.open(chat.id, true);
+  assert.equal(opened.kind, 'project');
+  assert.deepEqual(opened.messages.map(m => m.text), ['把结算改成按距离算分', '好，已经改好。']);
+  // 项目会话仍然是能激活、能改名的会话，只有任务会话是只读的。
+  await history.rename(chat.id, '打水漂小游戏');
+  assert.equal((await history.inventory()).items.find(s => s.id === chat.id).title, '打水漂小游戏');
+
+  await history.clearProject(chat.id);
+  const back = (await history.inventory()).items.find(s => s.id === chat.id);
+  assert.equal(back.kind, 'chat');
+  assert.equal(back.project, null);
+  assert.deepEqual((await history.open(chat.id)).messages.map(m => m.text), ['把结算改成按距离算分', '好，已经改好。']);
+
+  // 相对路径会被解释成进程 cwd，不是用户选的那个目录，所以直接拒。
+  await assert.rejects(history.setProject(chat.id, { root: 'relative/dir' }), /PROJECT_ROOT_INVALID/);
+  await assert.rejects(history.setProject('../../memory.json', { root: '/tmp' }), /SESSION_NOT_FOUND/);
+  await assert.rejects(history.setProject('00000000-0000-0000-0000-000000000000'), /SESSION_NOT_FOUND/);
+});
+
 test('deleting the open session hands the window to another one and stays gone', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-history-active-'));
   t.after(() => rm(root, { recursive: true, force: true }));

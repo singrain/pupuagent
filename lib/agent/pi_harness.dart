@@ -1081,6 +1081,32 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<void> setProject(
+    String id, {
+    String root = '',
+    String brief = '',
+  }) async {
+    await _request('set_project', {
+      'sessionId': id,
+      'root': root,
+      'brief': brief,
+    });
+  }
+
+  @override
+  Future<void> clearProject(String id) async {
+    await _request('clear_project', {'sessionId': id});
+  }
+
+  @override
+  Future<String?> pickFolder() async {
+    await initialize();
+    final roots = await _data.invokeListMethod<String>('chooseFolder');
+    if (roots == null || roots.isEmpty) return null;
+    return roots.first;
+  }
+
+  @override
   Future<void> leaveDetail() async {
     if (_stage == null) return;
     try {
