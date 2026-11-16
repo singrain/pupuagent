@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
+import 'package:pupu/widgets/companion_image.dart';
 
 /// Steering is a user turn like any other, so a picture staged next to the words has to
 /// make the same trip. The backend is stubbed: what matters here is what leaves the
@@ -175,6 +176,49 @@ void main() {
       find.text('att-steer.png'),
       findsOneWidget,
       reason: 'a picture that never landed belongs back in the composer',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an adopted guidance keeps its picture on the user line', (
+    tester,
+  ) async {
+    final harness = await pumpChat(tester);
+    // 消息本体要大窗口才看得到，先把窗口展开。
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(desktop, (call) async {
+          if (call.method == 'setMode' || call.method == 'setRegions') {
+            tester.view.physicalSize = const Size(1280, 900);
+          }
+          return null;
+        });
+    await tester.tap(find.byTooltip('展开窗口'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await attach(tester, harness);
+    await steer(tester, '插一句');
+    expect(find.byType(CompanionImage), findsNothing);
+
+    harness.onGuidance!(
+      CompanionGuidance(
+        phase: 'adopted',
+        guidanceId: harness.lastGuidanceId!,
+        text: '插一句',
+        sessionId: 'live',
+        targetRunId: 'r1',
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // 图已经离开输入框了，那它得到消息上去；否则看起来就是「图发出去就没了」。
+    expect(find.text('插一句'), findsOneWidget);
+    expect(
+      find.byType(CompanionImage),
+      findsOneWidget,
+      reason: 'the adopted guidance must carry the picture it was sent with',
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
