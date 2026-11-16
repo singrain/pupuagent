@@ -13,6 +13,9 @@ class _ProjectBook extends CompanionHarness {
 
   String activeId = 'main';
 
+  /// 后端拒绝（比如主会话、任务会话）时，界面得说一声，不能默默什么都不发生。
+  bool refuseCalls = false;
+
   List<CompanionSession> get _sessions => [
     for (final entry in {'main': '主对话', 'a': '第一条', 'b': '第二条'}.entries)
       CompanionSession(
@@ -49,6 +52,7 @@ class _ProjectBook extends CompanionHarness {
     String brief = '',
   }) async {
     calls.add(id);
+    if (refuseCalls) throw Exception('DEFAULT_SESSION_NOT_PROJECT');
     projects[id] = (root: root, brief: brief);
   }
 
@@ -192,6 +196,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('把这个会话设为项目'), findsNothing);
     expect(find.text('主会话不参与项目：它负责派活，不接活。'), findsOneWidget);
+  });
+
+  testWidgets('a backend refusal is said out loud, not swallowed', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    harness.refuseCalls = true;
+
+    await tester.tap(find.text('第二条'), buttons: kSecondaryButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('把这个会话设为项目'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.enterText(find.byType(EditableText).last, '结算界面');
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(harness.calls, ['b']);
+    expect(harness.projects, isEmpty);
+    expect(find.text('主会话不参与项目：它负责派活，不接活。'), findsOneWidget,
+        reason: '后端拒绝码得翻成人话，不能把 Exception: DEFAULT_SESSION_NOT_PROJECT 直接甩给人');
   });
 
   testWidgets('setting a project does not leave a toast covering the sidebar', (

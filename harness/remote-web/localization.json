@@ -6022,5 +6022,21 @@
     "pt": "A conversa principal distribui o trabalho; não o recebe, então não pode ser um projeto.",
     "ja": "メインの会話は仕事を投げる側です。受け取る側にはなれないので、プロジェクトにはできません。",
     "ko": "메인 대화는 일을 맡기는 쪽이라 일을 받지 않아요. 그래서 프로젝트가 될 수 없어요."
+  },
+  "任务会话只是记录，不能设成项目。": {
+    "zh-Hant": "任務會話只是記錄，不能設成專案。",
+    "en": "A task conversation is a record. It cannot be a project.",
+    "es": "Una conversación de tarea es un registro. No puede ser un proyecto.",
+    "pt": "Uma conversa de tarefa é um registro. Não pode ser um projeto.",
+    "ja": "タスクの会話は記録です。プロジェクトにはできません。",
+    "ko": "작업 대화는 기록이라 프로젝트가 될 수 없어요."
+  },
+  "目录要填完整的绝对路径。": {
+    "zh-Hant": "目錄要填完整的絕對路徑。",
+    "en": "The folder needs a full absolute path.",
+    "es": "La carpeta necesita una ruta absoluta completa.",
+    "pt": "A pasta precisa de um caminho absoluto completo.",
+    "ja": "フォルダは絶対パスで指定してください。",
+    "ko": "폴더는 전체 절대 경로로 적어 주세요."
   }
 }

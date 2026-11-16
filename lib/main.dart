@@ -1470,8 +1470,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // 那几秒——那几秒里点什么都不应。
     } catch (error) {
       if (!mounted) return;
-      _toast(tr("没能设置项目：{0}", [error]));
+      _toast(_projectError(error));
     }
+  }
+
+  /// 后端的拒绝码翻成人话。把 `Exception: DEFAULT_SESSION_NOT_PROJECT` 这么一长串
+  /// 直接送给人看，等于什么都没说。
+  String _projectError(Object error) {
+    final raw = error.toString();
+    if (raw.contains('DEFAULT_SESSION_NOT_PROJECT')) {
+      return tr("主会话不参与项目：它负责派活，不接活。");
+    }
+    if (raw.contains('TASK_SESSION_READ_ONLY')) {
+      return tr("任务会话只是记录，不能设成项目。");
+    }
+    if (raw.contains('PROJECT_ROOT_INVALID')) {
+      return tr("目录要填完整的绝对路径。");
+    }
+    return tr("没能设置项目：{0}", [error]);
   }
 
   Future<void> _clearProject(CompanionSession session) async {
