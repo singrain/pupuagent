@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { MAX_WORKERS, ProjectRuns, resolveProject } from '../projects.mjs';
+import { MAX_WORKERS, ProjectRuns, createRunWorker, resolveProject } from '../projects.mjs';
 
 const items = [
   { id: 'main', title: '主会话', kind: 'chat', isDefault: true },
@@ -171,4 +171,42 @@ test('a real report is the worker\'s own words, stored verbatim', async t => {
   assert.equal(checked.summary, '补齐了关注入口，测试 23 项全绿。');
   const raw = JSON.parse(await readFile(join(f.root, 'project-runs', `${run.runId}.json`), 'utf8'));
   assert.equal(raw.summary, checked.summary);
+});
+
+// 执行体最容易出的假故障：新引擎实例自己 init 出来是空的授权目录，于是回一句
+// 「本轮没有文件读取能力」，看起来像模型能力不行，其实是没接上主引擎的 roots。
+test('the worker inherits the dispatcher\'s folders and command channel', async t => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  const files = { roots: ['/Volumes/Project'] };
+  const commands = { tools: () => [] };
+  const seen = [];
+  const worker = {
+    init: async () => {},
+    run: async (config, key, task, onDelta, probe, options) => {
+      seen.push({ task, options, files: worker.files, commands: worker.commands });
+      return { text: '看过了，三处都在。' };
+    },
+    dispose: async () => {},
+  };
+  const runWorker = createRunWorker({
+    store: { config: { provider: 'deepseek', model: 'deepseek-chat' } },
+    engine: { files, commands },
+    history: { target: async id => ({ id, path: `/sessions/${id}.json` }) },
+    runs: () => f.runs,
+    key: () => 'test-key',
+    createEngine: () => worker,
+  });
+  const run = await f.runs.start({ project: 'xhs', task: '核对关注入口' });
+  await runWorker({ ...run, task: '核对关注入口' });
+  assert.equal(seen.length, 1);
+  // 同一对实例，而不是自己的空壳——这是这条用例真正盯的东西
+  assert.equal(seen[0].files, files);
+  assert.equal(seen[0].commands, commands);
+  assert.equal(seen[0].options.delegated, true);
+  assert.equal(seen[0].options.existingSession.path, '/sessions/xhs.json');
+  // 回执落到账本上，不是只在内存里说了一声
+  const checked = await f.runs.status(run.runId);
+  assert.equal(checked.status, 'done');
+  assert.equal(checked.summary, '看过了，三处都在。');
 });

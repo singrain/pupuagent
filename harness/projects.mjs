@@ -184,6 +184,35 @@ export class ProjectRuns {
 }
 
 /**
+ * 执行体怎么跑：一次独立引擎实例，干完即释放。
+ *
+ * 关键一点是新实例不继承授权目录与命令通道——roots 只活在内存里（宿主 set_roots
+ * 注入给主引擎），新引擎自己 init 出来的是空的。不接过来，执行体就会回一句
+ * 「本轮没有文件读取能力」，那是最容易被误认为「模型能力不行」的假故障。
+ */
+export function createRunWorker({ store, engine, history, runs, key, createEngine }) {
+  return async run => {
+    if (!store.config || !key()) throw new Error('MODEL_NOT_CONFIGURED');
+    const target = await history.target(run.projectId);
+    const worker = createEngine(store);
+    await worker.init();
+    worker.files = engine.files;
+    worker.commands = engine.commands;
+    try {
+      const reply = await worker.run(store.config, key(), run.task, () => {}, false, {
+        existingSession: target,
+        // 执行体不许写记忆、不许再派活、不许弹卡片：没人在它那一头看着。
+        delegated: true,
+      });
+      const summary = typeof reply === 'string' ? reply : reply?.text || '';
+      await runs().finish(run.runId, { status: 'done', summary });
+    } finally {
+      await worker.dispose?.();
+    }
+  };
+}
+
+/**
  * 主会话手里的两个口子：派活、查活。
  * 执行体（自己）不拿这两个工具，否则派活可以无限套娃。
  */
