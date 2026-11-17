@@ -108,3 +108,23 @@ test('a reaction does not swallow a real reply that follows it', async t => {
   assert.deepEqual(opened.messages.map(m => m.text), ['先不管了', '那我先记着，明天早上再跑一次。']);
   assert.equal(opened.messages[0].react?.emoji, '👌');
 });
+
+// 真实落盘就是这样：贴完表情，先来一条只有思考、没有正文的助手消息，那个表情才写进去。
+// 中间那条不显示，但它会把「紧跟着的下一条」挡歪——扫描必须排在过滤之后。
+test('an empty assistant entry between them does not hide the duplicate', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-react-gap-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeJson(join(root, 'memory.json'), []);
+  const history = new SessionHistory(root);
+  const { id } = await history.create();
+  const { items } = await history.inventory();
+  const manager = SessionManager.open(items.find(s => s.id === id).path, join(root, 'sessions'), root);
+  manager.appendMessage({ role: 'user', content: '哦哦，那先不管了。', timestamp: Date.now() });
+  manager.appendCustomEntry('pupu-react', { emoji: '👌' });
+  manager.appendMessage({ role: 'assistant', content: '', timestamp: Date.now() });
+  manager.appendMessage({ role: 'assistant', content: '👌', timestamp: Date.now() });
+
+  const opened = await history.open(id, true);
+  assert.deepEqual(opened.messages.map(m => m.text), ['哦哦，那先不管了。']);
+  assert.equal(opened.messages[0].react?.emoji, '👌');
+});

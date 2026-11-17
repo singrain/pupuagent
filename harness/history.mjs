@@ -225,23 +225,25 @@ export class SessionHistory {
       return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp }];
       };
       manager.getBranch().forEach(e => { projected.push(...project(e)); });
-      // 反过来的一种：工具调用先落了盘，那条纯表情的回复才跟着写进来。折叠那一步它还不
-      // 存在，于是会作为一条气泡冒出来，和挂在你说那句话下面的同一个表情重复。收尾再扫
-      // 一遍——只删紧跟着的、一模一样的那个，模型说了别的话就不碰。
-      for (let i = 0; i < projected.length; i += 1) {
-        const message = projected[i];
-        if (message.role !== 'user' || !message.react) continue;
-        const emoji = String(message.react.emoji || '').trim();
-        while (i + 1 < projected.length
-          && projected[i + 1].role === 'assistant'
-          && isEmojiOnly(projected[i + 1].text)
-          && String(projected[i + 1].text).trim() === emoji) {
-          projected.splice(i + 1, 1);
-        }
-      }
       // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
       // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。表情不单独成条，只跟着用户消息走。
-      return projected.filter(m => m.text.trim() || m.images.length || m.choice || m.react);
+      const visible = projected.filter(m => m.text.trim() || m.images.length || m.choice || m.react);
+      // 反过来的一种：工具调用先落了盘，那条纯表情的回复才跟着写进来。折叠那一步它还不
+      // 存在，于是会作为一条气泡冒出来，和挂在你说那句话下面的同一个表情重复。
+      // 这一遍必须排在过滤之后：中间那些不显示的条目（只有思考、没有正文的助手消息）
+      // 会挡在中间，看着「下一条」不是那个表情，就白放过去了。
+      for (let i = 0; i < visible.length; i += 1) {
+        const message = visible[i];
+        if (message.role !== 'user' || !message.react) continue;
+        const emoji = String(message.react.emoji || '').trim();
+        while (i + 1 < visible.length
+          && visible[i + 1].role === 'assistant'
+          && isEmojiOnly(visible[i + 1].text)
+          && String(visible[i + 1].text).trim() === emoji) {
+          visible.splice(i + 1, 1);
+        }
+      }
+      return visible;
     });
     // 一次只搬一窗。二十年式长的会话整份投影后有 78MB，越进程边界要序列化、要在 UI 线程
     // 反序列化，打开一个会话就卡住几百毫秒。窗口从最新一端算起：offset 0 是最近的那段，
