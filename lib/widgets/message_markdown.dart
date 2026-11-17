@@ -58,7 +58,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
           borderRadius: BorderRadius.all(Radius.circular(10)),
         ),
         // Extra right padding keeps the first line clear of the copy button.
-        padding: const EdgeInsets.fromLTRB(12, 10, 30, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 40, 10),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Text(
@@ -73,7 +73,9 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
       ),
       Positioned(
         top: 2,
-        right: 2,
+        // 不能贴着右边缘：代码块旁边就是滚动条，按到滚动条上会变成拖动而不是复制。
+        // 12pt 把它让开一个鼠标指针的宽度，视觉上也不会散。
+        right: 12,
         child: IconButton(
           tooltip: _copied ? tr("已复制") : tr("复制代码"),
           onPressed: _copy,
