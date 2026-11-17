@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../agent/companion_harness.dart';
+
 enum PupuSymbol {
   grid,
   terminal,
@@ -30,6 +32,13 @@ enum PupuSymbol {
   spark,
   moon,
   wecom,
+  // 项目图标。项目是「事情的分组」，一个图标就该说出它是什么事。
+  code,
+  gamepad,
+  doc,
+  chart,
+  brush,
+  cube,
 }
 
 /// A small consistent line-icon set; no font or remote asset dependency.
@@ -111,6 +120,61 @@ class _LineIcon extends CustomPainter {
         line(12, 17, 12, 21);
         line(8, 21, 16, 21);
 
+      // 项目图标：每个都只靠几条线，跟现有符号用同一枝笔、同一个粗细。
+      case PupuSymbol.code:
+        path([const Offset(9, 8), const Offset(5, 12), const Offset(9, 16)]);
+        path([const Offset(15, 8), const Offset(19, 12), const Offset(15, 16)]);
+        line(13.5, 6, 10.5, 18);
+      case PupuSymbol.gamepad:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(2, 6, 20, 12),
+            const Radius.circular(6),
+          ),
+          p,
+        );
+        line(7, 10, 7, 14);
+        line(5, 12, 9, 12);
+        canvas.drawCircle(const Offset(16, 11), 1.1, p);
+        canvas.drawCircle(const Offset(18.4, 14), 1.1, p);
+      case PupuSymbol.doc:
+        path([
+          const Offset(6, 3),
+          const Offset(14, 3),
+          const Offset(18, 7),
+          const Offset(18, 21),
+          const Offset(6, 21),
+          const Offset(6, 3),
+        ]);
+        path([const Offset(14, 3), const Offset(14, 7), const Offset(18, 7)]);
+        line(9, 12, 15, 12);
+        line(9, 16, 15, 16);
+      case PupuSymbol.chart:
+        line(6, 20, 6, 13);
+        line(12, 20, 12, 7);
+        line(18, 20, 18, 10);
+      case PupuSymbol.brush:
+        path([
+          const Offset(3, 21),
+          const Offset(6.5, 14.5),
+          const Offset(9.5, 17.5),
+          const Offset(3, 21),
+        ]);
+        line(8, 16, 17.5, 6.5);
+        line(16, 4, 20, 8);
+      case PupuSymbol.cube:
+        path([
+          const Offset(12, 3),
+          const Offset(20, 7.5),
+          const Offset(20, 16.5),
+          const Offset(12, 21),
+          const Offset(4, 16.5),
+          const Offset(4, 7.5),
+          const Offset(12, 3),
+        ]);
+        line(12, 12, 12, 21);
+        line(12, 12, 4, 7.5);
+        line(12, 12, 20, 7.5);
       case PupuSymbol.copy:
         canvas.drawRRect(
           RRect.fromRectAndRadius(
@@ -416,4 +480,42 @@ class _LineIcon extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LineIcon oldDelegate) =>
       oldDelegate.symbol != symbol || oldDelegate.color != color;
+}
+
+/// 项目可选图标。存的是 id（枚举名），不是给人看的文案，所以不用翻译。
+/// 顺序就是这个选择器的顺序：靠前的更像「一件在做的事」，最后一个是默认。
+const projectIconIds = <String>[
+  'code',
+  'gamepad',
+  'doc',
+  'chart',
+  'brush',
+  'cube',
+  'terminal',
+  'globe',
+  'monitor',
+  'spark',
+  'chat',
+  'folder',
+];
+
+/// 默认图标：没选过，或者存了一个这版不认识的 id，都落到这里。
+const defaultProjectIcon = 'folder';
+
+PupuSymbol projectSymbol(String id) {
+  final wanted = projectIconIds.contains(id) ? id : defaultProjectIcon;
+  return PupuSymbol.values.firstWhere(
+    (symbol) => symbol.name == wanted,
+    orElse: () => PupuSymbol.folder,
+  );
+}
+
+/// 侧栏一行前面那个小图标：项目用自己的，任务用时钟，渠道用渠道标志，其余是聊天气泡。
+///
+/// 这条判定放在这儿而不是侧栏里，是因为它说的是「这行是什么」，跟怎么排版无关。
+PupuSymbol sessionSymbol(CompanionSession session) {
+  if (session.kind == 'project') return projectSymbol(session.projectIcon);
+  if (session.kind == 'task') return PupuSymbol.clock;
+  if (session.sourceChannel == 'wecom') return PupuSymbol.wecom;
+  return PupuSymbol.chat;
 }

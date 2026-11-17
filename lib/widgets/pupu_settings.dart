@@ -92,7 +92,11 @@ class PupuSettings extends StatelessWidget {
   /// 所有已经有项目身份的会话。设项目不必先把那一条打开：这里能直接跳过去。
   final List<CompanionSession> projectSessions;
   final void Function(CompanionSession session)? onOpenProject;
-  final Future<void> Function({required String root, required String brief})?
+  final Future<void> Function({
+    required String root,
+    required String brief,
+    required String icon,
+  })?
   onSetProject;
   final VoidCallback? onClearProject;
   final Future<String?> Function()? onPickProjectFolder;
@@ -366,9 +370,21 @@ class PupuSettings extends StatelessWidget {
                 if (projectSession == null)
                   Text(tr("先打开一个会话，再来设置项目。"), style: PupuType.hint(context))
                 else if (projectSession!.kind == 'project') ...[
-                  Text(
-                    tr("当前项目：{0}", [projectSession!.title]),
-                    style: PupuType.hint(context),
+                  Row(
+                    children: [
+                      PupuIcon(
+                        projectSymbol(projectSession!.projectIcon),
+                        size: 15,
+                        color: PupuColors.of(context).secondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          tr("当前项目：{0}", [projectSession!.title]),
+                          style: PupuType.hint(context),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -421,7 +437,10 @@ class PupuSettings extends StatelessWidget {
                   for (final project in projectSessions)
                     PupuNavigationTile(
                       selected: project.id == projectSession?.id,
-                      leading: const PupuIcon(PupuSymbol.chat, size: 15),
+                      leading: PupuIcon(
+                        projectSymbol(project.projectIcon),
+                        size: 15,
+                      ),
                       title: Text(
                         project.title,
                         maxLines: 1,
@@ -469,22 +488,23 @@ class PupuSettings extends StatelessWidget {
     ),
   );
 
-  /// 编辑项目：目录与职责。目录能选就选，选不了也能手写（比如挂在外置盘上的路径）。
+  /// 编辑项目：图标、目录与职责。目录能选就选，选不了也能手写（比如挂在外置盘上的路径）。
   Future<void> _editProject(
     BuildContext context,
     CompanionSession session,
   ) async {
-    final result = await showDialog<(String, String)>(
+    final result = await showDialog<(String, String, String)>(
       context: context,
       builder: (context) => ProjectDialog(
         title: tr("项目：{0}", [session.title]),
         root: session.projectRoot,
         brief: session.projectBrief,
+        icon: session.projectIcon,
         onPick: onPickProjectFolder,
       ),
     );
     if (result == null || onSetProject == null) return;
-    await onSetProject!(root: result.$1, brief: result.$2);
+    await onSetProject!(root: result.$1, brief: result.$2, icon: result.$3);
   }
 
   Widget _section(List<Widget> children, {bool compact = false, Key? anchor}) =>

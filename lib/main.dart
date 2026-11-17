@@ -1483,9 +1483,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     CompanionSession session, {
     required String root,
     required String brief,
+    required String icon,
   }) async {
     try {
-      await _harness.setProject(session.id, root: root, brief: brief);
+      await _harness.setProject(
+        session.id,
+        root: root,
+        brief: brief,
+        icon: icon,
+      );
       await _loadHistory();
       // 不弹提示：设置页自己就会变成「当前项目」，多一条提示只会盖住侧栏底部
       // 那几秒——那几秒里点什么都不应。
@@ -1521,22 +1527,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 弹目录 + 职责，保存后落到指定会话上。
+  /// 弹图标 + 目录 + 职责，保存后落到指定会话上。
   Future<void> _editProject(
     CompanionSession session, {
     BuildContext? from,
   }) async {
-    final result = await showDialog<(String, String)>(
+    final result = await showDialog<(String, String, String)>(
       context: from ?? context,
       builder: (_) => ProjectDialog(
         title: tr("项目：{0}", [session.title]),
         root: session.projectRoot,
         brief: session.projectBrief,
+        icon: session.projectIcon,
         onPick: _harness.pickFolder,
       ),
     );
     if (result == null) return;
-    await _setProject(session, root: result.$1, brief: result.$2);
+    await _setProject(
+      session,
+      root: result.$1,
+      brief: result.$2,
+      icon: result.$3,
+    );
   }
 
   /// 侧栏一行的右键菜单。项目、图片这些按会话做事的东西放这里：
@@ -3221,13 +3233,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       selected: session.id == (_previewSession?.id ?? _selectedSession),
       enabled: !(_historyLoading && session.id == _selectedSession),
       leading: PupuIcon(
-        // 渠道会话用渠道自己的标志：列表里几条对话标题都差不多的时候，
-        // 图标是唯一能一眼分清「这句是在手机企微里说的」的线索。
-        session.kind == 'task'
-            ? PupuSymbol.clock
-            : session.sourceChannel == 'wecom'
-            ? PupuSymbol.wecom
-            : PupuSymbol.chat,
+        // 图标是唯一能一眼分清「这行是哪种会话」的线索：渠道会话用渠道的标志，
+        // 项目用自己的图标——那一列项目是不同的事，用同一个图标就白摆了。
+        sessionSymbol(session),
         // 企微标志细节密，15pt 下糊成一团，给它多 3pt 才认得出；
         // 其余图标保持原尺寸，不然整列都跟着变大。
         size: session.sourceChannel == 'wecom' ? 18 : 15,
@@ -3588,10 +3596,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             if (each.kind == 'project') each,
         ],
         onOpenProject: (session) => unawaited(_selectSession(session)),
-        onSetProject: ({required String root, required String brief}) {
+        onSetProject: ({
+          required String root,
+          required String brief,
+          required String icon,
+        }) {
           final session = _activeSession;
           if (session == null) return Future<void>.value();
-          return _setProject(session, root: root, brief: brief);
+          return _setProject(
+            session,
+            root: root,
+            brief: brief,
+            icon: icon,
+          );
         },
         onClearProject: () {
           final session = _activeSession;

@@ -679,6 +679,14 @@
     "pt": "Por exemplo: {0}.",
     "zh-Hant": "例如：{0}。"
   },
+  "图标": {
+    "en": "Icon",
+    "es": "Icono",
+    "ja": "アイコン",
+    "ko": "아이콘",
+    "pt": "Ícone",
+    "zh-Hant": "圖示"
+  },
   "保存": {
     "en": "Save",
     "es": "Guardar",

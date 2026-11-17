@@ -1094,11 +1094,13 @@ class PiHarness extends CompanionHarness {
     String id, {
     String root = '',
     String brief = '',
+    String icon = '',
   }) async {
     await _request('set_project', {
       'sessionId': id,
       'root': root,
       'brief': brief,
+      'icon': icon,
     });
   }
 

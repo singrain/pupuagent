@@ -9,6 +9,7 @@ import { stripTurnContext, stripImageDimensionNote } from './turn-context.mjs';
 import { hasUnreadMessages } from './unread.mjs';
 import { sessionSummaries } from './session-summary.mjs';
 import { isEmojiOnly } from './emoji-only.mjs';
+import { cleanProjectIcon } from './project-icons.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
@@ -289,7 +290,7 @@ export class SessionHistory {
   // so it survives restarts; deleting a session only hides it, so the name comes back
   /// 把一条已有对话升格为项目，或更新它的绑定目录／职责。历史原封不动：
   /// 项目身份只是索引里的一条记录，不迁移、不复制会话文件。
-  async setProject(id, { root = '', brief = '' } = {}) {
+  async setProject(id, { root = '', brief = '', icon = null } = {}) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     const { items } = await this.inventory();
     const item = items.find(entry => entry.id === id);
@@ -301,10 +302,17 @@ export class SessionHistory {
     // 相对路径会被解释到进程的 cwd 上，那取决于谁在跑，不是用户选的那个目录。
     if (cleanRoot && !cleanRoot.startsWith('/')) throw new Error('PROJECT_ROOT_INVALID');
     const entry = { root: cleanRoot ? resolve(cleanRoot) : '', brief: String(brief ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) };
-    await withIndex(this.indexPath, index => ({
-      ...index,
-      projects: { ...(index.projects || {}), [id]: entry },
-    }));
+    await withIndex(this.indexPath, index => {
+      const projects = { ...(index.projects || {}) };
+      // icon 缺省（老客户端 / 只改目录）就不动它：设置目录不该顺手把图标抹了。
+      // 认得白的才写，认不得的当没选过，免得索引里存着一个这版画不出来的 id。
+      const nextIcon = icon === null
+        ? String(projects[id]?.icon || '')
+        : cleanProjectIcon(icon);
+      if (nextIcon) entry.icon = nextIcon;
+      projects[id] = entry;
+      return { ...index, projects };
+    });
     return { id, project: entry };
   }
   /// 取消项目身份，会话本身和它的历史都留着，只是变回普通对话。

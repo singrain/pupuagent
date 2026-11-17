@@ -8,7 +8,7 @@ import 'package:pupu/ui/pupu_ui.dart';
 
 /// 项目不是只能有一个：给第二条会话设成项目，第一条也得还在，而且能一次看到全部。
 class _ProjectBook extends CompanionHarness {
-  final projects = <String, ({String root, String brief})>{};
+  final projects = <String, ({String root, String brief, String icon})>{};
   final calls = <String>[];
 
   String activeId = 'main';
@@ -25,6 +25,7 @@ class _ProjectBook extends CompanionHarness {
         isDefault: entry.key == 'main',
         projectRoot: projects[entry.key]?.root ?? '',
         projectBrief: projects[entry.key]?.brief ?? '',
+        projectIcon: projects[entry.key]?.icon ?? '',
       ),
   ];
 
@@ -50,10 +51,11 @@ class _ProjectBook extends CompanionHarness {
     String id, {
     String root = '',
     String brief = '',
+    String icon = '',
   }) async {
     calls.add(id);
     if (refuseCalls) throw Exception('DEFAULT_SESSION_NOT_PROJECT');
-    projects[id] = (root: root, brief: brief);
+    projects[id] = (root: root, brief: brief, icon: icon);
   }
 
   @override

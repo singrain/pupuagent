@@ -105,6 +105,7 @@ class CompanionSession {
     this.unread = 0,
     this.projectRoot = '',
     this.projectBrief = '',
+    this.projectIcon = '',
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
@@ -114,6 +115,9 @@ class CompanionSession {
   final String projectRoot;
   /// 一句话职责。派活时随任务一起给过去，也是一张卡片上唯一能说清“这个项目是干什么的”的地方。
   final String projectBrief;
+  /// 项目图标 id（枚举名，空 = 默认）。存 id 不存路径也不存 emoji：它要能跨版本稳定，
+  /// 也要能被后端的白名单拦下来。
+  final String projectIcon;
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;
 
@@ -134,6 +138,7 @@ class CompanionSession {
             (data['source'] as Map?)?['channelId'] as String? ?? '',
         projectRoot: (data['project'] as Map?)?['root'] as String? ?? '',
         projectBrief: (data['project'] as Map?)?['brief'] as String? ?? '',
+        projectIcon: (data['project'] as Map?)?['icon'] as String? ?? '',
       );
 }
 
@@ -728,6 +733,7 @@ abstract class CompanionHarness {
     String id, {
     String root = '',
     String brief = '',
+    String icon = '',
   }) async {}
 
   /// 取消项目身份：会话变回普通对话，历史仍在。
