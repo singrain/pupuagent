@@ -29,3 +29,18 @@ List<CompanionMessage> foldReaction(
   next[target] = next[target].withReact(react);
   return next;
 }
+
+/// 刚贴过这个表情，模型又把同一个表情写成了正文。
+///
+/// 顺序可能反过来：工具先执行、那一句话才落盘。贴的那一刻线程里还没有气泡可收，
+/// 于是它随后作为一条「Pupu + 表情」冒出来，同一个回应出现两遍。
+/// 只认一模一样的那一个，也不妨碍真只回一个表情的情形（那时上一条没有 react）。
+bool isReactionEcho(List<CompanionMessage> thread, String text) {
+  if (!isEmojiOnlyReply(text)) return false;
+  final trimmed = text.trim();
+  for (var i = thread.length - 1; i >= 0; i--) {
+    if (thread[i].role != 'user') continue;
+    return (thread[i].react?.emoji ?? '').trim() == trimmed;
+  }
+  return false;
+}

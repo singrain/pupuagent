@@ -70,3 +70,41 @@ test('an emoji reply with no reaction stays a message', async t => {
   assert.deepEqual(opened.messages.map(m => m.text), ['只回一个表情', '😄']);
   assert.equal(opened.messages[1].react ?? null, null);
 });
+
+// 另一种顺序：工具先调、表情后写。折叠那一刻那条回复还不存在，于是它作为独立气泡
+// 冒出来，屏幕上同一个表情出现两次——一个挂在你那句话下面，一个顶着「Pupu」。
+test('a reaction written before the emoji reply still shows only once', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-react-order-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeJson(join(root, 'memory.json'), []);
+  const history = new SessionHistory(root);
+  const { id } = await history.create();
+  const { items } = await history.inventory();
+  const manager = SessionManager.open(items.find(s => s.id === id).path, join(root, 'sessions'), root);
+  manager.appendMessage({ role: 'user', content: '那先不管了。', timestamp: Date.now() });
+  manager.appendCustomEntry('pupu-react', { emoji: '👌' });
+  manager.appendMessage({ role: 'assistant', content: '👌', timestamp: Date.now() });
+
+  const opened = await history.open(id, true);
+  assert.deepEqual(opened.messages.map(m => m.text), ['那先不管了。'],
+    'the reaction is not a second line');
+  assert.equal(opened.messages[0].react?.emoji, '👌');
+});
+
+// 贴着表情、后面又说了一句真话：那句话不能被顺手删掉。
+test('a reaction does not swallow a real reply that follows it', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-react-real-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeJson(join(root, 'memory.json'), []);
+  const history = new SessionHistory(root);
+  const { id } = await history.create();
+  const { items } = await history.inventory();
+  const manager = SessionManager.open(items.find(s => s.id === id).path, join(root, 'sessions'), root);
+  manager.appendMessage({ role: 'user', content: '先不管了', timestamp: Date.now() });
+  manager.appendCustomEntry('pupu-react', { emoji: '👌' });
+  manager.appendMessage({ role: 'assistant', content: '那我先记着，明天早上再跑一次。', timestamp: Date.now() });
+
+  const opened = await history.open(id, true);
+  assert.deepEqual(opened.messages.map(m => m.text), ['先不管了', '那我先记着，明天早上再跑一次。']);
+  assert.equal(opened.messages[0].react?.emoji, '👌');
+});

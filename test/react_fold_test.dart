@@ -35,4 +35,23 @@ void main() {
     expect(folded.map((m) => m.text), ['👌']);
     expect(folded.single.react, isNull);
   });
+
+  // 顺序反过来：贴的时候线程里还没有那条气泡，于是它随后才冒出来。
+
+  // 顺序反过来：贴的时候线程里还没有那条气泡，于是它随后才冒出来。
+  test('the emoji written after the reaction is not shown again', () {
+    final folded = foldReaction(const [
+      CompanionMessage('user', '那先不管了。'),
+    ], react);
+
+    expect(isReactionEcho(folded, '👌'), isTrue);
+    expect(isReactionEcho(folded, '👌 '), isTrue, reason: '空白不算第二个字');
+    expect(isReactionEcho(folded, '那我明天再跑'), isFalse);
+    expect(isReactionEcho(folded, '👍'), isFalse, reason: '不是一个表情就不算回声');
+  });
+
+  test('a plain emoji reply with no reaction is still a message', () {
+    const thread = [CompanionMessage('user', '只回一个表情')];
+    expect(isReactionEcho(thread, '😄'), isFalse);
+  });
 }

@@ -119,6 +119,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Rect? _desktopClip;
   String? _dockSide;
   bool _chat = false;
+
   /// Dock 上那个数字：没读的回复总条数，由后端算。
   int _unreadCount = 0;
   bool _expanded = false;
@@ -127,6 +128,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Mirrors the native setting. Default is on, matching the bundle: the app is a normal app until
   /// the user turns the Dock icon off.
   bool _dockIcon = true;
+
   /// 渠道绑定状态。null 表示还没读到，界面会显示「未连接」而不是假装已知。
   Map<String, dynamic>? _channelStatus;
   bool _channelBusy = false;
@@ -173,9 +175,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Rows whose delete control is revealed. Hover only, and the control keeps its width while
   /// hidden so revealing it cannot move the title — the UI contract forbids hover changing layout.
   final Set<String> _hoveredSessions = {};
+
   /// 刚删掉的会话。删除请求还在路上时，一次早出发的刷新可能带回行还在的旧快照；
   /// 那一行会重新冒出来（「删了又出来了」）。这里记一笔，刷新应用它。
   final Set<String> _deletedSessions = {};
+
   /// 每一行自己的离开延迟。
   ///
   /// 以前全页共用一个 Timer 和一个“待离开的 id”：鼠标划过好几行时，后一行的
@@ -216,6 +220,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   String _partial = '';
+
   /// 还没交给界面的流式片段。
   ///
   /// 一段回复里模型每秒能吐上百个 token，而屏幕一秒只刷得到几十帧；每个 token
@@ -381,11 +386,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _threadScroll.hasClients && _threadScroll.offset < 80;
       final followCompact = _nearCompactBottom();
       setState(() {
-        _turnMessages.add(text);
+        // 贴表情那一轮：这段话就是那个表情。它已经挂在你说的话下面了，不能再拿它
+        // 铺一条正文（小窗读的是 _turnMessages，两边得同时处理）。
+        final echo = isReactionEcho(_thread, text);
+        if (!echo) _turnMessages.add(text);
         _partial = '';
         // 这一段已经完整落地在 text 里了，窗口里残留的片段不能再带进下一段。
         _pendingPartial.take();
-        if (_conversation == null && !_harness.sensitiveInput) {
+        if (_conversation == null && !_harness.sensitiveInput && !echo) {
           _thread = [..._thread, CompanionMessage('assistant', text)];
         }
       });
@@ -461,7 +469,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           }
         }
       });
-    };    _harness.onTransportLost = _onTransportLost;
+    };
+    _harness.onTransportLost = _onTransportLost;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
@@ -609,7 +618,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       final applied = await _desktop.invokeMethod<bool>('setDockIcon', visible);
       if (!mounted) return;
-      if (applied != null && applied != visible) setState(() => _dockIcon = applied);
+      if (applied != null && applied != visible) {
+        setState(() => _dockIcon = applied);
+      }
     } on MissingPluginException {
       /* Widget preview. */
     } on PlatformException {
@@ -640,7 +651,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final message = '$error';
       if (mounted) {
         setState(() {
-          _channelError = message.contains('SUBSCRIBE') || message.contains('TIMEOUT')
+          _channelError =
+              message.contains('SUBSCRIBE') || message.contains('TIMEOUT')
               ? tr("没能连上企业微信，检查 BotID 和 Secret 是否正确。")
               : tr("连接失败，稍后再试。");
         });
@@ -1075,9 +1087,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (total == was) return;
     setState(() => _unreadCount = total);
     // 0 就是清掉。数字按会话算，不可能很多，不再用 99+ 这种盖住真实值的写法。
-    unawaited(
-      _native('setDockBadge', total <= 0 ? null : '$total'),
-    );
+    unawaited(_native('setDockBadge', total <= 0 ? null : '$total'));
   }
 
   void _dismissNotice() {
@@ -1380,9 +1390,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_busy) _queued.clear();
     // 队伍退回输入框时，图得跟着回来。只拼文字的话，用户在等回复时贴的那张图
     // 会随着 clear() 一起消失：既没发出去，也没留在任何地方。
-    final restoreAttachments = [
-      for (final item in queued) ...item.attachments,
-    ];
+    final restoreAttachments = [for (final item in queued) ...item.attachments];
     final restoreText = [
       if (draft.isNotEmpty) draft,
       ...queued.map((item) => item.text),
@@ -1543,18 +1551,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         if (!session.isDefault) ...[
           PopupMenuItem(
             value: 'project',
-            child: Text(
-              isProject ? tr("修改项目") : tr("把这个会话设为项目"),
-            ),
+            child: Text(isProject ? tr("修改项目") : tr("把这个会话设为项目")),
           ),
           if (isProject)
             PopupMenuItem(value: 'unproject', child: Text(tr("取消项目"))),
           const PopupMenuDivider(),
         ],
-        PopupMenuItem(
-          value: 'attachments',
-          child: Text(tr("清除本会话的图片")),
-        ),
+        PopupMenuItem(value: 'attachments', child: Text(tr("清除本会话的图片"))),
       ],
     );
     if (!mounted || choice == null) return;
@@ -1575,9 +1578,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           builder: (context) => AlertDialog(
             title: Text(tr("清除本会话的图片")),
             content: Text(
-              tr(
-                "这个会话里的图片会被清空，文字和聊天记录保留。本机没有备份，清除后无法恢复。已发给服务商的图片不在本次范围内。",
-              ),
+              tr("这个会话里的图片会被清空，文字和聊天记录保留。本机没有备份，清除后无法恢复。已发给服务商的图片不在本次范围内。"),
             ),
             actions: [
               TextButton(
@@ -1799,8 +1800,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final sending = carries
         .where(
           (draft) =>
-              !draft.mime.startsWith('image/') ||
-              _harness.imageInputSupported,
+              !draft.mime.startsWith('image/') || _harness.imageInputSupported,
         )
         .toList();
     // 这条用户消息自己带着刚发出去的图。
@@ -1823,7 +1823,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ];
     setState(() {
       _busy = true;
-      // 这一轮从此刻开始。放到 setState 里记，因为它和 
+      // 这一轮从此刻开始。放到 setState 里记，因为它和
       // _busy 必须同步——时长从它起算，晚记一点数字就少一点。
       _turnStartedAt = DateTime.now();
       _showCompleted = false;
@@ -1957,7 +1957,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _pendingPartial.take();
       if ((_conversation == null || title == null) &&
           !_harness.sensitiveInput &&
-          (_turnMessages.isEmpty || _turnMessages.last != response.text)) {
+          (_turnMessages.isEmpty || _turnMessages.last != response.text) &&
+          // 贴表情那一轮，这句话就是那个表情本身：它已经挂在你说的话下面了。
+          !isReactionEcho(_thread, response.text)) {
         _thread = [..._thread, CompanionMessage('assistant', response.text)];
       }
     });
@@ -2079,13 +2081,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final pending = [..._queued];
     _queued.clear();
     final existing = _input.text.trim();
-    _writeComposer([if (existing.isNotEmpty) existing, ...pending.map((item) => item.text)].join('\n'));
+    _writeComposer(
+      [
+        if (existing.isNotEmpty) existing,
+        ...pending.map((item) => item.text),
+      ].join('\n'),
+    );
     // 停止这一轮时，排队的图也要一起退回输入框，不能只在队伍里存在过。
     _pendingAttachments.addAll(
-      restoreQueuedAttachments(
-        [for (final item in pending) ...item.attachments],
-        into: _pendingAttachments,
-      ),
+      restoreQueuedAttachments([
+        for (final item in pending) ...item.attachments,
+      ], into: _pendingAttachments),
     );
     if (mounted) setState(() {});
   }
@@ -2278,7 +2284,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // message with an image arrived without it.
     final steeredImages = _pendingAttachments
         .where(
-          (draft) => draft.status == 'pending' && draft.mime.startsWith('image/'),
+          (draft) =>
+              draft.status == 'pending' && draft.mime.startsWith('image/'),
         )
         .toList();
     final guidanceId = 'g${DateTime.now().microsecondsSinceEpoch}';
@@ -3094,7 +3101,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // 后端回的那份列表就是删完之后的真实状态，以它为准。
         setState(() {
           _sessions =
-              confirmed?.sessions ?? [
+              confirmed?.sessions ??
+              [
                 for (final each in _sessions)
                   if (each.id != session.id) each,
               ];
@@ -3119,10 +3127,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _loadHistory();
       if (!mounted) return;
       setState(() {
-        _lastMessage = _thread
-            .where((m) => m.role == 'user')
-            .lastOrNull
-            ?.text;
+        _lastMessage = _thread.where((m) => m.role == 'user').lastOrNull?.text;
         _reply =
             _thread.where((m) => m.role == 'assistant').lastOrNull?.text ??
             _harness.initialReply;
@@ -3207,7 +3212,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     });
   }
 
-  Widget _sessionHistoryTileBody(CompanionSession session, bool hovered) => Padding(
+  Widget _sessionHistoryTileBody(
+    CompanionSession session,
+    bool hovered,
+  ) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
     child: PupuNavigationTile(
       selected: session.id == (_previewSession?.id ?? _selectedSession),
@@ -3291,30 +3299,33 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             AnimatedOpacity(
               opacity: hovered ? 1 : 0,
               duration: const Duration(milliseconds: 120),
-                // 图标自带鼠标区域：指针落到图标上时报一次 enter，把这一行钉住，
-                // 免得外层收到 onExit 就把整行判成「离开了」。指针真的走开时再交还原位。
-                child: MouseRegion(
-                  onEnter: (_) => _hoverSession(session.id, true),
-                  onExit: (_) => _hoverSession(session.id, false),
-                  child: IconButton(
+              // 图标自带鼠标区域：指针落到图标上时报一次 enter，把这一行钉住，
+              // 免得外层收到 onExit 就把整行判成「离开了」。指针真的走开时再交还原位。
+              child: MouseRegion(
+                onEnter: (_) => _hoverSession(session.id, true),
+                onExit: (_) => _hoverSession(session.id, false),
+                child: IconButton(
                   tooltip: tr("删除会话"),
                   // 删别的会话跟正在跑的那一轮不相干，不必等它跑完；只有删当前这一条
                   // 会把正在进行的对话从脚下抽走，才需要等。
                   onPressed:
                       !hovered ||
-                              (session.id == _selectedSession &&
-                                  (_historyLoading ||
-                                      _busy ||
-                                      _harness.backgroundBusy))
-                          ? null
-                          : () => _deleteSession(session),
+                          (session.id == _selectedSession &&
+                              (_historyLoading ||
+                                  _busy ||
+                                  _harness.backgroundBusy))
+                      ? null
+                      : () => _deleteSession(session),
                   icon: PupuIcon(
                     PupuSymbol.trash,
                     size: 14,
                     color: PupuColors.of(context).muted,
                   ),
                   visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
                   padding: const EdgeInsets.all(4),
                 ),
               ),
@@ -3324,13 +3335,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       subtitle: session.isDefault
           ? Text(
               tr("默认会话"),
-              style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
+              style: TextStyle(
+                fontSize: 10,
+                color: PupuColors.of(context).muted,
+              ),
             )
           : session.sourceLabel.isNotEmpty
           ? Text(
               // Comes from the backend, which already knows which channel owns this session.
               session.sourceLabel,
-              style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
+              style: TextStyle(
+                fontSize: 10,
+                color: PupuColors.of(context).muted,
+              ),
             )
           : session.kind == 'project'
           ? Text(
@@ -3342,7 +3359,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         : session.projectRoot),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: PupuColors.of(context).muted),
+              style: TextStyle(
+                fontSize: 10,
+                color: PupuColors.of(context).muted,
+              ),
             )
           : null,
       onTap: () => _tapSession(session),
@@ -3359,148 +3379,154 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     ]);
     return Row(
       children: [
-      Container(
-        width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
-        decoration: BoxDecoration(
-          color: PupuColors.of(context).sidebar,
-          border: Border(right: BorderSide(color: PupuColors.of(context).border)),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 44, 16, 22),
-                child: Row(
-                  children: [
-                    // 标题旁的静态图标：只保留呼吸和眨眼，不跟情绪、视线、工作态跑。
-                    CustomPaint(
-                      size: const Size(26, 23),
-                      painter: PupuPainter(
-                        time: _clock.value * 86400,
-                        mood: PupuMood.think,
-                        gaze: Offset.zero,
-                        press: 0,
-                        tint: PupuColors.of(context).text,
+        Container(
+          width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
+          decoration: BoxDecoration(
+            color: PupuColors.of(context).sidebar,
+            border: Border(
+              right: BorderSide(color: PupuColors.of(context).border),
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 44, 16, 22),
+                  child: Row(
+                    children: [
+                      // 标题旁的静态图标：只保留呼吸和眨眼，不跟情绪、视线、工作态跑。
+                      CustomPaint(
+                        size: const Size(26, 23),
+                        painter: PupuPainter(
+                          time: _clock.value * 86400,
+                          mood: PupuMood.think,
+                          gaze: Offset.zero,
+                          press: 0,
+                          tint: PupuColors.of(context).text,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      PupuWordmark(color: PupuColors.of(context).text),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: PupuColors.of(context).text,
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    PupuWordmark(color: PupuColors.of(context).text),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: PupuColors.of(context).text,
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                    onPressed:
+                        _busy || _historyLoading || _harness.backgroundBusy
+                        ? null
+                        : () => _selectSession(null),
+                    icon: const PupuIcon(PupuSymbol.compose, size: 17),
+                    label: Text(
+                      tr("新对话"),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                  onPressed: _busy || _historyLoading || _harness.backgroundBusy
-                      ? null
-                      : () => _selectSession(null),
-                  icon: const PupuIcon(PupuSymbol.compose, size: 17),
-                  label: Text(
-                    tr("新对话"),
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                  ),
                 ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(22, 24, 16, 10),
-                child: Text(tr("一起聊过的"), style: PupuType.caption(context)),
-              ),
-              if (_historyError != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
-                  child: PupuHint(
-                    _historyError!,
-                    tone: PupuTone.error,
-                    onRetry: _loadHistory,
+                  padding: EdgeInsets.fromLTRB(22, 24, 16, 10),
+                  child: Text(tr("一起聊过的"), style: PupuType.caption(context)),
+                ),
+                if (_historyError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
+                    child: PupuHint(
+                      _historyError!,
+                      tone: PupuTone.error,
+                      onRetry: _loadHistory,
+                    ),
+                  ),
+                Expanded(
+                  // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
+                  // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
+                  // 是看得见的。按需建，成本只跟屏幕上的行数走。
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    itemCount: ordered.isEmpty ? 1 : ordered.length,
+                    itemBuilder: (_, index) {
+                      if (ordered.isEmpty) {
+                        return Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            tr("聊起来后，会话会保存在这里。"),
+                            style: PupuType.hint(context),
+                          ),
+                        );
+                      }
+                      return _sessionHistoryTile(ordered[index]);
+                    },
                   ),
                 ),
-              Expanded(
-                // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
-                // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
-                // 是看得见的。按需建，成本只跟屏幕上的行数走。
-                child: ListView.builder(
+                Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  itemCount: ordered.isEmpty ? 1 : ordered.length,
-                  itemBuilder: (_, index) {
-                    if (ordered.isEmpty) {
-                      return Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          tr("聊起来后，会话会保存在这里。"),
-                          style: PupuType.hint(context),
-                        ),
-                      );
-                    }
-                    return _sessionHistoryTile(ordered[index]);
-                  },
+                  child: PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.settings, size: 17),
+                    title: Text(tr("设置"), style: PupuType.label(context)),
+                    onTap: _openSettings,
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: Text(tr("设置"), style: PupuType.label(context)),
-                  onTap: _openSettings,
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 32),
+                        child: _chatCard(),
+                      ),
+                    ),
+                    Positioned(
+                      top: 2,
+                      right: 16,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_settings ||
+                              _notice != null ||
+                              _conversation != null)
+                            IconButton(
+                              tooltip: tr("返回聊天"),
+                              onPressed: _closeOrReturn,
+                              icon: const PupuIcon(PupuSymbol.close, size: 16),
+                            ),
+                          IconButton(
+                            tooltip: tr("回到桌面"),
+                            onPressed: () => _setExpanded(false),
+                            icon: const PupuIcon(PupuSymbol.collapse, size: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-      ),
-      Expanded(
-        child: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 32),
-                      child: _chatCard(),
-                    ),
-                  ),
-                  Positioned(
-                    top: 2,
-                    right: 16,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_settings ||
-                            _notice != null ||
-                            _conversation != null)
-                          IconButton(
-                            tooltip: tr("返回聊天"),
-                            onPressed: _closeOrReturn,
-                            icon: const PupuIcon(PupuSymbol.close, size: 16),
-                          ),
-                        IconButton(
-                          tooltip: tr("回到桌面"),
-                          onPressed: () => _setExpanded(false),
-                          icon: const PupuIcon(PupuSymbol.collapse, size: 16),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    ],
+      ],
     );
   }
 
@@ -3647,7 +3673,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: user ? PupuColors.of(context).muted : PupuColors.of(context).secondary,
+                        color: user
+                            ? PupuColors.of(context).muted
+                            : PupuColors.of(context).secondary,
                       ),
                     ),
                     const SizedBox(height: 5),
@@ -3830,9 +3858,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 让原生层把宠物贴到最近的侧边，并把贴边方向同步给画笔。
   Future<void> _settlePet() async {
     try {
-      final info = await _desktop.invokeMapMethod<String, dynamic>(
-        'settlePet',
-      );
+      final info = await _desktop.invokeMapMethod<String, dynamic>('settlePet');
       if (!mounted) return;
       setState(() => _dockSide = info?['side'] as String?);
     } on MissingPluginException {
@@ -4063,7 +4089,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(task.title ?? task.text ?? '', style: PupuType.section(context)),
+                  Text(
+                    task.title ?? task.text ?? '',
+                    style: PupuType.section(context),
+                  ),
                   const SizedBox(height: 12),
                   SelectableText(
                     approval['detail'] as String? ?? '',
@@ -4295,10 +4324,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             : TextButton(
                 key: const ValueKey('load-earlier'),
                 onPressed: _loadEarlierMessages,
-                child: Text(
-                  tr("载入更早的消息"),
-                  style: PupuType.hint(context),
-                ),
+                child: Text(tr("载入更早的消息"), style: PupuType.hint(context)),
               ),
       ),
     );
@@ -4342,7 +4368,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           padding: EdgeInsets.symmetric(vertical: 18),
           child: Text(
             tr("当前没有待执行任务"),
-            style: TextStyle(fontSize: 14, color: PupuColors.of(context).secondary),
+            style: TextStyle(
+              fontSize: 14,
+              color: PupuColors.of(context).secondary,
+            ),
           ),
         ),
       );
@@ -4495,9 +4524,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     child: Container(
       constraints: _expanded ? const BoxConstraints(maxWidth: 880) : null,
       decoration: BoxDecoration(
-        color: _expanded ? PupuColors.of(context).surface : PupuColors.of(context).canvas,
+        color: _expanded
+            ? PupuColors.of(context).surface
+            : PupuColors.of(context).canvas,
         borderRadius: BorderRadius.circular(_expanded ? 0 : 22),
-        border: _expanded ? null : Border.all(color: PupuColors.of(context).border),
+        border: _expanded
+            ? null
+            : Border.all(color: PupuColors.of(context).border),
         boxShadow: _expanded
             ? null
             : [
@@ -4666,7 +4699,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = 0; i < _queued.length && i < _visibleQueued; i += 1)
+                  for (
+                    var i = 0;
+                    i < _queued.length && i < _visibleQueued;
+                    i += 1
+                  )
                     _queueRow(_queued[i], index: i),
                   if (_queued.length > _visibleQueued)
                     Align(
@@ -4836,7 +4873,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       icon: PupuIcon(
                         _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
                         size: 17,
-                        color: _voiceListening ? PupuColors.of(context).accent : null,
+                        color: _voiceListening
+                            ? PupuColors.of(context).accent
+                            : null,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
