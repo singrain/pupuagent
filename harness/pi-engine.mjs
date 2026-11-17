@@ -325,6 +325,23 @@ export function retryPolicy(probe = false) {
   return { enabled: !probe, maxRetries: 2, baseDelayMs: 1000, maxAgentDelayMs: 4000, provider: { maxRetries: 1 } };
 }
 
+/**
+ * 一轮结束时的最终可见文本。
+ *
+ * react 的工具说明明确要求「贴了表情就不要再写文字」。听话的模型在调完 react 后，
+ * 最后一条 assistant 消息的 text 就是空的；以前只看最后一条消息的 text，结果把
+ * 乖乖只贴表情的一轮当成了 EMPTY_RESPONSE（「这次模型没有返回有效内容」）。
+ */
+export function resolveTurnText({ finalText = '', lastSettledText = '', reactedEmoji = '' } = {}) {
+  const direct = String(finalText || '');
+  if (direct.trim()) return direct;
+  const settled = String(lastSettledText || '');
+  if (settled.trim()) return settled;
+  const emoji = String(reactedEmoji || '').trim();
+  if (emoji) return emoji;
+  return '';
+}
+
 /// 发图的上限。整张图会以 base64 写进会话文件，再大的东西不适合往对话里塞。
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /// 能真正显示出来的格式。上面的白名单是「模型能看图」的范围，比界面能画的宽：
@@ -847,7 +864,16 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         },
       })) : [];
     const codexTools = !probe ? (this.codexTasks?.tools(manager.getSessionId()) || []).filter(tool => (!options.taskId && !options.notification && !options.repairWorkspace) || tool.name !== 'codex_configure').map(tool => ({ ...tool, execute: async (...args) => { armTimeout(305000); try { return await tool.execute(...args); } finally { armTimeout(this.responseTimeoutMs); } } })) : [];
-    const customTools = this.collectTools(config, { key, options: { ...options, probe }, files, commands, sessionId: manager.getSessionId(), manager, userMessages, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools, projectTools: options.projectTools });
+    let reactedEmoji = '';
+    const runOptions = {
+      ...options,
+      probe,
+      onReact: value => {
+        reactedEmoji = String(value || '').trim();
+        options?.onReact?.(value);
+      },
+    };
+    const customTools = this.collectTools(config, { key, options: runOptions, files, commands, sessionId: manager.getSessionId(), manager, userMessages, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools, projectTools: options.projectTools });
     if (!options.taskId && !options.notification && !options.repairWorkspace) for (const tool of customTools) {
       if (!['run_command', 'codex_task'].includes(tool.name)) continue;
       const execute = tool.execute;
@@ -1095,7 +1121,8 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (last?.stopReason === 'length') throw new Error('RESPONSE_TRUNCATED');
       if (options.taskId && taskToolFailed) throw new Error('TASK_TOOL_FAILED');
       this.lastRunToolErrors = taskToolErrors;
-      const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
+      const finalText = last?.content.filter(block => block.type === 'text').map(block => block.text).join('');
+      const text = resolveTurnText({ finalText, lastSettledText, reactedEmoji });
       if (!text?.trim()) throw new Error('EMPTY_RESPONSE');
       this.lastRunCompleted = continuation ? continuation.canMarkCompleted : true;
       if (options.taskId && !this.lastRunCompleted) throw new Error('TASK_INCOMPLETE');

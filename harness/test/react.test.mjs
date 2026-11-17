@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../history.mjs';
+import { PiEngine, resolveTurnText } from '../pi-engine.mjs';
 import { writeJson } from '../store.mjs';
 
 // A reaction is not a message. It rides on the user message it followed, so reopening a
@@ -128,3 +129,12 @@ test('an empty assistant entry between them does not hide the duplicate', async 
   assert.deepEqual(opened.messages.map(m => m.text), ['哦哦，那先不管了。']);
   assert.equal(opened.messages[0].react?.emoji, '👌');
 });
+
+test('a turn that obeys react and writes no prose resolves to the reaction emoji instead of EMPTY_RESPONSE', () => {
+  assert.equal(resolveTurnText({ finalText: '', lastSettledText: '', reactedEmoji: '👌' }), '👌');
+  assert.equal(resolveTurnText({ finalText: '   ', lastSettledText: '先说了一句', reactedEmoji: '👌' }), '先说了一句');
+  assert.equal(resolveTurnText({ finalText: '最后有正文', lastSettledText: '先说了一句', reactedEmoji: '👌' }), '最后有正文');
+  assert.equal(resolveTurnText({ finalText: '', lastSettledText: '', reactedEmoji: '' }), '');
+  assert.equal(typeof PiEngine.prototype.reactTools, 'function');
+});
+
