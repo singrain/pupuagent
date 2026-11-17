@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 // version `executed` counts reports INCLUDING the failed step, not actions.
 // Never infer dispatch from diagnostic text such as "0 step(s) ran".
 const actions = new Set(['click','double_click','right_click','set_value','type_text','press_key','hotkey','scroll','drag','move_cursor']);
-const observationCodes = new Set(['ambiguous','not_found','not_addressable','still_present','unexpected_state']);
+const observationCodes = new Set(['ambiguous','not_found','not_addressable','still_present','unexpected_state','stale_element_token']);
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 // Reads have no effect to be unsure about: nothing was dispatched, so a failure is simply a failed
 // read and the turn can carry on. Treating them as unknown actions strands every later tool in the
@@ -19,10 +19,29 @@ export function stepAction(args) {
   const names = Object.keys(step).filter(key => actions.has(key));
   return names.length === 1 && record(step[names[0]]) ? { name: names[0], args: step[names[0]] } : null;
 }
+function hasStaleTokenDiagnostic(raw) {
+  const sc = raw?.structuredContent;
+  const step = sc?.steps?.[0];
+  const texts = [
+    sc?.message,
+    sc?.error,
+    sc?.refusal?.message,
+    step?.message,
+    step?.error,
+    ...(Array.isArray(raw?.content) ? raw.content.map(item => item?.text) : []),
+  ].filter(v => typeof v === 'string').join('\n');
+  return /element_token is stale\b/i.test(texts);
+}
 export function batchFailure(name, args, raw) {
   const unknown = { version: 1, componentRequest: 'returned', action: 'unknown', verification: 'unknown', phase: null, reason: 'result_unknown', nextStep: 'stop', recoverable: false };
   const sc = raw?.structuredContent;
   if (reads.has(name)) return { ...unknown, action: 'not_dispatched', verification: 'not_run', reason: 'read_unavailable', nextStep: 'continue', recoverable: true };
+  // 快照过期是前置拦截，动作还没发出去：进 recovering 让它先重读原窗口，而不是整轮锁死。
+  // CuaDriver 0.35.4 有两处校验：一处返回 code=stale_element_token，另一处直接拼 "element_token is stale; call get_window_state again"。
+  const directCode = sc?.refusal?.code || sc?.code;
+  if (raw?.isError === true && (directCode === 'stale_element_token' || hasStaleTokenDiagnostic(raw)) && (actions.has(name) || name === 'run_steps')) {
+    return { ...unknown, phase: 'find', code: 'stale_element_token', action: 'not_dispatched', verification: 'not_run', reason: 'precondition_unmet', nextStep: 'observe_original_target', recoverable: true };
+  }
   if (name !== 'run_steps' || raw?.isError !== true || args.steps?.length !== 1 || !record(sc) || sc.refusal || sc.code !== undefined && sc.code !== 'tool_invocation_failed' || sc.ok !== false || sc.total !== 1 || sc.executed !== 1 || sc.failed_step !== 0 || sc.steps?.length !== 1) return unknown;
   const step = args.steps[0], report = sc.steps[0], action = stepAction(args);
   const label = action?.name || (step.wait_for ? 'wait_for' : 'expect');
@@ -43,7 +62,7 @@ export function recoveryTarget(args, raw, approved) {
   const action = stepAction(args), report = raw.structuredContent?.steps?.[0];
   const candidates = [
     { pid: action?.args.pid ?? args.pid, windowId: action?.args.window_id ?? args.window_id },
-    { pid: report?.target?.window?.pid, windowId: report?.target?.window?.window_id },
+    { pid: report?.target?.window?.pid ?? raw.structuredContent?.target?.window?.pid, windowId: report?.target?.window?.window_id ?? raw.structuredContent?.target?.window?.window_id },
   ].filter(t => Number.isSafeInteger(t.pid) && t.pid > 0 && Number.isSafeInteger(t.windowId) && t.windowId >= 0);
   const explicit = approved.filter(t => Number.isSafeInteger(t.windowId));
   if (!candidates.length && explicit.length === 1) candidates.push(explicit[0]);

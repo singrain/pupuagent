@@ -17,7 +17,7 @@ import { CodexTasks } from './codex-tasks.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduled-delivery.mjs';
 import { SessionHistory } from './history.mjs';
-import { ProjectRuns, projectTools, createRunWorker } from './projects.mjs';
+import { ProjectRuns, createAnnouncer, createRunWorker } from './projects.mjs';
 import { CallbackInbox, collaborationEvent } from './callbacks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ChannelGateway } from './channels/gateway.mjs';
@@ -46,28 +46,21 @@ projectRuns = new ProjectRuns(root, {
 });
 // 活做完了就自己说一句，不等用户想起来问。走的是同一轮对话：回执包在内部上下文里，
 // 历史投影会把它剥掉，所以界面上只多一条我说的话，不会多出一条冒充用户的消息。
-// 用户正在说话时让路——那一次的回答本来就会带上回执。
-async function announce(run) {
-  if (!run || !store.config || !companion.key) return;
-  if (companion.pending) return;
-  const body = run.status === 'done'
-    ? String(run.summary || '').trim().slice(0, 900)
-    : `没做成：${String(run.error || 'UNKNOWN')}`;
-  const prompt = [
-    CONTEXT_OPEN,
-    '这一条不是用户发言，是我另一头刚干完活回来的一轮。',
-    `活是「${run.projectTitle}」那件，${run.status === 'done' ? '做完了' : '没做成'}：`,
-    body,
-    '这一轮只做一件事：用两三句话把结果讲给用户（做完什么、有没有问题），用「我」说；不要整段贴回执，不要问要不要继续。',
-    CONTEXT_CLOSE,
-  ].join('\n');
-  try {
-    await engine.run(store.config, companion.key, prompt, () => {}, false, {});
-    await projectRuns.reported([run.runId]);
-  } catch {
-    // 说不上就不说：留着 notified=false，下一轮开头还会提一次。
-  }
-}
+// 排进主串行队列、显式绑回主会话（defaultId）：主会话正忙就等这一轮跑完立刻补报，
+// 刚才那一轮已经顺带报过了就不再重复开口。
+const announce = createAnnouncer({
+  store,
+  companion,
+  engine,
+  history,
+  runs: () => projectRuns,
+  enqueue: fn => {
+    queue = queue.then(fn, fn);
+    return queue;
+  },
+  contextOpen: CONTEXT_OPEN,
+  contextClose: CONTEXT_CLOSE,
+});
 
 const callbacks = new CallbackInbox(root, {
   resolveSession: id => history.target(id),
@@ -520,8 +513,9 @@ function handleLocalizedRequest(request) {
         // through companion.send as well, so they are excluded by the pending-setup
         // state instead of by any label the caller supplies.
         const steerable = !companion.pending;
+        const inventory = steerable ? await history.inventory().catch(() => null) : null;
         const sessionId = request.method === 'remote_send' ? request.sessionId : steerable
-          ? await history.inventory().then(entry => entry.activeId).catch(() => null)
+          ? inventory?.activeId || null
           : null;
         activeRun = steerable
           ? { requestId: String(request.id), sessionId, epoch: ++runEpoch, queued: [], guidance: new Map() }
@@ -535,9 +529,11 @@ function handleLocalizedRequest(request) {
         try {
           if (request.method === 'remote_send' && (!ready || companion.pending || !store.config || !companion.key)) throw new Error('REMOTE_UNAVAILABLE');
           const remoteSession = request.method === 'remote_send' ? await history.target(request.sessionId) : null;
-          // 做完的派活要在这一轮就被说出来，而不是等用户想起问。只在 Mac 主会话给：
-          // 项目会话自己也在被人派活，不该回头去催它的调度方。
-          const delegationNotes = remoteSession ? null : await projectRuns.notes();
+          // 1) 目标会话正在后台跑派活 → 直接拦住，防止两头同时写同一份 .jsonl；
+          // 2) 做完的派活和派活工具只给 Mac 主会话：切到项目会话或子会话时不给工具、也不提前把回执领走。
+          const turnDelegation = steerable
+            ? await projectRuns.prepareTurn({ sessionId, defaultId: inventory?.defaultId || null, remoteSession: Boolean(remoteSession) })
+            : { projectTools: [], delegationNotes: '', reportedIds: [] };
           if (remoteSession) remoteTurn('start', request.message);
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
@@ -556,8 +552,7 @@ function handleLocalizedRequest(request) {
             // 贴表情是挂在用户消息上的，不是一条新消息。实时告诉客户端，它才能把
             // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),
-            // 派活只给 Mac 上那个主会话：它是调度方，项目会话和任务会话都没有这两个口子。
-            ...(remoteSession ? {} : { projectTools: projectTools(projectRuns), delegationNotes: delegationNotes?.text || '' }),
+            ...(turnDelegation.projectTools.length ? { projectTools: turnDelegation.projectTools, delegationNotes: turnDelegation.delegationNotes } : {}),
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.
@@ -570,7 +565,7 @@ function handleLocalizedRequest(request) {
           });
           remoteTurn('done', result.text, engine.lastRunCompleted === true);
           // 报过了就不再提：同一件活每轮都催一次，比不报还烦。
-          if (delegationNotes?.ids?.length) await projectRuns.reported(delegationNotes.ids);
+          if (turnDelegation.reportedIds.length) await projectRuns.reported(turnDelegation.reportedIds);
         } catch (error) {
           remoteTurn('failed');
           throw error;
@@ -591,7 +586,8 @@ function handleLocalizedRequest(request) {
       cancelled.delete(request.id);
       output({ id: request.id, result });
       if (request.method === 'init') for (const notice of scheduler.events) output({ notice });
-    } catch { output({ id: request.id, error: 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
+      if (!companion.pending) void announce.flush();
+    } catch (error) { output({ id: request.id, error: error?.code === 'PROJECT_BUSY' ? error.message : 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
       // Released on every path — success, error, and the early return above — so a finished
       // or cancelled turn can never keep the app marked as busy.
       output({ activity: false });

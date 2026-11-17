@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { MAX_WORKERS, ProjectRuns, createRunWorker, resolveProject } from '../projects.mjs';
+import { MAX_WORKERS, ProjectRuns, createAnnouncer, createRunWorker, resolveProject } from '../projects.mjs';
 
 const items = [
   { id: 'main', title: '主会话', kind: 'chat', isDefault: true },
@@ -291,3 +291,97 @@ test('finishing hands the run to the conversation once', async t => {
   assert.equal(seen[0].status, 'done');
   assert.equal(seen[0].notified, false, 'it is not reported yet, just finished');
 });
+
+test('prepareTurn blocks chatting in a project that has a live background worker and keeps delegation main-only', async t => {
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const f = await fixture({ runWorker: () => hold });
+  t.after(async () => { release(); await settle(); await f.cleanup(); });
+
+  const running = await f.runs.start({ project: 'xhs', task: '后台改样式' });
+  // 正在后台跑派活的项目会话不能同时在前台聊，否则两个引擎实例会同时写同一份 .jsonl
+  const busyErr = await rejects(
+    () => f.runs.prepareTurn({ sessionId: 'xhs', defaultId: 'main' }),
+    'PROJECT_BUSY',
+  );
+  assert.ok(busyErr.message.includes(running.runId));
+
+  // 先让这件活做完，产生一条待通报回执
+  await f.runs.finish(running.runId, { status: 'done', summary: '样式改好了。' });
+  release();
+  await settle();
+
+  // 切在别的项目会话或远程会话时：既不能拿到派活工具，也不能把待通报回执提前领走
+  const subTurn = await f.runs.prepareTurn({ sessionId: 'app', defaultId: 'main' });
+  assert.equal(subTurn.isMain, false);
+  assert.equal(subTurn.projectTools.length, 0);
+  assert.equal(subTurn.delegationNotes, '');
+  assert.equal(subTurn.reportedIds.length, 0);
+
+  const remoteTurn = await f.runs.prepareTurn({ sessionId: 'main', defaultId: 'main', remoteSession: true });
+  assert.equal(remoteTurn.isMain, false);
+  assert.equal(remoteTurn.projectTools.length, 0);
+  assert.equal(remoteTurn.reportedIds.length, 0);
+
+  // 回到 Mac 主会话：拿到派活工具，且刚才那条回执完好无损地交到主会话手上
+  const mainTurn = await f.runs.prepareTurn({ sessionId: 'main', defaultId: 'main' });
+  assert.equal(mainTurn.isMain, true);
+  assert.equal(mainTurn.projectTools.length, 2);
+  assert.ok(mainTurn.delegationNotes.includes('样式改好了。'));
+  assert.deepEqual(mainTurn.reportedIds, [running.runId]);
+});
+
+test('createAnnouncer defers while pending, skips already-reported runs, and binds to the main session', async t => {
+  const f = await fixture({
+    runWorker: async run => {
+      await f.runs.finish(run.runId, { status: 'done', summary: '图标换好了。' });
+    },
+  });
+  t.after(f.cleanup);
+
+  const calls = [];
+  const companion = { key: 'k', pending: { stage: 'setup' } };
+  let queue = Promise.resolve();
+  const announce = createAnnouncer({
+    store: { config: { provider: 'deepseek', model: 'deepseek-chat' } },
+    companion,
+    engine: {
+      run: async (config, key, prompt, onDelta, probe, options) => {
+        calls.push({ prompt, options });
+        return { text: '图标我换好了。' };
+      },
+    },
+    history: {
+      inventory: async () => ({
+        defaultId: 'main',
+        activeId: 'xhs', // 哪怕前台正停在项目会话，通报也必须绑回 main
+        items: [
+          { id: 'main', title: '主会话', kind: 'chat', isDefault: true, path: '/sessions/main.jsonl' },
+          { id: 'xhs', title: '小红书', kind: 'project', isDefault: false, path: '/sessions/xhs.jsonl' },
+        ],
+      }),
+    },
+    runs: () => f.runs,
+    enqueue: fn => { queue = queue.then(fn, fn); return queue; },
+  });
+
+  const run1 = await f.runs.start({ project: 'xhs', task: '换图标' });
+  await settle();
+  const finished1 = await f.runs.status(run1.runId);
+
+  // 1) companion.pending 为真时不抢话，但不能丢；flush 之后补报，且显式落到主会话
+  await announce(finished1);
+  assert.equal(calls.length, 0);
+  companion.pending = null;
+  await announce.flush();
+  await queue;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options?.existingSession?.id, 'main');
+  assert.equal((await f.runs.status(run1.runId)).notified, true);
+
+  // 2) 已经报过的（比如排在前面的主会话那一轮顺带报掉了），轮到 announce 时不再说第二遍
+  await announce(finished1);
+  await queue;
+  assert.equal(calls.length, 1);
+});
+

@@ -265,6 +265,83 @@ export class ProjectRuns {
       .filter(item => item.kind === 'project')
       .map(item => ({ id: item.id, title: clean(item.title), brief: clean(item.project?.brief), root: item.project?.root || '' }));
   }
+
+  /** 这条会话上现在有没有后台派活在写。同一份会话文件不能两头同时写。 */
+  async busyFor(sessionId) {
+    if (!sessionId) return null;
+    const live = await this.live();
+    return live.find(run => run.projectId === sessionId) || null;
+  }
+
+  /**
+   * 一轮对话开始前的派活门卫：
+   * 1) 目标会话正在后台跑派活 → 直接拦住，防止前台与执行体同时写同一份 .jsonl；
+   * 2) 只有 Mac 主会话才是调度方，才拿派活工具和待通报回执；切到项目会话或子会话时不给工具、也不提前把回执领走。
+   */
+  async prepareTurn({ sessionId = null, defaultId = null, remoteSession = false } = {}) {
+    const busy = sessionId ? await this.busyFor(sessionId) : null;
+    if (busy) {
+      throw fail('PROJECT_BUSY', `「${busy.projectTitle}」正在后台处理上一件派活（${busy.runId}），等做完再聊。`);
+    }
+    const isMain = !remoteSession && (!sessionId || !defaultId || sessionId === defaultId);
+    if (!isMain) return { isMain: false, projectTools: [], delegationNotes: '', reportedIds: [] };
+    const notes = await this.notes();
+    return {
+      isMain: true,
+      projectTools: projectTools(this),
+      delegationNotes: notes.text,
+      reportedIds: notes.ids,
+    };
+  }
+}
+
+/**
+ * 派活完成后的主动通报器。
+ *
+ * 1) 排进主串行队列：如果主会话正在忙，等当前这轮结束立刻补报，而不是直接丢掉；
+ * 2) 报之前再核一次账本：如果刚才那一轮已经顺带报过了（notified=true），不再重复开口；
+ * 3) 显式绑回主会话（defaultId）：哪怕用户此刻在侧栏切到了别的会话，通报也只写进主会话。
+ */
+export function createAnnouncer({ store, companion, engine, history, runs, enqueue = fn => Promise.resolve().then(fn), contextOpen = '[PUPU-CONTEXT]', contextClose = '[/PUPU-CONTEXT]' }) {
+  const deferred = [];
+  const runOne = async run => {
+    if (!run || !store.config || !companion.key) return;
+    if (companion.pending) {
+      if (!deferred.some(item => item.runId === run.runId)) deferred.push(run);
+      return;
+    }
+    const latest = await runs().status(run.runId).catch(() => null);
+    if (!latest || latest.notified) return;
+    const { defaultId, items } = await history.inventory().catch(() => ({ defaultId: null, items: [] }));
+    const mainSession = defaultId ? items.find(item => item.id === defaultId) : null;
+    const body = latest.status === 'done'
+      ? String(latest.summary || '').trim().slice(0, 900)
+      : `没做成：${String(latest.error || 'UNKNOWN')}`;
+    const prompt = [
+      contextOpen,
+      '这一条不是用户发言，是我另一头刚干完活回来的一轮。',
+      `活是「${latest.projectTitle}」那件，${latest.status === 'done' ? '做完了' : '没做成'}：`,
+      body,
+      '这一轮只做一件事：用两三句话把结果讲给用户（做完什么、有没有问题），用「我」说；不要整段贴回执，不要问要不要继续。',
+      contextClose,
+    ].join('\n');
+    try {
+      await engine.run(store.config, companion.key, prompt, () => {}, false, mainSession ? { existingSession: mainSession } : {});
+      await runs().reported([latest.runId]);
+    } catch {
+      // 说不上就不说：留着 notified=false，下一轮开头还会提一次。
+    }
+  };
+  const announce = run => {
+    if (!run) return Promise.resolve();
+    return enqueue(() => runOne(run));
+  };
+  announce.flush = () => {
+    if (companion.pending || !deferred.length) return Promise.resolve();
+    const batch = deferred.splice(0, deferred.length);
+    return batch.reduce((chain, item) => chain.then(() => announce(item)), Promise.resolve());
+  };
+  return announce;
 }
 
 /**

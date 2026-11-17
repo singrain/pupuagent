@@ -126,3 +126,21 @@ test('a failed screenshot read is not an observation mismatch and grants no reco
   assert.equal(outcome.nextStep,'continue',name);assert.equal(outcome.action,'not_dispatched',name);
  }
 });
+test('stale_element_token enters recovering on the original target instead of killing the turn',async t=>{
+ const f=fixture(t,[failed('find','stale_element_token'),{content:[]}]);
+ const result=await f.call.execute('stale',batch());
+ assert.equal(result.details.steps[0].desktopOutcome.action,'not_dispatched');
+ assert.equal(result.details.steps[0].desktopOutcome.code,'stale_element_token');
+ assert.equal(result.details.steps[0].desktopOutcome.recoverable,true);
+ assert.equal(f.access.state().phase,'recovering');
+ await f.read();
+ assert.equal(f.access.state().phase,'ready');
+ await f.call.execute('fresh-click',batch());
+ assert.equal(f.events.filter(e=>e.driver==='run_steps').length,2);
+ // Direct single-action stale token (both structured code and plain CuaDriver diagnostic text)
+ const directCode=batchFailure('click',{pid:42,window_id:7,element_token:'s00000001:3'},{isError:true,structuredContent:{code:'stale_element_token'}});
+ assert.equal(directCode.recoverable,true);assert.equal(directCode.nextStep,'observe_original_target');assert.equal(directCode.action,'not_dispatched');
+ const directText=batchFailure('click',{pid:42,window_id:7,element_token:'s00000001:3'},{isError:true,content:[{type:'text',text:'element_token is stale; call get_window_state again'}],structuredContent:{}});
+ assert.equal(directText.recoverable,true);assert.equal(directText.code,'stale_element_token');assert.equal(directText.nextStep,'observe_original_target');
+});
+
