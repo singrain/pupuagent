@@ -312,6 +312,18 @@ import { CommandAccess } from './commands.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
+import { fitMessages } from './turn-budget.mjs';
+
+/**
+ * 调用失败时的重试策略。
+ *
+ * provider 层默认不重试（SDK 里 maxRetries 缺省就是 0），于是一个 429 直接把整轮作废。
+ * 变成 1 次：限流是“等一下就好了”，短退避重试一次比让用户重新说一遍划算得多；
+ * 真额度用尽时多等半秒也不痛。probe 不重试——那是配置探测，不该拖住界面。
+ */
+export function retryPolicy(probe = false) {
+  return { enabled: !probe, maxRetries: 2, baseDelayMs: 1000, maxAgentDelayMs: 4000, provider: { maxRetries: 1 } };
+}
 
 /// 发图的上限。整张图会以 base64 写进会话文件，再大的东西不适合往对话里塞。
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -872,7 +884,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       model, modelRuntime: this.runtime, resourceLoader: loader,
       thinkingLevel: 'off', tools: customTools.map(t => t.name), customTools,
       sessionManager: manager,
-      settingsManager: SettingsManager.inMemory({ compaction: compactionBudget(model), retry: { enabled: !probe, maxRetries: 2, baseDelayMs: 1000, maxAgentDelayMs: 4000, provider: { maxRetries: 0 } } }),
+      settingsManager: SettingsManager.inMemory({ compaction: compactionBudget(model), retry: retryPolicy(probe) }),
     });
     // Resumed PI transcripts restore their old tool loadout. Reapply the host's
     // current capabilities on every run (new tools and revoked folder access).
@@ -888,9 +900,9 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         currentRecallQuery = `${message.slice(0, 2000)}\n${recent}`;
         recalledMemories = this.store.abilities?.enabled('memory') === false ? [] : this.store.recallMemories(currentRecallQuery);
       }
-      return [{ role: 'system', content: loader.getSystemPrompt(), timestamp: Date.now(),
+      return fitMessages([{ role: 'system', content: loader.getSystemPrompt(), timestamp: Date.now(),
         toolsAdded: customTools.map(({ name, description, parameters }) => ({ name, description, parameters })) },
-      ...context.filter(m => m.role !== 'system')];
+      ...context.filter(m => m.role !== 'system')]).messages;
     };
     this.session = session;
     this._memoryUserMessages = userMessages;

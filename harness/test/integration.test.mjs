@@ -530,7 +530,9 @@ for (const scenario of ['retry-exhausted', 'partial-answer', 'cancelled']) {
     t.after(() => { server.closeAllConnections(); server.close(); });
     const answer = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` },
       'test-only', 'fixture');
-    assert.equal(commands, 1); assert.equal(calls, scenario === 'retry-exhausted' ? 4 : 2);
+    // retry-exhausted：工具轮 1 次 + 失败尝试 3 次（agent 层 2 次重试），每次尝试里
+    // provider 层还会为 429/5xx 退避重试 1 次 —— 所以是 1 + 3×2 = 7。
+    assert.equal(commands, 1); assert.equal(calls, scenario === 'retry-exhausted' ? 7 : 2);
     assert.equal(engine.lastRunCompleted, false);
     assert.ok(!answer.includes('PRIVATE_RESULT_FIXTURE'));
     const history = new SessionHistory(root);
