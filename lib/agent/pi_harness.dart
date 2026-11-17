@@ -975,6 +975,15 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<int?> sessionRevision(String id) async {
+    final result = await _request('session_revision', {'sessionId': id});
+    final revision = result['revision'];
+    if (revision is int) return revision;
+    if (revision is num) return revision.toInt();
+    return null;
+  }
+
+  @override
   Future<CompanionHistoryPage> openSessionWindow(
     String id, {
     bool activate = false,

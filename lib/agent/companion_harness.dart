@@ -703,6 +703,10 @@ abstract class CompanionHarness {
     bool activate = false,
   }) async => [];
 
+  /// 会话有没有变。我另一头干完活会往会话里写一轮，界面靠这个数自己发现，
+  /// 不用等下一次发问才刷新。返回 null 表示这个实现不提供。
+  Future<int?> sessionRevision(String id) async => null;
+
   /// 打开会话时只取最近一窗。默认实现退回整份读取，所以不关心这件事的实现不用改。
   Future<CompanionHistoryPage> openSessionWindow(
     String id, {

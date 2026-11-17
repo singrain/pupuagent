@@ -192,6 +192,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _openingChat = false;
   bool _busy = false;
 
+  /// 每几秒问一句「会话变了没」。后端没有推送通道，我另一头（派出去的活、
+  /// 定时任务）干完会自己往会话里写一轮，界面不给它一条主动发现的路，人就
+  /// 得等到自己下次说话才看得到。
+  Timer? _idleWatch;
+
+  /// 上一次看到的修订号。只拿它比对，所以不变就不重读。
+  int? _seenRevision;
+
   /// 这一轮开始的时间，给「让我想一下」算已跑多久用。
   /// 不能交给那个组件自己记：界面一重建就重新计时，跑五分钟会变回 0:00。
   DateTime? _turnStartedAt;
@@ -325,6 +333,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _harness.messageImage(sessionId, messageId, index: index),
     );
     _reply = _harness.initialReply;
+    // 三秒一次轻查询，只问一个数。忙的时候不问（那一轮结束时本来就会重读）。
+    _idleWatch = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_watchForExternalWords()),
+    );
     _harness.onPartial = (delta) {
       if (mounted && _busy) {
         // Decide whether to follow *before* the new text grows the extent,
@@ -2421,6 +2434,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   @override
   void dispose() {
+    _idleWatch?.cancel();
     _renameController.dispose();
     _moodTimer?.cancel();
     unawaited(_native('cancelSpeechInput'));
@@ -2798,6 +2812,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// 后端那边的会话变了就重读。变的可能是任何一轮：另一头派出去的活干完了、
+  /// 定时任务跑完了、手机上发了一句。
+  ///
+  /// 只在这种时候读：界面空闲、确实在看某个会话。忙的时候不问——那一轮结束
+  /// 本来就会刷新，再挤一次只是让激活读排到队尾。
+  Future<void> _watchForExternalWords() async {
+    if (!mounted || _working || _openingChat) return;
+    final id = _viewingTask ? null : _activeSessionId;
+    if (id == null || id.isEmpty) return;
+    int? revision;
+    try {
+      revision = await _harness.sessionRevision(id);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || revision == null) return;
+    final previous = _seenRevision;
+    _seenRevision = revision;
+    // 第一次只记基线：开屏那一次已经有请求在替我们读了。
+    if (previous == null || previous == revision) return;
+    await _loadHistory();
+  }
+
   Future<void> _loadHistory({
     bool loadMessages = true,
     bool allowActivate = true,
@@ -2931,6 +2968,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _selectSession(CompanionSession? session) async {
     unawaited(_cancelVoice());
+    // 换了会话，上一次的修订号就不算数了：拿它去比只会多读或漏读。
+    _seenRevision = null;
     if (_historyLoading) return;
     if (_working) {
       if (session == null) return;

@@ -7,6 +7,7 @@ import { AppStore } from './store.mjs';
 import { refuseWhileWorking } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { PiEngine } from './pi-engine.mjs';
+import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { FileAccess } from './files.mjs';
@@ -41,7 +42,33 @@ projectRuns = new ProjectRuns(root, {
     key: () => companion.key,
     createEngine: value => new PiEngine(value),
   }),
+  onFinish: run => announce(run),
 });
+// 活做完了就自己说一句，不等用户想起来问。走的是同一轮对话：回执包在内部上下文里，
+// 历史投影会把它剥掉，所以界面上只多一条我说的话，不会多出一条冒充用户的消息。
+// 用户正在说话时让路——那一次的回答本来就会带上回执。
+async function announce(run) {
+  if (!run || !store.config || !companion.key) return;
+  if (companion.pending) return;
+  const body = run.status === 'done'
+    ? String(run.summary || '').trim().slice(0, 900)
+    : `没做成：${String(run.error || 'UNKNOWN')}`;
+  const prompt = [
+    CONTEXT_OPEN,
+    '这一条不是用户发言，是我另一头刚干完活回来的一轮。',
+    `活是「${run.projectTitle}」那件，${run.status === 'done' ? '做完了' : '没做成'}：`,
+    body,
+    '这一轮只做一件事：用两三句话把结果讲给用户（做完什么、有没有问题），用「我」说；不要整段贴回执，不要问要不要继续。',
+    CONTEXT_CLOSE,
+  ].join('\n');
+  try {
+    await engine.run(store.config, companion.key, prompt, () => {}, false, {});
+    await projectRuns.reported([run.runId]);
+  } catch {
+    // 说不上就不说：留着 notified=false，下一轮开头还会提一次。
+  }
+}
+
 const callbacks = new CallbackInbox(root, {
   resolveSession: id => history.target(id),
   deliver: async (request, session) => {
@@ -465,6 +492,9 @@ function handleLocalizedRequest(request) {
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true,
         request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null);
+      // 轮询用：只要一个「有没有变」的信号。我另一头干完活会往会话里写一轮，
+      // 客户端靠这个数自己发现，不用用户切来切去才能看见。
+      else if (request.method === 'session_revision') result = { revision: await history.revision(request.sessionId) };
       // 取图平时走队列外面那条（上面）；还没 init 的时候落到这里，
       // 否则这条请求就没人回了，客户端只能干等。
       else if (request.method === 'message_image') result = await history.messageImage(request.sessionId, request.messageId, request.index || 0);

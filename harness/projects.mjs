@@ -59,10 +59,13 @@ export class ProjectRuns {
    * @param {{history: {inventory: () => Promise<{items: object[]}>, target: (id: string) => Promise<object>},
    *          runWorker: (run: object) => Promise<void>}} options
    */
-  constructor(root, { history, runWorker }) {
+  constructor(root, { history, runWorker, onFinish = null }) {
     this.root = root;
     this.history = history;
     this.runWorker = runWorker;
+    // 干完之后的回调：让主会话主动开口。不是「等人来问」——交付好了却没人说一声，
+    // 看上去就跟没做一样。
+    this.onFinish = onFinish;
     this.dir = join(root, RUN_DIR);
     // 本进程里真正在跑的 runId。进程没了它就没了，这正是「重启后不会假装还在跑」的依据。
     this.active = new Set();
@@ -177,7 +180,7 @@ export class ProjectRuns {
     if (TERMINAL.has(run.status)) return run;
     if (!['done', 'failed'].includes(status)) throw fail('RUN_STATUS_INVALID', '收尾状态不对。');
     this.active.delete(run.runId);
-    return this._write({
+    const done = await this._write({
       ...run,
       status,
       summary: status === 'done' ? String(summary ?? '').trim().slice(0, 1200) : null,
@@ -187,6 +190,8 @@ export class ProjectRuns {
       // 否则交付得好好的活只能等用户想起问一句，看上去就像没做完。
       notified: false,
     });
+    if (this.onFinish) Promise.resolve().then(() => this.onFinish(done)).catch(() => {});
+    return done;
   }
 
   /// 已经跑完、还没告诉主会话的那些。

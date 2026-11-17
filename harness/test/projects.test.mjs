@@ -36,7 +36,7 @@ async function rejects(fn, code) {
 /** 让后台那条 promise 走完：执行体是异步的，账本落盘要等它一拍。 */
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
-async function fixture({ table = items, runWorker = async () => {} } = {}) {
+async function fixture({ table = items, runWorker = async () => {}, onFinish } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-delegate-'));
   await mkdir(join(root, 'sessions'), { recursive: true });
   await writeFile(join(root, 'memory.json'), '[]');
@@ -47,6 +47,7 @@ async function fixture({ table = items, runWorker = async () => {} } = {}) {
       spawned.push(run);
       await runWorker(run);
     },
+    onFinish,
   });
   return { root, runs, spawned, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
@@ -272,4 +273,21 @@ test('the worker inherits the dispatcher\'s folders and command channel', async 
   const checked = await f.runs.status(run.runId);
   assert.equal(checked.status, 'done');
   assert.equal(checked.summary, '看过了，三处都在。');
+});
+
+// 「做完没人说」的另一半：账本上写了不算交代，得让主会话知道。回调是那条链的起点。
+test('finishing hands the run to the conversation once', async t => {
+  const seen = [];
+  const f = await fixture({
+    onFinish: run => seen.push(run),
+    runWorker: async run => {
+      await f.runs.finish(run.runId, { status: 'done', summary: '赞赏接上了。' });
+    },
+  });
+  t.after(f.cleanup);
+  await f.runs.start({ project: 'xhs', task: '接赞赏' });
+  await settle();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].status, 'done');
+  assert.equal(seen[0].notified, false, 'it is not reported yet, just finished');
 });
