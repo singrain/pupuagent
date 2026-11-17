@@ -69,16 +69,27 @@ List<CompanionMessage> alignThread(
   final settled = anchorInStored >= 0
       ? stored.skip(anchorInStored + 1).toList()
       : const <CompanionMessage>[];
-  bool draft(CompanionMessage message) =>
-      message.id == null &&
-      !settled.any(
+  bool matchesSettled(CompanionMessage message) =>
+      (message.id != null && storedIds.contains(message.id)) ||
+      settled.any(
         (each) => each.role == message.role && each.text == message.text,
       );
+  final afterAnchor =
+      anchor < 0 ? live : live.skip(anchor + 1).toList();
+  // 如果一条 id == null 的本地气泡（比如上一轮未写盘的报错提示）后面，已经有新一轮对话
+  // 在存储里落盘对上了，那它就是上一轮留下的临时提示，不是「刚发出去还没落盘的尾部草稿」。
+  // 把它继续放进 tail 会导致每次刷新都把旧报错重新拎到最新回复的最底下。
+  var lastSettled = -1;
+  for (var i = afterAnchor.length - 1; i >= 0; i--) {
+    if (matchesSettled(afterAnchor[i])) {
+      lastSettled = i;
+      break;
+    }
+  }
   // 没有共同点的时候，本地那些带 id 的谁都不认识，不能说它更新：只留下还没落盘的。
-  final tail = (anchor < 0
-          ? live.where((m) => m.id == null)
-          : live.skip(anchor + 1))
-      .where((m) => m.id != null || draft(m))
+  final tail = afterAnchor
+      .skip(lastSettled + 1)
+      .where((m) => anchor >= 0 ? (m.id != null || !matchesSettled(m)) : m.id == null && !matchesSettled(m))
       .toList();
   final orphan = live.where(
     (m) => m.id != null && !storedIds.contains(m.id),

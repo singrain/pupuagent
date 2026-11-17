@@ -310,4 +310,24 @@ void main() {
     expect(aligned.last.id, 'a1');
     expect(aligned.last.hasImages, isTrue);
   });
+
+  // 上一轮报了错（如「这次模型没有返回有效内容，请重试。」），报错气泡只存在本地（id == null），
+  // 不会写进会话文件。到了下一轮，新发的话和新的回复落盘了，但本地列表里那条报错还夹在中间；
+  // 不能把它当成「还没落盘的尾部草稿」重新拎到最新回复的下面，否则往后每一轮它都粘在最底下。
+  test('an unpersisted error bubble from an earlier turn is not dragged below newer settled turns', () {
+    final live = [
+      const CompanionMessage('user', 'ok，重启过了', id: 'u1'),
+      const CompanionMessage('assistant', '这次模型没有返回有效内容，请重试。'),
+      const CompanionMessage('user', '这又是啥原因导致的'),
+      const CompanionMessage('assistant', '原因找到了，是个乌龙。'),
+    ];
+    final stored = [
+      const CompanionMessage('user', 'ok，重启过了', id: 'u1'),
+      const CompanionMessage('user', '这又是啥原因导致的', id: 'u2'),
+      const CompanionMessage('assistant', '原因找到了，是个乌龙。', id: 'a2'),
+    ];
+    final aligned = alignThread(live, stored, busy: false);
+    expect(aligned.map((m) => m.id).toList(), ['u1', 'u2', 'a2']);
+    expect(aligned.last.text, '原因找到了，是个乌龙。');
+  });
 }
