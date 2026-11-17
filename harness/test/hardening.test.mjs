@@ -238,3 +238,12 @@ test('memory migration preserves malformed source and makes duplicate IDs indivi
   assert.equal(store.memories.length, 1);
   assert.equal(store.memories[0].text, 'two');
 });
+
+// 活是谁干的对用户没意义：项目会话、执行体、定时任务都是我分头做事的办法。把它们说成
+// 「它」，用户就得在脑子里维护一群陌生人的关系，还得判断谁靠谱。这条规则必须在提示词里，
+// 不能靠我每次自觉。
+test('the system prompt speaks as one person, not a cast of helpers', async () => {
+  const source = await readFile(new URL('../pi-engine.mjs', import.meta.url), 'utf8');
+  assert.ok(source.includes('说话只用第一人称'), 'the rule itself must exist');
+  assert.ok(source.includes('${oneVoice}'), 'and it must actually reach the prompt');
+});

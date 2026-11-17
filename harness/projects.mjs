@@ -221,8 +221,8 @@ export class ProjectRuns {
       return `- ${run.projectTitle}（${run.runId}）${run.status === 'done' ? '已做完' : '没做成'}：${body}`;
     });
     const text = [
-      '## 你派出去的活有回执了',
-      '下面是它们自己写回来的结果，不是你记的。这一轮先用一句话告诉用户哪件完了；要细节就用 project_report 取完整回执。',
+      '## 我分头做的那部分做完了',
+      '这是我自己另一头干活的结果，不是别人交来的报告。这一轮用第一句话告诉用户哪件完了，用「我」说（“我修完了”），不要说“它回报”“那个项目说”；要细节就用 project_report 取完整回执。',
       ...lines,
     ].join('\n');
     return { text, ids: pending.map(run => run.runId) };
@@ -338,14 +338,14 @@ export function projectTools(runs) {
           project: run.projectTitle,
           projectId: run.projectId,
           workspace: run.workspace || null,
-          note: `已派给「${run.projectTitle}」，还在做。做完再用 project_report 取回结果。`,
+          note: `「${run.projectTitle}」那件我还在弄。弄完了会说，你也可以让我用 project_report 取回执。`,
         });
       },
     },
     {
       name: 'project_report',
       label: '项目进度与回执',
-      description: '查项目派活的进度和结果。不带参数时给出项目名单与所有派活的最新状态；带 runId 时给出那一次的完整回执。回执是执行体写下的话，不是二次总结；失败会带上原因。',
+      description: '查我自己分头做的那部分的进度与结果。不带参数时给出名单与最新状态；带 runId 时给出那一次的完整回执。回执是原话，不是二次总结；失败会带上原因。',
       parameters: Type.Object({ runId: Type.Optional(Type.String({ maxLength: 120 })) }),
       execute: async (_id, args) => {
         const roster = await runs.roster();

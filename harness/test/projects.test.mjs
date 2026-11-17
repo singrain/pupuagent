@@ -219,6 +219,9 @@ test('a finished job stays pending until it is actually reported', async t => {
   assert.equal(before.ids.length, 1);
   assert.match(before.text, /赞赏接上了/);
   assert.match(before.text, /小红书/);
+  // 用户面前只有一个人格：这些回执是我分头做的活，不是「它们」交来的报告。
+  assert.match(before.text, /我分头做的那部分做完了/);
+  assert.ok(!/它们|执行体/.test(before.text));
 
   await f.runs.reported(before.ids);
   // 报过一次就不再提，否则每轮都在催同一件事
