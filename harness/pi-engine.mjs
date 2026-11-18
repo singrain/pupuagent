@@ -53,17 +53,22 @@ export function draftTools(tools) {
   return planTools(tools, true);
 }
 
-export function draftContextFor(drafts) {
-  if (!drafts?.length) return [];
-  return [{ role: 'assistant',
-    content: `${THINK_FINAL_PROMPT}\n\n前两轮草稿（用户看不到；可以沿用也可以推翻）：\n\n${drafts.map((text, index) => `【第 ${index + 1} 轮草稿】\n${text}`).join('\n\n')}`,
-    timestamp: Date.now() }];
+/// 草稿作为一段文字追加进系统提示，而不是另外加一条消息。
+///
+/// 试过把它当成一条 assistant 消息塞在消息末尾，那样请求里最后一条就是 assistant，
+/// 而各家的接口对这种形状并不都接受（这能解释为什么会落到「没连上」的兜底文案上）；
+/// 自己攒的消息也缺少 SDK 会补的字段。草稿本来也不是「我说过的话」，它只是这一轮想东西的过程，放系统提示里既不给
+/// 气泡看到，也不会被下一轮当成对话内容重读。
+export function draftNote(drafts) {
+  if (!drafts?.length) return '';
+  const body = drafts.map((text, index) => `【第 ${index + 1} 轮草稿】\n${text}`).join('\n\n');
+  return `\n\n${THINK_FINAL_PROMPT}\n\n前两轮草稿（用户看不到；可以沿用也可以推翻）：\n\n${body}`;
 }
 
 /// 这一句真正发出去的用户消息。
 ///
 /// 三思的草稿不能拼在这里：拼进来就成了用户消息正文，气泡里会把草稿全展示出来，
-/// 下一轮还会把它当作用户说过的话重读。草稿走 [draftContextFor] 那条临时上下文。
+/// 下一轮还会把它当作用户说过的话重读。草稿走 [draftNote] 那条系统提示。
 export function turnPrompt({ message, inlined = [], turnContext }) {
   return [message, ...inlined.map(entry => entry.text ?? entry), turnContext].filter(Boolean).join('\n\n');
 }
@@ -1070,11 +1075,10 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         currentRecallQuery = `${message.slice(0, 2000)}\n${recent}`;
         recalledMemories = this.store.abilities?.enabled('memory') === false ? [] : this.store.recallMemories(currentRecallQuery);
       }
-      const draftContext = draftContextFor(thinkDrafts);
-      return fitMessages([{ role: 'system', content: loader.getSystemPrompt(), timestamp: Date.now(),
+      const systemContent = loader.getSystemPrompt() + draftNote(thinkDrafts);
+      return fitMessages([{ role: 'system', content: systemContent, timestamp: Date.now(),
         toolsAdded: customTools.map(({ name, description, parameters }) => ({ name, description, parameters })) },
-      ...context.filter(m => m.role !== 'system'),
-      ...draftContext]).messages;
+      ...context.filter(m => m.role !== 'system')]).messages;
     };
     this.session = session;
     this._memoryUserMessages = userMessages;
