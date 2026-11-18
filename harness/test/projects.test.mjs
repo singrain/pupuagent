@@ -318,10 +318,16 @@ test('prepareTurn blocks chatting in a project that has a live background worker
   assert.equal(subTurn.delegationNotes, '');
   assert.equal(subTurn.reportedIds.length, 0);
 
+  // 人在外面（手机远程 / 企业微信）停在主会话上，就是同一个调度方：派活口子要给，回执也要给。
   const remoteTurn = await f.runs.prepareTurn({ sessionId: 'main', defaultId: 'main', remoteSession: true });
-  assert.equal(remoteTurn.isMain, false);
-  assert.equal(remoteTurn.projectTools.length, 0);
-  assert.equal(remoteTurn.reportedIds.length, 0);
+  assert.equal(remoteTurn.isMain, true);
+  assert.equal(remoteTurn.projectTools.length, 2);
+  assert.deepEqual(remoteTurn.reportedIds, [running.runId]);
+
+  // 但远程停在项目会话上时仍然不行：项目会话是被派活的一方，不能自己再派。
+  const remoteSub = await f.runs.prepareTurn({ sessionId: 'app', defaultId: 'main', remoteSession: true });
+  assert.equal(remoteSub.isMain, false);
+  assert.equal(remoteSub.projectTools.length, 0);
 
   // 回到 Mac 主会话：拿到派活工具，且刚才那条回执完好无损地交到主会话手上
   const mainTurn = await f.runs.prepareTurn({ sessionId: 'main', defaultId: 'main' });

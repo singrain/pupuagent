@@ -102,7 +102,36 @@ function render(el, text) {
     }
   }
 }
-function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else if (text) el.textContent = text; for (const image of message?.images || []) el.append(picture(sessionId, message, image)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else if (text) el.textContent = text; for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+
+// 选项卡片。Mac 上点一下就发一句话，手机上做同一件事：把选项原话送出去，
+// 而不是另造一套只有手机认识的协议。
+function choices(message) {
+  const box = document.createElement('div'); box.className = 'choices'; box.dataset.messageId = message.id || '';
+  for (const option of message.choice.options) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'choice';
+    const label = document.createElement('span'); label.textContent = String(option.label ?? ''); button.append(label);
+    if (option.hint) { const hint = document.createElement('small'); hint.textContent = String(option.hint); button.append(hint); }
+    button.onclick = () => pick(button, String(option.label ?? ''));
+    box.append(button);
+  }
+  return box;
+}
+// 只有最后一张卡片能点：前面那些已经过去了，再点一下等于把旧问题重新问一遍。
+function settleChoices() {
+  const cards = [...$('messages').querySelectorAll('.choices')];
+  for (const card of cards) {
+    const last = card === cards.at(-1);
+    for (const button of card.querySelectorAll('button')) button.disabled = !last || !!runId;
+  }
+}
+function pick(button, label) {
+  if (!label) return;
+  const box = button.closest('.choices');
+  for (const each of box?.querySelectorAll('button') || []) each.disabled = true;
+  $('message').value = label;
+  $('composer').requestSubmit();
+}
 // 刚发出去的那张在本地就能看到（对象 URL），不必等 Mac 把文件写完再回来取。
 // 图不进消息列表，只在这里按「会话 + 消息 + 第几张」去取。取值在浏览器里做：
 // 图和文字分开抵达，一张图没读到不该把整条消息变成错误；点一下就能放大看。
@@ -159,7 +188,7 @@ async function history(older = false, force = false, follow = false) {
 async function sessions() {
   const list = await api('query', { method: 'list_sessions' });
   $('sessions').replaceChildren();
-  for (const item of list.items) { const o = document.createElement('option'); o.value = item.id; o.textContent = `${item.kind === 'task' ? tr('任务') + ' · ' : ''}${item.title}`; $('sessions').append(o); }
+  for (const item of list.items) { const o = document.createElement('option'); o.value = item.id; o.textContent = `${item.kind === 'task' ? tr('任务') + ' · ' : item.kind === 'project' ? tr('项目') + ' · ' : ''}${item.title}`; $('sessions').append(o); }
   if (!list.items.some(s => s.id === current)) current = list.activeId || list.items[0]?.id;
   if (current) $('sessions').value = current;
   await history();
@@ -231,6 +260,7 @@ function scheduledTasks(items = []) {
   }
 }
 async function poll() {
+  queueMicrotask(() => { try { settleChoices(); } catch {} });
   if (polling) return; polling = true;
   try {
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; scheduledTasks(state.scheduledTasks || []);
@@ -312,7 +342,7 @@ $('pictureInput').onchange = event => { stage([...event.target.files]); event.ta
 $('composer').onsubmit = async e => {
   e.preventDefault();
   const text = $('message').value.trim();
-  if ((!text && !staged.length) || !current || $('send').disabled) return;
+  if ((!text && !staged.length) || !current || (!staged.length && $('send').disabled)) return;
   $('send').disabled = true; viewGeneration += 1;
   const pictures = [...staged];
   try {
@@ -328,6 +358,11 @@ $('composer').onsubmit = async e => {
     pendingSend ||= candidate;
     sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend));
     const response = await api('send', pendingSend, 120000);
+    if (response.steered) {
+      // 插话：这一轮已经在跑，这句话只是塞进去了，没有新的一轮产生。
+      bubble('user', text);
+      $('message').value = ''; grow(); return;
+    }
     runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
     bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })) });
     $('message').value = ''; grow();

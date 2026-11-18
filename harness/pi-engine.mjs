@@ -315,6 +315,17 @@ import { createTaskContinuation, taskExecutionPrompt } from './task-continuation
 import { fitMessages } from './turn-budget.mjs';
 
 /**
+ * 聊天窗口能收到的工具。
+ *
+ * 企业微信这类渠道只能来去文字：表情贴在消息上是本地界面的事，图片要按消息去取，
+ * 两件在那边都画不出来。剥掉它们，模型才不会以为贴个表情就算回答，
+ * 也不会把一张图发进没人看得见的地方。
+ */
+export function chatReachable(tools, channel) {
+  if (!channel) return tools;
+  return tools.filter(tool => !['react', 'send_image'].includes(tool.name));
+}
+/**
  * 调用失败时的重试策略。
  *
  * provider 层默认不重试（SDK 里 maxRetries 缺省就是 0），于是一个 429 直接把整轮作废。
@@ -506,7 +517,7 @@ export class PiEngine {
   /// Free text is deliberately still available. Offering cards must not trap the user into the
   /// options we happened to think of, so the tool exists to save typing, never to restrict input.
   /// More than three options means we have not decided anything, so it is capped there.
-  choiceTools({ manager } = {}) {
+  choiceTools({ manager, options: runtime = {} } = {}) {
     if (!manager) return [];
     return [{
       name: 'ask_choice', label: '提问并给出选项',
@@ -528,6 +539,16 @@ export class PiEngine {
         }));
         if (items.length < 2) throw new Error('选项至少要有两个，否则不需要卡片，直接问即可。');
         manager.appendCustomEntry('pupu-choice', { question: String(question), options: items, allowFreeText: allowFreeText !== false, multiSelect: multiSelect === true });
+        // 聊天窗口（企业微信）里没有卡片可点，只有文字可以来来去去。同一条问题改成
+        // 「一条带编号的提问 + 等对方回数字」，和命令确认走同一套，不让它白弹一张没人看得见的卡片。
+        if (runtime.channelAsk) {
+          const lines = [String(question), ...items.map((item, index) => `${index + 1}. ${item.label}${item.hint ? `（${item.hint}）` : ''}`)];
+          const choice = await runtime.channelAsk({ title: lines.join('\n'), options: items.map(item => item.label) });
+          const picked = choice >= 0 ? items[choice] : null;
+          return jsonToolResult(picked
+            ? { shown: true, question, answer: picked.label, note: `对方选了「${picked.label}」，接着做那件事，不要重复提问。` }
+            : { shown: true, question, answer: '', note: '对方没在规定时间里回数字，按没选处理。不要重复问同一个问题，改用默认做法或等下一句话。' });
+        }
         return jsonToolResult({ shown: true, question,
           note: '卡片已显示给用户。用户点选或直接打字都会作为一条普通消息回到这里，等它回来再继续，不要重复提问。' });
       },
@@ -610,7 +631,7 @@ export class PiEngine {
   /// 以前只能由用户自己在设置里添加：模型知道要哪个目录、也知道为什么，却只能请他去做一次
   /// 与本轮无关的操作。这里把请求直接送到用户面前，他选了就当场生效。
   /// 一轮最多一次：反复弹窗比不弹更糟。拒绝也不再重试，这是他的决定，不是待办事项。
-  folderTools({ files } = {}) {
+  folderTools({ files, options = {} } = {}) {
     if (!files?.host) return [];
     let used = false;
     return [{
@@ -623,6 +644,28 @@ export class PiEngine {
       execute: async (_id, { reason, path }) => {
         if (used) throw new Error('这一轮已经请求过一次文件夹授权了，不要反复弹窗。');
         used = true;
+        // 聊天窗口里弹不出系统的文件夹选择框，硬弹会直接卡在无人看顾的 Mac 前。
+        // 知道要哪个目录，就在聊天里问一句「允许吗」；不知道，就请他发一条路径过来。
+        if (options.channelAsk) {
+          const wanted = String(path ?? '').trim();
+          if (!wanted.startsWith('/')) {
+            return jsonToolResult({ granted: [], note: '聊天窗口里没有文件夹选择框。请让用户直接发一条消息，把要授权的文件夹的完整路径写出来；收到后再说。' });
+          }
+          const choice = await options.channelAsk({
+            title: `要授权这个文件夹吗？\n${wanted}\n用途：${String(reason ?? '').trim() || '读写其中的文件'}`,
+            options: ['允许', '拒绝'],
+          });
+          if (choice !== 0) return jsonToolResult({ granted: [], note: '对方没有允许。不要重复请求：换用已授权的目录，或者把需要的东西说清楚让他自己挑。' });
+          const roots = Array.from(new Set([...(files.roots ?? []), wanted]));
+          await files.setRoots(roots);
+          return jsonToolResult({ granted: [wanted], note: '这个文件夹现在可以读写，接着做原来那件事。' });
+        }
+        // 手机或聊天里发起的，Mac 那边没人能点那个原生面板：直接问一句就好，
+        // 不要对着空椅子弹一个没人看得见、五分钟后才超时的选择框。
+        if (options.remoteUser === true || options.channel) {
+          const wanted = String(path ?? '').trim();
+          return jsonToolResult({ granted: [], note: `${wanted ? `需要用户先在手机上把「${wanted}」加进授权文件夹。` : '需要用户先在手机上添一个授权文件夹。'}现在是远程发起，Mac 前没有人能点选目录，所以不要重复请求，也不要声称已经有权限。` });
+        }
         const roots = await files.host('requestFolder', {
           reason: String(reason ?? '').trim(),
           ...(path ? { path: String(path) } : {}),
@@ -697,7 +740,10 @@ export class PiEngine {
     // the confirmation dialog opens on this Mac, and nobody is there to answer it if the owner is
     // away, which is the same protection the phone path has.
     const selected = (options.notification || options.repairWorkspace) ? attended.filter(tool => tool.name.startsWith('file_') || tool.name.startsWith('codex_task') || ['run_command','notify_codex','report_task_state'].includes(tool.name)) : attended;
-    const tools = this.store.abilities?.tools(selected) ?? [...selected];
+    // 聊天窗口只能收文字：表情贴在消息上、图片按消息去取，这两件在微信里都画不出来。
+    // 剥掉它们，模型才不会以为贴了个表情就算回答，也不会把一张图发进没人看得见的地方。
+    const reachable = chatReachable(selected, options.channel);
+    const tools = this.store.abilities?.tools(reachable) ?? [...reachable];
     tools.push(capabilityHelp(() => tools, () => this.capabilityContext(config, { ...options, files })));
     return tools;
   }

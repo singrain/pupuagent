@@ -283,7 +283,7 @@ export class ProjectRuns {
     if (busy) {
       throw fail('PROJECT_BUSY', `「${busy.projectTitle}」正在后台处理上一件派活（${busy.runId}），等做完再聊。`);
     }
-    const isMain = !remoteSession && (!sessionId || !defaultId || sessionId === defaultId);
+    const isMain = !sessionId || !defaultId || sessionId === defaultId;
     if (!isMain) return { isMain: false, projectTools: [], delegationNotes: '', reportedIds: [] };
     const notes = await this.notes();
     return {

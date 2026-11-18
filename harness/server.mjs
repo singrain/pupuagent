@@ -103,8 +103,26 @@ const channels = new ChannelGateway({ root, history,
   runTurn: async ({ session, text, channel, onDelta, ask }) => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
     return channelTurn.run({ channel, ask }, async () => {
-      const reply = await engine.run(store.config, companion.key, text, onDelta, false, { existingSession: session, channel });
-      return typeof reply === 'string' ? reply : reply?.text || '';
+      // 人在外面时，聊天窗口就是他的全部。所以这里和手机远程走同一套判定：
+      // 绑在主会话上就同样能派活、能领回执；需要点一下的地方（选项、授权确认）
+      // 都改成「发一条带编号的问题，等对方回数字」。
+      const { defaultId } = await history.inventory().catch(() => ({ defaultId: null }));
+      let delegation;
+      try {
+        delegation = await projectRuns.prepareTurn({ sessionId: session?.id || null, defaultId });
+      } catch (error) {
+        if (error?.code === 'PROJECT_BUSY') return error.message;
+        throw error;
+      }
+      try {
+        const reply = await engine.run(store.config, companion.key, text, onDelta, false, {
+          existingSession: session, channel, channelAsk: ask,
+          ...(delegation.projectTools.length ? { projectTools: delegation.projectTools, delegationNotes: delegation.delegationNotes } : {}),
+        });
+        return typeof reply === 'string' ? reply : reply?.text || '';
+      } finally {
+        if (delegation.reportedIds.length) await projectRuns.reported(delegation.reportedIds).catch(() => {});
+      }
     });
   },
   onEvent: event => output({ channel: event }),
@@ -426,6 +444,24 @@ function handleLocalizedRequest(request) {
   // request would land after the very turn it is meant to guide. It stays narrow —
   // local UI pipe only, only a live foreground user run, and it can never start a run,
   // change permissions or tools, or reach the model any other way.
+  // 手机远程的插话：手机只知道「现在有东西在跑」，不知道 epoch 这种内部序号，
+  // 所以这里替它把该补的补上，只要会话对得上、确实有一轮在跑就行。
+  if (request.method === 'remote_steer') {
+    const reply = result => output({ id: request.id, result });
+    const refuse = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });
+    if (!activeRun) { refuse('NOT_ACTIVE'); return; }
+    if (request.sessionId && activeRun.sessionId && String(request.sessionId) !== String(activeRun.sessionId)) { refuse('OTHER_SESSION'); return; }
+    const text = typeof request.message === 'string' ? request.message.trim() : '';
+    if (!text) { refuse('EMPTY'); return; }
+    const guidanceId = `remote-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const outcome = engine.steer(text, []);
+    if (!outcome?.accepted) { refuse(outcome?.reason || 'REJECTED'); return; }
+    activeRun.guidance.set(guidanceId, guidanceSignature(text, []));
+    activeRun.queued.push({ guidanceId, text });
+    output({ guidance: { phase: 'queued', guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
+    reply({ accepted: true, phase: 'queued', pending: activeRun.queued.length, targetRunId: activeRun.requestId });
+    return;
+  }
   if (request.method === 'steer') {
     const reply = result => output({ id: request.id, result });
     const reject = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });

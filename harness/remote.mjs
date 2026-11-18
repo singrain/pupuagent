@@ -316,7 +316,20 @@ export class RemoteBridge {
         pictures.map(picture => hash(picture.bytesBase64).toString('hex'))])).toString('hex');
       const key = `${device.id}:${body.requestId}`, known = this.operations.get(key);
       if (known) { await this.admissions.get(key); if (known.fingerprint !== fingerprint) throw failure('REQUEST_ID_CONFLICT', 409); this.json(res, 200, { runId: known.runId, duplicate: true }); return; }
-      if ([...this.operations.values()].some(o => !o.ended) || !this.available()) throw failure('PUPU_BUSY_OR_UNAVAILABLE', 409);
+      if ([...this.operations.values()].some(o => !o.ended) || !this.available()) {
+        // 正在跑的那一轮：手机发来的这句话当插话送进去，而不是排一条新请求。
+        // 排一条新请求只会等它跑完，那等于插话失效——站在手机上的人本来就是想现在纠正它。
+        const live = [...this.operations.values()].find(o => !o.ended);
+        const steerText = text;
+        if (live && this.available() && url.pathname === '/api/send' && steerText && !Array.isArray(body.attachments)) {
+          const steerId = `${key}:steer:${createHash('sha256').update(steerText).digest('hex').slice(0, 16)}`;
+          this.context.run(live.context, () => this.dispatch({
+            method: 'remote_steer', locale: resolveLocale(body.locale), id: steerId, message: steerText, sessionId: body.sessionId,
+          })).catch(() => {});
+          this.json(res, 202, { runId: live.runId, steered: true }); return;
+        }
+        throw failure('PUPU_BUSY_OR_UNAVAILABLE', 409);
+      }
       for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
       const runId = `remote_${randomBytes(16).toString('hex')}`;
