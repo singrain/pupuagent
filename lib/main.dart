@@ -120,6 +120,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _dockSide;
   bool _chat = false;
 
+  /// 下一条消息走「计划模式」：输入框上方挂着 #计划 标签时才为真，发出去就摘下。
+  bool _planMode = false;
+
   /// Dock 上那个数字：没读的回复总条数，由后端算。
   int _unreadCount = 0;
   bool _expanded = false;
@@ -1210,6 +1213,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _endHistoryBrowsing();
     _input.clear();
     if (_quotes.isNotEmpty) _quotes.clear();
+    // 注意：不要在这里清 _planMode。清空输入框也是发送流程的一部分，
+    // 先清就会把这一句话的计划标记吃掉；计划由 _send 自己收尾。
   }
 
   String _singleLine(String text, int max) {
@@ -1887,6 +1892,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
     }
     final CompanionReply response;
+    // 计划只属于这一句话：发出去（无论成败）这一轮就算用过，不能默默泄到下一轮。
+    final planTurn = _planMode;
+    // 总是显式写一次：上一次计划轮如果半路报错，后端可能还留着标记，不能跟着下一轮跑。
+    _harness.planMode = planTurn;
+    if (planTurn) setState(() => _planMode = false);
     try {
       response = await _harness.respond(text);
     } catch (error) {
@@ -1981,7 +1991,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _loadHistory(
           loadMessages:
               _conversation == null &&
-              !['跳一下', '休息一下', '授权文件夹', '取消文件授权'].contains(text),
+              !['休息一下', '授权文件夹', '取消文件授权'].contains(text),
         ),
       );
       if (followThread) {
@@ -3824,6 +3834,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Quick entries that have a structured page open it directly instead of asking the model to
   /// describe the same thing in prose. Everything else still goes through _send.
   void _activateChip(String text) {
+    if (text == '计划') {
+      // 「计划」不直接发出去：它只是给打字框挂一个标签，接下来那句话才是要说的内容。
+      // 想取消就点标签上的叉，或者直接发出去——发完自动摘下。
+      setState(() => _planMode = !_planMode);
+      if (_planMode) _inputFocus.requestFocus();
+      return;
+    }
     if (text == '我的能力' || text == '你的能力' || text == '能力中心') {
       _openAbilityCenter();
       return;
@@ -4495,6 +4512,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     '设置模型' => PupuSymbol.settings,
     '我的能力' || '你的能力' => PupuSymbol.grid,
     '休息一下' => PupuSymbol.moon,
+    '计划' => PupuSymbol.list,
     _ => PupuSymbol.spark,
   };
 
@@ -4668,7 +4686,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               child: PupuQuickAction(
                                 label: tr(text),
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
-                                onPressed: _working && text != '我的能力'
+                                onPressed: _working && text != '我的能力' && text != '计划'
                                     ? null
                                     : _notice != null
                                     ? _dismissNotice
@@ -4745,6 +4763,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.
+          // 计划标记长在输入框上方，和附件、引用同一块区域：它是「这句话怎么说」，不是聊天内容。
+          if (!_settings &&
+              !_taskView &&
+              !_memoryView &&
+              !_abilityView &&
+              _planMode)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const PupuIcon(PupuSymbol.list, size: 13),
+                  label: Text(
+                    '#${tr('计划')}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  onDeleted: () => setState(() => _planMode = false),
+                ),
+              ),
+            ),
           if (!_settings &&
               !_taskView &&
               !_memoryView &&

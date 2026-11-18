@@ -585,6 +585,9 @@ function handleLocalizedRequest(request) {
             // whether they can actually be used is decided by the engine against the runtime's
             // declared modality, not here.
             attachments: Array.isArray(request.attachments) ? request.attachments : undefined,
+            // 计划模式：只出方案不动手。是不是真只读，由引擎按自己的工具表决定，
+            // 这里只把用户那一下「计划」原样传下去。
+            ...(request.plan === true ? { plan: true } : {}),
             // 贴表情是挂在用户消息上的，不是一条新消息。实时告诉客户端，它才能把
             // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),

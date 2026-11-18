@@ -37,7 +37,7 @@ export function canonicalAction(text) {
     '清除容量': ['Clear capacity', 'Borrar capacidad', 'Limpar capacidade', '容量を解除', '용량 해제', '清除容量'],
   })) if (names.some(name => name.toLowerCase() === normalized)) return source;
 
-  for (const source of ['设置模型', '更换模型', '取消设置', '有哪些模型', '自定义服务', '跳一下', '休息一下', '查看记忆', '查看任务', '我的能力', '授权文件夹', '取消文件授权']) {
+  for (const source of ['设置模型', '更换模型', '取消设置', '有哪些模型', '自定义服务', '计划', '休息一下', '查看记忆', '查看任务', '我的能力', '授权文件夹', '取消文件授权']) {
     if (normalized === source.toLowerCase() || Object.values(messages[source] || {}).some(value => value.toLowerCase() === normalized)) return source;
   }
   return text;

@@ -372,6 +372,50 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'a plan chip rides with the next message and comes off once it is sent',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 524);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final harness = _PlanHarness();
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      await tester.tap(find.text('计划'));
+      await tester.pump();
+      // 点一下只是个标记：不该发出去任何东西，输入框上方多一枚 #计划。
+      expect(harness.last, isNull);
+      expect(find.text('#计划'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '给图片压缩加个缓存');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      expect(harness.last, '给图片压缩加个缓存');
+      expect(harness.planSeen, isTrue);
+      // 计划只属于那一句话，发出去就摘下，不会泼到下一轮。
+      expect(find.text('#计划'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+class _PlanHarness extends PreviewHarness {
+  String? last;
+  bool? planSeen;
+  @override
+  List<String> get suggestions => ['计划', '休息一下', '查看记忆'];
+  @override
+  Future<CompanionReply> respond(String message) async {
+    last = message;
+    planSeen = planMode;
+    return const CompanionReply('好，我先出个方案。', PupuMood.think);
+  }
 }
 
 class _ManyActionsHarness extends PreviewHarness {

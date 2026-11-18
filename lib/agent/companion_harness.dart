@@ -587,6 +587,9 @@ abstract class CompanionHarness {
   /// backend in the tests implements that signature, and widening it for one feature would
   /// break all of them for no gain. Replaces the previous staging rather than appending.
   void stageAttachments(List<CompanionAttachmentDraft> drafts) {}
+  /// 下一条消息按「计划模式」处理：只出方案、不动手。后端读完就自己关掉——
+  /// 计划只属于那一句话，不会因为忘了关而让之后每轮都变成只读。
+  bool planMode = false;
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];

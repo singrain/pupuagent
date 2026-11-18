@@ -52,7 +52,7 @@ export class Companion {
     return { text, mood: 'listen', labelKey: this.stage ? '连接中' : this.store.config && this.key ? '陪着你' : '待连接', label: this.stage ? tr("连接中") : this.store.config && this.key ? tr("陪着你") : tr("待连接"),
       suggestions: this.stage === 'key' || this.stage === 'url' ? ['取消设置'] :
         this.stage === 'model' || this.stage === 'api' ? ['有哪些模型', '取消设置'] :
-        this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['跳一下', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
+        this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['计划', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
       sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
   }
   startSetup() { this.stage = 'provider'; this.pending = {}; return this.view(tr("我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。")); }
@@ -69,7 +69,6 @@ export class Companion {
     // Treat every entry in the secret step as a secret; never forward it as chat.
     if (text === '取消设置') { this.stage = null; this.pending = null; return this.view(tr("好，先不改。需要时跟我说「设置模型」就行。")); }
     if (this.stage !== 'key') {
-      if (!this.stage && text === '跳一下') return this.view(tr("嘿，看我的小弹跳！"), { mood: 'happy' });
       if (!this.stage && text === '休息一下') return this.view(tr("好，我眯一会儿。需要我时点点我就好。"), { mood: 'sleep' });
       if (!this.stage && capabilityQuestion.test(text)) {
         const info = this.engine.capabilityInfo ? await this.engine.capabilityInfo(this.store.config) : this.engine.runtimeInfo(this.store.config);

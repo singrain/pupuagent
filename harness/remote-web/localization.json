@@ -6046,5 +6046,13 @@
     "pt": "A pasta precisa de um caminho absoluto completo.",
     "ja": "フォルダは絶対パスで指定してください。",
     "ko": "폴더는 전체 절대 경로로 적어 주세요."
+  },
+  "计划": {
+    "zh-Hant": "計劃",
+    "en": "Plan",
+    "es": "Plan",
+    "pt": "Plano",
+    "ja": "計画",
+    "ko": "계획"
   }
 }

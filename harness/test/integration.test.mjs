@@ -287,8 +287,8 @@ test('real PI SDK searches through the fallback tool and preserves all quick act
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   await store.saveConfig({provider:'pupu-custom',model:'pupu-test',baseUrl:`http://127.0.0.1:${server.address().port}/v1`});
   const view = await companion.init('test-secret');
-  for (const action of ['跳一下','查看记忆','授权文件夹','查看任务','设置模型']) assert.ok(view.suggestions.includes(action));
-  assert.equal((await companion.send('跳一下')).mood,'happy');
+  for (const action of ['计划','查看记忆','授权文件夹','查看任务','设置模型']) assert.ok(view.suggestions.includes(action));
+  assert.ok(!view.suggestions.includes('跳一下'));
   assert.equal((await companion.send('休息一下')).mood,'sleep');
   assert.ok((await companion.send('search test news')).text.includes('example.com/news'));
   assert.ok(result.includes('Exa')); assert.ok(result.includes('2026-10-14'));

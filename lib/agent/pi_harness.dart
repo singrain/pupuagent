@@ -778,6 +778,8 @@ class PiHarness extends CompanionHarness {
       }
       final result = await _request('send', {
         'message': message,
+        // 计划模式只对下面这一条消息有效：读完就关，免得下一轮不知不觉变成只读。
+        if (planMode) 'plan': true,
         // Attachments ride the same request as the text so the two cannot drift apart. They go
         // as they came; whether they can be used is the backend's decision, taken against the
         // runtime's declared modality rather than inferred here.
@@ -786,6 +788,7 @@ class PiHarness extends CompanionHarness {
             for (final draft in _stagedAttachments) draft.toJson(),
           ],
       });
+      planMode = false;
       _apply(result);
       if (result['acceptedKey'] == true) {
         try {

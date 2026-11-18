@@ -30,6 +30,7 @@ enum PupuSymbol {
   folder,
   settings,
   spark,
+  list,
   moon,
   wecom,
   // 项目图标。项目是「事情的分组」，一个图标就该说出它是什么事。
@@ -94,6 +95,11 @@ class _LineIcon extends CustomPainter {
               p,
             );
           }
+        }
+      case PupuSymbol.list:
+        for (final y in [7.0, 12.0, 17.0]) {
+          line(4, y, 5.6, y);
+          line(9.4, y, 20, y);
         }
       case PupuSymbol.terminal:
         canvas.drawRRect(
