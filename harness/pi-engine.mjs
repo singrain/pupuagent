@@ -6,7 +6,7 @@ import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, 
 import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { join, basename } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 
@@ -27,6 +27,61 @@ export function deliverableImages(attachments, imagesSupported) {
 }
 
 const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, pixels: 8192 * 8192 };
+
+/// 「三思」：同一句话先自己过两遍，第三遍才是回答。
+///
+/// 这不是模型的内部 reasoning（那个关着），是三次真的来回：两次草稿各自能读文件、查网页，
+/// 产出不落进对话、用户看不到内容只看得到轮次；第三次带着草稿正式回答。
+/// 想三遍不该把写操作做三遍——草稿轮只给只读工具（就是计划模式那份白名单）。
+export const THINK_ROUNDS = 3;
+
+export const THINK_DRAFT_PROMPT = (round, total) => `这是「三思」的第 ${round} 轮草稿（共 ${total} 轮）。
+- 这一轮的内容用户看不到，也不进对话记录。别写寒暄、别写给用户的话术、别做收尾总结。
+- 该核实就核实：能读的文件、能查的网页都读清楚，别凭印象。查不到就直说查不到。
+- 这一轮只有读工具：写文件、跑命令、发消息一个都没有。需要动手的地方先记下来，最后一轮才做。
+- 输出三块：结论要点（3–6 条）、依据（真实路径/命令/来源）、还不确定的地方。`;
+
+export const THINK_FINAL_PROMPT = `这是「三思」的最后一轮，现在才是在回答用户。
+- 前两轮是你的草稿，用户没看过。可以沿用，也可以推翻；推翻就直接给新结论，不用解释为什么改。
+- 草稿里的猜测现在要么核实，要么在回答里明确标出不确定。
+- 不要说「第几轮」「草稿」「想了三遍」，也不要提这个过程。
+- 该做的动作现在做，别把前两轮读过的再读一遍。`;
+
+/// 草稿轮拿到的工具：就是计划模式那份只读白名单。
+/// 抽成一个名字是为了它可被直接验证——「想三遍」绝不能把写操作做三遍。
+export function draftTools(tools) {
+  return planTools(tools, true);
+}
+
+/// 把前两轮跑完，返回草稿。抽出来有两个好处：轮次的次序与「一轮失败不拖垮整句」
+/// 能被单独验证，而不用真的叫一次模型。
+export async function runDrafts({ rounds, live = () => true, stopped = () => false, onRound = () => {}, onNotice = () => {}, draft }) {
+  const drafts = [];
+  for (let round = 1; round < rounds; round += 1) {
+    if (!live()) break;
+    onRound({ round, total: rounds, phase: 'running' });
+    const startedAt = Date.now();
+    try {
+      const text = await draft({ round, total: rounds, drafts });
+      if (text) drafts.push(text);
+    } catch (error) {
+      // 用户叫停就安静收场；真出了错就说一声，别让整句话陪着报废。
+      if (stopped()) break;
+      onNotice(`第 ${round} 轮思考没跑通：${error?.message || '未知错误'}。`);
+    }
+    onRound({ round, total: rounds, phase: 'done', seconds: Math.round((Date.now() - startedAt) / 1000) });
+  }
+  return drafts;
+}
+
+/// 这一句要跑几轮。计划模式永远一轮（它只看不动手，叠三思语义就糊了），
+/// 对外只认 2 及以上的整数并且封顶三次——跑十轮只是贵，不是更想得清楚。
+export function thinkRoundsOf(options = {}) {
+  if (options.plan) return 1;
+  const wanted = Number(options.thinkRounds);
+  if (!Number.isInteger(wanted) || wanted < 2) return 1;
+  return Math.min(THINK_ROUNDS, wanted);
+}
 
 /**
  * The stable identity of an attachment: the id the caller assigned when staging it. Names are not
@@ -1158,7 +1213,32 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         options?.delegationNotes || '',
         CONTEXT_CLOSE,
       ].filter(Boolean).join('\n');
-      const prompt = [message, ...inlined.map(entry => entry.text), turnContext].filter(Boolean).join('\n\n');
+      // 「三思」：前两轮先自己过，用户只看到轮次，看不到内容。
+      // 与计划互斥——计划是「只看不动手」，三思是「想三遍再动手」，叠在一起语义就糊了。
+      const thinkRounds = probe ? 1 : thinkRoundsOf(options);
+      const wantDrafts = thinkRounds > 1;
+      const readOnly = wantDrafts ? draftTools(customTools) : customTools;
+      const drafts = wantDrafts
+        ? await runDrafts({
+            rounds: thinkRounds,
+            live,
+            stopped: () => this._stopped === true,
+            onRound: step => options.onThinkRound?.(step),
+            onNotice: text => options.onMessage?.(text),
+            draft: ({ round, total, drafts }) => this.draftRound({ model, message, loader, customTools: readOnly, drafts, round, total, live, armTimeout }),
+          })
+        : [];
+      if (wantDrafts && !live()) return '好，先停在这里。';
+      if (wantDrafts) options.onThinkRound?.({ round: thinkRounds, total: thinkRounds, phase: 'running' });
+      // 这一轮用的是什么说法，得留下痕迹：隔天回头看，计划轮、三思轮和普通提问长得一样。
+      if (!probe && !options.taskId && !options.notification && !options.repairWorkspace) {
+        const turnMode = options.plan ? 'plan' : thinkRounds > 1 ? 'think' : null;
+        if (turnMode) manager.appendCustomEntry('pupu-turn-mode', { mode: turnMode });
+      }
+      const draftNote = drafts.length
+        ? `前两轮草稿（用户看不到；可以沿用也可以推翻，推翻就直接给新结论）：\n\n${drafts.map((text, index) => `【第 ${index + 1} 轮草稿】\n${text}`).join('\n\n')}\n\n${THINK_FINAL_PROMPT}`
+        : '';
+      const prompt = [message, ...inlined.map(entry => entry.text), turnContext, draftNote].filter(Boolean).join('\n\n');
       // Text first, images through the SDK's own option: that is the verified interface, and it
       // keeps persistence, extensions and compaction on their normal path.
       options?.onAttachmentResult?.(resultsFor(false));
@@ -1251,6 +1331,55 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     this._stopped = true;
     this.continuation?.stop();
     try { await this.desktop?.closeControl?.(); } finally { await this.session?.abort(); }
+  }
+  /// 「三思」的一轮草稿：用完就删的临时会话，只给读工具。
+  ///
+  /// 为什么不写进正式会话再过滤：正式历史只该有「用户说了什么、我答了什么」，
+  /// 草稿既不是回答，也不该在下一轮被当成上下文读到。临时会话各跑各的，
+  /// 目录放在 think/ 而不是 sessions/，不会在会话列表里多出一个影子对话。
+  async draftRound({ model, message, loader, customTools, drafts, round, total, live, armTimeout }) {
+    const root = this.store.root;
+    const arena = join(root, 'think');
+    await rm(arena, { recursive: true, force: true });
+    const sessions = join(arena, 'sessions');
+    await mkdir(sessions, { recursive: true });
+    let draftSession = null;
+    try {
+      const manager = SessionManager.create(arena, sessions);
+      // 能力清单里会照旧列出全部工具，得在这一轮把话说死，否则它会去叫一个这轮不存在的工具。
+      const readOnlyLoader = typeof loader?.getSystemPrompt === 'function'
+        ? { ...loader, getSystemPrompt: () => `${loader.getSystemPrompt()}\n\n本轮是三思的第 ${round}/${total} 轮草稿：只有读工具可用，写文件、跑命令、发消息这一轮都不可用。` }
+        : loader;
+      const created = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
+        model, modelRuntime: this.runtime, resourceLoader: readOnlyLoader,
+        thinkingLevel: 'off', tools: customTools.map(tool => tool.name), customTools,
+        sessionManager: manager,
+        settingsManager: SettingsManager.inMemory({ compaction: compactionBudget(model), retry: retryPolicy(true) }),
+      });
+      draftSession = created.session;
+      draftSession.setActiveToolsByName(customTools.map(tool => tool.name));
+      let settled = '';
+      const unsubscribe = draftSession.subscribe(event => {
+        if (event.type === 'message_end' && event.message?.role === 'assistant' && event.message.stopReason === 'stop') {
+          const text = event.message.content.filter(block => block.type === 'text').map(block => block.text).join('');
+          if (text.trim()) settled = text;
+        }
+        // 草稿轮也会真的读文件：一次长读不该把这一句的预算提前烧完。
+        if (event.type === 'message_update') armTimeout?.(this.streamTimeoutMs);
+        if (event.type === 'message_end' || event.type === 'tool_execution_end') armTimeout?.(this.responseTimeoutMs);
+      });
+      try {
+        const previous = drafts.length ? `上一轮草稿：\n${drafts[drafts.length - 1]}\n\n` : '';
+        await draftSession.prompt(`${previous}${message}\n\n${THINK_DRAFT_PROMPT(round, total)}`);
+      } finally {
+        unsubscribe();
+      }
+      if (!live()) return '';
+      return settled.trim();
+    } finally {
+      try { draftSession?.dispose(); } catch { /* already released */ }
+      await rm(arena, { recursive: true, force: true });
+    }
   }
   /// Queues literal user guidance into the running turn, with any pictures staged beside it.
   /// Returns an explicit reason when there is nothing to steer, so a caller never silently

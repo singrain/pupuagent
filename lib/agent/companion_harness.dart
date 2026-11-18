@@ -151,8 +151,13 @@ class CompanionMessage {
     this.images = const [],
     this.choice,
     this.react,
+    this.mode,
   });
   final String role, text;
+
+  /// 这句话是用什么方式问的：`plan`（只出方案）或 `think`（三思）。
+  /// 普通提问为 null。它只影响气泡前面那枚标签，不影响发给模型的内容。
+  final String? mode;
 
   /// 后端给这条消息的 id。回看附图时要靠它定位（图不在消息列表里传）。
   /// 本地新发、还没落盘的消息没有 id，这时候为 null。
@@ -190,6 +195,7 @@ class CompanionMessage {
         images: images ?? this.images,
         choice: choice,
         react: react,
+        mode: mode,
       );
 
   /// 同一条消息，贴上一个表情。回看与实时走同一条规则：表情挂在用户那句话下面。
@@ -201,6 +207,7 @@ class CompanionMessage {
         images: images,
         choice: choice,
         react: react,
+        mode: mode,
       );
 }
 
@@ -208,6 +215,25 @@ class CompanionMessage {
 ///
 /// 卡片只是省事，不是唯一入口：用户随时可以不用卡片直接打字，所以 [allowFreeText]
 /// 默认就是允许。选项超过三个说明提问的人自己没想清楚，后端已经限死了。
+/// 「三思」跑到第几轮了。只有轮次和耗时，没有内容：
+/// 中间两轮是草稿，用户不该看到它们的字，但该知道我正在想、想了多久。
+class CompanionThinkRound {
+  const CompanionThinkRound({
+    required this.round,
+    required this.total,
+    required this.phase,
+    this.seconds,
+  });
+  final int round, total;
+
+  /// `running`：这一轮正在想；`done`：这一轮想完了，`seconds` 是用了多少秒。
+  final String phase;
+  final int? seconds;
+
+  /// 最后一轮开始想时，接下来流出来的就是正式回答——状态行该收了。
+  bool get isFinal => round >= total;
+}
+
 class CompanionChoice {
   const CompanionChoice({
     required this.options,
@@ -590,6 +616,11 @@ abstract class CompanionHarness {
   /// 下一条消息按「计划模式」处理：只出方案、不动手。后端读完就自己关掉——
   /// 计划只属于那一句话，不会因为忘了关而让之后每轮都变成只读。
   bool planMode = false;
+  /// 下一条消息按「三思」处理：真的想三轮，只有第三轮的内容算回答。
+  /// 与 [planMode] 互斥，界面层只让挂一个。同样只属于那一句话，发出去就关。
+  bool tripleThink = false;
+  /// 三思跑到哪一轮了。只报轮次与耗时，不带草稿内容。
+  void Function(CompanionThinkRound)? onThinking;
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];

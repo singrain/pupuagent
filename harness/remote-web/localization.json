@@ -6062,5 +6062,37 @@
     "pt": "Cancelar plano",
     "ja": "計画をやめる",
     "ko": "계획 취소"
+  },
+  "三思": {
+    "zh-Hant": "三思",
+    "en": "Think thrice",
+    "es": "Pensar tres veces",
+    "pt": "Pensar três vezes",
+    "ja": "三思",
+    "ko": "세 번 생각"
+  },
+  "取消三思": {
+    "zh-Hant": "取消三思",
+    "en": "Cancel thinking",
+    "es": "Cancelar pensar",
+    "pt": "Cancelar o pensar",
+    "ja": "三思をやめる",
+    "ko": "세 번 생각 취소"
+  },
+  "第 {0} 轮用了 {1} 秒": {
+    "zh-Hant": "第 {0} 輪用了 {1} 秒",
+    "en": "Round {0} took {1}s",
+    "es": "La ronda {0} tardó {1} s",
+    "pt": "A rodada {0} levou {1} s",
+    "ja": "第 {0} ラウンドは {1} 秒",
+    "ko": "{0}라운드에 {1}초"
+  },
+  "第 {0}/{1} 轮思考中 · {2} 秒": {
+    "zh-Hant": "第 {0}/{1} 輪思考中 · {2} 秒",
+    "en": "Thinking round {0}/{1} · {2}s",
+    "es": "Pensando ronda {0}/{1} · {2} s",
+    "pt": "Pensando rodada {0}/{1} · {2} s",
+    "ja": "第 {0}/{1} ラウンド思考中 · {2} 秒",
+    "ko": "{0}/{1}라운드 생각 중 · {2}초"
   }
 }

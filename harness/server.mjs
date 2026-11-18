@@ -588,6 +588,10 @@ function handleLocalizedRequest(request) {
             // 计划模式：只出方案不动手。是不是真只读，由引擎按自己的工具表决定，
             // 这里只把用户那一下「计划」原样传下去。
             ...(request.plan === true ? { plan: true } : {}),
+            // 三思：真的跑三轮，前两轮不出内容。轮数由引擎封顶，这里只挡住乱传的数。
+            ...(Number.isInteger(request.think) && request.think > 1 ? { thinkRounds: Math.min(3, request.think) } : {}),
+            // 只报「第几轮、跑到哪一步」。内容一个字不上前台，否则中间轮就漏出来了。
+            onThinkRound: step => output({ id: request.id, thinking: { ...step, sessionId } }),
             // 贴表情是挂在用户消息上的，不是一条新消息。实时告诉客户端，它才能把
             // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),

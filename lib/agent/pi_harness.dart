@@ -315,6 +315,19 @@ class PiHarness extends CompanionHarness {
                       targetRunId: guidance['targetRunId'] as String?,
                     ),
                   );
+                } else if (event['thinking'] is Map) {
+                  // 「三思」跑到第几轮。不带内容：中间两轮是草稿，一个字都不上屏幕。
+                  final step = Map<String, dynamic>.from(
+                    event['thinking'] as Map,
+                  );
+                  onThinking?.call(
+                    CompanionThinkRound(
+                      round: (step['round'] as num?)?.toInt() ?? 1,
+                      total: (step['total'] as num?)?.toInt() ?? 3,
+                      phase: step['phase'] as String? ?? 'running',
+                      seconds: (step['seconds'] as num?)?.toInt(),
+                    ),
+                  );
                 } else if (event['react'] is Map) {
                   // 表情已经挂在用户那条消息上了。这是实时事件，不是一条消息：
                   // 模型把表情也写成了正文时，那一条气泡在这里被收回。
@@ -780,6 +793,8 @@ class PiHarness extends CompanionHarness {
         'message': message,
         // 计划模式只对下面这一条消息有效：读完就关，免得下一轮不知不觉变成只读。
         if (planMode) 'plan': true,
+        // 三思同理：这一句真的跑三轮，下一句回到正常。
+        if (tripleThink) 'think': 3,
         // Attachments ride the same request as the text so the two cannot drift apart. They go
         // as they came; whether they can be used is the backend's decision, taken against the
         // runtime's declared modality rather than inferred here.
@@ -789,6 +804,7 @@ class PiHarness extends CompanionHarness {
           ],
       });
       planMode = false;
+      tripleThink = false;
       _apply(result);
       if (result['acceptedKey'] == true) {
         try {
@@ -1032,6 +1048,7 @@ class PiHarness extends CompanionHarness {
               : CompanionReact.fromJson(
                   Map<String, dynamic>.from(item['react'] as Map),
                 ),
+          mode: item['mode'] as String?,
         ),
       )
       .toList();
@@ -1150,6 +1167,7 @@ class PiHarness extends CompanionHarness {
     onNotice = null;
     onChannelSessions = null;
     onActivity = null;
+    onThinking = null;
     _process?.kill();
     _failRequests();
   }

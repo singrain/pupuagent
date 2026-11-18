@@ -411,8 +411,51 @@ void main() {
 
       expect(harness.last, '给图片压缩加个缓存');
       expect(harness.planSeen, isTrue);
+      expect(harness.thinkSeen, isFalse);
       // 计划只属于那一句话，发出去就摘下，不会泼到下一轮。
       expect(find.text('#计划'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    '三思和计划只能挂一个，发出去时把轮数带上',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 524);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final harness = _PlanHarness();
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      await tester.tap(find.text('三思'));
+      await tester.pump();
+      expect(find.text('#三思'), findsOneWidget);
+
+      // 计划是「只看不动手」，三思是「想三遍再动手」：挂一个就得摘掉另一个。
+      await tester.tap(find.text('计划'));
+      await tester.pump();
+      expect(find.text('#计划'), findsOneWidget);
+      expect(find.text('#三思'), findsNothing);
+
+      await tester.tap(find.text('三思'));
+      await tester.pump();
+      expect(find.text('#三思'), findsOneWidget);
+      expect(find.text('#计划'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), '存储方案要不要换');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      expect(harness.last, '存储方案要不要换');
+      expect(harness.thinkSeen, isTrue);
+      expect(harness.planSeen, isFalse);
+      // 只属于那一句话，发出去就摘下。
+      expect(find.text('#三思'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -421,12 +464,14 @@ void main() {
 class _PlanHarness extends PreviewHarness {
   String? last;
   bool? planSeen;
+  bool? thinkSeen;
   @override
-  List<String> get suggestions => ['计划', '休息一下', '查看记忆'];
+  List<String> get suggestions => ['计划', '三思', '休息一下', '查看记忆'];
   @override
   Future<CompanionReply> respond(String message) async {
     last = message;
     planSeen = planMode;
+    thinkSeen = tripleThink;
     return const CompanionReply('好，我先出个方案。', PupuMood.think);
   }
 }

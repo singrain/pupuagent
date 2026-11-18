@@ -102,7 +102,7 @@ function render(el, text) {
     }
   }
 }
-function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') render(el, text); else if (text) el.textContent = text; for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'user' && message?.mode) { const tag = document.createElement('span'); tag.className = 'mode-tag'; tag.textContent = `#${tr(message.mode === 'think' ? '三思' : '计划')}`; el.append(tag); } if (role === 'assistant') render(el, text); else if (text) { const body = document.createElement('span'); body.className = 'bubble-text'; body.textContent = text; el.append(body); } for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
 
 // 选项卡片。Mac 上点一下就发一句话，手机上做同一件事：把选项原话送出去，
 // 而不是另造一套只有手机认识的协议。
@@ -337,6 +337,12 @@ async function shrink(file) {
 $('pick').onclick = () => $('pictureInput').click();
 // 输入框跟着字长高，但不超过六行左右：手机上不要一开始就占掉半屏。
 const grow = () => { const el = $('message'); el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; };
+// 这一句用什么方式问：一次只挂一个，发出去就摘。和输入框里的 #计划 / #三思 是同一件事。
+let turnMode = null;
+const modeButtons = () => [...($('modes')?.children || [])];
+function paintModes() { for (const b of modeButtons()) b.classList.toggle('on', b.dataset.mode === turnMode); }
+for (const b of modeButtons()) b.onclick = () => { turnMode = turnMode === b.dataset.mode ? null : b.dataset.mode; paintModes(); $('message').focus(); };
+
 $('message').addEventListener('input', grow);
 $('pictureInput').onchange = event => { stage([...event.target.files]); event.target.value = ''; };
 $('composer').onsubmit = async e => {
@@ -353,18 +359,20 @@ $('composer').onsubmit = async e => {
     }
     // 没确认的那一条必须原样重发：文字、图的数量、每张图的大小都得对上，否则就不是同一个请求。
     const shape = item => JSON.stringify([item.message, (item.attachments || []).map(each => [each.mime, each.bytesBase64.length])]);
-    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}) };
+    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}), ...(turnMode ? { mode: turnMode } : {}) };
     if (pendingSend && shape(pendingSend) !== shape(candidate)) throw Error(tr("上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。"));
     pendingSend ||= candidate;
     sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend));
     const response = await api('send', pendingSend, 120000);
+    // 模式只属于这一句：发完（无论成不成）就摘下，不会泼到下一句。
+    const sentMode = turnMode; turnMode = null; paintModes();
     if (response.steered) {
       // 插话：这一轮已经在跑，这句话只是塞进去了，没有新的一轮产生。
-      bubble('user', text);
+      bubble('user', text, sentMode ? { mode: sentMode } : undefined);
       $('message').value = ''; grow(); return;
     }
     runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
-    bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })) });
+    bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })), ...(sentMode ? { mode: sentMode } : {}) });
     $('message').value = ''; grow();
     staged = []; renderStaged();
   } catch(e) { error(e.message); $('send').disabled = false; }

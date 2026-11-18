@@ -128,3 +128,11 @@ dialog > p { color:var(--secondary); font-size:13px }
 .bubble .choice { display:grid; gap:2px; text-align:left; min-height:0; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:inherit; font:inherit; cursor:pointer }
 .bubble .choice small { opacity:.65; font-size:12px }
 .bubble .choice[disabled] { opacity:.45; cursor:default }
+
+/* 这一句用什么方式问：两个开关，一次只亮一个。 */
+#modes { display:flex; gap:6px; flex-wrap:wrap }
+#modes .mode { padding:5px 10px; min-height:0; border-radius:8px; border:1px solid var(--border); background:transparent; color:inherit; font-size:13px; line-height:1.4; opacity:.62 }
+#modes .mode.on { background:var(--border); opacity:1 }
+/* 记录里那枚标签：回头翻的时候能看出这句是计划还是三思。 */
+.bubble .mode-tag { display:inline-flex; align-self:flex-end; margin-bottom:4px; padding:1px 7px; border-radius:8px; background:var(--border); font-size:11px; line-height:1.6; opacity:.8 }
+.bubble .bubble-text { white-space:pre-wrap; overflow-wrap:anywhere }

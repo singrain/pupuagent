@@ -340,7 +340,9 @@ export class RemoteBridge {
       this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, ended: false });
       const admission = this.persist(); this.admissions.set(key, admission);
       try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
-      const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: text, sessionId: body.sessionId, ...(pictures.length ? { attachments: pictures } : {}) } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
+      // 手机上也能选「计划」和「三思」：同一句话的两种说法，不是另一套能力。
+      const mode = body.mode === 'plan' ? 'plan' : body.mode === 'think' ? 'think' : null;
+      const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: text, sessionId: body.sessionId, ...(mode === 'plan' ? { plan: true } : {}), ...(mode === 'think' ? { think: 3 } : {}), ...(pictures.length ? { attachments: pictures } : {}) } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
       this.context.run(context, () => this.dispatch(request));
       this.json(res, 202, { runId }); return;
     }

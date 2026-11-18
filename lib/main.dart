@@ -120,8 +120,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _dockSide;
   bool _chat = false;
 
-  /// 下一条消息走「计划模式」：输入框上方挂着 #计划 标签时才为真，发出去就摘下。
+  /// 下一条消息走「计划模式」：输入框里挂着 #计划 标签时才为真，发出去就摘下。
   bool _planMode = false;
+
+  /// 下一条消息走「三思」：真的想三轮，只有第三轮的内容算回答。与 [_planMode] 互斥。
+  bool _tripleThink = false;
+
+  /// 三思现在跑到第几轮。只给轮次和秒数，草稿内容一个字不上屏幕。
+  CompanionThinkRound? _think;
+  DateTime? _thinkStartedAt;
+  Timer? _thinkTicker;
 
   /// Dock 上那个数字：没读的回复总条数，由后端算。
   int _unreadCount = 0;
@@ -348,6 +356,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
     _harness.onPartial = (delta) {
       if (mounted && _busy) {
+        // 定稿轮开始吐字了：轮次状态行到此为止，接下来是回答本身。
+        if (_think != null) {
+          _thinkTicker?.cancel();
+          setState(() => _think = null);
+        }
         // Decide whether to follow *before* the new text grows the extent,
         // otherwise a reader who scrolled up looks like they are at the bottom.
         final followThread =
@@ -437,6 +450,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     };
     _harness.onGuidance = _onGuidance;
     _harness.onReact = _onReact;
+    _harness.onThinking = (step) {
+      if (!mounted) return;
+      // 只上轮次，不带草稿内容：中间两轮的字一个都不上屏幕。
+      // 秒表在本地跑，每轮重新计时——它量的是「这一轮想了多久」，不是总共。
+      _thinkTicker?.cancel();
+      if (step.phase == 'done') {
+        setState(() => _think = step);
+        return;
+      }
+      setState(() {
+        _think = step;
+        _thinkStartedAt = DateTime.now();
+      });
+      _thinkTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() {});
+      });
+    };
     _harness.onAttachmentResult = (results) {
       if (!mounted) return;
       setState(() {
@@ -1217,19 +1248,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 先清就会把这一句话的计划标记吃掉；计划由 _send 自己收尾。
   }
 
-  /// 输入框里的 #计划 块。
+  /// 输入框里的模式块（#计划 / #三思）。
   ///
   /// 它不挂在框外，也不当成正文文字：它就是这句话的「说法」，和要打的字同处一行，
   /// 光标就在它后面。点一下取消——取消一个标记不该得去找一个小叉。
-  Widget _planToken(BuildContext context) {
+  Widget _modeToken(
+    BuildContext context, {
+    required String label,
+    required String cancelHint,
+    required VoidCallback onCancel,
+  }) {
     final colors = PupuColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(left: 2, right: 6),
       child: Tooltip(
-        message: tr('取消计划'),
+        message: cancelHint,
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _planMode = false),
+          onTap: onCancel,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
@@ -1239,10 +1275,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                PupuIcon(PupuSymbol.list, size: 12, color: colors.secondary),
+                PupuIcon(_modeSymbol(label), size: 12, color: colors.secondary),
                 const SizedBox(width: 4),
                 Text(
-                  '#${tr('计划')}',
+                  '#${tr(label)}',
                   style: PupuType.caption(
                     context,
                   ).copyWith(color: colors.secondary, fontWeight: FontWeight.w500),
@@ -1251,6 +1287,67 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  PupuSymbol _modeSymbol(String label) =>
+      label == '三思' ? PupuSymbol.spark : PupuSymbol.list;
+
+  /// 聊天记录里那枚「这句话是用什么方式问的」标签。
+  /// 不回看标签的话，计划和三思这两种轮在记录里和普通提问完全一样。
+  Widget _modeBadge(BuildContext context, String mode) {
+    final colors = PupuColors.of(context);
+    final label = mode == 'think' ? '三思' : '计划';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: colors.hover,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PupuIcon(_modeSymbol(label), size: 11, color: colors.secondary),
+          const SizedBox(width: 4),
+          Text(
+            '#${tr(label)}',
+            style: PupuType.caption(
+              context,
+            ).copyWith(color: colors.secondary, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 三思的状态行：第几轮、这一轮跑了多久。草稿内容一个字都不出现。
+  Widget _thinkStatusRow(CompanionThinkRound step) {
+    final colors = PupuColors.of(context);
+    final seconds = step.phase == 'done'
+        ? (step.seconds ?? 0)
+        : DateTime.now()
+              .difference(_thinkStartedAt ?? DateTime.now())
+              .inSeconds;
+    final text = step.phase == 'done'
+        ? tr("第 {0} 轮用了 {1} 秒", ['${step.round}', '$seconds'])
+        : tr("第 {0}/{1} 轮思考中 · {2} 秒", [
+            '${step.round}',
+            '${step.total}',
+            '$seconds',
+          ]);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Row(
+        children: [
+          PupuIcon(PupuSymbol.spark, size: 13, color: colors.muted),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: PupuType.caption(context).copyWith(color: colors.muted),
+          ),
+        ],
       ),
     );
   }
@@ -1932,9 +2029,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final CompanionReply response;
     // 计划只属于这一句话：发出去（无论成败）这一轮就算用过，不能默默泄到下一轮。
     final planTurn = _planMode;
+    final thinkTurn = _tripleThink && !planTurn;
     // 总是显式写一次：上一次计划轮如果半路报错，后端可能还留着标记，不能跟着下一轮跑。
     _harness.planMode = planTurn;
+    _harness.tripleThink = thinkTurn;
     if (planTurn) setState(() => _planMode = false);
+    if (thinkTurn) setState(() => _tripleThink = false);
     try {
       response = await _harness.respond(text);
     } catch (error) {
@@ -1957,6 +2057,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Restore the interaction here instead of rethrowing: an unhandled error left _busy
           // true, so the composer stayed stuck in the sending state and further input was lost.
           _busy = false;
+          // 半路报错也要把轮次行收掉，不然它会停在第 1 轮装得还在想。
+          _think = null;
+          _thinkTicker?.cancel();
         });
         // Put the text back too — it was cleared on the assumption that the turn would be sent.
         // Only when the box is still empty, so anything typed since is never overwritten.
@@ -2010,6 +2113,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final followCompact = _nearCompactBottom();
     setState(() {
       _busy = false;
+      // 三思跑完了（无论成不成）：轮次状态行不能留在屏幕上装得还在想。
+      _think = null;
+      _thinkTicker?.cancel();
       _reply = response.text;
       _mood = response.mood;
       // 回复已经完整回来了，排队还没出去的片段就不必再发了：
@@ -2502,6 +2608,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   @override
   void dispose() {
     _idleWatch?.cancel();
+    _thinkTicker?.cancel();
+    _harness.onThinking = null;
     _renameController.dispose();
     _moodTimer?.cancel();
     unawaited(_native('cancelSpeechInput'));
@@ -3702,6 +3810,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         live &&
         _partial.isEmpty &&
         _notice == null &&
+        _think == null &&
         (_expanded || _turnMessages.isEmpty);
     if (_expanded &&
         _conversation == null &&
@@ -3713,13 +3822,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ];
       // 多出来的一行在最上面（倒序列表里索引最大的那一头），只在一段历史被留在后端时出现。
       final earlier = _hasEarlierMessages;
+      // 三思的状态行占最底那一行（倒序索引 0），第三轮开始吐字时它就被换掉了。
+      final thinkStep = _think;
       return ListView.builder(
         controller: _threadScroll,
         reverse: true,
-        itemCount: messages.length + (earlier ? 1 : 0),
+        itemCount:
+            messages.length + (earlier ? 1 : 0) + (thinkStep == null ? 0 : 1),
         itemBuilder: (_, index) {
-          if (earlier && index == messages.length) return _earlierRow();
-          final message = messages[messages.length - 1 - index];
+          if (thinkStep != null && index == 0) return _thinkStatusRow(thinkStep);
+          final row = thinkStep == null ? index : index - 1;
+          if (earlier && row == messages.length) return _earlierRow();
+          final message = messages[messages.length - 1 - row];
           final user = message.role == 'user';
           return Padding(
             padding: const EdgeInsets.only(bottom: 26),
@@ -3733,6 +3847,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ? CrossAxisAlignment.end
                       : CrossAxisAlignment.start,
                   children: [
+                    if (user && message.mode != null)
+                      _modeBadge(context, message.mode!),
                     Text(
                       user ? tr("你") : 'Pupu',
                       style: TextStyle(
@@ -3872,11 +3988,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Quick entries that have a structured page open it directly instead of asking the model to
   /// describe the same thing in prose. Everything else still goes through _send.
   void _activateChip(String text) {
-    if (text == '计划') {
-      // 「计划」不直接发出去：它只是给打字框挂一个标签，接下来那句话才是要说的内容。
-      // 想取消就点标签上的叉，或者直接发出去——发完自动摘下。
-      setState(() => _planMode = !_planMode);
-      if (_planMode) _inputFocus.requestFocus();
+    if (text == '计划' || text == '三思') {
+      // 这两个都不直接发出去：只给打字框挂一个标签，接下来那句话才是要说的内容。
+      // 一次只能挂一个——计划是只看不动手，三思是想三遍再动手，叠起来语义就糊了。
+      final plan = text == '计划';
+      setState(() {
+        final next = plan ? !_planMode : !_tripleThink;
+        _planMode = plan && next;
+        _tripleThink = !plan && next;
+      });
+      if (_planMode || _tripleThink) _inputFocus.requestFocus();
       return;
     }
     if (text == '我的能力' || text == '你的能力' || text == '能力中心') {
@@ -4551,6 +4672,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     '我的能力' || '你的能力' => PupuSymbol.grid,
     '休息一下' => PupuSymbol.moon,
     '计划' => PupuSymbol.list,
+    '三思' => PupuSymbol.spark,
     _ => PupuSymbol.spark,
   };
 
@@ -4861,7 +4983,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             },
                     ),
                     if (_planMode && _previewSession == null && !_settings)
-                      _planToken(context),
+                      _modeToken(
+                        context,
+                        label: '计划',
+                        cancelHint: tr('取消计划'),
+                        onCancel: () => setState(() => _planMode = false),
+                      ),
+                    if (_tripleThink && _previewSession == null && !_settings)
+                      _modeToken(
+                        context,
+                        label: '三思',
+                        cancelHint: tr('取消三思'),
+                        onCancel: () => setState(() => _tripleThink = false),
+                      ),
                     Expanded(
                       child: TextField(
                         enabled:

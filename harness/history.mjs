@@ -173,7 +173,14 @@ export class SessionHistory {
       // already emitted. appendCustomEntry parents itself to the current leaf, so the entry always
       // comes after that message: "last user message so far" is exactly the right target.
       const projected = [];
+      // 这一轮是「计划」还是「三思」，记在紧挨着的那条用户消息上：标签不属于回答，
+      // 也不属于模型看到的内容，它只回答「我那句是用什么方式问的」。
+      let pendingMode = null;
       const project = e => {
+      if (e.type === 'custom' && e.customType === 'pupu-turn-mode' && typeof e.data?.mode === 'string') {
+        pendingMode = e.data.mode;
+        return [];
+      }
       if (e.type === 'custom' && e.customType === 'pupu-react' && typeof e.data?.emoji === 'string') {
         let target = -1;
         for (let i = projected.length - 1; i >= 0; i -= 1) {
@@ -223,7 +230,9 @@ export class SessionHistory {
         mimeType: typeof block.mimeType === 'string' ? block.mimeType : '',
         bytes: typeof block.data === 'string' ? block.data.length : 0,
       }));
-      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp }];
+      const turnMode = e.message.role === 'user' ? pendingMode : null;
+      if (e.message.role === 'user') pendingMode = null;
+      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp, ...(turnMode ? { mode: turnMode } : {}) }];
       };
       manager.getBranch().forEach(e => { projected.push(...project(e)); });
       // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
