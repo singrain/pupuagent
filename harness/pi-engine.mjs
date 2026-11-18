@@ -53,6 +53,21 @@ export function draftTools(tools) {
   return planTools(tools, true);
 }
 
+export function draftContextFor(drafts) {
+  if (!drafts?.length) return [];
+  return [{ role: 'assistant',
+    content: `${THINK_FINAL_PROMPT}\n\n前两轮草稿（用户看不到；可以沿用也可以推翻）：\n\n${drafts.map((text, index) => `【第 ${index + 1} 轮草稿】\n${text}`).join('\n\n')}`,
+    timestamp: Date.now() }];
+}
+
+/// 这一句真正发出去的用户消息。
+///
+/// 三思的草稿不能拼在这里：拼进来就成了用户消息正文，气泡里会把草稿全展示出来，
+/// 下一轮还会把它当作用户说过的话重读。草稿走 [draftContextFor] 那条临时上下文。
+export function turnPrompt({ message, inlined = [], turnContext }) {
+  return [message, ...inlined.map(entry => entry.text ?? entry), turnContext].filter(Boolean).join('\n\n');
+}
+
 /// 把前两轮跑完，返回草稿。抽出来有两个好处：轮次的次序与「一轮失败不拖垮整句」
 /// 能被单独验证，而不用真的叫一次模型。
 export async function runDrafts({ rounds, live = () => true, stopped = () => false, onRound = () => {}, onNotice = () => {}, draft }) {
@@ -1043,6 +1058,10 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // Older transcripts may contain plain-text system prompts in addition to
     // PI's newer section patches. Project one authoritative host prompt onto
     // each request without deleting or rewriting the user's stored history.
+    // 「三思」的前两轮草稿。它不是用户说的话，所以不能拼进 prompt——
+    // 拼进去就变成用户消息正文，气泡里会把草稿全部展示出来，还会被下一轮当成上下文重读。
+    // 这里作为一条临时上下文注入：只影响发给模型的这份，不落盘。
+    let thinkDrafts = [];
     const transform = session.agent.transformContext;
     session.agent.transformContext = async (messages, signal) => {
       const context = transform ? await transform(messages, signal) : messages;
@@ -1051,9 +1070,11 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         currentRecallQuery = `${message.slice(0, 2000)}\n${recent}`;
         recalledMemories = this.store.abilities?.enabled('memory') === false ? [] : this.store.recallMemories(currentRecallQuery);
       }
+      const draftContext = draftContextFor(thinkDrafts);
       return fitMessages([{ role: 'system', content: loader.getSystemPrompt(), timestamp: Date.now(),
         toolsAdded: customTools.map(({ name, description, parameters }) => ({ name, description, parameters })) },
-      ...context.filter(m => m.role !== 'system')]).messages;
+      ...context.filter(m => m.role !== 'system'),
+      ...draftContext]).messages;
     };
     this.session = session;
     this._memoryUserMessages = userMessages;
@@ -1218,7 +1239,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       const thinkRounds = probe ? 1 : thinkRoundsOf(options);
       const wantDrafts = thinkRounds > 1;
       const readOnly = wantDrafts ? draftTools(customTools) : customTools;
-      const drafts = wantDrafts
+      thinkDrafts = wantDrafts
         ? await runDrafts({
             rounds: thinkRounds,
             live,
@@ -1235,10 +1256,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         const turnMode = options.plan ? 'plan' : thinkRounds > 1 ? 'think' : null;
         if (turnMode) manager.appendCustomEntry('pupu-turn-mode', { mode: turnMode });
       }
-      const draftNote = drafts.length
-        ? `前两轮草稿（用户看不到；可以沿用也可以推翻，推翻就直接给新结论）：\n\n${drafts.map((text, index) => `【第 ${index + 1} 轮草稿】\n${text}`).join('\n\n')}\n\n${THINK_FINAL_PROMPT}`
-        : '';
-      const prompt = [message, ...inlined.map(entry => entry.text), turnContext, draftNote].filter(Boolean).join('\n\n');
+      const prompt = turnPrompt({ message, inlined, turnContext });
       // Text first, images through the SDK's own option: that is the verified interface, and it
       // keeps persistence, extensions and compaction on their normal path.
       options?.onAttachmentResult?.(resultsFor(false));

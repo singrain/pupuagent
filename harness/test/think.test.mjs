@@ -4,9 +4,11 @@ import {
   THINK_DRAFT_PROMPT,
   THINK_FINAL_PROMPT,
   THINK_ROUNDS,
+  draftContextFor,
   draftTools,
   runDrafts,
   thinkRoundsOf,
+  turnPrompt,
 } from '../pi-engine.mjs';
 
 // 「三思」不是提示词特产：这句话真的会跑三遍，前两遍只给读工具。
@@ -88,6 +90,23 @@ test('一轮草稿出错不拖垮整句，用户叫停则安静收场', async ()
   assert.deepEqual(after, []);
   // 用户自己按的停，不是故障，不该再报一条「失败」。
   assert.deepEqual(stoppedNotices, []);
+});
+
+test('草稿只进临时上下文，绝不进用户消息', () => {
+  const drafts = draftContextFor(['草稿一', '草稿二']);
+  assert.equal(drafts.length, 1);
+  // 必须是 assistant，不能是 user：草稿一旦被当成用户说的话，下一轮就会重读它。
+  assert.equal(drafts[0].role, 'assistant');
+  assert.match(drafts[0].content, /草稿一/);
+  assert.match(drafts[0].content, /用户看不到/);
+
+  // 发出去的那条消息只有用户原话：气泡里不能出现草稿，历史里也不能。
+  const prompt = turnPrompt({ message: '1+1 等于几', inlined: [{ text: '附件说明' }], turnContext: 'CTX' });
+  assert.equal(prompt.includes('草稿'), false);
+  assert.match(prompt, /1\+1 等于几/);
+  assert.match(prompt, /CTX/);
+  assert.deepEqual(draftContextFor([]), []);
+  assert.deepEqual(draftContextFor(), []);
 });
 
 test('草稿轮说清楚自己看不到，定稿轮说清楚不许提过程', () => {

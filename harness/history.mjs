@@ -175,6 +175,7 @@ export class SessionHistory {
       const projected = [];
       // 这一轮是「计划」还是「三思」，记在紧挨着的那条用户消息上：标签不属于回答，
       // 也不属于模型看到的内容，它只回答「我那句是用什么方式问的」。
+      // 标记是在 prompt 之前写的，所以它后面紧跟着的就是这条用户消息。
       let pendingMode = null;
       const project = e => {
       if (e.type === 'custom' && e.customType === 'pupu-turn-mode' && typeof e.data?.mode === 'string') {
@@ -221,7 +222,10 @@ export class SessionHistory {
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       // The per-turn context block rides along in the user message so the request prefix stays
       // cacheable; it is internal, so it must not appear as something the user typed.
-      const text = stripImageDimensionNote(stripTurnContext(contentText(e.message.content)));
+      // 三思的草稿曾经被拼进过用户消息（已在 prompt 那一侧修掉）。已经落盘的那些不该
+      // 变成「用户打的字」，这里按那个固定开头截断，气泡里只留原话。
+      const raw = stripImageDimensionNote(stripTurnContext(contentText(e.message.content)));
+      const text = raw.replace(/\n*前两轮草稿（用户看不到[\s\S]*$/, '').trim() || raw.trim();
       // 用户发过的图以前只留文字，图直接不见了：历史里看到的和当时发的是两回事。
       // 这里只带元信息（什么类型、多大），不带 base64——一条图近 1MB，整段塞进消息列表
       // 会让每次刷新都传几百兆。真要看图时按 id 单独取，见 attachment_image。
