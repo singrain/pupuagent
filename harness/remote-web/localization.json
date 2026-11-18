@@ -6054,5 +6054,13 @@
     "pt": "Plano",
     "ja": "計画",
     "ko": "계획"
+  },
+  "取消计划": {
+    "zh-Hant": "取消計劃",
+    "en": "Cancel plan",
+    "es": "Cancelar plan",
+    "pt": "Cancelar plano",
+    "ja": "計画をやめる",
+    "ko": "계획 취소"
   }
 }

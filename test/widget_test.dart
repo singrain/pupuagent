@@ -387,8 +387,21 @@ void main() {
 
       await tester.tap(find.text('计划'));
       await tester.pump();
-      // 点一下只是个标记：不该发出去任何东西，输入框上方多一枚 #计划。
+      // 点一下只是个标记：不该发出去任何东西。
       expect(harness.last, isNull);
+      expect(find.text('#计划'), findsOneWidget);
+      // 而且它就在输入框里、光标前面，不是飘在框外的一枚标签。
+      final token = tester.getRect(find.text('#计划'));
+      final field = tester.getRect(find.byType(TextField));
+      expect(token.left, lessThan(field.left));
+      expect((token.center.dy - field.center.dy).abs(), lessThan(8));
+
+      // 点一下就把这个标记取消；再点一次才重新挂上。
+      await tester.tap(find.text('#计划'), warnIfMissed: false);
+      await tester.pump();
+      expect(find.text('#计划'), findsNothing);
+      await tester.tap(find.text('计划'));
+      await tester.pump();
       expect(find.text('#计划'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '给图片压缩加个缓存');

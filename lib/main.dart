@@ -1217,6 +1217,44 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 先清就会把这一句话的计划标记吃掉；计划由 _send 自己收尾。
   }
 
+  /// 输入框里的 #计划 块。
+  ///
+  /// 它不挂在框外，也不当成正文文字：它就是这句话的「说法」，和要打的字同处一行，
+  /// 光标就在它后面。点一下取消——取消一个标记不该得去找一个小叉。
+  Widget _planToken(BuildContext context) {
+    final colors = PupuColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 2, right: 6),
+      child: Tooltip(
+        message: tr('取消计划'),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _planMode = false),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: colors.hover,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PupuIcon(PupuSymbol.list, size: 12, color: colors.secondary),
+                const SizedBox(width: 4),
+                Text(
+                  '#${tr('计划')}',
+                  style: PupuType.caption(
+                    context,
+                  ).copyWith(color: colors.secondary, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   String _singleLine(String text, int max) {
     final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     return flat.length <= max ? flat : '${flat.substring(0, max)}…';
@@ -4763,27 +4801,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Staged attachments sit just above the composer so they are visible while typing.
           // Each chip shows its own real state and can be removed individually; a chip that is
           // already being sent cannot be removed, and removal never touches the session.
-          // 计划标记长在输入框上方，和附件、引用同一块区域：它是「这句话怎么说」，不是聊天内容。
-          if (!_settings &&
-              !_taskView &&
-              !_memoryView &&
-              !_abilityView &&
-              _planMode)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const PupuIcon(PupuSymbol.list, size: 13),
-                  label: Text(
-                    '#${tr('计划')}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onDeleted: () => setState(() => _planMode = false),
-                ),
-              ),
-            ),
           if (!_settings &&
               !_taskView &&
               !_memoryView &&
@@ -4843,6 +4860,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               );
                             },
                     ),
+                    if (_planMode && _previewSession == null && !_settings)
+                      _planToken(context),
                     Expanded(
                       child: TextField(
                         enabled:
