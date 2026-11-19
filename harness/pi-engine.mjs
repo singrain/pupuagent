@@ -1364,6 +1364,12 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       }
       if (!probe && !options.taskId && commandResults.length) {
         const status = interruptionStatus(error, { stopped: this._stopped, timedOut, commandCount: commandResults.length });
+        // 这条路径会给用户写一条「这轮没做完」，失败现场必须同机落一份：
+        // 以前只在 companion 的 chat 阶段记，恰好把「已经跑过命令、最后一步崩了」这种最难查的情况漏搯。
+        void recordFailure(this.store.root, {
+          phase: 'chat', error, timedOut, commands: commandResults.length, interruption: status.code,
+          config: { model: typeof model === 'string' ? model : model?.id || model?.name || '', endpoint: config?.endpoint || '' },
+        });
         manager.appendCustomEntry(interruptionType, status);
         if (!targeted) await writeJson(activePath, { path: manager.getSessionFile() });
         return status.text;

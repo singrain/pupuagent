@@ -50,6 +50,20 @@ test('a failed turn leaves a log line and shows the status to the user', async (
   assert.equal(entry.status, 504);
 });
 
+test('the turn that already ran commands records why it stopped', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-log-interrupt-'));
+  // 这是「已经跑过命令、最后一步崩了」那条路径的入参形式：只有一句「出了问题」的裸错误，
+  // 落盘后至少能看到分类、命令数和模型。
+  const error = new Error('REQUEST_FAILED');
+  await recordFailure(root, { phase: 'chat', error, timedOut: false, commands: 3, interruption: 'MODEL_ERROR', config: { model: 'm-1' } });
+  const files = (await readdir(join(root, 'logs'))).filter(name => name.endsWith('.log'));
+  const entry = JSON.parse((await readFile(join(root, 'logs', files[0]), 'utf8')).trim());
+  assert.equal(entry.interruption, 'MODEL_ERROR');
+  assert.equal(entry.commands, 3);
+  assert.equal(entry.model, 'm-1');
+  assert.equal(entry.phase, 'chat');
+});
+
 test('a key inside the error message never reaches the log', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-log-secret-'));
   // 连接失败时错误消息里常带着刚输入的密钥。
