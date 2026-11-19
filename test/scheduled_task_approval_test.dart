@@ -5,6 +5,10 @@ import 'package:pupu/agent/companion_harness.dart';
 import 'attachments_ui_test.dart' show openChat;
 
 class ApprovalHarness extends CompanionHarness {
+  ApprovalHarness({this.expired = false});
+
+  final bool expired;
+
   @override
   Future<CompanionReply> respond(String message) async =>
       const CompanionReply('fixture', PupuMood.idle);
@@ -26,7 +30,9 @@ class ApprovalHarness extends CompanionHarness {
               'title': 'PUBLIC action',
               'detail': 'Exact fixture scope',
               'canTrust': true,
-              'expiresAt': DateTime.now().millisecondsSinceEpoch + 60000,
+              'expiresAt': expired
+                  ? DateTime.now().millisecondsSinceEpoch - 60000
+                  : DateTime.now().millisecondsSinceEpoch + 60000,
               'windows': [
                 {'windowId': 7, 'title': 'Fixture one'},
                 {'windowId': 8, 'title': 'Fixture two'},
@@ -82,4 +88,33 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('an expired approval says so instead of waiting forever', (
+    tester,
+  ) async {
+    final harness = ApprovalHarness(expired: true);
+    await openChat(tester, harness);
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 卡片必须自己说清楚：还写「等待授权」，用户就会一直等一个不会来的执行。
+    expect(find.text('授权已过期'), findsOneWidget);
+    expect(find.text('等待授权'), findsNothing);
+    // 旧的那张审批单已经签不了了，点开只会撞 TASK_APPROVAL_EXPIRED。
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '查看并确认'))
+          .onPressed,
+      isNull,
+    );
+    expect(find.text('重新获取确认'), findsOneWidget);
+
+    await tester.tap(find.text('重新获取确认'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(harness.actions.single['action'], 'refresh');
+    expect(harness.actions.single['taskId'], 'fixture-task');
+    await tester.pumpWidget(const SizedBox());
+  });
 }

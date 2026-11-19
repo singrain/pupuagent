@@ -5,6 +5,7 @@ import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from './capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
+import { recordFailure } from './failure-log.mjs';
 import { join, basename } from 'node:path';
 import { mkdir, rm } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
@@ -75,7 +76,7 @@ export function turnPrompt({ message, inlined = [], turnContext }) {
 
 /// 把前两轮跑完，返回草稿。抽出来有两个好处：轮次的次序与「一轮失败不拖垮整句」
 /// 能被单独验证，而不用真的叫一次模型。
-export async function runDrafts({ rounds, live = () => true, stopped = () => false, onRound = () => {}, onNotice = () => {}, draft }) {
+export async function runDrafts({ rounds, live = () => true, stopped = () => false, onRound = () => {}, onNotice = () => {}, onFailure = () => {}, draft }) {
   const drafts = [];
   for (let round = 1; round < rounds; round += 1) {
     if (!live()) break;
@@ -87,6 +88,8 @@ export async function runDrafts({ rounds, live = () => true, stopped = () => fal
     } catch (error) {
       // 用户叫停就安静收场；真出了错就说一声，别让整句话陪着报废。
       if (stopped()) break;
+      // 轮次和状态码是事后能定位的全部依据：界面只说「没跑通」，这两样要落盘。
+      onFailure({ round, total: rounds, error });
       onNotice(`第 ${round} 轮思考没跑通：${error?.message || '未知错误'}。`);
     }
     onRound({ round, total: rounds, phase: 'done', seconds: Math.round((Date.now() - startedAt) / 1000) });
@@ -1268,6 +1271,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
             stopped: () => this._stopped === true,
             onRound: step => options.onThinkRound?.(step),
             onNotice: text => options.onMessage?.(text),
+            onFailure: ({ round, total, error }) => void recordFailure(this.store.root, { phase: 'think-draft', error, config: { model: typeof model === 'string' ? model : model?.id || model?.name || '' }, round, rounds: total }),
             draft: ({ round, total, drafts }) => this.draftRound({ model, message, loader, customTools: readOnly, drafts, round, total, live, armTimeout }),
           })
         : [];

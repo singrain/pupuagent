@@ -289,7 +289,13 @@ export class FullComputerUse extends DesktopControl {
       const explicitTarget = args.pid !== undefined || args.window_id !== undefined || args.target?.pid !== undefined || args.target?.window_id !== undefined;
       const reference = args.target_id || args.capture_id || args.element_token?.split(':')[0] || (!explicitTarget ? args.session : undefined);
       const reply = await this.ask('desktopConfirmTool', { name, goal, provider, arguments: args, imagesSupported, knownTargets: this.catalogBindings.get(reference) || [], componentPlan: name === 'install_extension' && args.confirm === true ? this.catalogInstallPlans.get(args.name) : undefined, knownContext: [args.tab_id, args.target_id, args.session].map(id => this.catalogLabels.get(id)).filter(Boolean).join('\n').slice(0, 2000) }, signal);
-      if (reply?.approved !== true) throw new Error('本次电脑操作未获确认。');
+      if (reply?.approved !== true) {
+        // 你在确认框上点了取消：一步没派发，什么都没发生。给个明确的码，日志和界面
+        // 都能说清这是你停下的，而不是权限坏了——但停就是停，本轮不再动你的电脑。
+        const declined = new Error('这一步你没有确认，所以什么也没有执行。');
+        declined.code = 'USER_DECLINED';
+        throw declined;
+      }
       signal.throwIfAborted();
       await this.host('desktopValidateTool', { targets: reply.targets || [] });
       signal.throwIfAborted();

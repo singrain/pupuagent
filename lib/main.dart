@@ -4198,10 +4198,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _ => 'other',
   };
 
+  /// 审批过了自动就作废了。卡片上仍写「等待授权」的话，用户会一直等一个不会到来的执行。
+  bool _approvalExpired(CompanionTask task) =>
+      task.status == 'waiting_approval' &&
+      task.approval != null &&
+      (task.approval!['expiresAt'] as num? ?? double.infinity) <=
+          DateTime.now().millisecondsSinceEpoch;
+
   Widget _taskStatusChip(CompanionTask task) => switch (task.status) {
     'running' => PupuBadge(tr("运行中"), tone: PupuTone.information),
     'pending' => PupuBadge(tr("待执行")),
-    'waiting_approval' => PupuBadge(tr("等待授权"), tone: PupuTone.information),
+    'waiting_approval' => _approvalExpired(task)
+        ? PupuBadge(tr("授权已过期"), tone: PupuTone.error)
+        : PupuBadge(tr("等待授权"), tone: PupuTone.information),
     'waiting_environment' => PupuBadge(tr("等待环境恢复")),
     'needs_verification' => PupuBadge(tr("需要核对结果")),
     'budget_exhausted' => PupuBadge(tr("任务额度已用完")),
@@ -4462,7 +4471,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           if (task.status == 'waiting_approval' && task.approval != null)
             TextButton(
-              onPressed: () => unawaited(_reviewTask(task)),
+              onPressed: _approvalExpired(task)
+                  ? null
+                  : () => unawaited(_reviewTask(task)),
               child: Text(tr("查看并确认")),
             ),
           if (['waiting_approval', 'waiting_environment'].contains(task.status))
@@ -4473,9 +4484,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               },
               child: Text(tr("停止任务")),
             ),
-          if (task.status == 'waiting_approval' &&
-              (task.approval?['expiresAt'] as num? ?? double.infinity) <=
-                  DateTime.now().millisecondsSinceEpoch)
+          if (_approvalExpired(task))
             TextButton(
               onPressed: () async {
                 await _harness.taskAction('refresh', taskId: task.id);

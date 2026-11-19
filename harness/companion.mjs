@@ -3,6 +3,7 @@ import { capabilityText } from './capabilities.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
 import { API_STYLES, apiStyleForUrl, apiStyleFromText } from './api-style.mjs';
 import { serviceAccount } from './model-profiles.mjs';
+import { recordFailure } from './failure-log.mjs';
 
 const providers = [
   { id: 'deepseek', names: /deepseek|深度求索/i },
@@ -36,6 +37,8 @@ export function friendlyError(error) {
   if (/401|403|api.?key|authentication|unauthorized/i.test(message)) return tr("密钥没有通过验证。可以再交给我一次，或说「取消设置」。");
   if (/404|not.found|MODEL_NOT_FOUND/i.test(message)) return tr("没有找到这个模型。检查一下模型名称和服务地址，再说「更换模型」重新设置。");
   if (status === 429 || /429|rate.limit|quota/i.test(message)) return tr("服务暂时限流或额度不足。稍后再试，或者说「更换模型」。");
+  // 带上状态码：同样是「没连上」，502 和超时不是一回事，用户和我都该看得出来。
+  if (status) return tr("这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。（HTTP {0}）", [status]);
   return tr("这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。");
 }
 export class Companion {
@@ -138,7 +141,7 @@ export class Companion {
         const keyAccount = serviceAccount(this.pending || {});
         this.key = text; this.stage = null; this.pending = null;
         return this.view(tr("连接成功，我准备好啦。你想让我怎么称呼你？"), { mood: 'happy', acceptedKey: true, keyAccount });
-      } catch (error) { return this.view(friendlyError(error)); }
+      } catch (error) { await recordFailure(this.store.root, { phase: 'setup', error, config: this.pending || this.store.config }); return this.view(friendlyError(error)); }
     }
     if (!this.stage && (!this.store.config || !this.key)) { this.stage = 'provider'; this.pending = {}; }
     if (this.stage === 'provider') {
@@ -216,6 +219,9 @@ export class Companion {
     try {
       const reply = await this.engine.run(this.store.config, this.key, text, onDelta, false, options);
       return this.view(reply, { mood: /休息|睡/.test(text) ? 'sleep' : 'idle', taskCompleted: this.engine.lastRunCompleted === true });
-    } catch (error) { return this.view(friendlyError(error)); }
+    } catch (error) {
+      await recordFailure(this.store.root, { phase: 'chat', error, config: this.store.config });
+      return this.view(friendlyError(error));
+    }
   }
 }

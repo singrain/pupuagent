@@ -173,7 +173,12 @@ export class DesktopControl extends DesktopAccess {
       const approved = await this.ask('desktopConfirmAction', { pid: active.pid, bundleId: active.bundleId, windowId: active.windowId, provider: active.provider || '',
         goal: active.goal, action: args.action, element, ...(args.text ? { text: args.text } : {}), key: args.key,
         direction: args.direction, amount: args.amount ?? 3 }, signal);
-      if (approved !== true) throw new Error('这一步没有获得本机确认，不会执行。');
+      if (approved !== true) {
+        // 同样给个明确的码：这是你取消的，不是权限坏了。本轮仍然停，只是想停得说得清。
+        const declined = new Error('这一步你没有确认，所以什么也没有执行。');
+        declined.code = 'USER_DECLINED';
+        throw declined;
+      }
       signal.throwIfAborted();
       if (this.active !== active) throw new Error('本次操作已停止。');
       await this.host('desktopValidateTarget', { pid: active.pid, bundleId: active.bundleId });

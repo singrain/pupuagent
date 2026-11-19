@@ -6094,5 +6094,21 @@
     "pt": "Pensando rodada {0}/{1} · {2} s",
     "ja": "第 {0}/{1} ラウンド思考中 · {2} 秒",
     "ko": "{0}/{1}라운드 생각 중 · {2}초"
+  },
+  "这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。（HTTP {0}）": {
+    "zh-Hant": "這次沒連上，可能是網路或服務暫時無法使用。可以重試，或說「更換模型」。（HTTP {0}）",
+    "en": "Couldn't reach the model this time; the network or the service may be down. Try again, or say \"Switch model\". (HTTP {0})",
+    "es": "No se pudo conectar esta vez; puede que la red o el servicio no estén disponibles. Vuelve a intentarlo o di «Cambiar modelo». (HTTP {0})",
+    "pt": "Não consegui conectar desta vez; a rede ou o serviço pode estar indisponível. Tente de novo ou diga «Trocar de modelo». (HTTP {0})",
+    "ja": "今回は接続できませんでした。ネットワークかサービスの一時的な問題かもしれません。再試行するか、「モデルを変更」と言ってください。（HTTP {0}）",
+    "ko": "이번에는 연결하지 못했습니다. 네트워크나 서비스가 일시적으로 불안정할 수 있습니다. 다시 시도하거나 \"모델 변경\"이라고 말해 주세요. (HTTP {0})"
+  },
+  "授权已过期": {
+    "zh-Hant": "授權已過期",
+    "en": "Approval expired",
+    "es": "Aprobación caducada",
+    "pt": "Aprovação expirada",
+    "ja": "承認の期限切れ",
+    "ko": "승인 만료"
   }
 }
