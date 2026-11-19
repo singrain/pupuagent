@@ -11,6 +11,10 @@ export const TURN_CHAR_BUDGET = 90_000;
 export const SINGLE_TOOL_KEEP_CHARS = 8_000;
 /** 整轮仍然超预算时，越旧的工具输出只留这么多。 */
 export const OLD_TOOL_KEEP_CHARS = 600;
+
+// 这一轮自己的工具输出确实要压时，留这么多。600 只够一句结论，不够一个文件的开头；
+// 但也不能用 8000，否则一轮里十几个输出加起来又顶回预算上限。
+export const CURRENT_TURN_KEEP_CHARS = 2_000;
 /** 头部占比：尾部通常是结论、报错和测试摘要，要留得比头部多。 */
 const HEAD_SHARE = 1 / 3;
 
@@ -106,15 +110,21 @@ export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
     put(spot.messageIndex, spot.blockIndex, squeezed.text);
     total -= squeezed.removed;
   }
-  // 第二轮：还超就把最旧的工具输出压到只剩一行。最新的两轮不碰——那是我这一轮
-  // 正在用的东西，压掉它等于让我看不见自己刚跑出来的结果。
+  // 第二轮：还超就把旧的工具输出压到只剩一行。两种待遇：上一轮及更早的直接压到最小；
+  // 这一轮的块算「我正在用的东西」，即使要压也多留些——600 字符装不下一个文件的开头。
   const spare = 2;
-  const victims = blocks.slice(0, Math.max(0, blocks.length - spare));
-  for (const spot of victims) {
+  const lastUser = list.reduce((last, message, index) => (message.role === 'user' ? index : last), -1);
+  const earlier = blocks.filter(spot => spot.messageIndex <= lastUser);
+  const current = blocks.filter(spot => spot.messageIndex > lastUser);
+  const victims = [
+    ...earlier.map(spot => ({ spot, keep: OLD_TOOL_KEEP_CHARS })),
+    ...current.slice(0, Math.max(0, current.length - spare)).map(spot => ({ spot, keep: CURRENT_TURN_KEEP_CHARS })),
+  ];
+  for (const { spot, keep } of victims) {
     if (total <= budget) break;
     const text = textAt(spot);
-    if (text.length <= OLD_TOOL_KEEP_CHARS) continue;
-    const squeezed = squeezeText(text, OLD_TOOL_KEEP_CHARS);
+    if (text.length <= keep) continue;
+    const squeezed = squeezeText(text, keep);
     put(spot.messageIndex, spot.blockIndex, squeezed.text);
     total -= squeezed.removed;
   }

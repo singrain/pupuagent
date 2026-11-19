@@ -67,6 +67,29 @@ test('when tool output alone cannot fit, it says so instead of pretending', () =
   assert.ok(fitted.after < fitted.before);
 });
 
+test('this turn keeps more of its own tool output than older turns do', () => {
+  const text = n => String(n).padEnd(5000, 'y');
+  // 上一轮：两条小输出；这一轮：十几条。先压上一轮，压不出多少再动这一轮的，
+  // 但这一轮的块也不能只剩 600——那装不下一个文件的开头。
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: text('u1') }] },
+    { role: 'toolResult', content: [{ type: 'text', text: text('old-1') }] },
+    { role: 'toolResult', content: [{ type: 'text', text: text('old-2') }] },
+    { role: 'user', content: [{ type: 'text', text: text('u2') }] },
+    ...Array.from({ length: 20 }, (_, i) => ({ role: 'toolResult', content: [{ type: 'text', text: text(`new-${i}`) }] })),
+  ];
+  const result = fitMessages(messages);
+  const tools = result.messages.filter(m => m.role === 'toolResult').map(m => m.content[0].text.length);
+  const older = tools.slice(0, 2);
+  const current = tools.slice(2);
+  assert.ok(older.every(n => n < 1000), `older turns shrink to one line, got ${older}`);
+  // 这一轮里被压的，长度应在 2000 上下，而不是 600。
+  const squeezedThisTurn = current.filter(n => n < 5000);
+  assert.ok(squeezedThisTurn.length > 0, 'this turn should still be squeezed at some point');
+  assert.ok(squeezedThisTurn.every(n => n > 1500), `this turn keeps 2000, got ${squeezedThisTurn}`);
+  assert.deepEqual(current.slice(-2), [5000, 5000]);
+});
+
 test('an empty or malformed transcript does not throw', () => {
   assert.equal(messagesChars(null), 0);
   assert.equal(fitMessages(undefined).after, 0);

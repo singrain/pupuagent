@@ -36,6 +36,9 @@ const LIMITS = { perFile: 10 * 1024 * 1024, total: 20 * 1024 * 1024, count: 5, p
 /// 想三遍不该把写操作做三遍——草稿轮只给只读工具（就是计划模式那份白名单）。
 export const THINK_ROUNDS = 3;
 
+// 草稿轮临时目录的序号：同一进程内并发跑多个三思时，目录不能撞。
+let draftArenaSeq = 0;
+
 export const THINK_DRAFT_PROMPT = (round, total) => `这是「三思」的第 ${round} 轮草稿（共 ${total} 轮）。
 - 这一轮的内容用户看不到，也不进对话记录。别写寒暄、别写给用户的话术、别做收尾总结。
 - 该核实就核实：能读的文件、能查的网页都读清楚，别凭印象。查不到就直说查不到。
@@ -902,7 +905,28 @@ export class PiEngine {
       tools: tools.map(tool => tool.name), capabilities: capabilitySummary(capabilityCatalog(tools, this.capabilityContext(config, options))) };
 
   }
+  /// 一个引擎同一时刻只跑一轮。前台、企微、手机是三条入口，以前它们撞在一起时，
+  /// 后开始的那轮会把前一轮的 generation 顶掉：前一轮静默按停，finally 里还会把
+  /// 后一轮的会话置空。现在后来者最多等 30 秒，等不到就说「正忙」，不互相打断。
+  async _acquireTurn(waitMs = 30000) {
+    const until = Date.now() + waitMs;
+    while (this._activeTurn) {
+      if (Date.now() >= until) throw Object.assign(new Error('ENGINE_BUSY'), { code: 'ENGINE_BUSY' });
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    this._activeTurn = true;
+  }
+
   async run(config, key, message, onDelta = () => {}, probe = false, options = {}) {
+    await this._acquireTurn();
+    try {
+      return await this._run(config, key, message, onDelta, probe, options);
+    } finally {
+      this._activeTurn = false;
+    }
+  }
+
+  async _run(config, key, message, onDelta = () => {}, probe = false, options = {}) {
     this.lastRunCompleted = false;
     this.lastRunToolErrors = [];
     if (options.taskRuntime && !scheduledAuthority(options)) throw new Error('INVALID_TASK_CONTEXT');
@@ -1383,7 +1407,9 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
   /// 目录放在 think/ 而不是 sessions/，不会在会话列表里多出一个影子对话。
   async draftRound({ model, message, loader, customTools, drafts, round, total, live, armTimeout }) {
     const root = this.store.root;
-    const arena = join(root, 'think');
+    // 每个草稿轮自己一个目录。以前是全家共用的 root/think，两个三思同时跑时
+    // 后开的那一个会把前面正在用的草稿会话整个删掉，症状就是「第 N 轮思考没跑通」。
+    const arena = join(root, 'think', `${process.pid}-${Date.now().toString(36)}-${++draftArenaSeq}`);
     await rm(arena, { recursive: true, force: true });
     const sessions = join(arena, 'sessions');
     await mkdir(sessions, { recursive: true });

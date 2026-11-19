@@ -6110,5 +6110,13 @@
     "pt": "Aprovação expirada",
     "ja": "承認の期限切れ",
     "ko": "승인 만료"
+  },
+  "我这边上一件事还没说完，等它收尾再说这条。": {
+    "zh-Hant": "我這邊上一件事還沒說完，等它收尾再說這條。",
+    "en": "I'm still finishing the last thing here — send this again once it is done.",
+    "es": "Todavía estoy terminando lo anterior; envía esto cuando acabe.",
+    "pt": "Ainda estou terminando a tarefa anterior; envie isto quando ela acabar.",
+    "ja": "前の件がまだ終わっていません。終わってからもう一度送ってください。",
+    "ko": "아직 앞의 일을 마무리하는 중이에요. 끝난 뒤에 다시 보내 주세요."
   }
 }
