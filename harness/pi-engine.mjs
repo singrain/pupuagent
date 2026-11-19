@@ -94,6 +94,24 @@ export async function runDrafts({ rounds, live = () => true, stopped = () => fal
   return drafts;
 }
 
+/// 从一句话里认出手打的模式前缀。
+///
+/// Mac 上这两个模式是输入框里的块，手机上有开关，但企业微信这种纯文字通道没有
+/// 任何地方能挂状态。没有前缀的话，「三思」在微信里就只是一句普通的话。
+/// 只认句首、只认一次；去掉前缀后没剩字就当作没写过，免得发出一条空消息。
+export function parseTurnMode(text) {
+  const raw = typeof text === 'string' ? text : '';
+  const cn = /^\s*#\s*(计划|三思)\s*/.exec(raw);
+  const en = cn ? null : /^\s*#\s*(plan|think)(?![a-z])[\s:：,，]*/i.exec(raw);
+  const match = cn || en;
+  if (!match) return { text: raw, plan: false, think: false };
+  const body = raw.slice(match[0].length).trim();
+  if (!body) return { text: raw, plan: false, think: false };
+  const word = match[1].toLowerCase();
+  const plan = word === '计划' || word === 'plan';
+  return { text: body, plan, think: !plan };
+}
+
 /// 这一句要跑几轮。计划模式永远一轮（它只看不动手，叠三思语义就糊了），
 /// 对外只认 2 及以上的整数并且封顶三次——跑十轮只是贵，不是更想得清楚。
 export function thinkRoundsOf(options = {}) {

@@ -6,7 +6,7 @@ import { RemoteBridge } from './remote.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
-import { PiEngine } from './pi-engine.mjs';
+import { PiEngine, parseTurnMode } from './pi-engine.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { Companion } from './companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
@@ -106,6 +106,8 @@ const channels = new ChannelGateway({ root, history,
       // 人在外面时，聊天窗口就是他的全部。所以这里和手机远程走同一套判定：
       // 绑在主会话上就同样能派活、能领回执；需要点一下的地方（选项、授权确认）
       // 都改成「发一条带编号的问题，等对方回数字」。
+      // 微信里没地方放模式开关，所以句首的 #计划 / #三思 就是开关。
+      const askedMode = parseTurnMode(text);
       const { defaultId } = await history.inventory().catch(() => ({ defaultId: null }));
       let delegation;
       try {
@@ -115,8 +117,10 @@ const channels = new ChannelGateway({ root, history,
         throw error;
       }
       try {
-        const reply = await engine.run(store.config, companion.key, text, onDelta, false, {
+        const reply = await engine.run(store.config, companion.key, askedMode.text, onDelta, false, {
           existingSession: session, channel, channelAsk: ask,
+          ...(askedMode.plan ? { plan: true } : {}),
+          ...(askedMode.think ? { thinkRounds: 3 } : {}),
           ...(delegation.projectTools.length ? { projectTools: delegation.projectTools, delegationNotes: delegation.delegationNotes } : {}),
         });
         return typeof reply === 'string' ? reply : reply?.text || '';
@@ -570,11 +574,17 @@ function handleLocalizedRequest(request) {
           const turnDelegation = steerable
             ? await projectRuns.prepareTurn({ sessionId, defaultId: inventory?.defaultId || null, remoteSession: Boolean(remoteSession) })
             : { projectTools: [], delegationNotes: '', reportedIds: [] };
-          if (remoteSession) remoteTurn('start', request.message);
+          // 手打的 #计划 / #三思 在这里变成真的模式：聊到微信里没地方放开关，文字就是入口。
+          const askedMode = parseTurnMode(request.message);
+          const wantPlan = request.plan === true || askedMode.plan;
+          const wantThink = askedMode.think
+            ? 3
+            : (Number.isInteger(request.think) && request.think > 1 ? Math.min(3, request.think) : 1);
+          if (remoteSession) remoteTurn('start', askedMode.text);
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
-          result = await send(request.message, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
+          result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
             onMessage: text => { output({ id: request.id, assistantMessage: text }); remoteTurn('message', text); },
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
@@ -587,9 +597,9 @@ function handleLocalizedRequest(request) {
             attachments: Array.isArray(request.attachments) ? request.attachments : undefined,
             // 计划模式：只出方案不动手。是不是真只读，由引擎按自己的工具表决定，
             // 这里只把用户那一下「计划」原样传下去。
-            ...(request.plan === true ? { plan: true } : {}),
+            ...(wantPlan ? { plan: true } : {}),
             // 三思：真的跑三轮，前两轮不出内容。轮数由引擎封顶，这里只挡住乱传的数。
-            ...(Number.isInteger(request.think) && request.think > 1 ? { thinkRounds: Math.min(3, request.think) } : {}),
+            ...(wantThink > 1 ? { thinkRounds: wantThink } : {}),
             // 只报「第几轮、跑到哪一步」。内容一个字不上前台，否则中间轮就漏出来了。
             onThinkRound: step => output({ id: request.id, thinking: { ...step, sessionId } }),
             // 贴表情是挂在用户消息上的，不是一条新消息。实时告诉客户端，它才能把
