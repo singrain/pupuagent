@@ -459,6 +459,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    '忙碌时能挂三思，排队的这条轮到它时才真跑三轮',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 524);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final harness = _BusyQueueHarness();
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.tapAt(const Offset(190, 464));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      // 第一句先跑着，界面处于忙碌状态。
+      await tester.enterText(find.byType(TextField), '第一句');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      expect(harness.seen, ['第一句']);
+
+      // 忙碌时三思也得能挂：它不是把话插进正在跑的轮，而是挂在下一句上。
+      await tester.tap(find.text('三思'));
+      await tester.pump();
+      expect(find.text('#三思'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '排队这句');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+
+      // 模式跟着这条排队消息走，输入框上的标记要摘下。
+      expect(harness.seen, ['第一句']);
+      expect(find.text('#三思'), findsOneWidget);
+
+      // 第一轮结束，队头自己发出去——这时才真的三思。
+      harness.release();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(harness.seen, ['第一句', '排队这句']);
+      expect(harness.thinkFlags, [false, true]);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
 
 class _PlanHarness extends PreviewHarness {
@@ -473,6 +516,26 @@ class _PlanHarness extends PreviewHarness {
     planSeen = planMode;
     thinkSeen = tripleThink;
     return const CompanionReply('好，我先出个方案。', PupuMood.think);
+  }
+}
+
+class _BusyQueueHarness extends CompanionHarness {
+  final _first = Completer<CompanionReply>();
+  final seen = <String>[];
+  final thinkFlags = <bool>[];
+
+  @override
+  List<String> get suggestions => ['计划', '三思', '休息一下', '查看记忆'];
+
+  void release() => _first.complete(const CompanionReply('好', PupuMood.idle));
+
+  @override
+  Future<CompanionReply> respond(String message) {
+    seen.add(message);
+    thinkFlags.add(tripleThink);
+    // 第一句一直跑着，让后面那句进排队。
+    if (seen.length == 1) return _first.future;
+    return Future.value(const CompanionReply('收到', PupuMood.idle));
   }
 }
 

@@ -779,7 +779,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _sendQueuedHead() async {
     if (_queued.isEmpty) return;
     final head = _queued.removeAt(0);
-    await _send(head.text, true, head.attachments);
+    await _send(head.text, true, head.attachments, head.plan, head.think);
   }
 
   /// 点开看大图。做成就地一个弹层，不另开窗口也不写临时文件。
@@ -1784,6 +1784,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     String? preset,
     bool fromQueue = false,
     List<CompanionAttachmentDraft>? queuedAttachments,
+    bool? queuedPlan,
+    bool? queuedThink,
   ]) async {
     // A stale shortcut callback must not open a detail page or replace a live
     // collaboration/background turn. Typed messages retain their queue path.
@@ -1872,8 +1874,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ? List<CompanionAttachmentDraft>.from(_pendingAttachments)
           : <CompanionAttachmentDraft>[];
       if (fromComposer) _clearComposer();
+      // 模式也跟着这条消息一起排队，并从输入框上摘下：它已经属于那句话了。
+      final queuedPlan = _planMode;
+      final queuedThink = _tripleThink && !queuedPlan;
       setState(() {
-        _queued.add(_QueuedMessage(text, attachments: queuedAttachments));
+        _queued.add(_QueuedMessage(text, attachments: queuedAttachments, plan: queuedPlan, think: queuedThink));
+        if (queuedPlan) _planMode = false;
+        if (queuedThink) _tripleThink = false;
         // 附件已经属于这条排队消息，不再属于输入框。
         _pendingAttachments.removeWhere(queuedAttachments.contains);
       });
@@ -2028,8 +2035,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final CompanionReply response;
     // 计划只属于这一句话：发出去（无论成败）这一轮就算用过，不能默默泄到下一轮。
-    final planTurn = _planMode;
-    final thinkTurn = _tripleThink && !planTurn;
+    final planTurn = queuedPlan ?? _planMode;
+    final thinkTurn = !planTurn && (queuedThink ?? _tripleThink);
     // 总是显式写一次：上一次计划轮如果半路报错，后端可能还留着标记，不能跟着下一轮跑。
     _harness.planMode = planTurn;
     _harness.tripleThink = thinkTurn;
@@ -2204,6 +2211,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _pendingAttachments.addAll(
         restoreQueuedAttachments(item.attachments, into: _pendingAttachments),
       );
+      // 模式也一样：这条本来就是挂着三思排进来的，拿回来改的时候标记得还在，
+      // 否则改个错字、再发一次，三轮就只好默默变成一轮。
+      if (item.plan) _planMode = true;
+      if (item.think) _tripleThink = true;
     });
     _focusInput();
   }
@@ -2259,6 +2270,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         for (final item in pending) ...item.attachments,
       ], into: _pendingAttachments),
     );
+    // 撤回后合成一句话，只能挂一个模式：有计划的按计划，否则有三思的按三思。
+    setState(() {
+      if (pending.any((item) => item.plan)) {
+        _planMode = true;
+        _tripleThink = false;
+      } else if (pending.any((item) => item.think)) {
+        _tripleThink = true;
+      }
+    });
     if (mounted) setState(() {});
   }
 
@@ -2433,6 +2453,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Sends what is in the box as guidance to the running turn. A refusal is surfaced
   /// verbatim: guidance is never silently downgraded into an ordinary send.
   Future<void> _steerFromInput() async {
+    // 计划 / 三思是「整轮」的属性：插话插不进已经开始的轮，改变不了轮数，也换不了
+    // 已经定下的工具表。硬插进去只能把标记默默丢掉——那比插不进去更糟。
+    // 所以挂着模式时，这一下就当成普通回车：照样排队，轮到它时真的三思。
+    if (_planMode || _tripleThink) {
+      await _send();
+      return;
+    }
     final run = _run;
     final typed = _input.text.trim();
     if (typed.isEmpty || run == null || run.sessionId == null || !_canSteer) {
@@ -4691,6 +4718,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
       ),
       const SizedBox(width: 8),
+      if (item.plan || item.think) ...[
+        Text(
+          '#${tr(item.plan ? '计划' : '三思')}',
+          style: PupuType.caption(
+            context,
+          ).copyWith(color: PupuColors.of(context).secondary),
+        ),
+        const SizedBox(width: 6),
+      ],
       Expanded(
         child: Text(
           _displayText(item.text),
@@ -4846,7 +4882,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               child: PupuQuickAction(
                                 label: tr(text),
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
-                                onPressed: _working && text != '我的能力' && text != '计划'
+                                onPressed: _working && text != '我的能力' && text != '计划' && text != '三思'
                                     ? null
                                     : _notice != null
                                     ? _dismissNotice
@@ -5278,9 +5314,21 @@ class _Quote {
 /// 文本和身份分开：编辑只换文本、保留 id，所以一条排队项在改错字之后还是同一条，
 /// 删除时也不会连坐掉后面那句同样的话。
 class _QueuedMessage {
-  _QueuedMessage(this.text, {this.attachments = const []});
+  _QueuedMessage(
+    this.text, {
+    this.attachments = const [],
+    this.plan = false,
+    this.think = false,
+  });
 
   String text;
+
+  /// 排队时挂着的模式。
+  ///
+  /// 模式是这句话的属性，不是输入框的属性：排到它才发，那时候输入框早换了内容。
+  /// 读当时的状态就等于没挂——用户点了三思，排进去却悄悄变成了普通一句。
+  final bool plan;
+  final bool think;
 
   /// 排队时输入框里的附件。
   ///
