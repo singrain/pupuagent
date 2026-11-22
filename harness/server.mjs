@@ -30,6 +30,8 @@ store.abilities = abilityCenter;
 const engine = new PiEngine(store); await engine.init();
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
+// 记忆的作用域靠会话索引判断：项目会话说清自己是谁，主会话不挂项目。
+engine.history = history;
 // 派活的账本。执行体是同一个进程里的独立引擎实例：模型密钥只活在内存里，子进程拿不到。
 let projectRuns = null;
 projectRuns = new ProjectRuns(root, {
@@ -40,7 +42,7 @@ projectRuns = new ProjectRuns(root, {
     history,
     runs: () => projectRuns,
     key: () => companion.key,
-    createEngine: value => new PiEngine(value),
+    createEngine: value => { const created = new PiEngine(value); created.history = history; return created; },
   }),
   onFinish: run => announce(run),
 });

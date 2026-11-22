@@ -22,7 +22,10 @@ const aliases = text => normalize(text).replace(/噗噗|普普|pupu/g, ' pupu �
 const validateMeta = (options = {}) => {
   const kind = options.kind ?? 'preference', scope = options.scope?.trim() || 'global';
   if (!['preference', 'profile', 'project', 'event'].includes(kind) || scope.length > 120 || /[\r\n]/.test(scope)) throw new Error('记忆类型或适用项目不正确。');
-  return { kind, scope, pinned: options.pinned === true ? 1 : 0 };
+  // 项目用会话 id 锚定：名字会改、会重名，id 不会。scope 仍存名字，只给人看。
+  const project = String(options.project ?? '').trim() || null;
+  if (project && !/^[\w-]{1,64}$/.test(project)) throw new Error('记忆归属的项目不正确。');
+  return { kind, scope, project, pinned: options.pinned === true ? 1 : 0 };
 };
 // Classification of explicitly saved facts, not extraction from conversation.
 const profileLanguages = new Set(['中文', '汉语', '普通话', '英文', '英语', '日语', '韩语', '法语', '德语', '西班牙语', '葡萄牙语', '俄语', '阿拉伯语', '印地语', 'chinese', 'english', 'japanese', 'korean', 'french', 'german', 'spanish', 'portuguese', 'russian', 'arabic', 'hindi', 'italian']);
@@ -78,6 +81,7 @@ function factMeta(text, options = {}, previous) {
   return meta;
 }
 const decode = row => row && ({ id: row.id, text: row.text, kind: row.kind, scope: row.scope,
+  project: row.scope_project || null,
   pinned: !!row.pinned, createdAt: row.created_at, updatedAt: row.updated_at,
   supersededBy: row.superseded_by, family: row.family, revision: row.revision,
   source: row.source_json ? JSON.parse(row.source_json) : null });
@@ -98,7 +102,11 @@ export class MemoryRepository {
     this.db.exec("INSERT INTO facts_fts(facts_fts,rank) VALUES('secure-delete',1)");
     if (this.db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw new Error('MEMORY_DAMAGED: 记忆数据库异常，未重置。');
     const schema = this.db.prepare("SELECT value FROM meta WHERE key='schema'").get();
-    if (schema && schema.value !== '1') throw new Error('MEMORY_VERSION_UNSUPPORTED');
+    const version = Number(schema?.value || 1);
+    if (schema && ![1, 2].includes(version)) throw new Error('MEMORY_VERSION_UNSUPPORTED');
+    // 老库的 facts 表是 CREATE TABLE IF NOT EXISTS 建出来的，不会自动长出新列。
+    const columns = this.db.prepare('PRAGMA table_info(facts)').all().map(column => column.name);
+    if (!columns.includes('scope_project')) this.db.exec('ALTER TABLE facts ADD COLUMN scope_project TEXT');
     if (!schema) {
       const legacy = await loadLegacy();
       this.transaction(() => {
@@ -113,8 +121,11 @@ export class MemoryRepository {
         this.insert({ id: key, text: entry.text, createdAt: entry.createdAt || null, updatedAt: entry.updatedAt || null,
           kind: 'preference', scope: 'global', pinned: 0, family: key, revision: 1, source: null });
       }
-      this.db.prepare("INSERT INTO meta VALUES('schema','1')").run();
+      this.db.prepare("INSERT INTO meta VALUES('schema','2')").run();
       });
+    }
+    if (this.db.prepare("SELECT value FROM meta WHERE key='schema'").get()?.value === '1') {
+      this.db.prepare("UPDATE meta SET value='2' WHERE key='schema'").run();
     }
     this.initializeProfilePolicy();
     const notice = this.db.prepare("SELECT value FROM meta WHERE key='profile_notice'").get();
@@ -156,7 +167,7 @@ export class MemoryRepository {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   insert(e) {
-    this.db.prepare('INSERT INTO facts VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(e.id, e.text, e.kind, e.scope, Number(e.pinned), e.createdAt, e.updatedAt, null, e.family, e.revision, e.source ? JSON.stringify(e.source) : null);
+    this.db.prepare('INSERT INTO facts(id,text,kind,scope,pinned,created_at,updated_at,superseded_by,family,revision,source_json,scope_project) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(e.id, e.text, e.kind, e.scope, Number(e.pinned), e.createdAt, e.updatedAt, null, e.family, e.revision, e.source ? JSON.stringify(e.source) : null, e.project || null);
     this.db.prepare('INSERT INTO facts_fts(id,terms) VALUES(?,?)').run(e.id, words(aliases(e.text)).join(' '));
   }
   audit(key, action) { this.db.prepare('INSERT INTO audit(fact_id,action,at) VALUES(?,?,?)').run(key, action, new Date().toISOString()); }
@@ -187,14 +198,16 @@ export class MemoryRepository {
   }
   add(text, options = {}) { return this.transaction(() => {
     let meta = factMeta(text, options);
-    const duplicate = this.list().find(e => e.text === text && e.scope === meta.scope);
+    // 同名不同项目的两句一样的话不是同一条记忆。老数据还没 project 时按名字认领，顺手补上 id。
+    const duplicate = this.list().find(e => e.text === text && e.scope === meta.scope && (e.project || null) === meta.project)
+      || this.list().find(e => e.text === text && e.scope === meta.scope && !e.project && meta.project);
     if (duplicate) {
-      meta = factMeta(text, { ...options, pinned: options.pinned ?? duplicate.pinned }, duplicate);
+      meta = factMeta(text, { ...options, pinned: options.pinned ?? duplicate.pinned, project: meta.project ?? duplicate.project }, duplicate);
       const source = duplicate.source || this.source(options.source);
       this.assertPinCapacity({ ...duplicate, ...meta, source }, duplicate.id);
-      if (source !== duplicate.source || meta.kind !== duplicate.kind || !!meta.pinned !== duplicate.pinned) {
-        this.db.prepare('UPDATE facts SET kind=?,pinned=?,source_json=?,updated_at=?,revision=revision+1 WHERE id=?')
-          .run(meta.kind, meta.pinned, source ? JSON.stringify(source) : null, new Date().toISOString(), duplicate.id);
+      if (source !== duplicate.source || meta.kind !== duplicate.kind || !!meta.pinned !== duplicate.pinned || (duplicate.project || null) !== meta.project) {
+        this.db.prepare('UPDATE facts SET kind=?,pinned=?,source_json=?,scope_project=?,updated_at=?,revision=revision+1 WHERE id=?')
+          .run(meta.kind, meta.pinned, source ? JSON.stringify(source) : null, meta.project, new Date().toISOString(), duplicate.id);
         this.audit(duplicate.id, 'confirm');
       }
       return this.get(duplicate.id);
@@ -209,8 +222,8 @@ export class MemoryRepository {
     const target = this.one(query);
     if (options.revision != null && target.revision !== options.revision) throw new Error('这条记忆已更新，请刷新后再修改。');
     const meta = factMeta(text, options, target);
-    if (this.list().some(e => e.id !== target.id && e.text === text && e.scope === meta.scope)) throw new Error('改后的内容和另一条记忆完全一样，没有改动。');
-    if (text === target.text && meta.scope === target.scope && meta.kind === target.kind && !!meta.pinned === target.pinned) return { entry: target, before: target.text };
+    if (this.list().some(e => e.id !== target.id && e.text === text && e.scope === meta.scope && (e.project || null) === meta.project)) throw new Error('改后的内容和另一条记忆完全一样，没有改动。');
+    if (text === target.text && meta.scope === target.scope && meta.kind === target.kind && (meta.project || null) === (target.project || null) && !!meta.pinned === target.pinned) return { entry: target, before: target.text };
     const key = id();
     const entry = { id: key, text, ...meta, family: target.family, revision: target.revision + 1,
       createdAt: target.createdAt, updatedAt: new Date().toISOString(), source: this.source(options.source) };
@@ -239,22 +252,27 @@ export class MemoryRepository {
     this.db.prepare('DELETE FROM facts WHERE family=?').run(target.family);
     this.audit(target.id, 'forget'); return target;
   }); }
-  search(query, { scope, limit = 30 } = {}) {
+  search(query, { scope, project, limit = 30 } = {}) {
     const text = aliases(query).slice(0, 4000), terms = words(text);
     const ranks = new Map();
     if (terms.length) for (const r of this.db.prepare('SELECT id,rank FROM facts_fts WHERE facts_fts MATCH ? ORDER BY rank LIMIT 200').all(terms.map(t => `"${t}"`).join(' OR '))) ranks.set(r.id, -r.rank);
     const needles = normalize(query).match(/[\p{L}\p{N}_]+/gu) || [];
-    return this.list().reverse().filter(e => !scope || e.scope === scope).map(e => {
+    return this.list().reverse().filter(e => !scope || e.scope === scope || (project && e.project === project)).map(e => {
       const content = aliases(e.text), score = (ranks.get(e.id) || 0) + needles.reduce((n, term) => n + (content.includes(term) ? 10 : 0), 0);
       return { ...e, score };
     }).filter(e => !query.trim() || e.score > 0).sort((a, b) => b.score - a.score || (Date.parse(b.updatedAt || b.createdAt) || 0) - (Date.parse(a.updatedAt || a.createdAt) || 0)).slice(0, Math.max(1, limit));
   }
-  recall(query, { limits = memoryLimits, scope } = {}) {
+  recall(query, { limits = memoryLimits, scope, project } = {}) {
     const canonical = text => normalize(text).replace(/噗噗|普普/g, 'pupu');
     const normalized = canonical(query);
     const escaped = text => [...text].map(char => '.*+?^${}()|[]\\'.includes(char) ? '\\' + char : char).join('');
     const inScope = e => {
-      if (e.scope === 'global' || (scope && canonical(scope) === canonical(e.scope))) return true;
+      if (e.scope === 'global') return true;
+      // 当前所处的项目优先：会话 id 一匹配就算命中，名字改了、重名都不影响。
+      if (project && e.project === project) return true;
+      // 同名项目靠名字区分不开：已经有主了就不是你的，不能当通行证。
+      if (project && e.project && e.project !== project) return false;
+      if (scope && canonical(scope) === canonical(e.scope)) return true;
       const name = canonical(e.scope);
       if (normalized.trim() === name) return true;
       const term = escaped(name);
