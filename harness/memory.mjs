@@ -4,6 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 export const memoryLimits = Object.freeze({ pinnedCharacters: 2000, characters: 6000, entries: 12, coreEntries: 4 });
+// 记忆强度只影响排序，不决定存亡：被真正用上就升一点，闲置按半衰期回落，有地板。
+export const memoryStrength = Object.freeze({ initial: 0.5, pinned: 0.8, floor: 0.2, halfLifeDays: 90, gain: 0.12 });
+
+const strengthAt = (entry, now = Date.now()) => {
+  const base = Math.max(memoryStrength.floor, typeof entry.strength === 'number' ? entry.strength : memoryStrength.initial);
+  const idle = entry.lastUsedAt ? (now - Date.parse(entry.lastUsedAt)) / 86400000 : 0;
+  if (!(idle > 0)) return base;
+  return Math.max(memoryStrength.floor, base * 0.5 ** (idle / memoryStrength.halfLifeDays));
+};
 const id = () => `m-${randomUUID()}`;
 const normalize = text => String(text ?? '').normalize('NFKC').toLowerCase();
 const words = text => {
@@ -82,6 +91,8 @@ function factMeta(text, options = {}, previous) {
 }
 const decode = row => row && ({ id: row.id, text: row.text, kind: row.kind, scope: row.scope,
   project: row.scope_project || null,
+  strength: typeof row.strength === 'number' ? row.strength : 0.5,
+  lastUsedAt: row.last_used_at || null,
   pinned: !!row.pinned, createdAt: row.created_at, updatedAt: row.updated_at,
   supersededBy: row.superseded_by, family: row.family, revision: row.revision,
   source: row.source_json ? JSON.parse(row.source_json) : null });
@@ -103,10 +114,13 @@ export class MemoryRepository {
     if (this.db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw new Error('MEMORY_DAMAGED: 记忆数据库异常，未重置。');
     const schema = this.db.prepare("SELECT value FROM meta WHERE key='schema'").get();
     const version = Number(schema?.value || 1);
-    if (schema && ![1, 2].includes(version)) throw new Error('MEMORY_VERSION_UNSUPPORTED');
+    if (schema && ![1, 2, 3].includes(version)) throw new Error('MEMORY_VERSION_UNSUPPORTED');
     // 老库的 facts 表是 CREATE TABLE IF NOT EXISTS 建出来的，不会自动长出新列。
     const columns = this.db.prepare('PRAGMA table_info(facts)').all().map(column => column.name);
     if (!columns.includes('scope_project')) this.db.exec('ALTER TABLE facts ADD COLUMN scope_project TEXT');
+    // 强度只决定排序位置：被用到就升一点，闲置就慢慢降，永远不删。
+    if (!columns.includes('strength')) this.db.exec('ALTER TABLE facts ADD COLUMN strength REAL NOT NULL DEFAULT 0.5');
+    if (!columns.includes('last_used_at')) this.db.exec('ALTER TABLE facts ADD COLUMN last_used_at TEXT');
     if (!schema) {
       const legacy = await loadLegacy();
       this.transaction(() => {
@@ -121,11 +135,11 @@ export class MemoryRepository {
         this.insert({ id: key, text: entry.text, createdAt: entry.createdAt || null, updatedAt: entry.updatedAt || null,
           kind: 'preference', scope: 'global', pinned: 0, family: key, revision: 1, source: null });
       }
-      this.db.prepare("INSERT INTO meta VALUES('schema','2')").run();
+      this.db.prepare("INSERT INTO meta VALUES('schema','3')").run();
       });
     }
-    if (this.db.prepare("SELECT value FROM meta WHERE key='schema'").get()?.value === '1') {
-      this.db.prepare("UPDATE meta SET value='2' WHERE key='schema'").run();
+    if (['1', '2'].includes(this.db.prepare("SELECT value FROM meta WHERE key='schema'").get()?.value)) {
+      this.db.prepare("UPDATE meta SET value='3' WHERE key='schema'").run();
     }
     this.initializeProfilePolicy();
     const notice = this.db.prepare("SELECT value FROM meta WHERE key='profile_notice'").get();
@@ -167,7 +181,8 @@ export class MemoryRepository {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   insert(e) {
-    this.db.prepare('INSERT INTO facts(id,text,kind,scope,pinned,created_at,updated_at,superseded_by,family,revision,source_json,scope_project) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(e.id, e.text, e.kind, e.scope, Number(e.pinned), e.createdAt, e.updatedAt, null, e.family, e.revision, e.source ? JSON.stringify(e.source) : null, e.project || null);
+    const strength = Number(e.strength ?? (e.pinned ? memoryStrength.pinned : memoryStrength.initial));
+    this.db.prepare('INSERT INTO facts(id,text,kind,scope,pinned,created_at,updated_at,superseded_by,family,revision,source_json,scope_project,strength,last_used_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(e.id, e.text, e.kind, e.scope, Number(e.pinned), e.createdAt, e.updatedAt, null, e.family, e.revision, e.source ? JSON.stringify(e.source) : null, e.project || null, strength, e.lastUsedAt || null);
     this.db.prepare('INSERT INTO facts_fts(id,terms) VALUES(?,?)').run(e.id, words(aliases(e.text)).join(' '));
   }
   audit(key, action) { this.db.prepare('INSERT INTO audit(fact_id,action,at) VALUES(?,?,?)').run(key, action, new Date().toISOString()); }
@@ -226,7 +241,8 @@ export class MemoryRepository {
     if (text === target.text && meta.scope === target.scope && meta.kind === target.kind && (meta.project || null) === (target.project || null) && !!meta.pinned === target.pinned) return { entry: target, before: target.text };
     const key = id();
     const entry = { id: key, text, ...meta, family: target.family, revision: target.revision + 1,
-      createdAt: target.createdAt, updatedAt: new Date().toISOString(), source: this.source(options.source) };
+      createdAt: target.createdAt, updatedAt: new Date().toISOString(), source: this.source(options.source),
+      strength: target.strength, lastUsedAt: target.lastUsedAt };
     this.assertPinCapacity(entry, target.id);
     this.insert(entry);
     this.db.prepare('UPDATE facts SET superseded_by=? WHERE id=?').run(key, target.id);
@@ -237,7 +253,7 @@ export class MemoryRepository {
     const target = this.one(query);
     if (revision != null && target.revision !== revision) throw new Error('这条记忆已更新，请刷新后再修改。');
     this.assertPinCapacity({ ...target, pinned }, target.id);
-    this.db.prepare('UPDATE facts SET pinned=?,revision=revision+1,updated_at=? WHERE id=?').run(pinned ? 1 : 0, new Date().toISOString(), target.id);
+    this.db.prepare('UPDATE facts SET pinned=?,revision=revision+1,updated_at=?,strength=MAX(strength,?) WHERE id=?').run(pinned ? 1 : 0, new Date().toISOString(), pinned ? memoryStrength.pinned : memoryStrength.floor, target.id);
     this.audit(target.id, pinned ? 'pin' : 'unpin');
     this.db.prepare("DELETE FROM meta WHERE key='profile_notice'").run();
     return this.get(target.id);
@@ -262,7 +278,7 @@ export class MemoryRepository {
       return { ...e, score };
     }).filter(e => !query.trim() || e.score > 0).sort((a, b) => b.score - a.score || (Date.parse(b.updatedAt || b.createdAt) || 0) - (Date.parse(a.updatedAt || a.createdAt) || 0)).slice(0, Math.max(1, limit));
   }
-  recall(query, { limits = memoryLimits, scope, project } = {}) {
+  recall(query, { limits = memoryLimits, scope, project, track = true } = {}) {
     const canonical = text => normalize(text).replace(/噗噗|普普/g, 'pupu');
     const normalized = canonical(query);
     const escaped = text => [...text].map(char => '.*+?^${}()|[]\\'.includes(char) ? '\\' + char : char).join('');
@@ -288,8 +304,13 @@ export class MemoryRepository {
     const latest = (a, b) => (Date.parse(b.updatedAt || b.createdAt) || 0) - (Date.parse(a.updatedAt || a.createdAt) || 0);
     const core = this.list().reverse().filter(e => inScope(e) && (e.pinned || (e.kind === 'preference' && e.scope === 'global')))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || latest(a, b));
-    const relevant = this.search(query, { limit: Number.MAX_SAFE_INTEGER }).filter(inScope);
-    const result = [], seen = new Set(); let size = 0, coreSize = 0, coreCount = 0;
+    const now = Date.now();
+    // 相关性仍是主轴，强度只在同量级里挪一点位置：最多 ±20%，不会让老记忆压过切题的新记忆。
+    const relevant = this.search(query, { limit: Number.MAX_SAFE_INTEGER }).filter(inScope)
+      .map(e => ({ entry: e, weighted: e.score * (0.8 + 0.4 * strengthAt(e, now)) }))
+      .sort((a, b) => b.weighted - a.weighted || latest(a.entry, b.entry))
+      .map(item => item.entry);
+    const result = [], used = [], seen = new Set(); let size = 0, coreSize = 0, coreCount = 0;
     const coreLimit = Math.min(limits.coreEntries ?? 4, Math.floor(limits.entries / 2));
     const fixed = core.filter(e => e.pinned);
     if (fixed.length > coreLimit || fixed.reduce((n, e) => n + projectionCost(e), 0) > Math.min(limits.pinnedCharacters, limits.characters)) throw new Error('MEMORY_PIN_BUDGET: 当前召回预算无法容纳已承诺的常驻记忆。');
@@ -299,11 +320,25 @@ export class MemoryRepository {
       if (seen.has(e.id) || result.length >= limits.entries || size + cost > limits.characters) return;
       if (corePass && (coreCount >= coreLimit || coreSize + cost > limits.pinnedCharacters)) return;
       if (corePass) { coreCount++; coreSize += cost; }
-      seen.add(e.id); size += cost; result.push(entry);
+      seen.add(e.id); size += cost; result.push(entry); used.push(e.id);
     };
     for (const e of core) push(e, true);
     for (const e of relevant) push(e, false);
+    if (track && used.length) this.touch(used, now);
     return result;
+  }
+
+  /** 被真正放进上下文才算用过：搜索命中但没进预算的不加分。 */
+  touch(ids, now = Date.now()) {
+    const read = this.db.prepare('SELECT strength,last_used_at FROM facts WHERE id=?');
+    const write = this.db.prepare('UPDATE facts SET strength=?,last_used_at=? WHERE id=?');
+    const stamp = new Date(now).toISOString();
+    for (const id of ids) {
+      const row = read.get(id);
+      if (!row) continue;
+      const next = Math.min(1, strengthAt({ strength: row.strength, lastUsedAt: row.last_used_at }, now) + memoryStrength.gain);
+      write.run(next, stamp, id);
+    }
   }
   directSource(key) { return this.db.prepare('SELECT text FROM direct_sources WHERE id=?').get(key)?.text; }
   close() { this.db?.close(); }

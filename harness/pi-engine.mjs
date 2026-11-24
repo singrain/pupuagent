@@ -613,7 +613,7 @@ export class PiEngine {
         const entry = await this.store.remember(fact, { ...meta, scope, project, source: source() });
         const query = recallQuery?.() ?? [...(userMessages || [])].join('\n');
         return result({ ...entry, stored: true,
-          recall: { selectedForCurrentQuery: entry ? this.store.recallMemories(query, { scope: current?.title || '', project: current?.id || '' }).some(e => e.id === entry.id) : false },
+          recall: { selectedForCurrentQuery: entry ? this.store.recallMemories(query, { scope: current?.title || '', project: current?.id || '', track: false }).some(e => e.id === entry.id) : false },
           note: entry?.pinned ? '已持久保存并设为常驻，在适用范围内每轮注入，直到用户取消或删除。' : '已持久保存。按话题和预算召回，不保证每轮常驻；未注入时仍可用search_memory读取。' });
       },
     }, {
