@@ -6118,5 +6118,37 @@
     "pt": "Ainda estou terminando a tarefa anterior; envie isto quando ela acabar.",
     "ja": "前の件がまだ終わっていません。終わってからもう一度送ってください。",
     "ko": "아직 앞의 일을 마무리하는 중이에요. 끝난 뒤에 다시 보내 주세요."
+  },
+  "改成引导": {
+    "en": "Turn into guidance",
+    "es": "Convertir en indicación",
+    "ja": "ガイダンスに変える",
+    "ko": "안내로 전환",
+    "pt": "Transformar em orientação",
+    "zh-Hant": "改成引導"
+  },
+  "挂着模式的消息只能整轮发": {
+    "en": "A message with a mode can only go out as its own turn",
+    "es": "Un mensaje con modo solo puede enviarse como turno propio",
+    "ja": "モード付きのメッセージは単独のターンとしてのみ送れます",
+    "ko": "모드가 붙은 메시지는 별도 턴으로만 보낼 수 있습니다",
+    "pt": "Uma mensagem com modo só pode sair como turno próprio",
+    "zh-Hant": "掛著模式的消息只能整輪發"
+  },
+  "带文件的消息只能排队发": {
+    "en": "A message with a file can only be queued",
+    "es": "Un mensaje con archivo solo puede ponerse en cola",
+    "ja": "ファイル付きのメッセージはキューにしか入れられません",
+    "ko": "파일이 첨부된 메시지는 대기열에만 넣을 수 있습니다",
+    "pt": "Uma mensagem com arquivo só pode ficar na fila",
+    "zh-Hant": "帶檔案的消息只能排隊發"
+  },
+  "引导没成功（{0}），这条还在排队": {
+    "en": "Guidance did not land ({0}); this message is still queued",
+    "es": "La indicación no llegó ({0}); este mensaje sigue en cola",
+    "ja": "ガイダンスを届けられませんでした（{0}）。このメッセージは待機中です",
+    "ko": "안내를 전달하지 못했습니다({0}). 이 메시지는 계속 대기 중입니다",
+    "pt": "A orientação não foi entregue ({0}); esta mensagem continua na fila",
+    "zh-Hant": "引導沒成功（{0}），這條還在排隊"
   }
 }

@@ -293,6 +293,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Why the last steering attempt was refused; shown verbatim instead of silently
   // sending the text as an ordinary message.
   String? _steerRefusal;
+
+  /// 拒绝是从排队条点出来的，还是从输入框发出去的：两种情况下文字留在哪里不一样。
+  bool _steerRefusalFromQueue = false;
   // Collaboration events arrive faster than a catalog answer returns, and separate
   // queries may answer out of order. One shared in-flight query plus a serial chain
   // keeps start/delta/done in arrival order and never drops the terminal one.
@@ -2493,7 +2496,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!mounted) return;
     if (!result.accepted) {
       // A refusal leaves the whole draft, pictures included, untouched.
-      setState(() => _steerRefusal = result.reason);
+      setState(() {
+        _steerRefusal = result.reason;
+        _steerRefusalFromQueue = false;
+      });
       return;
     }
     // Only the quotes that actually went out are consumed: anything staged while the
@@ -4716,6 +4722,45 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   ///
   /// 正文只占一行并省略，因为它随时可能会被发出去，不需要在这里全文阅读；
   /// 要细看就点开编辑，那样它回到输入框里，是完整可改的。
+  /// 把排队里的这条直接塞进正在跑的那一轮。
+  ///
+  /// 模式插不进去：计划/三思改的是整轮的轮数和工具表，轮已经开始就改不了，
+  /// 硬插只能把标记默默丢掉。带文件的消息同理——引导只送图片，文件会丢。
+  /// 这两种情况按钮直接禁用，不让人点了才发现。
+  Future<void> _steerQueued(_QueuedMessage item) async {
+    final run = _run;
+    if (item.plan ||
+        item.think ||
+        item.attachments.any((draft) => !draft.mime.startsWith('image/'))) {
+      return;
+    }
+    if (run == null || run.sessionId == null || !_canSteer) {
+      // 这一轮刚好结束了：留在队列里，下一轮开始时照样发得出去。
+      return;
+    }
+    final result = await _harness.steer(
+      guidanceId: 'g${DateTime.now().microsecondsSinceEpoch}',
+      text: item.text,
+      sessionId: run.sessionId!,
+      targetRunId: run.requestId,
+      runEpoch: run.epoch,
+      attachments: item.attachments,
+    );
+    if (!mounted) return;
+    if (!result.accepted) {
+      setState(() {
+        _steerRefusal = result.reason;
+        _steerRefusalFromQueue = true;
+      });
+      return;
+    }
+    setState(() {
+      _steerRefusal = null;
+      _steerRefusalFromQueue = false;
+      _queued.remove(item);
+    });
+  }
+
   Widget _queueRow(_QueuedMessage item, {required int index}) => Row(
     children: [
       Text(
@@ -4743,6 +4788,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12, color: PupuColors.of(context).text),
         ),
+      ),
+      IconButton(
+        tooltip: item.plan || item.think
+            ? tr("挂着模式的消息只能整轮发")
+            : item.attachments.any(
+                (draft) => !draft.mime.startsWith('image/'),
+              )
+            ? tr("带文件的消息只能排队发")
+            : tr("改成引导"),
+        visualDensity: VisualDensity.compact,
+        icon: const PupuIcon(PupuSymbol.spark, size: 15),
+        onPressed:
+            item.plan ||
+                item.think ||
+                item.attachments.any(
+                  (draft) => !draft.mime.startsWith('image/'),
+                )
+            ? null
+            : () => _steerQueued(item),
       ),
       IconButton(
         tooltip: tr("改这条"),
@@ -5081,7 +5145,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               ? tr("正在听…松开或点麦克风结束")
                               : _busy || _harness.backgroundBusy
                               ? (_steerRefusal != null
-                                    ? tr("引导被拒绝（{0}）：文字保留在输入框", [_steerRefusal])
+                                    ? (_steerRefusalFromQueue
+                                          ? tr("引导没成功（{0}），这条还在排队", [
+                                              _steerRefusal,
+                                            ])
+                                          : tr("引导被拒绝（{0}）：文字保留在输入框", [
+                                              _steerRefusal,
+                                            ]))
                                     : _guidance.isNotEmpty
                                     ? tr("已引导 {0} 条，等待采纳", [_guidance.length])
                                     : _canSteer
