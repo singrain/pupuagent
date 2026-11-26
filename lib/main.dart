@@ -4911,7 +4911,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ? tr("带文件的消息只能排队发")
             : tr("改成引导"),
         visualDensity: VisualDensity.compact,
-        icon: const PupuIcon(PupuSymbol.spark, size: 15),
+        icon: const PupuIcon(PupuSymbol.insert, size: 15),
         onPressed:
             item.plan ||
                 item.think ||

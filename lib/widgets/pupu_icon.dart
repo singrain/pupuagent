@@ -40,6 +40,8 @@ enum PupuSymbol {
   chart,
   brush,
   cube,
+  // 把排队里的一条推进正在跑的那一轮：箭头送进一个框，框就是「当前这轮」。
+  insert,
 }
 
 /// A small consistent line-icon set; no font or remote asset dependency.
@@ -384,6 +386,21 @@ class _LineIcon extends CustomPainter {
             ..color = color
             ..style = PaintingStyle.fill,
         );
+      case PupuSymbol.insert:
+        // 箭头送进一个框：这条要进到正在跑的那一轮里。
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(9, 5, 12, 14),
+            const Radius.circular(3),
+          ),
+          p,
+        );
+        path([const Offset(2, 12), const Offset(8.6, 12)]);
+        path([
+          const Offset(6, 9.4),
+          const Offset(8.6, 12),
+          const Offset(6, 14.6),
+        ]);
       case PupuSymbol.spark:
         path([
           const Offset(12, 2),
