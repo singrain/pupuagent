@@ -100,7 +100,18 @@ export class SessionHistory {
       }
     }
     const visible = items.filter(s => !index.deleted.includes(s.id) || s.id === index.defaultId);
-    visible.sort((a, b) => Number(b.id === index.defaultId) - Number(a.id === index.defaultId));
+    // 置顶的排在最前，顺序就是钉上去的先后；其余里面主会话仍在前。
+    // 同组内不动原顺序：sort 是稳定的，sessionSummaries 给的时间序照旧。
+    const pinned = Array.isArray(index.pinned) ? index.pinned : [];
+    const pinnedRank = new Map(pinned.map((id, at) => [id, at]));
+    visible.sort((a, b) => {
+      const left = pinnedRank.get(a.id);
+      const right = pinnedRank.get(b.id);
+      if (left != null && right != null) return left - right;
+      if (left != null) return -1;
+      if (right != null) return 1;
+      return Number(b.id === index.defaultId) - Number(a.id === index.defaultId);
+    });
     // 未读要能报出一个真实条数，所以每个会话都要知道「读到哪里」和「对方写到多少」。
     // readAt 是用户真的看见过的时间点；没有记录就当作从没见过，按全部未读算。
     const readAt = index.readAt || {};
@@ -117,6 +128,7 @@ export class SessionHistory {
         title: index.titles?.[s.id] || taskPaths.get(resolve(s.path)) || s.name || (s.firstMessage === '(no messages)' ? '' : s.firstMessage).replace(/\s+/g, ' ').slice(0, 45) || tr('新对话'),
         kind: taskPaths.has(resolve(s.path)) ? 'task' : (projects[s.id] ? 'project' : 'chat'),
         project: projects[s.id] || null,
+        pinned: pinnedRank.has(s.id),
         // Where the conversation came from. Absent means it was started in this window.
         source: index.sources?.[s.id] || null,
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount,
@@ -328,6 +340,19 @@ export class SessionHistory {
     });
     return { id, project: entry };
   }
+  /// 置顶只是换个位置：不碰内容、更新时间、未读，也不改它的项目身份。
+  /// 取消就把它从名单里拿掉，其余通过者顺序不变。
+  async setPinned(id, pinned) {
+    if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
+    const { items } = await this.inventory();
+    if (!items.some(item => item.id === id)) throw new Error('SESSION_NOT_FOUND');
+    await withIndex(this.indexPath, index => {
+      const list = (Array.isArray(index.pinned) ? index.pinned : []).filter(each => each !== id);
+      // 新钉的排前面：最近动的那条离手最近。
+      return { ...index, pinned: pinned ? [id, ...list] : list };
+    });
+    return { id, pinned: Boolean(pinned) };
+  }
   /// 取消项目身份，会话本身和它的历史都留着，只是变回普通对话。
   async clearProject(id) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
@@ -376,7 +401,12 @@ export class SessionHistory {
       }
       // 在锁内重读、在锁内改：拿着锁外读到的旧副本写回去，会把别人刚写进去的
       // 删除记录抹掉——那一行过几秒又冒出来。
-      return { ...index, deleted: [...new Set([...index.deleted, id])] };
+      return {
+        ...index,
+        deleted: [...new Set([...index.deleted, id])],
+        // 删掉的会话不该还占着一个置顶位置：下次建会话时它不在了，名单却还长。
+        pinned: (Array.isArray(index.pinned) ? index.pinned : []).filter(each => each !== id),
+      };
     });
     if (alreadyHidden) return this.list();
     if (!item) throw new Error('SESSION_NOT_FOUND');

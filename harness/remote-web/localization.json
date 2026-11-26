@@ -6150,5 +6150,29 @@
     "ko": "안내를 전달하지 못했습니다({0}). 이 메시지는 계속 대기 중입니다",
     "pt": "A orientação não foi entregue ({0}); esta mensagem continua na fila",
     "zh-Hant": "引導沒成功（{0}），這條還在排隊"
+  },
+  "置顶": {
+    "en": "Pinned",
+    "es": "Fijado",
+    "ja": "ピン留め",
+    "ko": "고정됨",
+    "pt": "Fixado",
+    "zh-Hant": "置頂"
+  },
+  "取消置顶": {
+    "en": "Unpin",
+    "es": "Quitar fijado",
+    "ja": "ピン留めを解除",
+    "ko": "고정 해제",
+    "pt": "Desafixar",
+    "zh-Hant": "取消置頂"
+  },
+  "没能改置顶：{0}": {
+    "en": "Could not change the pin: {0}",
+    "es": "No se pudo cambiar el fijado: {0}",
+    "ja": "ピン留めを変更できませんでした：{0}",
+    "ko": "고정을 바꾸지 못했습니다: {0}",
+    "pt": "Não foi possível alterar a fixação: {0}",
+    "zh-Hant": "沒能改置頂：{0}"
   }
 }

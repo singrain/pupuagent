@@ -545,6 +545,7 @@ function handleLocalizedRequest(request) {
       // 项目身份是索引上的一个标记，不迁会话文件：升格老对话和新建项目走同一条路。
       else if (request.method === 'set_project') result = await history.setProject(request.sessionId, { root: request.root, brief: request.brief, icon: request.icon ?? null });
       else if (request.method === 'clear_project') result = await history.clearProject(request.sessionId);
+      else if (request.method === 'set_pinned') result = await history.setPinned(request.sessionId, request.pinned === true);
       else if (request.method === 'new_session') result = await history.create();
       else if (request.method === 'remote_folder') {
         const roots = await requestHost('remoteGrantFolder', { path: request.path });

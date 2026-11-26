@@ -1130,6 +1130,11 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<void> setPinned(String id, bool pinned) async {
+    await _request('set_pinned', {'sessionId': id, 'pinned': pinned});
+  }
+
+  @override
   Future<String?> pickFolder() async {
     await initialize();
     final roots = await _data.invokeListMethod<String>('chooseFolder');

@@ -1660,6 +1660,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return tr("没能设置项目：{0}", [error]);
   }
 
+  /// 置顶只改侧栏顺序，拉一次列表就够，不必重读消息。
+  Future<void> _togglePinned(CompanionSession session) async {
+    try {
+      await _harness.setPinned(session.id, !session.pinned);
+      await _loadHistory(loadMessages: false);
+    } catch (error) {
+      if (!mounted) return;
+      _toast(tr("没能改置顶：{0}", [error]));
+    }
+  }
+
   Future<void> _clearProject(CompanionSession session) async {
     try {
       await _harness.clearProject(session.id);
@@ -1702,6 +1713,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
       items: [
+        // 置顶只管位置：主会话、项目、任务会话都能钉，钉了也不改任何身份。
+        PopupMenuItem(
+          value: 'pin',
+          child: Text(session.pinned ? tr("取消置顶") : tr("置顶")),
+        ),
+        const PopupMenuDivider(),
         // 主会话只负责派活，没有项目身份可设。
         if (!session.isDefault) ...[
           PopupMenuItem(
@@ -1717,6 +1734,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
     if (!mounted || choice == null) return;
     switch (choice) {
+      case 'pin':
+        await _togglePinned(session);
       case 'project':
         await _editProject(session);
       case 'unproject':
@@ -3473,6 +3492,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   const SizedBox(width: 6),
                   Text(
                     tr("项目"),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: PupuColors.of(context).muted,
+                    ),
+                  ),
+                ],
+                // 钉住了就一直在最前面，不留标签的话，用户看不出这行是钉上去的。
+                if (session.pinned) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    tr("置顶"),
                     style: TextStyle(
                       fontSize: 10,
                       color: PupuColors.of(context).muted,

@@ -106,6 +106,7 @@ class CompanionSession {
     this.projectRoot = '',
     this.projectBrief = '',
     this.projectIcon = '',
+    this.pinned = false,
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
@@ -118,6 +119,9 @@ class CompanionSession {
   /// 项目图标 id（枚举名，空 = 默认）。存 id 不存路径也不存 emoji：它要能跨版本稳定，
   /// 也要能被后端的白名单拦下来。
   final String projectIcon;
+
+  /// 置顶：永远排在侧栏最前面。与项目身份无关，也不影响这条会话的内容。
+  final bool pinned;
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;
 
@@ -139,6 +143,7 @@ class CompanionSession {
         projectRoot: (data['project'] as Map?)?['root'] as String? ?? '',
         projectBrief: (data['project'] as Map?)?['brief'] as String? ?? '',
         projectIcon: (data['project'] as Map?)?['icon'] as String? ?? '',
+        pinned: data['pinned'] == true,
       );
 }
 
@@ -772,6 +777,9 @@ abstract class CompanionHarness {
 
   /// 取消项目身份：会话变回普通对话，历史仍在。
   Future<void> clearProject(String id) async {}
+
+  /// 置顶 / 取消置顶。只影响侧栏里的位置。
+  Future<void> setPinned(String id, bool pinned) async {}
 
   /// 选一个目录。只为了让用户挑路径，不靠它授予全局权限。
   Future<String?> pickFolder() async => null;
