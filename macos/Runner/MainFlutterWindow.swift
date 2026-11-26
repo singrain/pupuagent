@@ -2207,10 +2207,10 @@ class MainFlutterWindow: NSWindow {
     channel?.invokeMethod("setExpanded", arguments: false)
   }
 
-  /// 「关闭」不是退出：窗口收起来，Dock 图标和菜单栏那项都还在，点一下就回来。
+  /// 「关闭」不是退出，也不是「收起」：窗口原样藏起来，形态一动不动。
+  /// 再点 Dock 图标回来，还是关之前那个大窗——先把形态拉回宠物态的话，
+  /// 用户会以为「关闭」把他刚放大的窗口弄丢了。
   private func hideCompanion() {
-    // 先把几何和样式拉回常驻形态，否则下次从 Dock 唤回来的是个大窗残留。
-    collapseFromExpanded()
     speechInput.cancel()
     orderOut(nil)
     syncVisibilityMenu()
