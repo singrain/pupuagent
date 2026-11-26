@@ -16,6 +16,8 @@ class PupuSettings extends StatelessWidget {
     required this.onDisplayMode,
     this.dockIcon = true,
     this.onDockIcon,
+    this.closeAction = '',
+    this.onCloseAction,
     required this.shortcut,
     required this.longPress,
     required this.onShortcut,
@@ -80,6 +82,9 @@ class PupuSettings extends StatelessWidget {
   /// Null only in widget previews and tests that build this page without the Mac shell, where the
   /// switch has nothing to talk to and is therefore shown disabled rather than faked.
   final ValueChanged<bool>? onDockIcon;
+  /// 左上角 X 的去处：'' 每次问 / 'collapse' 收起 / 'close' 只留 Dock 图标。
+  final String closeAction;
+  final ValueChanged<String>? onCloseAction;
   final String shortcut;
   final bool longPress;
   final ValueChanged<String> onShortcut;
@@ -175,6 +180,26 @@ class PupuSettings extends StatelessWidget {
                   onChanged: onDockIcon,
                 ),
                 Text(tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"), style: PupuType.caption(context)),
+                const SizedBox(height: 12),
+                Text(tr("关闭按钮"), style: PupuType.section(context)),
+                const SizedBox(height: 8),
+                PupuSelect<String>(
+                  icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                  value: closeAction,
+                  items: [
+                    DropdownMenuItem(value: '', child: Text(tr("每次询问"))),
+                    DropdownMenuItem(value: 'collapse', child: Text(tr("收起"))),
+                    DropdownMenuItem(value: 'close', child: Text(tr("关闭"))),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) onCloseAction?.call(value);
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr("收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。"),
+                  style: PupuType.caption(context),
+                ),
               ]),
               _section([
                 Text(tr("语音输入"), style: PupuType.section(context)),

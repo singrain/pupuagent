@@ -90,15 +90,18 @@ void main() {
       await nativeEvent('speechEvent', {'id': voiceID, 'text': '迟到的内容'});
       // Leaving chat invalidates late callbacks; they cannot overwrite the draft.
       expect(find.byType(TextField), findsNothing);
-      await tester.ensureVisible(find.byType(DropdownButton<String>));
-      await tester.tap(find.byType(DropdownButton<String>));
+      // 设置里不止一个下拉了（关闭按钮在前，长按快捷键在后），语音这一项拿最后一个。
+      await tester.ensureVisible(find.byType(DropdownButton<String>).last);
+      await tester.tap(find.byType(DropdownButton<String>).last);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Option').last);
       await tester.pump(const Duration(milliseconds: 300));
       expect(calls, contains('setVoiceSettings'));
       expect(
         tester
-            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+            .widget<DropdownButton<String>>(
+              find.byType(DropdownButton<String>).last,
+            )
             .value,
         'option',
       );

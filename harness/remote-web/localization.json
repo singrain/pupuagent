@@ -6174,5 +6174,53 @@
     "ko": "고정을 바꾸지 못했습니다: {0}",
     "pt": "Não foi possível alterar a fixação: {0}",
     "zh-Hant": "沒能改置頂：{0}"
+  },
+  "要收起，还是关掉？": {
+    "en": "Collapse or close?",
+    "es": "¿Contraer o cerrar?",
+    "ja": "たたみますか、閉じますか？",
+    "ko": "접을까요, 닫을까요?",
+    "pt": "Recolher ou fechar?",
+    "zh-Hant": "要收起，還是關掉？"
+  },
+  "收起会回到灵动岛或桌面上的宠物，随时叫得回来；关闭只留一个 Dock 图标，点它就能再打开。选过之后不再问，设置里随时能改。": {
+    "en": "Collapsing puts Pupu back on the island or the desktop pet, one click away. Closing keeps only a Dock icon; click it to open again. Pupu asks once, and you can change it in Settings.",
+    "es": "Contraer devuelve a Pupu a la isla o a la mascota de escritorio, a un clic. Cerrar deja solo el icono del Dock; haz clic para abrirlo otra vez. Solo se pregunta una vez y puede cambiarse en Ajustes.",
+    "ja": "たたむとアイランドまたはデスクトップのペットに戻り、いつでも呼び出せます。閉じると Dock アイコンだけが残り、クリックすればまた開けます。確認は一度きりで、設定からいつでも変更できます。",
+    "ko": "접으면 아일랜드나 데스크톱 펫으로 돌아가 언제든 불러낼 수 있습니다. 닫으면 Dock 아이콘만 남고, 클릭하면 다시 열립니다. 한 번만 묻고 설정에서 언제든 바꿀 수 있습니다.",
+    "pt": "Recolher devolve o Pupu à ilha ou ao pet da área de trabalho, a um clique. Fechar deixa apenas o ícone do Dock; clique nele para abrir de novo. A pergunta é feita uma vez e pode ser alterada nos Ajustes.",
+    "zh-Hant": "收起會回到靈動島或桌面上的寵物，隨時叫得回來；關閉只留一個 Dock 圖示，點它就能再打開。選過之後不再問，設定裡隨時能改。"
+  },
+  "关闭按钮": {
+    "en": "Close button",
+    "es": "Botón de cerrar",
+    "ja": "閉じるボタン",
+    "ko": "닫기 버튼",
+    "pt": "Botão de fechar",
+    "zh-Hant": "關閉按鈕"
+  },
+  "每次询问": {
+    "en": "Ask every time",
+    "es": "Preguntar siempre",
+    "ja": "毎回確認する",
+    "ko": "매번 묻기",
+    "pt": "Perguntar sempre",
+    "zh-Hant": "每次詢問"
+  },
+  "收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。": {
+    "en": "Collapse returns to the island or the desktop pet. Close keeps only a Dock icon; click it to open again.",
+    "es": "Contraer vuelve a la isla o a la mascota de escritorio. Cerrar deja solo el icono del Dock; haz clic para abrir otra vez.",
+    "ja": "たたむとアイランドやデスクトップのペットに戻ります。閉じると Dock アイコンだけが残り、クリックでまた開けます。",
+    "ko": "접으면 아일랜드나 데스크톱 펫으로 돌아갑니다. 닫으면 Dock 아이콘만 남고, 클릭하면 다시 열립니다.",
+    "pt": "Recolher volta à ilha ou ao pet da área de trabalho. Fechar deixa apenas o ícone do Dock; clique para abrir de novo.",
+    "zh-Hant": "收起：回到靈動島或桌面上的寵物。關閉：只留一個 Dock 圖示，點它再打開。"
+  },
+  "关闭按钮设置不正确": {
+    "en": "The close button setting is not valid",
+    "es": "El ajuste del botón de cerrar no es válido",
+    "ja": "閉じるボタンの設定が正しくありません",
+    "ko": "닫기 버튼 설정이 올바르지 않습니다",
+    "pt": "A definição do botão de fechar não é válida",
+    "zh-Hant": "關閉按鈕設定不正確"
   }
 }

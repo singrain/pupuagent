@@ -140,6 +140,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// the user turns the Dock icon off.
   bool _dockIcon = true;
 
+  /// 窗口左上角那个 X 该干什么：'' 还没问过 / 'collapse' 收起 / 'close' 只留 Dock 图标。
+  /// 第一次点 X 的时候问一句，选完就存在原生那边，下次直接照做。
+  String _closeAction = '';
+  bool _closeAsking = false;
+
   /// 渠道绑定状态。null 表示还没读到，界面会显示「未连接」而不是假装已知。
   Map<String, dynamic>? _channelStatus;
   bool _channelBusy = false;
@@ -523,10 +528,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadVoiceSettings());
     unawaited(_loadDisplaySettings());
     unawaited(_loadDockIcon());
+    unawaited(_loadCloseAction());
     unawaited(_refreshUnread());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
       ..repeat();
     _desktop.setMethodCallHandler((call) async {
+      if (call.method == 'closeRequested') {
+        // 第一次按 X：原生不知道该怎么办，交给这里的弹窗问一句。
+        unawaited(_askCloseAction());
+      }
       if (call.method == 'islandGeometry') {
         final info = Map<String, dynamic>.from(call.arguments as Map);
         setState(() => _readIslandGeometry(info));
@@ -664,6 +674,77 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // The native side refused, so the switch goes back to what is actually in effect.
       if (mounted) setState(() => _dockIcon = previous);
     }
+  }
+
+  /// X 的去处也存在 UserDefaults 里：原生在按 X 的那一刻就要知道该怎么办，
+  /// 所以只能由那一侧读，这里只跟着它跑。
+  Future<void> _loadCloseAction() async {
+    try {
+      final action = await _desktop.invokeMethod<String>('getCloseAction');
+      if (!mounted || action == null) return;
+      setState(() => _closeAction = action);
+    } on MissingPluginException {
+      /* Widget preview runs without the Mac shell. */
+    }
+  }
+
+  Future<void> _setCloseAction(String action) async {
+    final previous = _closeAction;
+    setState(() => _closeAction = action);
+    try {
+      final applied = await _desktop.invokeMethod<String>(
+        'setCloseAction',
+        action,
+      );
+      if (!mounted) return;
+      if (applied != null && applied != action) {
+        setState(() => _closeAction = applied);
+      }
+    } on MissingPluginException {
+      /* Widget preview. */
+    } on PlatformException {
+      if (mounted) setState(() => _closeAction = previous);
+    }
+  }
+
+  /// 第一次按 X：问一句是收起还是关掉。答案交给原生执行，并记下来以后不再问。
+  Future<void> _askCloseAction() async {
+    if (_closeAsking) return;
+    _closeAsking = true;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr("要收起，还是关掉？"), style: PupuType.label(context)),
+        content: Text(
+          tr(
+            "收起会回到灵动岛或桌面上的宠物，随时叫得回来；关闭只留一个 Dock 图标，点它就能再打开。选过之后不再问，设置里随时能改。",
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(tr("取消")),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'collapse'),
+            child: Text(tr("收起")),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'close'),
+            child: Text(tr("关闭")),
+          ),
+        ],
+      ),
+    );
+    _closeAsking = false;
+    if (!mounted) return;
+    // 取消没有选，原生那边什么都不做、也不记，下次按 X 仍旧问。
+    try {
+      await _desktop.invokeMethod('resolveClose', choice ?? 'cancel');
+    } on MissingPluginException {
+      /* Widget preview. */
+    }
+    if (choice != null) setState(() => _closeAction = choice);
   }
 
   Future<void> _loadChannels() async {
@@ -3788,6 +3869,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         operationSectionKey: _operationSettingsKey,
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,
+        closeAction: _closeAction,
+        onCloseAction: _setCloseAction,
         dockIcon: _dockIcon,
         onDockIcon: _setDockIcon,
         channelStatus: _channelStatus,

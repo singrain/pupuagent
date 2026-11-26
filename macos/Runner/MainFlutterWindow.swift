@@ -947,6 +947,21 @@ class MainFlutterWindow: NSWindow {
   private var expandedMode = false
   private var displayMode = "desktop"
 
+  /// 窗口左上角那个 X 该干什么。空串 = 还没问过，第一次点的时候问一句；
+  /// 之后按用户选的来，设置里也能改回来。
+  private var closeAction: String {
+    get {
+      switch UserDefaults.standard.string(forKey: "pupu.closeAction") ?? "" {
+      case "close": return "close"
+      case "collapse": return "collapse"
+      default: return ""
+      }
+    }
+    set { UserDefaults.standard.set(newValue, forKey: "pupu.closeAction") }
+  }
+  /// 已经请 Dart 弹过窗了，等它回话。这期间再点 X 不重复弹。
+  private var closePromptPending = false
+
   /// Whether Pupu keeps a Dock icon. On by default: the app is a normal app unless the user says
   /// otherwise. Turning it off drops the process to an accessory app, which is what it used to be
   /// unconditionally — except now it is the user's choice, not a fixed property of the bundle.
@@ -1854,6 +1869,17 @@ class MainFlutterWindow: NSWindow {
         result(self.displaySettings())
       case "getDockIcon":
         result(self.dockIconVisible)
+      case "getCloseAction":
+        result(self.closeAction)
+      case "setCloseAction":
+        guard let action = call.arguments as? String, ["", "collapse", "close"].contains(action) else {
+          result(FlutterError(code: "CLOSE_ACTION", message: PupuNative.text("关闭按钮设置不正确"), details: nil)); return
+        }
+        self.closeAction = action
+        result(self.closeAction)
+      case "resolveClose":
+        self.resolveCloseRequest(call.arguments as? String)
+        result(nil)
       case "setDockIcon":
         guard let visible = call.arguments as? Bool else {
           result(FlutterError(code: "DOCK_ICON", message: PupuNative.text("Dock 图标设置不正确"), details: nil)); return
@@ -2155,17 +2181,62 @@ class MainFlutterWindow: NSWindow {
   override func close() {
     // Accessibility and some native close actions call close() directly instead
     // of performClose(_:). Both paths must keep the desktop companion alive.
-    if expandedMode {
-      setExpandedMode(false)
-      channel?.invokeMethod("setExpanded", arguments: false)
-    } else { super.close() }
+    if expandedMode { requestClose() } else { super.close() }
   }
 
   override func performClose(_ sender: Any?) {
-    if expandedMode {
-      setExpandedMode(false)
-      channel?.invokeMethod("setExpanded", arguments: false)
-    } else { super.performClose(sender) }
+    if expandedMode { requestClose() } else { super.performClose(sender) }
+  }
+
+  /// X 的三种去处：收起回常驻、只留 Dock 图标、或者还没定就先问一句。
+  /// 问的那一半交给 Dart：原生弹窗画不出 app 的样式，两套观感会很跳。
+  private func requestClose() {
+    switch closeAction {
+    case "close": hideCompanion()
+    case "collapse": collapseFromExpanded()
+    default:
+      // 等 Dart 回话的这段时间再点几下 X，不重复弹窗。
+      if closePromptPending { return }
+      closePromptPending = true
+      channel?.invokeMethod("closeRequested", arguments: nil)
+    }
+  }
+
+  private func collapseFromExpanded() {
+    setExpandedMode(false)
+    channel?.invokeMethod("setExpanded", arguments: false)
+  }
+
+  /// 「关闭」不是退出：窗口收起来，Dock 图标和菜单栏那项都还在，点一下就回来。
+  private func hideCompanion() {
+    // 先把几何和样式拉回常驻形态，否则下次从 Dock 唤回来的是个大窗残留。
+    collapseFromExpanded()
+    speechInput.cancel()
+    orderOut(nil)
+    syncVisibilityMenu()
+  }
+
+  /// Dart 问完了：照答案执行，顺手记住下次别再问。
+  private func resolveCloseRequest(_ action: String?) {
+    closePromptPending = false
+    switch action {
+    case "close":
+      closeAction = "close"
+      hideCompanion()
+    case "collapse":
+      closeAction = "collapse"
+      collapseFromExpanded()
+    default:
+      break  // 取消了：什么都不做，也不记，下次仍旧问。
+    }
+  }
+
+  /// 从 Dock 图标回来。窗口可能已经被「关闭」藏起来，这是把它找回屏幕的入口。
+  func restoreCompanion() {
+    if displayMode == "island" { placeIsland() }
+    orderFrontRegardless()
+    syncVisibilityMenu()
+    channel?.invokeMethod("setPaused", arguments: false)
   }
 
   private func beginPointerDrag(at point: NSPoint) {
