@@ -1394,6 +1394,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final colors = PupuColors.of(context);
     final label = mode == 'think' ? '三思' : '计划';
     return Container(
+      // 测试要能分开「刚摘下输入框里那枚 token」和「气泡上留下的这一枚」，
+      // 两者文案一模一样，只能靠 key 区分。
+      key: ValueKey('mode-badge-$mode'),
       margin: const EdgeInsets.only(bottom: 5),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
@@ -2099,6 +2102,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             bytes: _tryDecode(sending[i].bytesBase64),
           ),
     ];
+    // 这一轮带着什么模式，发送前就定下来：消息流里那条气泡要立刻戴上标签，
+    // 不能等下一轮重读历史才补上——那中间看着就像计划模式没生效。
+    final sendPlan = queuedPlan ?? _planMode;
+    final sendThink = !sendPlan && (queuedThink ?? _tripleThink);
     setState(() {
       _busy = true;
       // 这一轮从此刻开始。放到 setState 里记，因为它和
@@ -2122,7 +2129,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (title == null && !_harness.sensitiveInput) {
         _thread = [
           ..._thread,
-          CompanionMessage('user', _lastMessage!, images: userImages),
+          CompanionMessage(
+            'user',
+            _lastMessage!,
+            images: userImages,
+            mode: sendPlan
+                ? 'plan'
+                : sendThink
+                ? 'think'
+                : null,
+          ),
         ];
       }
     });
@@ -2154,13 +2170,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final CompanionReply response;
     // 计划只属于这一句话：发出去（无论成败）这一轮就算用过，不能默默泄到下一轮。
-    final planTurn = queuedPlan ?? _planMode;
-    final thinkTurn = !planTurn && (queuedThink ?? _tripleThink);
     // 总是显式写一次：上一次计划轮如果半路报错，后端可能还留着标记，不能跟着下一轮跑。
-    _harness.planMode = planTurn;
-    _harness.tripleThink = thinkTurn;
-    if (planTurn) setState(() => _planMode = false);
-    if (thinkTurn) setState(() => _tripleThink = false);
+    _harness.planMode = sendPlan;
+    _harness.tripleThink = sendThink;
+    if (sendPlan) setState(() => _planMode = false);
+    if (sendThink) setState(() => _tripleThink = false);
     try {
       response = await _harness.respond(text);
     } catch (error) {
@@ -4231,7 +4245,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ? CrossAxisAlignment.end
                       : CrossAxisAlignment.start,
                   children: [
-                    if (user && message.mode != null)
+                    // 只认这两个：将来的标记要是写了别的值，宁可什么都不显示，
+                    // 也不能一律当成「计划」贴着——那是句错话。
+                    if (user &&
+                        (message.mode == 'plan' || message.mode == 'think'))
                       _modeBadge(context, message.mode!),
                     Text(
                       user ? tr("你") : 'Pupu',
