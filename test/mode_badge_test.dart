@@ -11,7 +11,7 @@ class _BadgeBook extends CompanionHarness {
   String? last;
 
   @override
-  List<String> get suggestions => const ['计划'];
+  List<String> get suggestions => const ['计划', '三思'];
 
   @override
   Future<CompanionReply> respond(String message) async {
@@ -78,5 +78,25 @@ void main() {
     expect(find.byKey(const ValueKey('mode-badge-think')), findsNothing);
     // 输入框里那枚照规矩摘下，只留下气泡上这一枚。
     expect(find.text('#计划'), findsOneWidget);
+  });
+
+  testWidgets('a triple-think turn wears its own badge, not the plan one', (
+    tester,
+  ) async {
+    final harness = await pumpExpanded(tester);
+
+    await tester.tap(find.text('三思'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('#三思'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '这个方案再想想');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    expect(harness.last, '这个方案再想想');
+    // 两种轮各自贴自己的：三思轮不能被当成计划轮，反过来也不行。
+    expect(find.byKey(const ValueKey('mode-badge-think')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mode-badge-plan')), findsNothing);
+    expect(find.text('#三思'), findsOneWidget);
   });
 }
