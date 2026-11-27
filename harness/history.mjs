@@ -5,9 +5,10 @@ import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { readJson, writeJson } from './store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
 import { interruptionType } from './run-interruption.mjs';
-import { stripTurnContext, stripImageDimensionNote } from './turn-context.mjs';
+import { stripTurnContext, stripImageDimensionNote, CONTEXT_OPEN } from './turn-context.mjs';
 import { hasUnreadMessages } from './unread.mjs';
 import { sessionSummaries } from './session-summary.mjs';
+import { searchSessionFile } from './session-search.mjs';
 import { isEmojiOnly } from './emoji-only.mjs';
 import { cleanProjectIcon } from './project-icons.mjs';
 
@@ -155,6 +156,58 @@ export class SessionHistory {
   async list() {
     const result = await this.inventory();
     return { ...result, items: result.items.map(({ path, ...item }) => item) };
+  }
+  /// 在「聊过的内容」里找一句话：会话标题和正文一起搜。
+  ///
+  /// 标题已经在内存里，立刻给；正文在磁盘上，按最近改动的时间从新到旧一段段流式扫。
+  /// 扫描有预算，超出就带着已经找到的结果回来并标 partial：宁可少几条，
+  /// 不能让人盯着一个转圈等十秒。
+  async search(query, { limit = 60, perSession = 3, budgetMs = 2500, includeTitles = true } = {}) {
+    const needle = String(query ?? '').trim();
+    if (!needle) return { query: '', hits: [], partial: false, truncated: false };
+    const { items } = await this.inventory();
+    const lower = needle.toLowerCase();
+    // 标题是从首条消息截出来的，可能挟着每轮上下文块。标题只有前几十字，
+    // 块尾的闭合标记早就被截掉了，stripTurnContext 清不干净：再按开标记切一刀。
+    // 搜到的和显示的都得是这句干净的，否则搜「secret」会命中用户从没见过的内部文本。
+    const cleanTitle = value => stripTurnContext(value ?? '').split(CONTEXT_OPEN)[0].trim();
+    const hits = [];
+    let truncated = false;
+    // 标题命中先出：人给会话起的名字，比任何正文片段都更像他要找的那件事。
+    // 界面自己手里就有刚改过名的那份列表，可以只要正文：标题先出、正文慢慢补，
+    // 不用让人对着空白等两秒。
+    if (includeTitles) {
+      for (const item of items) {
+        const title = cleanTitle(item.title);
+        if (!title || !title.toLowerCase().includes(lower)) continue;
+        hits.push({ sessionId: item.id, kind: item.kind, title,
+          messageId: null, role: null, snippet: null, at: item.updatedAt });
+        if (hits.length >= limit) {
+          truncated = true;
+          break;
+        }
+      }
+    }
+    // 正文按最近改动的时间倒序扫：找「上次说的那句」时，先命中的通常就是它。
+    const newest = items.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const deadline = budgetMs > 0 ? Date.now() + budgetMs : Infinity;
+    let partial = false;
+    for (const item of newest) {
+      if (hits.length >= limit) {
+        truncated = true;
+        break;
+      }
+      const found = await searchSessionFile(item.path, needle, {
+        limit: Math.min(perSession, limit - hits.length), deadline });
+      for (const hit of found.hits) {
+        hits.push({ sessionId: item.id, kind: item.kind, title: cleanTitle(item.title), ...hit });
+      }
+      if (found.partial || Date.now() > deadline) {
+        partial = true;
+        break;
+      }
+    }
+    return { query: needle, hits, partial, truncated };
   }
   async target(id) {
     const { items } = await this.inventory();

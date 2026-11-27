@@ -184,6 +184,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // never show up as staged input in another one.
   final _sessionQuotes = <String, List<_Quote>>{};
   List<CompanionSession> _sessions = [];
+  // 侧栏搜索：输入框只在要用的才展开，展开后列表换成结果。
+  // 标题本地立刻过（这份列表手里就有，而且是刚改过名的那份），
+  // 正文交给后端扫，扫不完会带着 partial 回来。
+  bool _searchOpen = false;
+  String _searchQuery = '';
+  CompanionSearchResult _searchResult = CompanionSearchResult.empty;
+  bool _searching = false;
+  int _searchEpoch = 0;
+  Timer? _searchTimer;
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
   // Inline rename: one row at a time, and only in this (large-window) list. No extra
   // affordance is added on purpose — a double-click on the title is the whole gesture.
   String? _renamingSession;
@@ -2747,6 +2758,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void dispose() {
     _idleWatch?.cancel();
     _thinkTicker?.cancel();
+    _searchTimer?.cancel();
+    _searchController.dispose();
+    _searchFocus.dispose();
     _harness.onThinking = null;
     _renameController.dispose();
     _moodTimer?.cancel();
@@ -3480,6 +3494,217 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// 标题命中在本地算：这份列表就在手里，而且是刚改过名的那份，不必等磁盘。
+  List<CompanionSearchHit> get _localTitleHits {
+    final query = _searchQuery.toLowerCase();
+    if (query.isEmpty) return const [];
+    return [
+      for (final session in _sessions)
+        if (session.title.toLowerCase().contains(query))
+          CompanionSearchHit(
+            sessionId: session.id,
+            title: session.title,
+            kind: session.kind,
+          ),
+    ];
+  }
+
+  List<CompanionSearchHit> get _searchHits => [
+    ..._localTitleHits,
+    ..._searchResult.hits,
+  ];
+
+  void _toggleSearch() {
+    if (_searchOpen) {
+      _closeSearch();
+      return;
+    }
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _searchTimer?.cancel();
+    _searchController.clear();
+    setState(() {
+      _searchOpen = false;
+      _searchQuery = '';
+      _searchResult = CompanionSearchResult.empty;
+      _searching = false;
+    });
+  }
+
+  void _onSearchChanged(String value) {
+    _searchTimer?.cancel();
+    final query = value.trim();
+    setState(() {
+      _searchQuery = query;
+      _searching = query.isNotEmpty;
+      if (query.isEmpty) _searchResult = CompanionSearchResult.empty;
+    });
+    if (query.isEmpty) return;
+    // 防抖：边打字边扫磁盘，每个字都扫一遍是浪费，人也不会看得更快。
+    _searchTimer = Timer(
+      const Duration(milliseconds: 200),
+      () => _runSearch(query),
+    );
+  }
+
+  Future<void> _runSearch(String query) async {
+    final epoch = ++_searchEpoch;
+    try {
+      final result = await _harness.searchSessions(query);
+      // 慢扫回来时人可能已经改了字：只认最后一次，别把旧结果盖上去。
+      if (!mounted || epoch != _searchEpoch) return;
+      setState(() {
+        _searchResult = result;
+        _searching = false;
+      });
+    } catch (_) {
+      if (!mounted || epoch != _searchEpoch) return;
+      setState(() {
+        _searchResult = CompanionSearchResult.empty;
+        _searching = false;
+      });
+    }
+  }
+
+  Widget _searchToggle() {
+    final colors = PupuColors.of(context);
+    return Tooltip(
+      message: _searchOpen ? tr("收起搜索") : tr("搜会话"),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: _toggleSearch,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: PupuIcon(
+            _searchOpen ? PupuSymbol.close : PupuSymbol.search,
+            size: 15,
+            color: _searchOpen ? colors.secondary : colors.muted,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchField() {
+    final colors = PupuColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: colors.hover,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+          },
+          child: Row(
+            children: [
+              PupuIcon(PupuSymbol.search, size: 13, color: colors.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('session-search'),
+                  controller: _searchController,
+                  focusNode: _searchFocus,
+                  onChanged: _onSearchChanged,
+                  cursorHeight: 14,
+                  style: PupuType.hint(context).copyWith(color: colors.text),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: tr("搜标题或内容"),
+                    hintStyle: PupuType.hint(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchResultsList() {
+    final colors = PupuColors.of(context);
+    final hits = _searchHits;
+    if (hits.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          _searching ? tr("正在搜索…") : tr("没有找到相关的会话"),
+          style: PupuType.hint(context),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      itemCount: hits.length + (_searchResult.partial ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == hits.length) {
+          // 扫到预算用完：还有没看的地方，说一声比装作搜完强。
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+            child: Text(tr("更早的内容还没搜完"), style: PupuType.hint(context)),
+          );
+        }
+        return _searchResultTile(hits[index], colors);
+      },
+    );
+  }
+
+  Widget _searchResultTile(CompanionSearchHit hit, PupuColors colors) {
+    CompanionSession? session;
+    for (final each in _sessions) {
+      if (each.id == hit.sessionId) {
+        session = each;
+        break;
+      }
+    }
+    final snippet = hit.snippet?.trim() ?? '';
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: session == null
+          ? null
+          : () {
+              // 点了就是要去看那段对话，搜索框留在原地拦着没有意义。
+              _closeSearch();
+              _tapSession(session!);
+            },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              hit.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PupuType.label(context),
+            ),
+            if (snippet.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  snippet,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: PupuType.hint(context).copyWith(color: colors.muted),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _sessionHistoryTile(CompanionSession session) {
     final hovered = _hoveredSessions.contains(session.id);
     return MouseRegion(
@@ -3754,9 +3979,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   ),
                 ),
                 Padding(
-                  padding: EdgeInsets.fromLTRB(22, 24, 16, 10),
-                  child: Text(tr("一起聊过的"), style: PupuType.caption(context)),
+                  padding: const EdgeInsets.fromLTRB(22, 24, 14, 6),
+                  child: Row(
+                    children: [
+                      Text(tr("一起聊过的"), style: PupuType.caption(context)),
+                      const Spacer(),
+                      _searchToggle(),
+                    ],
+                  ),
                 ),
+                if (_searchOpen) _searchField(),
                 if (_historyError != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
@@ -3770,22 +4002,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
                   // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
                   // 是看得见的。按需建，成本只跟屏幕上的行数走。
-                  child: ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount: ordered.isEmpty ? 1 : ordered.length,
-                    itemBuilder: (_, index) {
-                      if (ordered.isEmpty) {
-                        return Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            tr("聊起来后，会话会保存在这里。"),
-                            style: PupuType.hint(context),
-                          ),
-                        );
-                      }
-                      return _sessionHistoryTile(ordered[index]);
-                    },
-                  ),
+                  child: _searchQuery.isNotEmpty
+                      ? _searchResultsList()
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          itemCount: ordered.isEmpty ? 1 : ordered.length,
+                          itemBuilder: (_, index) {
+                            if (ordered.isEmpty) {
+                              return Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(
+                                  tr("聊起来后，会话会保存在这里。"),
+                                  style: PupuType.hint(context),
+                                ),
+                              );
+                            }
+                            return _sessionHistoryTile(ordered[index]);
+                          },
+                        ),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),

@@ -6230,5 +6230,53 @@
     "ko": "폴더, 명령 권한, 프로젝트, 첨부 파일",
     "pt": "Pastas, permissões de comandos, projetos e anexos",
     "zh-Hant": "資料夾、命令權限、專案、附件"
+  },
+  "搜会话": {
+    "en": "Search chats",
+    "es": "Buscar chats",
+    "ja": "チャットを検索",
+    "ko": "대화 검색",
+    "pt": "Pesquisar conversas",
+    "zh-Hant": "搜尋會話"
+  },
+  "收起搜索": {
+    "en": "Close search",
+    "es": "Cerrar búsqueda",
+    "ja": "検索を閉じる",
+    "ko": "검색 닫기",
+    "pt": "Fechar pesquisa",
+    "zh-Hant": "收起搜尋"
+  },
+  "搜标题或内容": {
+    "en": "Search titles and messages",
+    "es": "Buscar títulos y mensajes",
+    "ja": "タイトルと本文を検索",
+    "ko": "제목과 내용 검색",
+    "pt": "Pesquisar títulos e mensagens",
+    "zh-Hant": "搜尋標題或內容"
+  },
+  "正在搜索…": {
+    "en": "Searching…",
+    "es": "Buscando…",
+    "ja": "検索中…",
+    "ko": "검색 중…",
+    "pt": "Pesquisando…",
+    "zh-Hant": "正在搜尋…"
+  },
+  "没有找到相关的会话": {
+    "en": "No matching chats",
+    "es": "Ningún chat coincide",
+    "ja": "一致するチャットはありません",
+    "ko": "일치하는 대화가 없습니다",
+    "pt": "Nenhuma conversa encontrada",
+    "zh-Hant": "找不到相關的會話"
+  },
+  "更早的内容还没搜完": {
+    "en": "Older messages were not searched",
+    "es": "No se buscó en los mensajes más antiguos",
+    "ja": "古いメッセージは未検索です",
+    "ko": "이전 메시지는 검색하지 못했습니다",
+    "pt": "As mensagens mais antigas não foram pesquisadas",
+    "zh-Hant": "更早的內容還沒搜完"
   }
 }

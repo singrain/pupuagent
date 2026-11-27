@@ -110,18 +110,23 @@ class CompanionSession {
   });
   final String id, title, kind, updatedAt;
   final bool isDefault;
+
   /// 这条会话里还有没有没看过的新内容。会话级，1 就算有，不管里面几轮。
   final int unread;
+
   /// 项目会话绑定的目录。派活时它就是这一轮的授权根；空表示没绑，沿用全局授权。
   final String projectRoot;
+
   /// 一句话职责。派活时随任务一起给过去，也是一张卡片上唯一能说清“这个项目是干什么的”的地方。
   final String projectBrief;
+
   /// 项目图标 id（枚举名，空 = 默认）。存 id 不存路径也不存 emoji：它要能跨版本稳定，
   /// 也要能被后端的白名单拦下来。
   final String projectIcon;
 
   /// 置顶：永远排在侧栏最前面。与项目身份无关，也不影响这条会话的内容。
   final bool pinned;
+
   /// 非空表示这条会话来自外部渠道（企业微信/飞书），不是在本窗口里开的对话。
   final String sourceLabel;
 
@@ -136,10 +141,8 @@ class CompanionSession {
         kind: data['kind'] as String? ?? 'chat',
         updatedAt: data['updatedAt'] as String? ?? '',
         unread: (data['unread'] as num?)?.toInt() ?? 0,
-        sourceLabel:
-            (data['source'] as Map?)?['label'] as String? ?? '',
-        sourceChannel:
-            (data['source'] as Map?)?['channelId'] as String? ?? '',
+        sourceLabel: (data['source'] as Map?)?['label'] as String? ?? '',
+        sourceChannel: (data['source'] as Map?)?['channelId'] as String? ?? '',
         projectRoot: (data['project'] as Map?)?['root'] as String? ?? '',
         projectBrief: (data['project'] as Map?)?['brief'] as String? ?? '',
         projectIcon: (data['project'] as Map?)?['icon'] as String? ?? '',
@@ -191,29 +194,32 @@ class CompanionMessage {
   /// 本地新发的那条消息只知道自己写了什么文字，图和 id 都要等这一轮结束、后端落盘之后
   /// 才拿得到。拿到之后用它替换掉原来那条，而不是再追加一条，否则同一句话会在消息流里
   /// 出现两次。
-  CompanionMessage withImages({String? id, DateTime? at, List<CompanionImageRef>? images}) =>
-      CompanionMessage(
-        role,
-        text,
-        id: id ?? this.id,
-        at: at ?? this.at,
-        images: images ?? this.images,
-        choice: choice,
-        react: react,
-        mode: mode,
-      );
+  CompanionMessage withImages({
+    String? id,
+    DateTime? at,
+    List<CompanionImageRef>? images,
+  }) => CompanionMessage(
+    role,
+    text,
+    id: id ?? this.id,
+    at: at ?? this.at,
+    images: images ?? this.images,
+    choice: choice,
+    react: react,
+    mode: mode,
+  );
 
   /// 同一条消息，贴上一个表情。回看与实时走同一条规则：表情挂在用户那句话下面。
   CompanionMessage withReact(CompanionReact react) => CompanionMessage(
-        role,
-        text,
-        id: id,
-        at: at,
-        images: images,
-        choice: choice,
-        react: react,
-        mode: mode,
-      );
+    role,
+    text,
+    id: id,
+    at: at,
+    images: images,
+    choice: choice,
+    react: react,
+    mode: mode,
+  );
 }
 
 /// 一条选择题：问题在消息的 text 里，选项在这里。
@@ -250,10 +256,15 @@ class CompanionChoice {
   final bool allowFreeText;
   final bool multiSelect;
 
-  factory CompanionChoice.fromJson(Map<String, dynamic> data) => CompanionChoice(
+  factory CompanionChoice.fromJson(Map<String, dynamic> data) =>
+      CompanionChoice(
         options: (data['options'] as List? ?? [])
             .whereType<Map>()
-            .map((raw) => CompanionChoiceOption.fromJson(Map<String, dynamic>.from(raw)))
+            .map(
+              (raw) => CompanionChoiceOption.fromJson(
+                Map<String, dynamic>.from(raw),
+              ),
+            )
             .toList(),
         allowFreeText: data['allowFreeText'] as bool? ?? true,
         multiSelect: data['multiSelect'] as bool? ?? false,
@@ -271,7 +282,8 @@ class CompanionChoiceOption {
   final String label;
   final String hint;
 
-  factory CompanionChoiceOption.fromJson(Map<String, dynamic> data) => CompanionChoiceOption(
+  factory CompanionChoiceOption.fromJson(Map<String, dynamic> data) =>
+      CompanionChoiceOption(
         id: data['id'] as String? ?? '',
         label: data['label'] as String? ?? '',
         hint: data['hint'] as String? ?? '',
@@ -339,6 +351,69 @@ class CompanionHistory {
   const CompanionHistory(this.sessions, this.activeId);
   final List<CompanionSession> sessions;
   final String? activeId;
+}
+
+/// 搜索里的一行：要么会话名字自己命中了，要么它里面某句话命中了。
+///
+/// 标题命中没有 [messageId] 也没有 [snippet]——UI 不能替它编一段原文预览，
+/// 那是它根本没有的东西。
+class CompanionSearchHit {
+  const CompanionSearchHit({
+    required this.sessionId,
+    required this.title,
+    required this.kind,
+    this.messageId,
+    this.role,
+    this.snippet,
+    this.at,
+  });
+
+  final String sessionId;
+  final String title;
+  final String kind;
+  final String? messageId;
+  final String? role;
+  final String? snippet;
+  final String? at;
+
+  bool get isTitleHit => messageId == null;
+
+  factory CompanionSearchHit.fromJson(Map<String, dynamic> data) =>
+      CompanionSearchHit(
+        sessionId: data['sessionId'] as String? ?? '',
+        title: data['title'] as String? ?? '',
+        kind: data['kind'] as String? ?? 'chat',
+        messageId: data['messageId'] as String?,
+        role: data['role'] as String?,
+        snippet: data['snippet'] as String?,
+        at: data['at'] as String?,
+      );
+}
+
+/// 一次搜索回答了什么，以及它有没有把该看的地方都看过。
+class CompanionSearchResult {
+  const CompanionSearchResult(this.hits, {this.partial = false});
+  final List<CompanionSearchHit> hits;
+
+  /// 扫描用完预算时是真的：可能还有没扫到的。UI 要说出来，不能装作搜完了。
+  final bool partial;
+
+  static const empty = CompanionSearchResult([]);
+
+  factory CompanionSearchResult.fromJson(Map<String, dynamic> data) {
+    final hits = <CompanionSearchHit>[];
+    final raw = data['hits'];
+    if (raw is List) {
+      for (final entry in raw) {
+        if (entry is Map) {
+          hits.add(
+            CompanionSearchHit.fromJson(Map<String, dynamic>.from(entry)),
+          );
+        }
+      }
+    }
+    return CompanionSearchResult(hits, partial: data['partial'] == true);
+  }
 }
 
 /// One scheduled task from the read-only `list_tasks` projection.
@@ -587,15 +662,15 @@ abstract class CompanionHarness {
   ///
   /// Defaults to empty so the preview backend and every test fake keep compiling without a
   /// model page; an empty list simply means there is nothing to switch between.
-  Future<Map<String, dynamic>> modelProfiles({String action = 'list', String? id}) async =>
-      {'current': null, 'profiles': <dynamic>[]};
+  Future<Map<String, dynamic>> modelProfiles({
+    String action = 'list',
+    String? id,
+  }) async => {'current': null, 'profiles': <dynamic>[]};
 
   /// Switches to a remembered setup. The key has to come from the caller because only the app
   /// process can read the system keychain; returns null when the service rejects it.
-  Future<Map<String, dynamic>?> switchModel(
-    String id,
-    String key,
-  ) async => null;
+  Future<Map<String, dynamic>?> switchModel(String id, String key) async =>
+      null;
 
   /// The key filed under one service, or null when none was ever stored for it.
   Future<String?> keyFor(String account) async => null;
@@ -618,12 +693,15 @@ abstract class CompanionHarness {
   /// backend in the tests implements that signature, and widening it for one feature would
   /// break all of them for no gain. Replaces the previous staging rather than appending.
   void stageAttachments(List<CompanionAttachmentDraft> drafts) {}
+
   /// 下一条消息按「计划模式」处理：只出方案、不动手。后端读完就自己关掉——
   /// 计划只属于那一句话，不会因为忘了关而让之后每轮都变成只读。
   bool planMode = false;
+
   /// 下一条消息按「三思」处理：真的想三轮，只有第三轮的内容算回答。
   /// 与 [planMode] 互斥，界面层只让挂一个。同样只属于那一句话，发出去就关。
   bool tripleThink = false;
+
   /// 三思跑到哪一轮了。只报轮次与耗时，不带草稿内容。
   void Function(CompanionThinkRound)? onThinking;
   bool get backgroundBusy => false;
@@ -632,6 +710,7 @@ abstract class CompanionHarness {
   void Function(String)? onPartial;
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
+
   /// 渠道（企业微信/飞书）里开始了新的对话：侧栏需要重新读一次会话列表才能看到它。
   void Function()? onChannelSessions;
   void Function(CompanionCollaboration)? onCollaboration;
@@ -704,8 +783,7 @@ abstract class CompanionHarness {
   Future<void> channelConnect({
     required String botId,
     required String secret,
-  }) async =>
-      throw UnimplementedError('channelConnect');
+  }) async => throw UnimplementedError('channelConnect');
   Future<void> channelDisconnect({bool forget = false}) async =>
       throw UnimplementedError('channelDisconnect');
 
@@ -761,7 +839,9 @@ abstract class CompanionHarness {
     final messages = await openSession(id, activate: activate);
     return CompanionHistoryPage(messages: messages, total: messages.length);
   }
+
   Future<CompanionSession?> newSession() async => null;
+
   /// 返回删除之后后端的真实列表。调用方用它直接覆盖侧栏，而不是自己刨一行：
   /// 后端确认过的列表才不会被一次早晚不齐的刷新把行重新带回来。
   Future<CompanionHistory?> deleteSession(String id) async => null;
@@ -780,6 +860,11 @@ abstract class CompanionHarness {
 
   /// 置顶 / 取消置顶。只影响侧栏里的位置。
   Future<void> setPinned(String id, bool pinned) async {}
+
+  /// 会话搜索：会话名字和聊过的内容一起找。后端不支持时回空，
+  /// 不是「没找到」——UI 靠 partial 区分不了，所以假实现也不该假装搜过。
+  Future<CompanionSearchResult> searchSessions(String query) async =>
+      CompanionSearchResult.empty;
 
   /// 选一个目录。只为了让用户挑路径，不靠它授予全局权限。
   Future<String?> pickFolder() async => null;

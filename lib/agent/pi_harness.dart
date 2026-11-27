@@ -179,8 +179,10 @@ class PiHarness extends CompanionHarness {
   });
 
   @override
-  Future<Map<String, dynamic>> modelProfiles({String action = 'list', String? id}) =>
-      _request('model_profiles', {'action': action, 'profileId': id});
+  Future<Map<String, dynamic>> modelProfiles({
+    String action = 'list',
+    String? id,
+  }) => _request('model_profiles', {'action': action, 'profileId': id});
 
   @override
   Future<Map<String, dynamic>?> switchModel(String id, String key) async {
@@ -584,11 +586,15 @@ class PiHarness extends CompanionHarness {
           bytesBase64: bytes,
           pdfText: pdfText is String ? pdfText : null,
           pdfTextError: pdfTextError is String ? pdfTextError : null,
-          docxText: item['docxText'] is String ? item['docxText'] as String : null,
+          docxText: item['docxText'] is String
+              ? item['docxText'] as String
+              : null,
           docxTextError: item['docxTextError'] is String
               ? item['docxTextError'] as String
               : null,
-          xlsxText: item['xlsxText'] is String ? item['xlsxText'] as String : null,
+          xlsxText: item['xlsxText'] is String
+              ? item['xlsxText'] as String
+              : null,
           xlsxTextError: item['xlsxTextError'] is String
               ? item['xlsxTextError'] as String
               : null,
@@ -1033,9 +1039,8 @@ class PiHarness extends CompanionHarness {
           images: (item['images'] as List? ?? [])
               .whereType<Map>()
               .map(
-                (raw) => CompanionImageRef.fromJson(
-                  Map<String, dynamic>.from(raw),
-                ),
+                (raw) =>
+                    CompanionImageRef.fromJson(Map<String, dynamic>.from(raw)),
               )
               .toList(),
           choice: item['choice'] == null
@@ -1090,13 +1095,10 @@ class PiHarness extends CompanionHarness {
     // 拿这份覆盖侧栏，比本地刨一行稳：一次发出得早、回来得晚的刷新不会把行拽回来。
     final items = result['items'];
     if (items is! List) return null;
-    return CompanionHistory(
-      [
-        for (final item in items)
-          CompanionSession.fromJson(Map<String, dynamic>.from(item as Map)),
-      ],
-      result['activeId'] as String?,
-    );
+    return CompanionHistory([
+      for (final item in items)
+        CompanionSession.fromJson(Map<String, dynamic>.from(item as Map)),
+    ], result['activeId'] as String?);
   }
 
   @override
@@ -1132,6 +1134,16 @@ class PiHarness extends CompanionHarness {
   @override
   Future<void> setPinned(String id, bool pinned) async {
     await _request('set_pinned', {'sessionId': id, 'pinned': pinned});
+  }
+
+  @override
+  Future<CompanionSearchResult> searchSessions(String query) async {
+    // 只要正文：标题那份列表界面手里就有，能立刻显示，不必等扫描。
+    final result = await _request('search_sessions', {
+      'query': query,
+      'scope': 'body',
+    });
+    return CompanionSearchResult.fromJson(result);
   }
 
   @override

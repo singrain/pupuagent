@@ -42,6 +42,8 @@ enum PupuSymbol {
   cube,
   // 把排队里的一条推进正在跑的那一轮：箭头送进一个框，框就是「当前这轮」。
   insert,
+  // 搜会话：一个圆环加一条柄，只有一个意思。
+  search,
 }
 
 /// A small consistent line-icon set; no font or remote asset dependency.
@@ -296,6 +298,10 @@ class _LineIcon extends CustomPainter {
       case PupuSymbol.clock:
         canvas.drawCircle(const Offset(12, 12), 8.5, p);
         path([const Offset(12, 7), const Offset(12, 12), const Offset(16, 14)]);
+      case PupuSymbol.search:
+        // 镜片偏左上、柄向右下延长，视觉重心才落在整格中央。
+        canvas.drawCircle(const Offset(10.5, 10.5), 6.2, p);
+        path([const Offset(15, 15), const Offset(19.5, 19.5)]);
       case PupuSymbol.compose:
         path([
           const Offset(10, 4),
@@ -438,57 +444,187 @@ class _LineIcon extends CustomPainter {
           Path()
             ..fillType = PathFillType.evenOdd
             ..moveTo(20.44, 16.59)
-            ..arcToPoint(const Offset(19.4, 17.01), radius: const Radius.circular(3), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(18.27, 17.7), radius: const Radius.circular(2.52), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(19.4, 17.01),
+              radius: const Radius.circular(3),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(18.27, 17.7),
+              radius: const Radius.circular(2.52),
+              largeArc: false,
+              clockwise: true,
+            )
             ..cubicTo(18.32, 17.31, 18.52, 16.96, 18.81, 16.7)
-            ..arcToPoint(const Offset(19.32, 15.48), radius: const Radius.circular(3.74), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(20.44, 16.59), radius: const Radius.circular(1.11), largeArc: true, clockwise: true)
+            ..arcToPoint(
+              const Offset(19.32, 15.48),
+              radius: const Radius.circular(3.74),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(20.44, 16.59),
+              radius: const Radius.circular(1.11),
+              largeArc: true,
+              clockwise: true,
+            )
             ..close()
             ..moveTo(18.4, 13.93)
-            ..arcToPoint(const Offset(17.19, 13.4), radius: const Radius.circular(3.73), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(18.31, 12.29), radius: const Radius.circular(1.11), largeArc: true, clockwise: true)
-            ..arcToPoint(const Offset(18.72, 13.33), radius: const Radius.circular(3.03), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(19.4, 14.47), radius: const Radius.circular(2.53), largeArc: false, clockwise: true)
-            ..arcToPoint(const Offset(18.41, 13.93), radius: const Radius.circular(1.68), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(17.19, 13.4),
+              radius: const Radius.circular(3.73),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(18.31, 12.29),
+              radius: const Radius.circular(1.11),
+              largeArc: true,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(18.72, 13.33),
+              radius: const Radius.circular(3.03),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(19.4, 14.47),
+              radius: const Radius.circular(2.53),
+              largeArc: false,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(18.41, 13.93),
+              radius: const Radius.circular(1.68),
+              largeArc: false,
+              clockwise: true,
+            )
             ..lineTo(18.4, 13.93)
             ..close()
             ..moveTo(16.57, 10)
             ..cubicTo(16.23, 7.19, 13.32, 4.99, 9.8, 4.99)
             ..cubicTo(6.05, 4.99, 3, 7.49, 3, 10.56)
-            ..arcToPoint(const Offset(5.43, 14.78), radius: const Radius.circular(5.21), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(6.17, 15.26), radius: const Radius.circular(6.87), largeArc: false, clockwise: false)
+            ..arcToPoint(
+              const Offset(5.43, 14.78),
+              radius: const Radius.circular(5.21),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(6.17, 15.26),
+              radius: const Radius.circular(6.87),
+              largeArc: false,
+              clockwise: false,
+            )
             ..lineTo(5.87, 16.46)
             ..cubicTo(5.98, 16.52, 6.08, 16.57, 6.19, 16.62)
             ..lineTo(7.72, 15.86)
             ..cubicTo(7.94, 15.91, 8.18, 15.95, 8.41, 15.99)
             ..cubicTo(8.56, 16.02, 8.7, 16.04, 8.86, 16.06)
-            ..arcToPoint(const Offset(11.7, 15.9), radius: const Radius.circular(7.84), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(11.93, 17.11), radius: const Radius.circular(5.49), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(9.8, 17.36), radius: const Radius.circular(9.4), largeArc: false, clockwise: true)
-            ..arcToPoint(const Offset(7.89, 17.15), radius: const Radius.circular(9.23), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(11.7, 15.9),
+              radius: const Radius.circular(7.84),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(11.93, 17.11),
+              radius: const Radius.circular(5.49),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(9.8, 17.36),
+              radius: const Radius.circular(9.4),
+              largeArc: false,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(7.89, 17.15),
+              radius: const Radius.circular(9.23),
+              largeArc: false,
+              clockwise: true,
+            )
             ..lineTo(5.13, 18.53)
-            ..arcToPoint(const Offset(4.47, 18.46), radius: const Radius.circular(0.61), largeArc: false, clockwise: true)
-            ..arcToPoint(const Offset(4.25, 17.83), radius: const Radius.circular(0.62), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(4.47, 18.46),
+              radius: const Radius.circular(0.61),
+              largeArc: false,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(4.25, 17.83),
+              radius: const Radius.circular(0.62),
+              largeArc: false,
+              clockwise: true,
+            )
             ..lineTo(4.75, 15.84)
-            ..arcToPoint(const Offset(1.76, 10.56), radius: const Radius.circular(6.45), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(1.76, 10.56),
+              radius: const Radius.circular(6.45),
+              largeArc: false,
+              clockwise: true,
+            )
             ..cubicTo(1.76, 6.8, 5.36, 3.75, 9.8, 3.75)
             ..cubicTo(14.02, 3.75, 17.47, 6.5, 17.81, 10)
-            ..arcToPoint(const Offset(17.22, 9.94), radius: const Radius.circular(5.41), largeArc: false, clockwise: false)
+            ..arcToPoint(
+              const Offset(17.22, 9.94),
+              radius: const Radius.circular(5.41),
+              largeArc: false,
+              clockwise: false,
+            )
             ..cubicTo(17, 9.95, 16.79, 9.97, 16.57, 10)
             ..close()
             ..moveTo(14, 14.39)
             ..cubicTo(14.37, 14.32, 14.72, 14.18, 15.04, 13.97)
-            ..arcToPoint(const Offset(16.18, 13.29), radius: const Radius.circular(2.52), largeArc: false, clockwise: true)
-            ..arcToPoint(const Offset(15.64, 14.29), radius: const Radius.circular(1.69), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(16.18, 13.29),
+              radius: const Radius.circular(2.52),
+              largeArc: false,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(15.64, 14.29),
+              radius: const Radius.circular(1.69),
+              largeArc: false,
+              clockwise: true,
+            )
             ..cubicTo(15.39, 14.66, 15.22, 15.07, 15.12, 15.5)
-            ..arcToPoint(const Offset(14, 14.39), radius: const Radius.circular(1.11), largeArc: true, clockwise: true)
+            ..arcToPoint(
+              const Offset(14, 14.39),
+              radius: const Radius.circular(1.11),
+              largeArc: true,
+              clockwise: true,
+            )
             ..close()
             ..moveTo(16.01, 17.07)
             ..cubicTo(16.37, 17.32, 16.78, 17.5, 17.21, 17.6)
-            ..arcToPoint(const Offset(16.1, 18.71), radius: const Radius.circular(1.11), largeArc: true, clockwise: true)
-            ..arcToPoint(const Offset(15.69, 17.67), radius: const Radius.circular(3.02), largeArc: false, clockwise: false)
-            ..arcToPoint(const Offset(15.01, 16.52), radius: const Radius.circular(2.53), largeArc: false, clockwise: true)
-            ..arcToPoint(const Offset(16.01, 17.08), radius: const Radius.circular(1.68), largeArc: false, clockwise: true)
+            ..arcToPoint(
+              const Offset(16.1, 18.71),
+              radius: const Radius.circular(1.11),
+              largeArc: true,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(15.69, 17.67),
+              radius: const Radius.circular(3.02),
+              largeArc: false,
+              clockwise: false,
+            )
+            ..arcToPoint(
+              const Offset(15.01, 16.52),
+              radius: const Radius.circular(2.53),
+              largeArc: false,
+              clockwise: true,
+            )
+            ..arcToPoint(
+              const Offset(16.01, 17.08),
+              radius: const Radius.circular(1.68),
+              largeArc: false,
+              clockwise: true,
+            )
             ..lineTo(16.01, 17.07)
             ..close(),
           Paint()

@@ -522,6 +522,11 @@ function handleLocalizedRequest(request) {
         await engine.files.setRoots(request.roots || []); result = companion.view(tr("文件夹已授权，现在可以让我操作里面的文件啦。"));
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
+      // 会话搜索：标题与正文一起找。正文按预算流式扫，扫不完就带着已有结果标 partial，
+      // 不从队列里绕出去——它读的是同一批会话文件，不跟正在跑的一轮抢。
+      // scope=body 时只扫正文：标题界面自己就有，先显示出来，正文慢慢补。
+      else if (request.method === 'search_sessions') result = await history.search(request.query, {
+        includeTitles: request.scope !== 'body' });
       // Dock 角标只认这一个数：所有会话里「读之后才到的回复」总数。
       else if (request.method === 'unread_total') result = { unread: await history.unreadTotal() };
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
