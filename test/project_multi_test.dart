@@ -102,6 +102,11 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    // 权限与数据默认收起，先展开。
+    await tester.ensureVisible(find.text('权限与数据'));
+    await tester.pump();
+    await tester.tap(find.text('权限与数据'));
+    await tester.pump();
 
     final button = find.text('把这个会话设为项目');
     await tester.ensureVisible(button);
@@ -196,6 +201,11 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    // 权限与数据默认收起，先展开。
+    await tester.ensureVisible(find.text('权限与数据'));
+    await tester.pump();
+    await tester.tap(find.text('权限与数据'));
+    await tester.pump();
     expect(find.text('把这个会话设为项目'), findsNothing);
     expect(find.text('主会话不参与项目：它负责派活，不接活。'), findsOneWidget);
   });

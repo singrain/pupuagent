@@ -51,6 +51,11 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+    // 权限与数据默认收起，先展开。
+    await tester.ensureVisible(find.text('权限与数据'));
+    await tester.pump();
+    await tester.tap(find.text('权限与数据'));
+    await tester.pump();
     await tester.ensureVisible(find.text('已授权文件夹'));
   }
 
@@ -144,6 +149,43 @@ void main() {
     expect(trusted, isEmpty);
     expect(harness.roots, ['/qa/one', '/qa/two']);
     expect(find.text('沙箱内命令尚未设置始终允许'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('advanced settings stay folded until asked', (tester) async {
+    final harness = FolderHarness();
+    tester.view.physicalSize = const Size(380, 524);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(PupuApp(harness: harness));
+    await tester.tapAt(const Offset(190, 464));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final fold = find.text('权限与数据');
+    await tester.ensureVisible(fold);
+    await tester.pump();
+    // 收起时只留一句摘要，具体设置在下面。
+    expect(find.text('文件夹、命令权限、项目、附件'), findsOneWidget);
+    expect(find.text('已授权文件夹'), findsNothing);
+
+    await tester.tap(fold);
+    await tester.pump();
+    await tester.ensureVisible(find.text('已授权文件夹'));
+    await tester.pump();
+    expect(find.text('已授权文件夹'), findsOneWidget);
+    expect(find.text('文件夹、命令权限、项目、附件'), findsNothing);
+
+    await tester.ensureVisible(fold);
+    await tester.pump();
+    await tester.tap(fold);
+    await tester.pump();
+    expect(find.text('已授权文件夹'), findsNothing);
+    expect(find.text('文件夹、命令权限、项目、附件'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

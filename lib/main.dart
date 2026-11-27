@@ -716,9 +716,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       builder: (dialogContext) => AlertDialog(
         title: Text(tr("要收起，还是关掉？"), style: PupuType.label(context)),
         content: Text(
-          tr(
-            "收起会回到灵动岛或桌面上的宠物，随时叫得回来；关闭只留一个 Dock 图标，点它就能再打开。选过之后不再问，设置里随时能改。",
-          ),
+          tr("收起会回到灵动岛或桌面上的宠物，随时叫得回来；关闭只留一个 Dock 图标，点它就能再打开。选过之后不再问，设置里随时能改。"),
         ),
         actions: [
           TextButton(
@@ -1363,9 +1361,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 const SizedBox(width: 4),
                 Text(
                   '#${tr(label)}',
-                  style: PupuType.caption(
-                    context,
-                  ).copyWith(color: colors.secondary, fontWeight: FontWeight.w500),
+                  style: PupuType.caption(context).copyWith(
+                    color: colors.secondary,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ],
             ),
@@ -1397,9 +1396,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           const SizedBox(width: 4),
           Text(
             '#${tr(label)}',
-            style: PupuType.caption(
-              context,
-            ).copyWith(color: colors.secondary, fontWeight: FontWeight.w500),
+            style: PupuType.caption(context)
+                .copyWith(color: colors.secondary, fontWeight: FontWeight.w500),
           ),
         ],
       ),
@@ -1981,7 +1979,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final queuedPlan = _planMode;
       final queuedThink = _tripleThink && !queuedPlan;
       setState(() {
-        _queued.add(_QueuedMessage(text, attachments: queuedAttachments, plan: queuedPlan, think: queuedThink));
+        _queued.add(
+          _QueuedMessage(
+            text,
+            attachments: queuedAttachments,
+            plan: queuedPlan,
+            think: queuedThink,
+          ),
+        );
         if (queuedPlan) _planMode = false;
         if (queuedThink) _tripleThink = false;
         // 附件已经属于这条排队消息，不再属于输入框。
@@ -3867,6 +3872,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         folderSectionKey: _folderSettingsKey,
         commandSectionKey: _commandSettingsKey,
         operationSectionKey: _operationSettingsKey,
+        expandAdvanced: _settingsSection != null,
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,
         closeAction: _closeAction,
@@ -3898,20 +3904,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             if (each.kind == 'project') each,
         ],
         onOpenProject: (session) => unawaited(_selectSession(session)),
-        onSetProject: ({
-          required String root,
-          required String brief,
-          required String icon,
-        }) {
-          final session = _activeSession;
-          if (session == null) return Future<void>.value();
-          return _setProject(
-            session,
-            root: root,
-            brief: brief,
-            icon: icon,
-          );
-        },
+        onSetProject:
+            ({
+              required String root,
+              required String brief,
+              required String icon,
+            }) {
+              final session = _activeSession;
+              if (session == null) return Future<void>.value();
+              return _setProject(session, root: root, brief: brief, icon: icon);
+            },
         onClearProject: () {
           final session = _activeSession;
           if (session != null) unawaited(_clearProject(session));
@@ -3976,7 +3978,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         itemCount:
             messages.length + (earlier ? 1 : 0) + (thinkStep == null ? 0 : 1),
         itemBuilder: (_, index) {
-          if (thinkStep != null && index == 0) return _thinkStatusRow(thinkStep);
+          if (thinkStep != null && index == 0) {
+            return _thinkStatusRow(thinkStep);
+          }
           final row = thinkStep == null ? index : index - 1;
           if (earlier && row == messages.length) return _earlierRow();
           final message = messages[messages.length - 1 - row];
@@ -4327,9 +4331,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _taskStatusChip(CompanionTask task) => switch (task.status) {
     'running' => PupuBadge(tr("运行中"), tone: PupuTone.information),
     'pending' => PupuBadge(tr("待执行")),
-    'waiting_approval' => _approvalExpired(task)
-        ? PupuBadge(tr("授权已过期"), tone: PupuTone.error)
-        : PupuBadge(tr("等待授权"), tone: PupuTone.information),
+    'waiting_approval' =>
+      _approvalExpired(task)
+          ? PupuBadge(tr("授权已过期"), tone: PupuTone.error)
+          : PupuBadge(tr("等待授权"), tone: PupuTone.information),
     'waiting_environment' => PupuBadge(tr("等待环境恢复")),
     'needs_verification' => PupuBadge(tr("需要核对结果")),
     'budget_exhausted' => PupuBadge(tr("任务额度已用完")),
@@ -4888,9 +4893,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (item.plan || item.think) ...[
         Text(
           '#${tr(item.plan ? '计划' : '三思')}',
-          style: PupuType.caption(
-            context,
-          ).copyWith(color: PupuColors.of(context).secondary),
+          style: PupuType.caption(context)
+              .copyWith(color: PupuColors.of(context).secondary),
         ),
         const SizedBox(width: 6),
       ],
@@ -4905,9 +4909,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       IconButton(
         tooltip: item.plan || item.think
             ? tr("挂着模式的消息只能整轮发")
-            : item.attachments.any(
-                (draft) => !draft.mime.startsWith('image/'),
-              )
+            : item.attachments.any((draft) => !draft.mime.startsWith('image/'))
             ? tr("带文件的消息只能排队发")
             : tr("改成引导"),
         visualDensity: VisualDensity.compact,
@@ -5068,7 +5070,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               child: PupuQuickAction(
                                 label: tr(text),
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
-                                onPressed: _working && text != '我的能力' && text != '计划' && text != '三思'
+                                onPressed:
+                                    _working &&
+                                        text != '我的能力' &&
+                                        text != '计划' &&
+                                        text != '三思'
                                     ? null
                                     : _notice != null
                                     ? _dismissNotice

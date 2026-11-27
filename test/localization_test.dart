@@ -87,6 +87,8 @@ void main() {
         expect(find.text(tr('设置')), findsOneWidget);
         expect(PupuL10n.isSetupControl(tr('取消设置')), isTrue);
         expect(PupuL10n.isSetupControl('sk-PUBLIC_FIXTURE_KEY'), isFalse);
+        await tester.ensureVisible(find.text(tr('设置模型')));
+        await tester.pump();
         await tester.tap(find.text(tr('设置模型')));
         expect(actions, ['设置模型']);
         await tester.drag(

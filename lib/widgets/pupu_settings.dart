@@ -38,6 +38,7 @@ class PupuSettings extends StatelessWidget {
     this.folderSectionKey,
     this.commandSectionKey,
     this.operationSectionKey,
+    this.expandAdvanced = false,
     required this.folders,
     required this.foldersBusy,
     required this.foldersError,
@@ -69,6 +70,10 @@ class PupuSettings extends StatelessWidget {
   final ValueChanged<String>? onRevokeOperationTrust;
   final Key? scrollStorageKey;
   final Key? folderSectionKey, commandSectionKey, operationSectionKey;
+
+  /// 从能力中心「管理权限」跳过来时，先把权限那一块展开，
+  /// 否则跳到一个收起的标题上，等于什么都没发生。
+  final bool expandAdvanced;
   final List<String> trustedCommandFolders;
   final ValueChanged<String>? onRevokeCommandTrust;
   final List<String> folders;
@@ -79,9 +84,11 @@ class PupuSettings extends StatelessWidget {
   final String displayMode;
   final ValueChanged<String> onDisplayMode;
   final bool dockIcon;
+
   /// Null only in widget previews and tests that build this page without the Mac shell, where the
   /// switch has nothing to talk to and is therefore shown disabled rather than faked.
   final ValueChanged<bool>? onDockIcon;
+
   /// 左上角 X 的去处：'' 每次问 / 'collapse' 收起 / 'close' 只留 Dock 图标。
   final String closeAction;
   final ValueChanged<String>? onCloseAction;
@@ -92,8 +99,10 @@ class PupuSettings extends StatelessWidget {
   final ValueChanged<String> onAction;
   final VoidCallback onKeyboardSettings;
   final VoidCallback? onClearAttachments;
+
   /// 当前窗口那条会话。非项目时显示「设为项目」，是项目时显示它绑定的目录与职责。
   final CompanionSession? projectSession;
+
   /// 所有已经有项目身份的会话。设项目不必先把那一条打开：这里能直接跳过去。
   final List<CompanionSession> projectSessions;
   final void Function(CompanionSession session)? onOpenProject;
@@ -130,27 +139,6 @@ class PupuSettings extends StatelessWidget {
                 title: tr("设置"),
                 subtitle: tr("把 Pupu 调整成你习惯的样子。"),
               ),
-              PupuSectionLabel(tr("连接与能力")),
-              _section([
-                PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: Text(tr("设置模型"), style: PupuType.label(context)),
-                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                  onTap: () => onAction('设置模型'),
-                ),
-                PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.grid, size: 17),
-                  title: Text(tr("能力中心"), style: PupuType.label(context)),
-                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                  onTap: () => onAction('能力中心'),
-                ),
-              ], compact: true),
-              if (harness != null) ...[
-                PupuSectionLabel(tr("模型")),
-                _section([
-                  ModelSection(harness: harness!),
-                ], compact: true),
-              ],
               PupuSectionLabel(tr("陪伴方式")),
               _section([
                 Text(tr("显示模式"), style: PupuType.section(context)),
@@ -179,7 +167,10 @@ class PupuSettings extends StatelessWidget {
                   value: dockIcon,
                   onChanged: onDockIcon,
                 ),
-                Text(tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"), style: PupuType.caption(context)),
+                Text(
+                  tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"),
+                  style: PupuType.caption(context),
+                ),
                 const SizedBox(height: 12),
                 Text(tr("关闭按钮"), style: PupuType.section(context)),
                 const SizedBox(height: 8),
@@ -229,25 +220,53 @@ class PupuSettings extends StatelessWidget {
                   shape: PupuTheme.controlShape,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                   dense: true,
-                  title: Text(tr("长按 Pupu 使用语音输入"), style: PupuType.hint(context)),
+                  title: Text(
+                    tr("长按 Pupu 使用语音输入"),
+                    style: PupuType.hint(context),
+                  ),
                   value: longPress,
                   onChanged: onLongPress,
                 ),
                 TextButton(
                   onPressed: onKeyboardSettings,
-                  child: Text(tr("打开 Mac 语音识别权限"), style: PupuType.hint(context)),
+                  child: Text(
+                    tr("打开 Mac 语音识别权限"),
+                    style: PupuType.hint(context),
+                  ),
                 ),
               ]),
+              PupuSectionLabel(tr("连接与能力")),
+              _section([
+                PupuNavigationTile(
+                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
+                  title: Text(tr("设置模型"), style: PupuType.label(context)),
+                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                  onTap: () => onAction('设置模型'),
+                ),
+                PupuNavigationTile(
+                  leading: const PupuIcon(PupuSymbol.grid, size: 17),
+                  title: Text(tr("能力中心"), style: PupuType.label(context)),
+                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                  onTap: () => onAction('能力中心'),
+                ),
+              ], compact: true),
+              if (harness != null) ...[
+                PupuSectionLabel(tr("模型")),
+                _section([ModelSection(harness: harness!)], compact: true),
+              ],
+              PupuSectionLabel(tr("连接")),
               _section([
                 PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.phone, size: 17),
                   title: Text(tr("手机远程连接"), style: PupuType.label(context)),
-                  subtitle: Text(tr("在能力中心管理连接和设备"), style: PupuType.caption(context)),
+                  subtitle: Text(
+                    tr("在能力中心管理连接和设备"),
+                    style: PupuType.caption(context),
+                  ),
                   trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                   onTap: () => onAction('手机远程连接'),
                 ),
               ], compact: true),
-              PupuSectionLabel(tr("连接")),
               _section([
                 WecomBinding(
                   status: channelStatus,
@@ -258,254 +277,286 @@ class PupuSettings extends StatelessWidget {
                   onRefresh: onChannelRefresh,
                 ),
               ]),
-              PupuSectionLabel(tr("权限与数据")),
-              _section([
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        tr("已授权文件夹"),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: foldersBusy ? null : onAddFolders,
-                      icon: const PupuIcon(PupuSymbol.plus, size: 16),
-                      label: Text(tr("添加"), style: PupuType.hint(context)),
-                    ),
-                  ],
-                ),
-                Text(tr("移除只取消访问权限，不会删除文件。"), style: PupuType.hint(context)),
-                if (foldersBusy)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: LinearProgressIndicator(minHeight: 2),
-                  ),
-                if (!foldersBusy && folders.isEmpty && foldersError == null)
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Text(tr("还没有授权文件夹"), style: PupuType.hint(context)),
-                  ),
-                for (final path in folders)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+              _CollapsibleGroup(
+                label: tr("权限与数据"),
+                summary: tr("文件夹、命令权限、项目、附件"),
+                initiallyOpen: expandAdvanced,
+                children: [
+                  _section([
+                    Row(
                       children: [
-                        const PupuIcon(PupuSymbol.folder, size: 17),
-                        const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                path
-                                        .split('/')
-                                        .where((part) => part.isNotEmpty)
-                                        .lastOrNull ??
-                                    path,
-                                style: PupuType.label(context),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                path,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.4,
-                                  color: PupuColors.of(context).muted,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            tr("已授权文件夹"),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        IconButton(
-                          tooltip: tr("移除授权：{0}", [path]),
-                          onPressed: foldersBusy
-                              ? null
-                              : () => onRemoveFolder(path),
-                          icon: const PupuIcon(PupuSymbol.trash, size: 16),
+                        TextButton.icon(
+                          onPressed: foldersBusy ? null : onAddFolders,
+                          icon: const PupuIcon(PupuSymbol.plus, size: 16),
+                          label: Text(tr("添加"), style: PupuType.hint(context)),
                         ),
                       ],
                     ),
-                  ),
-                if (foldersError != null)
-                  PupuHint(
-                    foldersError!,
-                    tone: PupuTone.error,
-                    onRetry: foldersBusy ? null : onReloadFolders,
-                  ),
-              ], anchor: folderSectionKey),
-              _section([
-                Text(tr("沙箱内命令"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                Text(tr("允许的文件夹内可直接运行沙箱命令；沙箱外操作单独确认。"), style: PupuType.hint(context)),
-                if (trustedCommandFolders.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(tr("沙箱内命令尚未设置始终允许"), style: PupuType.hint(context)),
-                  ),
-                for (final path in trustedCommandFolders)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      path.split('/').last,
-                      style: const TextStyle(fontSize: 12),
+                    Text(
+                      tr("移除只取消访问权限，不会删除文件。"),
+                      style: PupuType.hint(context),
                     ),
-                    subtitle: Text(path, style: const TextStyle(fontSize: 10)),
-                    trailing: TextButton(
-                      onPressed: onRevokeCommandTrust == null
-                          ? null
-                          : () => onRevokeCommandTrust!(path),
-                      child: Text(tr("撤销"), style: PupuType.hint(context)),
-                    ),
-                  ),
-              ], anchor: commandSectionKey),
-              _section([
-                Text(tr("始终允许的操作"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                Text(
-                  tr("Mac 与手机共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。"),
-                  style: PupuType.hint(context),
-                ),
-                if (trustedOperations.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(tr("尚未始终允许任何操作"), style: PupuType.hint(context)),
-                  ),
-                if (trustedOperations.isNotEmpty)
-                  _OperationGrants(
-                    items: trustedOperations,
-                    onRevoke: onRevokeOperationTrust,
-                  ),
-              ], anchor: operationSectionKey),
-              _section([
-                Text(tr("项目"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                Text(
-                  tr(
-                    "项目就是一条普通对话，多一层身份：绑一个目录、写一句职责，以后主会话可以把活派给它做。历史不会被挪动。",
-                  ),
-                  style: PupuType.hint(context),
-                ),
-                const SizedBox(height: 6),
-                if (projectSession == null)
-                  Text(tr("先打开一个会话，再来设置项目。"), style: PupuType.hint(context))
-                else if (projectSession!.kind == 'project') ...[
-                  Row(
-                    children: [
-                      PupuIcon(
-                        projectSymbol(projectSession!.projectIcon),
-                        size: 15,
-                        color: PupuColors.of(context).secondary,
+                    if (foldersBusy)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: LinearProgressIndicator(minHeight: 2),
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
+                    if (!foldersBusy && folders.isEmpty && foldersError == null)
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
                         child: Text(
-                          tr("当前项目：{0}", [projectSession!.title]),
+                          tr("还没有授权文件夹"),
                           style: PupuType.hint(context),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    projectSession!.projectRoot.isEmpty
-                        ? tr("目录：未绑定（派活时沿用全局授权）")
-                        : tr("目录：{0}", [projectSession!.projectRoot]),
-                    style: PupuType.hint(context),
-                  ),
-                  if (projectSession!.projectBrief.isNotEmpty) ...[
-                    const SizedBox(height: 4),
+                    for (final path in folders)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const PupuIcon(PupuSymbol.folder, size: 17),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    path
+                                            .split('/')
+                                            .where((part) => part.isNotEmpty)
+                                            .lastOrNull ??
+                                        path,
+                                    style: PupuType.label(context),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    path,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1.4,
+                                      color: PupuColors.of(context).muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: tr("移除授权：{0}", [path]),
+                              onPressed: foldersBusy
+                                  ? null
+                                  : () => onRemoveFolder(path),
+                              icon: const PupuIcon(PupuSymbol.trash, size: 16),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (foldersError != null)
+                      PupuHint(
+                        foldersError!,
+                        tone: PupuTone.error,
+                        onRetry: foldersBusy ? null : onReloadFolders,
+                      ),
+                  ], anchor: folderSectionKey),
+                  _section([
+                    Text(tr("沙箱内命令"), style: PupuType.section(context)),
+                    const SizedBox(height: 8),
                     Text(
-                      tr("职责：{0}", [projectSession!.projectBrief]),
+                      tr("允许的文件夹内可直接运行沙箱命令；沙箱外操作单独确认。"),
                       style: PupuType.hint(context),
                     ),
-                  ],
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    children: [
+                    if (trustedCommandFolders.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          tr("沙箱内命令尚未设置始终允许"),
+                          style: PupuType.hint(context),
+                        ),
+                      ),
+                    for (final path in trustedCommandFolders)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          path.split('/').last,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        subtitle: Text(
+                          path,
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                        trailing: TextButton(
+                          onPressed: onRevokeCommandTrust == null
+                              ? null
+                              : () => onRevokeCommandTrust!(path),
+                          child: Text(tr("撤销"), style: PupuType.hint(context)),
+                        ),
+                      ),
+                  ], anchor: commandSectionKey),
+                  _section([
+                    Text(tr("始终允许的操作"), style: PupuType.section(context)),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr("Mac 与手机共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。"),
+                      style: PupuType.hint(context),
+                    ),
+                    if (trustedOperations.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          tr("尚未始终允许任何操作"),
+                          style: PupuType.hint(context),
+                        ),
+                      ),
+                    if (trustedOperations.isNotEmpty)
+                      _OperationGrants(
+                        items: trustedOperations,
+                        onRevoke: onRevokeOperationTrust,
+                      ),
+                  ], anchor: operationSectionKey),
+                  _section([
+                    Text(tr("项目"), style: PupuType.section(context)),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr("项目就是一条普通对话，多一层身份：绑一个目录、写一句职责，以后主会话可以把活派给它做。历史不会被挪动。"),
+                      style: PupuType.hint(context),
+                    ),
+                    const SizedBox(height: 6),
+                    if (projectSession == null)
+                      Text(tr("先打开一个会话，再来设置项目。"), style: PupuType.hint(context))
+                    else if (projectSession!.kind == 'project') ...[
+                      Row(
+                        children: [
+                          PupuIcon(
+                            projectSymbol(projectSession!.projectIcon),
+                            size: 15,
+                            color: PupuColors.of(context).secondary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              tr("当前项目：{0}", [projectSession!.title]),
+                              style: PupuType.hint(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        projectSession!.projectRoot.isEmpty
+                            ? tr("目录：未绑定（派活时沿用全局授权）")
+                            : tr("目录：{0}", [projectSession!.projectRoot]),
+                        style: PupuType.hint(context),
+                      ),
+                      if (projectSession!.projectBrief.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          tr("职责：{0}", [projectSession!.projectBrief]),
+                          style: PupuType.hint(context),
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: () =>
+                                _editProject(context, projectSession!),
+                            child: Text(
+                              tr("修改项目"),
+                              style: PupuType.hint(context),
+                            ),
+                          ),
+                          if (onClearProject != null)
+                            TextButton(
+                              onPressed: onClearProject,
+                              child: Text(
+                                tr("取消项目"),
+                                style: PupuType.hint(context),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ] else if (projectSession!.isDefault)
+                      // 主会话是派活的那一方：它能派活，就不能同时接活。
+                      Text(
+                        tr("主会话不参与项目：它负责派活，不接活。"),
+                        style: PupuType.hint(context),
+                      )
+                    else
                       TextButton(
                         onPressed: () => _editProject(context, projectSession!),
-                        child: Text(tr("修改项目"), style: PupuType.hint(context)),
+                        child: Text(
+                          tr("把这个会话设为项目"),
+                          style: PupuType.hint(context),
+                        ),
                       ),
-                      if (onClearProject != null)
-                        TextButton(
-                          onPressed: onClearProject,
-                          child: Text(
-                            tr("取消项目"),
-                            style: PupuType.hint(context),
+                    // 项目不止一个：列出来，点一行就跳过去，不用先在侧栏里找它。
+                    if (projectSessions.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(tr("已有项目"), style: PupuType.hint(context)),
+                      const SizedBox(height: 4),
+                      for (final project in projectSessions)
+                        PupuNavigationTile(
+                          selected: project.id == projectSession?.id,
+                          leading: PupuIcon(
+                            projectSymbol(project.projectIcon),
+                            size: 15,
                           ),
+                          title: Text(
+                            project.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          subtitle: project.projectBrief.isEmpty
+                              ? null
+                              : Text(
+                                  project.projectBrief,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: PupuType.caption(context),
+                                ),
+                          trailing: const PupuIcon(
+                            PupuSymbol.chevronRight,
+                            size: 14,
+                          ),
+                          onTap: onOpenProject == null
+                              ? null
+                              : () => onOpenProject!(project),
                         ),
                     ],
-                  ),
-                ] else if (projectSession!.isDefault)
-                  // 主会话是派活的那一方：它能派活，就不能同时接活。
-                  Text(
-                    tr("主会话不参与项目：它负责派活，不接活。"),
-                    style: PupuType.hint(context),
-                  )
-                else
-                  TextButton(
-                    onPressed: () => _editProject(context, projectSession!),
-                    child: Text(tr("把这个会话设为项目"), style: PupuType.hint(context)),
-                  ),
-                // 项目不止一个：列出来，点一行就跳过去，不用先在侧栏里找它。
-                if (projectSessions.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(tr("已有项目"), style: PupuType.hint(context)),
-                  const SizedBox(height: 4),
-                  for (final project in projectSessions)
-                    PupuNavigationTile(
-                      selected: project.id == projectSession?.id,
-                      leading: PupuIcon(
-                        projectSymbol(project.projectIcon),
-                        size: 15,
+                  ]),
+                  _section([
+                    Text(tr("附件"), style: PupuType.section(context)),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr(
+                        "清除只删图片本身：这个会话里的图片会清空，文字和聊天记录都留着，清了无法恢复。删除会话只是从列表隐藏，图片不会消失。",
                       ),
-                      title: Text(
-                        project.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      subtitle: project.projectBrief.isEmpty
-                          ? null
-                          : Text(
-                              project.projectBrief,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: PupuType.caption(context),
-                            ),
-                      trailing: const PupuIcon(
-                        PupuSymbol.chevronRight,
-                        size: 14,
-                      ),
-                      onTap: onOpenProject == null
-                          ? null
-                          : () => onOpenProject!(project),
+                      style: PupuType.hint(context),
                     ),
+                    const SizedBox(height: 6),
+                    if (onClearAttachments != null)
+                      TextButton(
+                        onPressed: onClearAttachments,
+                        child: Text(
+                          tr("清除本会话的图片"),
+                          style: PupuType.hint(context),
+                        ),
+                      ),
+                  ]),
                 ],
-              ]),
-              _section([
-                Text(tr("附件"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                Text(
-                  tr(
-                    "清除只删图片本身：这个会话里的图片会清空，文字和聊天记录都留着，清了无法恢复。删除会话只是从列表隐藏，图片不会消失。",
-                  ),
-                  style: PupuType.hint(context),
-                ),
-                const SizedBox(height: 6),
-                if (onClearAttachments != null)
-                  TextButton(
-                    onPressed: onClearAttachments,
-                    child: Text(tr("清除本会话的图片"), style: PupuType.hint(context)),
-                  ),
-              ]),
+              ),
             ],
           ),
         ),
@@ -625,3 +676,73 @@ class _OperationGrantsState extends State<_OperationGrants> {
   );
 }
 
+/// 平时不动的配置收在这里，默认收起：一屏看到的都是常改的那几项。
+/// 收起时标题旁给一句摘要，不用点开也知道里面有什么。
+class _CollapsibleGroup extends StatefulWidget {
+  const _CollapsibleGroup({
+    required this.label,
+    required this.summary,
+    required this.children,
+    this.initiallyOpen = false,
+  });
+
+  final String label;
+  final String summary;
+  final List<Widget> children;
+  final bool initiallyOpen;
+
+  @override
+  State<_CollapsibleGroup> createState() => _CollapsibleGroupState();
+}
+
+class _CollapsibleGroupState extends State<_CollapsibleGroup> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PupuColors.of(context);
+    final style = PupuType.caption(context)
+        .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.3);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, top: 8, bottom: 10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => setState(() => _open = !_open),
+            child: Row(
+              children: [
+                Text(widget.label, style: style),
+                if (!_open) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.summary,
+                      style: style.copyWith(
+                        fontWeight: FontWeight.w400,
+                        color: colors.muted,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ] else
+                  const Spacer(),
+                AnimatedRotation(
+                  turns: _open ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: PupuIcon(
+                    PupuSymbol.chevronDown,
+                    size: 16,
+                    color: colors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_open) ...widget.children,
+      ],
+    );
+  }
+}

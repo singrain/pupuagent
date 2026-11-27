@@ -75,6 +75,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        // 权限与数据默认收起：先展开再看里面的始终允许列表。
+        await tester.ensureVisible(find.text('权限与数据'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('权限与数据'));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('允许 Pupu 在沙箱外运行这条命令？'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('允许 Pupu 在沙箱外运行这条命令？'));

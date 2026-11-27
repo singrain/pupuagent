@@ -175,7 +175,11 @@ void main() {
         final h = await boot(tester, expanded: expanded);
         await tester.tap(expanded ? find.text('设置') : find.byTooltip('设置'));
         await settlePage(tester);
-        await tester.tap(find.text('能力中心'));
+        // 陪伴方式排到了最前面，「能力中心」不一定还在首屏。
+        final ability = find.text('能力中心');
+        await tester.ensureVisible(ability);
+        await settlePage(tester);
+        await tester.tap(ability);
         await settlePage(tester);
         expect(find.byType(AbilityCenter), findsOneWidget);
         await tester.tap(find.byTooltip('返回聊天'));

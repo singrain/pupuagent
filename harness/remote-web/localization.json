@@ -6222,5 +6222,13 @@
     "ko": "닫기 버튼 설정이 올바르지 않습니다",
     "pt": "A definição do botão de fechar não é válida",
     "zh-Hant": "關閉按鈕設定不正確"
+  },
+  "文件夹、命令权限、项目、附件": {
+    "en": "Folders, command permissions, projects and attachments",
+    "es": "Carpetas, permisos de comandos, proyectos y archivos adjuntos",
+    "ja": "フォルダー、コマンド権限、プロジェクト、添付ファイル",
+    "ko": "폴더, 명령 권한, 프로젝트, 첨부 파일",
+    "pt": "Pastas, permissões de comandos, projetos e anexos",
+    "zh-Hant": "資料夾、命令權限、專案、附件"
   }
 }
