@@ -418,7 +418,7 @@ test('configured OpenCode DeepSeek uses 1M and does not compact a 40K chat', asy
   };
   assert.equal(await engine.run(config, 'test-secret', 'current question'), 'current answer');
   assert.equal(requests.length, 1, 'no premature summarization');
-  assert.equal(engine.runtimeInfo(config).compaction.threshold, 150000);
+  assert.equal(engine.runtimeInfo(config).compaction.threshold, 600000);
   assert.equal(requests[0].max_tokens ?? requests[0].max_completion_tokens, 16384);
 });
 

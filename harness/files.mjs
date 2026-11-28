@@ -4,6 +4,10 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import { Type } from '@earendil-works/pi-ai';
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition } from '@earendil-works/pi-coding-agent';
 const inside = (path, root) => path === root || path.startsWith(`${root}${sep}`);
+// SDK 把单次读取写死成 2000 行 / 50KB，1500 行以上的文件就得拆两三次。这里放宽一档，
+// 并且把「总共多少行」写进结果，模型才知道后面还剩多少。
+const READ_MAX_LINES = 3_000;
+const READ_MAX_BYTES = 120_000;
 const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif|ico)$/i;
 // The read tool asks this before it decides how to hand over a file. Keys are matched against the
 // lowercased extension, so the same set of names IMAGE_FILE accepts must be covered here.
@@ -71,15 +75,57 @@ export class FileAccess {
       return bytes;
     };
     const guardedWrite = async (path, content) => this.host ? this.host('fileOp', { op: 'write', path: await this.guard(path, true), content }) : writeFile(await this.guard(path, true), content);
+    const sdkRead = createReadToolDefinition(cwd, { operations: {
+      readFile: guardedRead,
+      access: async path => this.stats(await this.guard(path)),
+      // Passing `operations` replaces the whole set rather than merging, so the image sniffer
+      // has to be supplied here as well. Without it the read tool treats a picture as UTF-8
+      // text and the model receives binary noise instead of an attachment.
+      detectImageMimeType: async path => IMAGE_MIME[extname(path).toLowerCase()] ?? null,
+    } });
+    // 图片仍然交给 SDK：缩放、附件格式、模型的 multimodal 判断都在那一条路上。
+    // 文本走自己的实现，因为 SDK 的截断上限在包里写死，没有参数可调。
+    const readTool = {
+      name: 'read',
+      label: '读取文件',
+      description: `读取文件内容。文本单次最多 ${READ_MAX_LINES} 行、约 ${Math.round(READ_MAX_BYTES / 1024)}KB；超出时会给出总行数，用 offset 从断点继续。`,
+      parameters: Type.Object({
+        path: Type.String({ description: '文件路径，相对路径以授权目录为基准' }),
+        offset: Type.Optional(Type.Number({ description: '从第几行开始读，1 起' })),
+        limit: Type.Optional(Type.Number({ description: `这次最多读多少行，默认 ${READ_MAX_LINES}` })),
+      }),
+      execute: async (id, args, signal, update, ctx) => {
+        const absolute = await this.guard(args.path);
+        if (IMAGE_FILE.test(absolute)) return sdkRead.execute(id, args, signal, update, ctx);
+        if (signal?.aborted) throw new Error('已停止读取。');
+        const bytes = await this.read(absolute);
+        if (bytes.subarray(0, 4096).includes(0)) {
+          return { content: [{ type: 'text', text: `[二进制文件：${absolute}] 这个文件不是文本，读不出内容。请告诉用户读不了。` }], details: {} };
+        }
+        const lines = bytes.toString('utf8').split('\n');
+        const total = lines.length;
+        const start = Math.min(Math.max(1, Math.floor(Number(args.offset) || 1)), total);
+        const want = Math.min(Math.max(1, Math.floor(Number(args.limit) || READ_MAX_LINES)), READ_MAX_LINES);
+        const end = Math.min(total, start + want - 1);
+        const shown = [];
+        let used = 0;
+        for (let index = start - 1; index < end; index += 1) {
+          const line = `${String(index + 1).padStart(5)}|${lines[index]}`;
+          if (used + line.length + 1 > READ_MAX_BYTES && shown.length) break;
+          shown.push(line);
+          used += line.length + 1;
+        }
+        const lastLine = start + shown.length - 1;
+        const shownPath = inside(absolute, cwd) ? relative(cwd, absolute) : absolute;
+        const header = `${shownPath}（共 ${total} 行）第 ${start}–${lastLine} 行`;
+        const tail = lastLine < total
+          ? `\n\n… 还有 ${total - lastLine} 行，用 offset=${lastLine + 1} 继续读，别凭行号猜后面的代码。`
+          : '';
+        return { content: [{ type: 'text', text: `${header}\n${shown.join('\n')}${tail}` }], details: { total, start, end: lastLine } };
+      },
+    };
     const definitions = [
-      createReadToolDefinition(cwd, { operations: {
-        readFile: guardedRead,
-        access: async path => this.stats(await this.guard(path)),
-        // Passing `operations` replaces the whole set rather than merging, so the image sniffer
-        // has to be supplied here as well. Without it the read tool treats a picture as UTF-8
-        // text and the model receives binary noise instead of an attachment.
-        detectImageMimeType: async path => IMAGE_MIME[extname(path).toLowerCase()] ?? null,
-      } }),
+      readTool,
       createWriteToolDefinition(cwd, { operations: { writeFile: guardedWrite, mkdir: async path => this.host ? this.host('fileOp', { op: 'mkdir', path: await this.guard(path, true) }) : mkdir(await this.guard(path, true), { recursive: true }) } }),
       createEditToolDefinition(cwd, { operations: { readFile: path => guardedRead(path, true), writeFile: guardedWrite, access: async path => this.stats(await this.guard(path, true)) } }),
       createLsToolDefinition(cwd, { operations: {

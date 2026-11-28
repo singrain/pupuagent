@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { OLD_TOOL_KEEP_CHARS, SINGLE_TOOL_KEEP_CHARS, fitMessages, messagesChars, squeezeText } from '../turn-budget.mjs';
+import { OLD_TOOL_KEEP_CHARS, SINGLE_TOOL_KEEP_CHARS, budgetForContext, fitMessages, keepsForBudget, messagesChars, squeezeText } from '../turn-budget.mjs';
 
 const tool = text => ({ role: 'toolResult', content: [{ type: 'text', text }] });
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
@@ -78,15 +78,16 @@ test('this turn keeps more of its own tool output than older turns do', () => {
     { role: 'user', content: [{ type: 'text', text: text('u2') }] },
     ...Array.from({ length: 20 }, (_, i) => ({ role: 'toolResult', content: [{ type: 'text', text: text(`new-${i}`) }] })),
   ];
-  const result = fitMessages(messages);
+  // 用 2 万字符的预算来测这条规则：默认预算已经大到能装下这一整轮。
+  const result = fitMessages(messages, { budget: 20_000 });
   const tools = result.messages.filter(m => m.role === 'toolResult').map(m => m.content[0].text.length);
   const older = tools.slice(0, 2);
   const current = tools.slice(2);
-  assert.ok(older.every(n => n < 1000), `older turns shrink to one line, got ${older}`);
-  // 这一轮里被压的，长度应在 2000 上下，而不是 600。
+  assert.ok(older.every(n => n < 1600), `older turns keep only 1400, got ${older}`);
+  // 这一轮里被压的，仍留着 4000，不是压成一行。
   const squeezedThisTurn = current.filter(n => n < 5000);
   assert.ok(squeezedThisTurn.length > 0, 'this turn should still be squeezed at some point');
-  assert.ok(squeezedThisTurn.every(n => n > 1500), `this turn keeps 2000, got ${squeezedThisTurn}`);
+  assert.ok(squeezedThisTurn.every(n => n > 2000), `this turn keeps 4000, got ${squeezedThisTurn}`);
   assert.deepEqual(current.slice(-2), [5000, 5000]);
 });
 
@@ -104,4 +105,30 @@ test('the kept lengths are the ones the copy promises', () => {
   assert.ok(squeezed.text.length >= SINGLE_TOOL_KEEP_CHARS);
   const small = squeezeText(filler(OLD_TOOL_KEEP_CHARS, 'k'), OLD_TOOL_KEEP_CHARS);
   assert.equal(small.removed, 0);
+});
+
+test('a whole 1500-line file survives the turn that read it', () => {
+  // 一份 1500 行的 dart 文件约 7 万字符。它是我正在改的东西，不该被腰斩。
+  const body = filler(70_000, 'f');
+  const fitted = fitMessages([user('完整读这个文件，然后改三处'), tool(body)]);
+  assert.equal(fitted.changed, false);
+  assert.equal(fitted.messages[1].content[0].text.length, 70_000);
+});
+
+test('reading six files at once keeps six bodies, not six heads and tails', () => {
+  const messages = [user('把这个模块的六个文件都读完再动手')];
+  for (let index = 0; index < 6; index += 1) messages.push(tool(filler(70_000, String(index))));
+  const fitted = fitMessages(messages);
+  const sizes = fitted.messages.filter(m => m.role === 'toolResult').map(m => m.content[0].text.length);
+  assert.ok(sizes.every(n => n >= 60_000), `每份至少要留 6 万字符，实际 ${sizes}`);
+});
+
+test('the budget follows the window instead of a fixed number', () => {
+  assert.equal(budgetForContext(1_048_576), 300_000);
+  assert.equal(budgetForContext(128_000), 38_400);
+  assert.equal(budgetForContext(0), 300_000);
+  assert.equal(budgetForContext(undefined), 300_000);
+  const keeps = keepsForBudget(budgetForContext(128_000));
+  assert.ok(keeps.single < SINGLE_TOOL_KEEP_CHARS && keeps.single >= 8_000, `single ${keeps.single}`);
+  assert.ok(keeps.old < OLD_TOOL_KEEP_CHARS && keeps.old >= 600, `old ${keeps.old}`);
 });

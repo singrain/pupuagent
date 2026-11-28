@@ -5,18 +5,39 @@
 // 「头 + 尾 + 省略说明」。磁盘上的原始记录一个字都不动——信息没丢，只是不再
 // 每一轮都把几十万字符重发一遍。
 
-/** 整轮装进模型的上限（字符）。中文与代码混合大致 2–3 字符一个 token，对齐 3.2 万 recent 预算。 */
-export const TURN_CHAR_BUDGET = 90_000;
-/** 单条工具输出超过这个长度就压：留头留尾，中间省掉。 */
-export const SINGLE_TOOL_KEEP_CHARS = 8_000;
+/** 整轮装进模型的上限（字符）。1M 窗口下装得下四份 1500 行的文件。 */
+export const TURN_CHAR_BUDGET = 300_000;
+/** 单条工具输出超过这个长度就压：留头留尾，中间省掉。60k 能留住一份 1500 行文件约 87% 的正文。 */
+export const SINGLE_TOOL_KEEP_CHARS = 60_000;
 /** 整轮仍然超预算时，越旧的工具输出只留这么多。 */
-export const OLD_TOOL_KEEP_CHARS = 600;
+export const OLD_TOOL_KEEP_CHARS = 20_000;
 
-// 这一轮自己的工具输出确实要压时，留这么多。600 只够一句结论，不够一个文件的开头；
-// 但也不能用 8000，否则一轮里十几个输出加起来又顶回预算上限。
-export const CURRENT_TURN_KEEP_CHARS = 2_000;
+// 这一轮自己的工具输出确实要压时，留这么多。它是我正在改的东西，不该比旧输出矮一截。
+export const CURRENT_TURN_KEEP_CHARS = 60_000;
 /** 头部占比：尾部通常是结论、报错和测试摘要，要留得比头部多。 */
 const HEAD_SHARE = 1 / 3;
+
+/**
+ * 按模型窗口缩放预算。
+ *
+ * 固定值对 1M 窗口的模型太紧，对 128k 的模型又太松。取窗口的三成字符（代码大约
+ * 2.5 字符一个 token，折成 token 就是窗口的一成多一点），再以 TURN_CHAR_BUDGET 封顶。
+ */
+export function budgetForContext(contextWindow) {
+  const window = Number(contextWindow);
+  if (!Number.isFinite(window) || window <= 0) return TURN_CHAR_BUDGET;
+  return Math.min(TURN_CHAR_BUDGET, Math.round(window * 0.3));
+}
+
+/** 三种工具输出各自留多少。窗口小的时候等比缩小，但都留一个能看懂的底。 */
+export function keepsForBudget(budget) {
+  const size = Math.max(1, Number(budget) || TURN_CHAR_BUDGET);
+  return {
+    single: Math.min(SINGLE_TOOL_KEEP_CHARS, Math.max(8_000, Math.round(size * 0.2))),
+    old: Math.min(OLD_TOOL_KEEP_CHARS, Math.max(600, Math.round(size * 0.07))),
+    current: Math.min(CURRENT_TURN_KEEP_CHARS, Math.max(2_000, Math.round(size * 0.2))),
+  };
+}
 
 const isText = block => block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string';
 
@@ -94,6 +115,7 @@ export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
     if (!spots.has(messageIndex)) spots.set(messageIndex, new Map());
     spots.get(messageIndex).set(blockIndex, text);
   };
+  const keeps = keepsForBudget(budget);
   const blocks = toolBlocks(list).sort((a, b) => a.messageIndex - b.messageIndex || a.blockIndex - b.blockIndex);
   const textAt = spot => {
     const current = spots.get(spot.messageIndex)?.get(spot.blockIndex);
@@ -105,8 +127,8 @@ export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
   for (const spot of blocks) {
     if (total <= budget) break;
     const text = textAt(spot);
-    if (text.length <= SINGLE_TOOL_KEEP_CHARS) continue;
-    const squeezed = squeezeText(text, SINGLE_TOOL_KEEP_CHARS);
+    if (text.length <= keeps.single) continue;
+    const squeezed = squeezeText(text, keeps.single);
     put(spot.messageIndex, spot.blockIndex, squeezed.text);
     total -= squeezed.removed;
   }
@@ -117,8 +139,8 @@ export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
   const earlier = blocks.filter(spot => spot.messageIndex <= lastUser);
   const current = blocks.filter(spot => spot.messageIndex > lastUser);
   const victims = [
-    ...earlier.map(spot => ({ spot, keep: OLD_TOOL_KEEP_CHARS })),
-    ...current.slice(0, Math.max(0, current.length - spare)).map(spot => ({ spot, keep: CURRENT_TURN_KEEP_CHARS })),
+    ...earlier.map(spot => ({ spot, keep: keeps.old })),
+    ...current.slice(0, Math.max(0, current.length - spare)).map(spot => ({ spot, keep: keeps.current })),
   ];
   for (const { spot, keep } of victims) {
     if (total <= budget) break;

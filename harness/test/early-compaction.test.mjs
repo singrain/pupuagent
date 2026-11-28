@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { AppStore, writeJson } from '../store.mjs';
+import { FileAccess } from '../files.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 
 const usage = input => ({ input, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: input + 1,
@@ -16,20 +17,32 @@ function stream(res, text, calls, input = 1000, finish = 'stop') {
     choices:[{index:0,delta:calls ? {role:'assistant',tool_calls:calls} : {role:'assistant',content:text},finish_reason:calls?'tool_calls':finish}],
     usage:{prompt_tokens:input,completion_tokens:1,total_tokens:input+1}})}\n\ndata: [DONE]\n\n`);
 }
-async function fixture(t, {above = true, failSummary = false, cancelSummary = false, truncatedSummary = false, grow = false} = {}) {
+async function fixture(t, {above = true, failSummary = false, cancelSummary = false, truncatedSummary = false, grow = false, withFile = false} = {}) {
   const root = await mkdtemp(join(tmpdir(),'pupu-early-compact-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
+  const workspace = join(root, 'workspace'); await mkdir(workspace, { recursive: true });
+  // 压缩后要重读的那份文件。内容短，但足够认出是被重读进来的原文。
+  await writeFile(join(workspace, 'note.dart'), 'class Note {\n  final String text;\n}\n');
   const store = new AppStore(root); await store.init();
   const manager = SessionManager.create(root,join(root,'sessions'));
   for(let i=0;i<(above?20:4);i++) {
     manager.appendMessage({role:'user',content:`older-${i}: ${i===0?"OLDER_REQUIREMENT_FIXTURE":""} `+'OLD_FIXTURE_FILLER '.repeat(2000),timestamp:Date.now()});
     manager.appendMessage({role:'assistant',content:[{type:'text',text:`old-ack-${i}`}],api:'openai-completions',provider:'pupu-custom',model:'deepseek-v4.1-flash',stopReason:'stop',usage:usage(1000),timestamp:Date.now()});
   }
+  if (withFile) {
+    // 真实工具名就是 file_read。PI 自己那份 fileOps 只认裸名 read，所以这里顺带验证：
+    // 压缩后的重读不是靠它，而是靠引擎自己扫出来的工作集。
+    manager.appendMessage({role:'assistant',content:[{type:'text',text:'先看一下'},{type:'toolCall',id:'read-note',name:'file_read',arguments:{path:'note.dart'}}],api:'openai-completions',provider:'pupu-custom',model:'deepseek-v4.1-flash',stopReason:'tool_calls',usage:usage(1000),timestamp:Date.now()});
+    manager.appendMessage({role:'toolResult',content:[{type:'text',text:'class Note { final String text; }'}],timestamp:Date.now()});
+  }
   manager.appendMessage({role:'user',content:'PINNED_REQUIREMENT_FIXTURE: preserve this requirement and never repeat completed steps',timestamp:Date.now()});
-  manager.appendMessage({role:'assistant',content:[{type:'text',text:'ready for the next step'}],api:'openai-completions',provider:'pupu-custom',model:'deepseek-v4.1-flash',stopReason:'stop',usage:usage(above?180000:60000),timestamp:Date.now()});
+  manager.appendMessage({role:'assistant',content:[{type:'text',text:'ready for the next step'}],api:'openai-completions',provider:'pupu-custom',model:'deepseek-v4.1-flash',stopReason:'stop',usage:usage(above?620000:60000),timestamp:Date.now()});
   const file=manager.getSessionFile(); const original=await readFile(file,'utf8');
   await writeJson(join(root,'active-session.json'),{path:file});
   const engine = new PiEngine(store); await engine.init();
+  const access = new FileAccess(join(root, 'app')); await mkdir(join(root, 'app'), { recursive: true });
+  await access.setRoots([workspace]);
+  engine.files = access;
   let executions=0, normal=0; const requests=[];
   engine.network={tools:()=>[{name:'grow_fixture',label:'Fixture',description:'Only in-memory data',parameters:{type:'object',properties:{}},execute:async()=>{
     executions++;return {content:[{type:'text',text:'TOOL_FIXTURE_FILLER '.repeat(32000)}],details:{}};
@@ -47,7 +60,7 @@ async function fixture(t, {above = true, failSummary = false, cancelSummary = fa
     }
     if(grow && normal++===0){
       stream(res,null,[{index:0,id:'fixture-step',type:'function',function:{name:'grow_fixture',arguments:'{}'}},
-        {index:1,id:'fixture-state',type:'function',function:{name:'report_task_state',arguments:JSON.stringify({state:'completed',reason:'fixture step finished'})}}],145000);return;
+        {index:1,id:'fixture-state',type:'function',function:{name:'report_task_state',arguments:JSON.stringify({state:'completed',reason:'fixture step finished'})}}],620000);return;
     }
     stream(res,'CURRENT_FIXTURE_RESULT');
   });
@@ -61,7 +74,7 @@ async function fixture(t, {above = true, failSummary = false, cancelSummary = fa
   const entries=(await readFile(file,'utf8')).trim().split('\n').map(JSON.parse);
   return {reply,error,requests,entries,original,file,engine,config,executions,root};
 }
-test('real PI compacts above 150K, keeps history/session and exposes no summary as chat',async t=>{
+test('real PI compacts above 600K, keeps history/session and exposes no summary as chat',async t=>{
   const r=await fixture(t);
   assert.equal(r.error,undefined);assert.equal(r.reply,'CURRENT_FIXTURE_RESULT');
   assert.equal(r.requests[0].summary,true);assert.equal(r.requests[1].summary,false);
@@ -100,4 +113,15 @@ test('length-truncated summary is rejected and original history is preserved',as
   assert.ok(!r.entries.some(e=>e.type==='compaction'));
   assert.ok((await readFile(r.file,'utf8')).startsWith(r.original));
   assert.equal(r.executions,0);
+});
+
+test('a compaction re-reads the file that was being edited',async t=>{
+  const r=await fixture(t,{withFile:true});
+  assert.equal(r.error,undefined);
+  assert.ok(r.entries.some(e=>e.type==='compaction'),'压缩必须真的发生，否则这条测不到东西');
+  const later=r.requests.filter(x=>!x.summary&&!x.audit).pop();
+  const system=JSON.stringify(later.body.messages[0]);
+  assert.match(system,/压缩前正在看的文件/);
+  assert.match(system,/note\.dart/);
+  assert.match(system,/class Note/);
 });

@@ -9,8 +9,8 @@ test('a known model keeps its capacity behind any relay hostname', () => {
     assert.equal(model.maxTokens, 16384);
     assert.equal(model.source, 'bundled-provider-catalog');
     const budget = compactionBudget(model);
-    assert.equal(model.contextWindow - budget.reserveTokens, 150000);
-    assert.equal(budget.keepRecentTokens, 32000);
+    assert.equal(model.contextWindow - budget.reserveTokens, 600000);
+    assert.equal(budget.keepRecentTokens, 80000);
   }
   // A gateway or self-hosted relay serves the same model, so the window must not
   // collapse to the conservative fallback just because the hostname is unknown.
@@ -27,7 +27,7 @@ test('a known model keeps its capacity behind any relay hostname', () => {
     assert.equal(model.contextWindow, 1_000_000, baseUrl);
     assert.equal(model.maxTokens, 16384, baseUrl);
     assert.equal(model.source, 'bundled-model-catalog', baseUrl);
-    assert.equal(model.contextWindow - compactionBudget(model).reserveTokens, 150000, baseUrl);
+    assert.equal(model.contextWindow - compactionBudget(model).reserveTokens, 600000, baseUrl);
   }
 });
 
@@ -113,8 +113,8 @@ test('a GLM model gets its real 1M window instead of the 32K fallback', () => {
   }
   const budget = compactionBudget(customModelLimits({
     baseUrl: 'https://relay.example/v1', model: 'GLM-5.3' }));
-  assert.equal(budget.keepRecentTokens, 32000, 'a 1M window must not be squeezed into 6K');
-  assert.ok(budget.reserveTokens > 800000);
+  assert.equal(budget.keepRecentTokens, 80000, 'a 1M window must not be squeezed into 6K');
+  assert.ok(budget.reserveTokens >= 400000);
 });
 
 test('a model the SDK catalog knows brings its own capacity to a custom endpoint', () => {

@@ -117,8 +117,11 @@ export function customModelLimits(config, known) {
 }
 
 // Hard model capacity and working-context size are separate budgets.
-export const COMPACTION_TRIGGER_TOKENS = 150000;
-export const COMPACTION_RECENT_TOKENS = 32000;
+// Pi's own docs use reserveTokens 400000 for a 1M model, i.e. compaction around 600000
+// tokens. Holding at 150000 meant one large file pushed the session into summarization
+// immediately, and the summary then dropped the file body the user was still editing.
+export const COMPACTION_TRIGGER_TOKENS = 600000;
+export const COMPACTION_RECENT_TOKENS = 80000;
 export function compactionBudget(model) {
   const context = model.contextWindow;
   const responseReserve = Math.min(Math.floor(context / 4), Math.max(8192,

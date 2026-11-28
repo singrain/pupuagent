@@ -411,7 +411,8 @@ import { CommandAccess } from './commands.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
-import { fitMessages } from './turn-budget.mjs';
+import { budgetForContext, fitMessages } from './turn-budget.mjs';
+import { workingSetNote } from './compaction-recall.mjs';
 
 /**
  * 聊天窗口能收到的工具。
@@ -1173,18 +1174,45 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // 拼进去就变成用户消息正文，气泡里会把草稿全部展示出来，还会被下一轮当成上下文重读。
     // 这里作为一条临时上下文注入：只影响发给模型的这份，不落盘。
     let thinkDrafts = [];
+    // 压缩之后重读出来的「工作面」。它不是用户说的话，也不落盘：只影响发给模型的这一份。
+    let reReadNote = '';
+    // 读文件是异步的，压缩事件和下一轮请求之间可能还没读完。留个凭据，下一轮先等它。
+    let reReadPending = null;
+    // 最近读过、改过的路径。PI 自己那份 fileOps 只认裸名 read/write/edit，
+    // 我们的工具叫 file_read，它永远记不到，所以这份得自己扫。
+    let lastWorkingSet = [];
+    // 读、写、改这三类调用才算「在工作」。列目录和搜文件只是找东西。
+    const FILE_TOOL_NAMES = new Set(['file_read', 'file_edit', 'file_write']);
+    const scanWorkingSet = list => {
+      const touched = [];
+      for (const message of (list ?? []).slice(-200)) {
+        if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue;
+        for (const block of message.content) {
+          if (block?.type !== 'toolCall' || !FILE_TOOL_NAMES.has(block.name)) continue;
+          const touchedPath = block.arguments?.path;
+          if (typeof touchedPath === 'string' && touchedPath) touched.push(touchedPath);
+        }
+      }
+      return touched.length ? touched.slice(-40) : null;
+    };
     const transform = session.agent.transformContext;
     session.agent.transformContext = async (messages, signal) => {
       const context = transform ? await transform(messages, signal) : messages;
+      if (reReadPending) {
+        reReadNote = await reReadPending;
+        reReadPending = null;
+      }
       if (!probe) {
+        const scanned = scanWorkingSet(context);
+        if (scanned) lastWorkingSet = scanned;
         const recent = context.filter(m => m.role === 'user').slice(-4).map(m => typeof m.content === 'string' ? m.content : (m.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n')).join('\n').slice(-4000);
         currentRecallQuery = `${message.slice(0, 2000)}\n${recent}`;
         recalledMemories = this.store.abilities?.enabled('memory') === false ? [] : this.store.recallMemories(currentRecallQuery, { scope: memoryProject?.title || '', project: memoryProject?.id || '' });
       }
-      const systemContent = loader.getSystemPrompt() + draftNote(thinkDrafts);
+      const systemContent = loader.getSystemPrompt() + draftNote(thinkDrafts) + reReadNote;
       return fitMessages([{ role: 'system', content: systemContent, timestamp: Date.now(),
         toolsAdded: customTools.map(({ name, description, parameters }) => ({ name, description, parameters })) },
-      ...context.filter(m => m.role !== 'system')]).messages;
+      ...context.filter(m => m.role !== 'system')], { budget: budgetForContext(model?.contextWindow) }).messages;
     };
     this.session = session;
     this._memoryUserMessages = userMessages;
@@ -1200,6 +1228,21 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // instead of a block-scoped name (which threw ReferenceError and broke every attachment run).
     let confirmDelivery = null;
     const unsubscribe = session.subscribe(event => {
+      // 第一次请求前也可能先压缩，那时 transformContext 还没跑过，工作集只能从 session 里补。
+      if (event.type === 'compaction_start' && !probe) {
+        const scanned = scanWorkingSet(session.messages);
+        if (scanned) lastWorkingSet = scanned;
+      }
+      // 压缩把正文换成了摘要。重读正在改的那几个文件的开头，下一轮才不至于凭摘要猜。
+      if (event.type === 'compaction_end' && !event.aborted && event.result && !probe) {
+        const files = [...lastWorkingSet];
+        if (files.length) {
+          const access = this.files;
+          reReadNote = '';
+          reReadPending = workingSetNote(files, { read: async path => String(await access.read(await access.guard(path)), 'utf8') })
+            .catch(() => '');
+        }
+      }
       // A text fragment only makes replay of THAT assistant attempt unsafe. A later
       // request after completed tools starts with no visible partial text of its own.
       // Let PI retry that request from persisted tool results, never the user prompt.
