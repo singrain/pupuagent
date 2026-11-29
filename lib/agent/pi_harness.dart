@@ -883,6 +883,7 @@ class PiHarness extends CompanionHarness {
           )
           .toList(),
       result['activeId'] as String?,
+      busy: result['busy'] == true,
     );
   }
 

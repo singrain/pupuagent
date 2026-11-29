@@ -348,9 +348,13 @@ class CompanionImageData {
 }
 
 class CompanionHistory {
-  const CompanionHistory(this.sessions, this.activeId);
+  const CompanionHistory(this.sessions, this.activeId, {this.busy = false});
   final List<CompanionSession> sessions;
   final String? activeId;
+
+  /// 后端此刻是否还有一轮在跑。库里在跑的时候不能带 activate 读：
+  /// 那次要写「当前会话 / 已读位置」，会排到模型跑完为止。
+  final bool busy;
 }
 
 /// 搜索里的一行：要么会话名字自己命中了，要么它里面某句话命中了。

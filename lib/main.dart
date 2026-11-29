@@ -3179,6 +3179,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _loadHistory({
     bool loadMessages = true,
     bool allowActivate = true,
+    bool retry = true,
   }) async {
     // A newer load wins over any identity query that is still in flight.
     ++_sessionRevision;
@@ -3191,10 +3192,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     //
     // 判定用 _working 而不是单单 _busy：协作轮和后台任务同样占着后端那条单例，
     // 只堵一种来源的话，另外两种照样会把激活读排到队尾。
-    final canActivate = allowActivate && !_working;
     try {
       final catalog = await _harness.listSessions();
       if (!mounted || revision != _historyRevision) return;
+      // 用后端给的 busy 判断，而不是只看本地状态：后台任务或定时任务在跑、
+      // activity 事件还没到时，本地会以为是空闲，于是把激活读排到模型轮后面。
+      final canActivate = allowActivate && !_working && !catalog.busy;
       final id = _viewingTask ? _selectedSession : catalog.activeId;
       final wasWorking = _busy || _collaborationBusy;
       // 刷新也走窗口：这条路径每轮、每次活动都会跑，整份读一次的代价会反复付。
@@ -3242,6 +3245,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // 到底是超时、是模型还在跑、还是会话文件坏了，界面上一字不差，
       // 排查时只能一遍遍重试。
       debugPrint('[pupu] 刷新会话列表失败: $error');
+      // 这一趟多半是带激活读排到了模型轮后面，超时了。换成只读再试一次，
+      // 不让侧栏冒一行错误——列表宁愿停在旧快照上。
+      if (retry && mounted && revision == _historyRevision) {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        if (!mounted || revision != _historyRevision) return;
+        return _loadHistory(
+          loadMessages: loadMessages,
+          allowActivate: false,
+          retry: false,
+        );
+      }
       if (mounted && revision == _historyRevision) {
         setState(
           () => _historyError = _sessions.isEmpty

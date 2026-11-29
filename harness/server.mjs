@@ -441,7 +441,11 @@ function handleLocalizedRequest(request) {
   // 也在读写的同一份状态，插队会撞上。不带 activate 的预览读只是看内容，可以走快速通道。
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
     const window = request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null;
-    Promise.resolve().then(() => request.method === 'list_sessions' ? history.list() : history.open(request.sessionId, false, window))
+    // 顺带告诉前端「现在有没有轮在跑」：带 activate 的 open_session 要排队，
+    // 前端拿这个真值决定要不要标已读，比本地猜 _working 可靠。
+    Promise.resolve().then(() => request.method === 'list_sessions'
+      ? history.list().then(result => ({ ...result, busy: Boolean(activeRun) }))
+      : history.open(request.sessionId, false, window))
       .then(result => output({ id: request.id, result }))
       .catch(() => output({ id: request.id, error: '会话记录暂时无法读取，请重试。' }));
     return;

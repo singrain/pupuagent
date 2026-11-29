@@ -52,6 +52,8 @@ test('history, heartbeat and fixed Codex delivery remain responsive while a mode
   child.stdin.write(JSON.stringify({ id: 3, method: 'list_sessions' }) + '\n');
   const history = await receive(3);
   assert.equal(history.result.items.length, 1);
+  // 这一趟取列表时模型轮还在跑；前端靠这个值决定要不要带激活读。
+  assert.equal(history.result.busy, true, '有轮在跑时要告诉前端 busy');
   assert.ok(!messages.some(message => message.id === 2 && message.result));
   child.stdin.write(JSON.stringify({ id: 4, method: 'open_session', sessionId: history.result.items[0].id, activate: false }) + '\n');
   assert.ok((await receive(4)).result.messages.some(message => message.text === 'long fixture request'));
