@@ -5,10 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pupu/widgets/pupu_settings.dart';
 import 'package:pupu/widgets/remote_settings.dart';
 
 void main() {
+  setUp(() {
+    // 设置页最底部现在会读包版本；测试里不 mock 的话它一直拿不到值。
+    PackageInfo.setMockInitialValues(
+      appName: 'Pupu',
+      packageName: 'com.personalagent.pupu',
+      version: '0.1.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+  });
   testWidgets(
     'grouped settings fit small and expanded widths, with advanced connection controls folded away',
     (tester) async {
@@ -93,6 +104,10 @@ void main() {
         expect(find.byType(RemoteSettings), findsNothing);
         expect(find.text('手机远程连接'), findsOneWidget);
         expect(tester.takeException(), isNull);
+        // 最底部应该有一行小字版本号，而且不影响任何已有的分组。
+        await tester.ensureVisible(find.textContaining('0.1.0'));
+        await tester.pumpAndSettle();
+        expect(find.text('0.1.0 (1)'), findsOneWidget);
         final render =
             boundary.currentContext!.findRenderObject()!
                 as RenderRepaintBoundary;

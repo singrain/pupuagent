@@ -14,6 +14,7 @@ dependencies:
   # transitively through flutter_markdown_plus; listed here so the direct import
   # does not trip depend_on_referenced_packages.
   markdown: ^7.3.1
+  package_info_plus: ^10.2.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

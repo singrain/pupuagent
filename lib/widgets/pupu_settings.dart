@@ -1,6 +1,7 @@
 import '../l10n/pupu_localizations.dart';
 
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'project_dialog.dart';
 import 'pupu_channel_binding.dart';
@@ -555,6 +556,8 @@ class PupuSettings extends StatelessWidget {
                         ),
                       ),
                   ]),
+                  // 最底部一行小字：跑的是哪一版，一眼能对。
+                  const _VersionFooter(),
                 ],
               ),
             ],
@@ -743,6 +746,42 @@ class _CollapsibleGroupState extends State<_CollapsibleGroup> {
         ),
         if (_open) ...widget.children,
       ],
+    );
+  }
+}
+
+/// 设置页最底部的版本号。读不到就不占位，不让它把布局摸下来。
+class _VersionFooter extends StatefulWidget {
+  const _VersionFooter();
+
+  @override
+  State<_VersionFooter> createState() => _VersionFooterState();
+}
+
+class _VersionFooterState extends State<_VersionFooter> {
+  String _label = '';
+
+  @override
+  void initState() {
+    super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (!mounted) return;
+      final build = info.buildNumber.isEmpty ? '' : ' (${info.buildNumber})';
+      setState(() => _label = '${info.version}$build');
+    }).catchError((_) {
+      // 版本号读不到不是错误，静静不显示。
+      return null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_label.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 20),
+      child: Center(
+        child: SelectableText(_label, style: PupuType.caption(context)),
+      ),
     );
   }
 }
