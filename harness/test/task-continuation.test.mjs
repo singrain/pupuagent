@@ -113,3 +113,52 @@ test('ambiguous legacy continuation reports cannot trigger new requests', async 
   assert.equal(response.isError, true);
   assert.equal(await s.agent.finishTurn(end()), undefined);
 });
+
+const setPlan = (c, items) => c.planTool.execute('plan', { plan: items });
+
+test('a plan with work left refuses to end the turn, whatever the model said', async t => {
+  const { controller: c, session: s } = fixture({ maxRequests: 120 }); t.after(() => c.dispose());
+  const response = await setPlan(c, [
+    { step: '修空值 NPE', status: 'completed' },
+    { step: 'AlarmManager 接管响铃', status: 'in_progress' },
+    { step: 'Play 后台配 SKU', status: 'blocked' },
+  ]);
+  assert.equal(JSON.parse(response.content[0].text).open, 1);
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+});
+
+test('a fully checked plan lets the turn end normally', async t => {
+  const { controller: c, session: s } = fixture(); t.after(() => c.dispose());
+  await setPlan(c, [{ step: '一', status: 'completed' }, { step: '二', status: 'completed' }]);
+  assert.equal(await s.agent.finishTurn(end()), undefined);
+});
+
+test('a plan waiting entirely on the user ends with blocked, not with another push', async t => {
+  const { controller: c, session: s } = fixture(); t.after(() => c.dispose());
+  await setPlan(c, [{ step: '要 Play 后台', status: 'blocked' }, { step: '要真机', status: 'blocked' }]);
+  assert.equal(await s.agent.finishTurn(end()), undefined);
+  assert.equal(c.haltReason, 'blocked');
+});
+
+test('after repeated stops on the same unfinished plan it gives up and says stalled', async t => {
+  const { controller: c, session: s } = fixture({ maxRequests: 200, maxStopBlocks: 2 }); t.after(() => c.dispose());
+  await setPlan(c, [{ step: '还要继续', status: 'pending' }]);
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+  assert.equal(await s.agent.finishTurn(end()), undefined);
+  assert.equal(c.haltReason, 'stalled');
+});
+
+test('the model cannot ask the user in order to skip an unfinished plan', async t => {
+  const { controller: c, session: s } = fixture({ maxRequests: 120 }); t.after(() => c.dispose());
+  await setPlan(c, [{ step: '还有一条能做', status: 'pending' }]);
+  const rejected = await c.tool.execute('state', { state: 'awaiting_user', reason: '想问问用户' });
+  assert.equal(rejected.isError, true);
+  assert.match(rejected.content[0].text, /PLAN_NOT_FINISHED/);
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+  // 把那条标成 blocked 后，同一句话就合理了。
+  await setPlan(c, [{ step: '还有一条能做', status: 'blocked' }]);
+  const accepted = await c.tool.execute('state', { state: 'awaiting_user', reason: '缺 Play 后台配置' });
+  assert.equal(accepted.isError, undefined);
+  assert.equal(await s.agent.finishTurn(end()), undefined);
+});

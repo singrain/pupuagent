@@ -903,7 +903,7 @@ export class PiEngine {
     const desktopAllowed = foreground || scheduledAuthority(options);
     const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
-    const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []),
+    const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []), ...(context.projectTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
@@ -1125,7 +1125,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     const sessionId = manager.getSessionId();
     // 记忆归属跟着这一轮所在的会话走：项目会话带项目，主会话和任务会话为空。
     const memoryProject = await this._projectScope(sessionId);
-    const customTools = this.collectTools(config, { key, options: runOptions, files, commands, sessionId, manager, userMessages, memoryProject, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, commandTools, desktopTools, codexTools, collaborationTools, projectTools: options.projectTools });
+    const customTools = this.collectTools(config, { key, options: runOptions, files, commands, sessionId, manager, userMessages, memoryProject, recallQuery: () => currentRecallQuery, continuationTool: continuation?.tool, planTool: continuation?.planTool, commandTools, desktopTools, codexTools, collaborationTools, projectTools: options.projectTools });
     if (!options.taskId && !options.notification && !options.repairWorkspace) for (const tool of customTools) {
       if (!['run_command', 'codex_task'].includes(tool.name)) continue;
       const execute = tool.execute;
