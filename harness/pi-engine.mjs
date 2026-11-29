@@ -1508,7 +1508,16 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // block cannot re-arm timers or probe a run the user already stopped.
     this._stopped = true;
     this.continuation?.stop();
-    try { await this.desktop?.closeControl?.(); } finally { await this.session?.abort(); }
+    // 中断优先：先让模型请求停下来，再去关电脑控制。以前是反过来的——closeControl
+    // 一旦卡在驱动退出或者等窗口确认上，session.abort() 就永远执行不到，用户看到的
+    // 就是「点了停止没反应，界面还停在工作中」。
+    try {
+      await this.session?.abort();
+    } finally {
+      // 关控制仍然要做，但不能挡住中断：最多等两秒，剩下的放手。
+      const closing = Promise.resolve(this.desktop?.closeControl?.()).catch(() => {});
+      await Promise.race([closing, new Promise(resolve => { const timer = setTimeout(resolve, 2000); timer.unref?.(); })]);
+    }
   }
   /// 「三思」的一轮草稿：用完就删的临时会话，只给读工具。
   ///
