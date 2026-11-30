@@ -140,11 +140,12 @@ test('a plan waiting entirely on the user ends with blocked, not with another pu
   assert.equal(c.haltReason, 'blocked');
 });
 
-test('a plan that does not move stops after one reminder instead of repeating farewells', async t => {
+test('a plan that does not move stops after two reminders instead of repeating farewells', async t => {
   const { controller: c, session: s } = fixture({ maxRequests: 200 }); t.after(() => c.dispose());
   await setPlan(c, [{ step: '还要继续', status: 'pending' }]);
   assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
-  // 第二次还是只说话、清单一条没勾：收手，不再刷「先这样」。
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+  // 第三次还是只说话、清单一条没勾：收手，不再刷「先这样」。
   assert.equal(await s.agent.finishTurn(end()), undefined);
   assert.equal(c.haltReason, 'no_progress');
 });

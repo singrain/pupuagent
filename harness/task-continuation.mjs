@@ -27,7 +27,7 @@ export function reasoningReplayOptions(model, context, options = {}) {
 // Product iterations need room after an early model stop. These limits bound the
 // extra stage; individual provider/tool deadlines and no-progress checks still apply.
 export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 * 1000,
-  now = () => performance.now(), originalIntent = null, onRequest = null, maxStopBlocks = 2 } = {}) {
+  now = () => performance.now(), originalIntent = null, onRequest = null, maxStopBlocks = 3 } = {}) {
   let session, agent, previousStream, previousFinish;
   let latestRequest;
   let pendingStep = null;
@@ -273,9 +273,9 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
           stopBlocks = 0;
         } else {
           // 清单一条都没动、又只是说了句话收尾：接下去它只会换一句道别。
-          // 给一次机会把话说完，第二次就收手——不然界面上会连刷好几条「先这样」。
+          // 给两次机会把话说完，第三次就收手——不然界面上会连刷「先这样」。
           stopBlocks += 1;
-          if (stopBlocks > 1) { halt('no_progress'); return; }
+          if (stopBlocks > 2) { halt('no_progress'); return; }
         }
         // 有推进但一直被拦的情况（比如每轮只勾一条）留一个总上限兜底。
         if (stopBlocks > maxStopBlocks) { halt('stalled'); return; }
