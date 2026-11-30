@@ -79,7 +79,7 @@ export function planDigest(plan) {
   const lines = items.map((item, index) => `${index + 1}. [${item.status === 'completed' ? 'x' : item.status === 'blocked' ? '!' : ' '}] ${item.step}`);
   return [
     `清单 ${done}/${items.length} 已完成${blocked ? `，${blocked} 条在等用户` : ''}。`,
-    open.length ? `还剩 ${open.length} 条没做，接着做，不要停下来汇报：` : '没有剩余步骤。',
+    open.length ? `还剩 ${open.length} 条没做：已经做完的就标 completed，没做完的接着做，不要停下来汇报。` : '没有剩余步骤。',
     lines.join('\n'),
   ].join('\n');
 }
