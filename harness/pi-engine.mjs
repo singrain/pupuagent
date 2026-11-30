@@ -456,7 +456,9 @@ export const PLAN_PROMPT = '\n这一轮是「计划模式」：用户点了「�
  * 真额度用尽时多等半秒也不痛。probe 不重试——那是配置探测，不该拖住界面。
  */
 export function retryPolicy(probe = false) {
-  return { enabled: !probe, maxRetries: 2, baseDelayMs: 1000, maxAgentDelayMs: 4000, provider: { maxRetries: 1 } };
+  // 网络抖动和限流多半「再等一下就好」。agent 层多给几次，间隔从 1.5 秒往上走；
+  // 全部用完才把这一轮判死。probe 不重试：设置页不能因为探测卡住。
+  return { enabled: !probe, maxRetries: 4, baseDelayMs: 1500, maxAgentDelayMs: 8000, provider: { maxRetries: 2 } };
 }
 
 /**
