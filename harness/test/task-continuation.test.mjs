@@ -140,13 +140,21 @@ test('a plan waiting entirely on the user ends with blocked, not with another pu
   assert.equal(c.haltReason, 'blocked');
 });
 
-test('after repeated stops on the same unfinished plan it gives up and says stalled', async t => {
-  const { controller: c, session: s } = fixture({ maxRequests: 200, maxStopBlocks: 2 }); t.after(() => c.dispose());
+test('a plan that does not move stops after one reminder instead of repeating farewells', async t => {
+  const { controller: c, session: s } = fixture({ maxRequests: 200 }); t.after(() => c.dispose());
   await setPlan(c, [{ step: '还要继续', status: 'pending' }]);
   assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
-  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+  // 第二次还是只说话、清单一条没勾：收手，不再刷「先这样」。
   assert.equal(await s.agent.finishTurn(end()), undefined);
-  assert.equal(c.haltReason, 'stalled');
+  assert.equal(c.haltReason, 'no_progress');
+});
+
+test('a plan that keeps moving is allowed to continue', async t => {
+  const { controller: c, session: s } = fixture({ maxRequests: 200 }); t.after(() => c.dispose());
+  await setPlan(c, [{ step: '一', status: 'pending' }, { step: '二', status: 'pending' }]);
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
+  await setPlan(c, [{ step: '一', status: 'completed' }, { step: '二', status: 'pending' }]);
+  assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
 });
 
 test('the model cannot ask the user in order to skip an unfinished plan', async t => {

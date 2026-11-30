@@ -27,7 +27,7 @@ export function reasoningReplayOptions(model, context, options = {}) {
 // Product iterations need room after an early model stop. These limits bound the
 // extra stage; individual provider/tool deadlines and no-progress checks still apply.
 export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 * 1000,
-  now = () => performance.now(), originalIntent = null, onRequest = null, maxStopBlocks = 8 } = {}) {
+  now = () => performance.now(), originalIntent = null, onRequest = null, maxStopBlocks = 2 } = {}) {
   let session, agent, previousStream, previousFinish;
   let latestRequest;
   let pendingStep = null;
@@ -36,7 +36,7 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
   let plan = null;
   // 连续拦了几次。模型反复想停在同一个地方时，终究要放手并说清楚卡在哪。
   let stopBlocks = 0;
-  let lastCompleted = -1;
+  let lastCompleted = null;
   let started = null, extraRequests = 0, stopped = false;
   let pausedAt = null;
   let disposed = false;
@@ -265,9 +265,19 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
       if (plan?.items?.length) {
         if (stuckOnUser(plan)) { halt('blocked'); return; }
         if (openSteps(plan).length === 0) { claim = null; return; }
-        if (completedCount(plan) > lastCompleted) { lastCompleted = completedCount(plan); stopBlocks = 0; }
-        stopBlocks += 1;
-        // 连续拦到上限还没进展，就不再拦了——但要说清楚卡在哪，而不是默默停。
+        const done = completedCount(plan);
+        // 只有「上一轮之后又勾掉了条」才算推进。第一次看到清单不算。
+        const moved = lastCompleted !== null && done > lastCompleted;
+        lastCompleted = done;
+        if (moved) {
+          stopBlocks = 0;
+        } else {
+          // 清单一条都没动、又只是说了句话收尾：接下去它只会换一句道别。
+          // 给一次机会把话说完，第二次就收手——不然界面上会连刷好几条「先这样」。
+          stopBlocks += 1;
+          if (stopBlocks > 1) { halt('no_progress'); return; }
+        }
+        // 有推进但一直被拦的情况（比如每轮只勾一条）留一个总上限兜底。
         if (stopBlocks > maxStopBlocks) { halt('stalled'); return; }
         if (started !== null && (extraRequests >= maxRequests || now() - started >= maxMs)) { halt('budget'); return; }
         pendingStep = planDigest(plan);
