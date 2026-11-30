@@ -86,6 +86,8 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        // 版本号在折叠组外面：不展开也应该看得见。
+        expect(find.text('0.1.0 (1)'), findsOneWidget);
         // 权限与数据默认收起：先展开再看里面的始终允许列表。
         await tester.ensureVisible(find.text('权限与数据'));
         await tester.pumpAndSettle();
@@ -104,10 +106,6 @@ void main() {
         expect(find.byType(RemoteSettings), findsNothing);
         expect(find.text('手机远程连接'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        // 最底部应该有一行小字版本号，而且不影响任何已有的分组。
-        await tester.ensureVisible(find.textContaining('0.1.0'));
-        await tester.pumpAndSettle();
-        expect(find.text('0.1.0 (1)'), findsOneWidget);
         final render =
             boundary.currentContext!.findRenderObject()!
                 as RenderRepaintBoundary;

@@ -556,10 +556,11 @@ class PupuSettings extends StatelessWidget {
                         ),
                       ),
                   ]),
-                  // 最底部一行小字：跑的是哪一版，一眼能对。
-                  const _VersionFooter(),
                 ],
               ),
+              // 最底部一行小字：跑的是哪一版，一眼能对。放在折叠组外面，
+              // 不然要先展开「权限与数据」才看得见。
+              const _VersionFooter(),
             ],
           ),
         ),
