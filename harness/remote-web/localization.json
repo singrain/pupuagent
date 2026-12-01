@@ -6278,5 +6278,37 @@
     "ko": "이전 메시지는 검색하지 못했습니다",
     "pt": "As mensagens mais antigas não foram pesquisadas",
     "zh-Hant": "更早的內容還沒搜完"
+  },
+  "清单 {0}/{1}": {
+    "en": "Checklist {0}/{1}",
+    "es": "Lista {0}/{1}",
+    "ja": "チェックリスト {0}/{1}",
+    "ko": "체크리스트 {0}/{1}",
+    "pt": "Lista {0}/{1}",
+    "zh-Hant": "清單 {0}/{1}"
+  },
+  "清单 {0}/{1} · 全部完成": {
+    "en": "Checklist {0}/{1} · all done",
+    "es": "Lista {0}/{1} · todo hecho",
+    "ja": "チェックリスト {0}/{1} · すべて完了",
+    "ko": "체크리스트 {0}/{1} · 모두 완료",
+    "pt": "Lista {0}/{1} · tudo concluído",
+    "zh-Hant": "清單 {0}/{1} · 全部完成"
+  },
+  "清单 {0}/{1} · {2}": {
+    "en": "Checklist {0}/{1} · {2}",
+    "es": "Lista {0}/{1} · {2}",
+    "ja": "チェックリスト {0}/{1} · {2}",
+    "ko": "체크리스트 {0}/{1} · {2}",
+    "pt": "Lista {0}/{1} · {2}",
+    "zh-Hant": "清單 {0}/{1} · {2}"
+  },
+  "任务清单": {
+    "en": "Task checklist",
+    "es": "Lista de tareas",
+    "ja": "タスク一覧",
+    "ko": "작업 목록",
+    "pt": "Lista de tarefas",
+    "zh-Hant": "任務清單"
   }
 }

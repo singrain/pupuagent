@@ -1219,6 +1219,8 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     this.session = session;
     this._memoryUserMessages = userMessages;
     this.continuation = continuation;
+    // 新的一轮开始，上一轮的清单不再代表现在，先撤下来；这一轮要是列了新清单会再出现。
+    if (continuation) this.lastPlan = null;
     session.agent.streamFunction = observeModelStream(session.agent.streamFunction,
       data => manager.appendCustomEntry('pupu-model-stream', data));
     continuation?.attach(session);
@@ -1484,6 +1486,11 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       throw error;
     } finally {
       deadline.cancel();   // terminal: nothing may re-arm after this run ends
+      // 清单在 continuation 里，随这一轮结束一起销毁。先把最后一次快照留下：
+      // 界面靠它显示「3/12」，以及「卡在哪一条」。
+      if (continuation?.plan?.items?.length) {
+        this.lastPlan = { sessionId: manager.getSessionId(), items: continuation.plan.items };
+      }
       unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null; this._memoryUserMessages = null;
       // Release the lifecycle hooks with the run: a later wake must not re-arm a finished
       // turn, and nothing may leak across runs or sessions.
@@ -1493,6 +1500,15 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       this.pauseTimers = null; this.resumeTimers = null;
       await this.desktop?.closeControl?.();
     }
+  }
+  /// 当前这轮的任务清单，以及它属于哪个会话。界面靠它显示「3/12」。
+  /// 跑的时候读活的那份；跑完读最后一轮留下的快照。
+  get currentPlan() {
+    const live = this.continuation?.plan;
+    if (live?.items?.length) {
+      return { sessionId: this.session?.sessionManager?.getSessionId?.() ?? null, items: live.items };
+    }
+    return this.lastPlan?.items?.length ? this.lastPlan : null;
   }
   /// Process-level sleep state: set by the narrow lifecycle path so a run that starts
   /// while the machine is already asleep inherits the pause instead of burning budget.

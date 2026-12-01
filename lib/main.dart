@@ -222,6 +222,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _compactScroll = ScrollController();
   bool _openingChat = false;
   bool _busy = false;
+  /// 当前这轮的任务清单。只在有清单时显示；跑完保留最后一次快照。
+  CompanionPlan? _plan;
 
   /// 每几秒问一句「会话变了没」。后端没有推送通道，我另一头（派出去的活、
   /// 定时任务）干完会自己往会话里写一轮，界面不给它一条主动发现的路，人就
@@ -3223,6 +3225,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           for (final each in catalog.sessions)
             if (!_deletedSessions.contains(each.id)) each,
         ];
+        // 清单只属于它自己那个会话：切走之后不要拿旧的冒充新的。
+        final plan = catalog.plan;
+        _plan = plan != null && (plan.sessionId == null || plan.sessionId == id)
+            ? plan
+            : null;
         _selectedSession = id;
         // What this card is showing. A collaboration turn for any other chat is ignored.
         _activeSessionId = id;
@@ -4073,6 +4080,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         child: _chatCard(),
                       ),
                     ),
+                    // 顶部这条 32pt 空白带本来就是空的（右上角只有两个图标）。
+                    // 清单摘要放这里：不占对话高度，也不参与消息滚动。
+                    Positioned(
+                      top: 4,
+                      left: 16,
+                      right: 120,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _planStrip(),
+                      ),
+                    ),
                     Positioned(
                       top: 2,
                       right: 16,
@@ -4102,6 +4120,47 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ),
         ),
       ],
+    );
+  }
+
+  /// 顶部那行清单摘要。没有清单就什么都不画，和以前完全一样。
+  Widget _planStrip() {
+    final plan = _plan;
+    if (plan == null || plan.steps.isEmpty) return const SizedBox.shrink();
+    final current = plan.current;
+    final label = plan.completed >= plan.total
+        ? tr("清单 {0}/{1} · 全部完成", ['${plan.completed}', '${plan.total}'])
+        : current == null
+        ? tr("清单 {0}/{1}", ['${plan.completed}', '${plan.total}'])
+        : tr("清单 {0}/{1} · {2}", [
+            '${plan.completed}',
+            '${plan.total}',
+            current.step,
+          ]);
+    return TextButton(
+      onPressed: _showPlan,
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: PupuColors.of(context).secondary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: PupuType.caption(context),
+      ),
+    );
+  }
+
+  Future<void> _showPlan() async {
+    final plan = _plan;
+    if (plan == null || plan.steps.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _PlanDialog(plan: plan),
     );
   }
 
@@ -5820,5 +5879,81 @@ class _PartialBuffer {
     final text = _text.toString();
     _text.clear();
     return text;
+  }
+}
+
+/// 点开顶部那行摘要看到的完整清单。只读：右边的勾是模型自己打的。
+class _PlanDialog extends StatelessWidget {
+  const _PlanDialog({required this.plan});
+
+  final CompanionPlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PupuColors.of(context);
+    return AlertDialog(
+      backgroundColor: colors.panel,
+      title: Text(tr("任务清单"), style: PupuType.section(context)),
+      content: SizedBox(
+        width: 420,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final step in plan.steps)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 20,
+                          child: Text(
+                            step.done
+                                ? '✓'
+                                : step.blocked
+                                ? '!'
+                                : step.running
+                                ? '›'
+                                : '·',
+                            style: PupuType.label(context).copyWith(
+                              color: step.blocked
+                                  ? colors.error
+                                  : step.done
+                                  ? colors.muted
+                                  : colors.text,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            step.step,
+                            style: step.blocked
+                                ? PupuType.body(context).copyWith(color: colors.error)
+                                : step.done
+                                ? PupuType.hint(context).copyWith(
+                                    decoration: TextDecoration.lineThrough,
+                                  )
+                                : PupuType.body(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr("关闭")),
+        ),
+      ],
+    );
   }
 }

@@ -347,14 +347,68 @@ class CompanionImageData {
   final String mimeType;
 }
 
+/// 任务清单里的一步。状态与引擎一致：pending / in_progress / completed / blocked。
+class CompanionPlanStep {
+  const CompanionPlanStep(this.step, this.status);
+  final String step;
+  final String status;
+  bool get done => status == 'completed';
+  bool get blocked => status == 'blocked';
+  bool get running => status == 'in_progress';
+}
+
+/// 当前这轮做得怎么样。界面只读，不改。
+class CompanionPlan {
+  const CompanionPlan(this.sessionId, this.steps);
+  final String? sessionId;
+  final List<CompanionPlanStep> steps;
+
+  int get total => steps.length;
+  int get completed => steps.where((step) => step.done).length;
+  int get blocked => steps.where((step) => step.blocked).length;
+
+  /// 正在做的那条；没有就退回第一条还没做的。
+  CompanionPlanStep? get current {
+    for (final step in steps) {
+      if (step.running) return step;
+    }
+    for (final step in steps) {
+      if (!step.done && !step.blocked) return step;
+    }
+    return null;
+  }
+
+  static CompanionPlan? fromJson(Map<String, dynamic> raw) {
+    final items = raw['items'];
+    if (items is! List || items.isEmpty) return null;
+    final steps = <CompanionPlanStep>[];
+    for (final entry in items) {
+      if (entry is! Map) continue;
+      final step = (entry['step'] as String?)?.trim() ?? '';
+      if (step.isEmpty) continue;
+      steps.add(CompanionPlanStep(step, entry['status'] as String? ?? 'pending'));
+    }
+    if (steps.isEmpty) return null;
+    return CompanionPlan(raw['sessionId'] as String?, steps);
+  }
+}
+
 class CompanionHistory {
-  const CompanionHistory(this.sessions, this.activeId, {this.busy = false});
+  const CompanionHistory(
+    this.sessions,
+    this.activeId, {
+    this.busy = false,
+    this.plan,
+  });
   final List<CompanionSession> sessions;
   final String? activeId;
 
   /// 后端此刻是否还有一轮在跑。库里在跑的时候不能带 activate 读：
   /// 那次要写「当前会话 / 已读位置」，会排到模型跑完为止。
   final bool busy;
+
+  /// 当前这轮的任务清单，没有就不显示。
+  final CompanionPlan? plan;
 }
 
 /// 搜索里的一行：要么会话名字自己命中了，要么它里面某句话命中了。

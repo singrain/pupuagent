@@ -884,6 +884,9 @@ class PiHarness extends CompanionHarness {
           .toList(),
       result['activeId'] as String?,
       busy: result['busy'] == true,
+      plan: result['plan'] is Map
+          ? CompanionPlan.fromJson(Map<String, dynamic>.from(result['plan'] as Map))
+          : null,
     );
   }
 

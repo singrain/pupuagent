@@ -444,7 +444,7 @@ function handleLocalizedRequest(request) {
     // 顺带告诉前端「现在有没有轮在跑」：带 activate 的 open_session 要排队，
     // 前端拿这个真值决定要不要标已读，比本地猜 _working 可靠。
     Promise.resolve().then(() => request.method === 'list_sessions'
-      ? history.list().then(result => ({ ...result, busy: Boolean(activeRun) }))
+      ? history.list().then(result => ({ ...result, busy: Boolean(activeRun), plan: engine.currentPlan }))
       : history.open(request.sessionId, false, window))
       .then(result => output({ id: request.id, result }))
       .catch(() => output({ id: request.id, error: '会话记录暂时无法读取，请重试。' }));
