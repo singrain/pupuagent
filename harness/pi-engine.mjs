@@ -5,6 +5,7 @@ import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from './capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
+import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from './failure-log.mjs';
 import { join, basename } from 'node:path';
 import { mkdir, rm } from 'node:fs/promises';
@@ -1227,6 +1228,9 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     let lastAttempt = null;
     let lastSettledText = null;
     let recoveryFailed = false;
+    // 模型陷入重复时，同一句话会越写越像。撞线就中止这一轮，别让它刷满屏幕。
+    const repetition = createRepetitionGuard();
+    let repetitionStopped = false;
     // Filled in inside the request block once the per-item report can be built. The subscription
     // below lives in this outer scope and cannot see inside that block, so it reads this holder
     // instead of a block-scoped name (which threw ReferenceError and broke every attachment run).
@@ -1301,7 +1305,15 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         // Never append a retried partial answer to already visible text.
         if (!options.taskId) session.setAutoRetryEnabled(false);
-        onDelta(event.assistantMessageEvent.delta);
+        const delta = event.assistantMessageEvent.delta;
+        onDelta(delta);
+        if (!repetitionStopped && repetition.push(delta)) {
+          // 解码退化：停掉这一轮，不要重试（重试只会再刷一遍），也不让清单把它拉回来。
+          repetitionStopped = true;
+          session.setAutoRetryEnabled(false);
+          continuation?.stop();
+          void session.abort();
+        }
       }
     });
     this._stopped = false;   // before the first arm: a fresh run starts unstopped
@@ -1462,6 +1474,12 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       return text;
     } catch (error) {
       if (options.taskRuntime?.halted) throw options.taskRuntime.halted;
+      if (repetitionStopped) {
+        const text = '输出重复了：同一句话反复出现，我先停下这一轮。要接着做就再说一次，我会从断点继续。';
+        manager.appendCustomEntry(interruptionType, { code: 'REPETITION', commandCount: 0, text, status: 'interrupted' });
+        if (!targeted) await writeJson(activePath, { path: manager.getSessionFile() });
+        return text;
+      }
       if (continuation?.haltReason) {
         if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
         // A host-only audit must not replace or append to an answer the user

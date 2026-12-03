@@ -931,3 +931,25 @@ test('real PI refreshes memory after update and forget within one run, retaining
   assert.equal(await engine.run(config, 'fixture-key', '请把颜色改成绿色，然后忘记颜色偏好'), 'Updated, verified and forgotten.');
   assert.equal(calls, 4); assert.ok(!store.memory.get(old.id)); assert.ok(!store.memory.get(replacement));
 });
+
+test('a degenerating stream is stopped instead of flooding the chat', async t => {
+  const { engine } = await fixture(t);
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const part of req) raw += part;
+    const body = JSON.parse(raw);
+    if (completionCheck(body, res)) return;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    // 同一个短句一直往下刷，模拟解码退化。
+    for (let index = 0; index < 400; index += 1) {
+      res.write(`data: ${JSON.stringify({ id: 'loop', object: 'chat.completion.chunk', created: 1, model: 'fixture',
+        choices: [{ index: 0, delta: { role: index === 0 ? 'assistant' : undefined, content: '执行。' }, finish_reason: null }] })}\n\n`);
+    }
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const config = { provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  const answer = await engine.run(config, 'fixture-key', 'fixture');
+  assert.match(String(answer), /输出重复了/);
+});
