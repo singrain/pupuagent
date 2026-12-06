@@ -35,6 +35,34 @@ void main() {
       reason: 'the row must drop the previous picture and fetch the new one',
     );
   });
+
+  testWidgets('an id that arrives later loads without scrolling', (tester) async {
+    // 刚发出的消息还没有 id：这时候不该去要图（要了也会落空、还会被当成
+    // 「打不开」写死）。等真 id 到了要自己补上，不能等人去滚动重建。
+    var calls = <String>[];
+    CompanionImageLoader.register((sessionId, messageId, index) async {
+      calls.add(messageId);
+      return CompanionImageData(Uint8List.fromList([9, 9, 9, 9]), 'image/png');
+    });
+
+    Widget wrap(String id) => MaterialApp(
+          home: Scaffold(
+            body: CompanionImage(sessionId: 's', messageId: id, index: 0),
+          ),
+        );
+
+    await tester.pumpWidget(wrap(''));
+    await tester.pump();
+    expect(calls, isEmpty, reason: 'an empty id is not a question worth asking');
+    expect(find.byType(Image), findsNothing, reason: 'placeholder, not a fake image');
+
+    await tester.pumpWidget(wrap('real'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(calls, ['real']);
+    expect(_bytesOf(tester).length, 4);
+  });
 }
 
 Uint8List _bytesOf(WidgetTester tester) {
