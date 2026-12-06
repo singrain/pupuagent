@@ -209,12 +209,11 @@ dialog, .approval { border-radius:var(--r-lg) }
 #planStrip button { min-height:28px; padding:2px 9px; background:var(--panel); border:1px solid var(--border); font-size:var(--t-label); color:var(--secondary) }
 
 @media (min-width:900px) {
-  #shell { display:grid; grid-template-columns:220px minmax(0,1fr) }
-  #shell:has(> #sidebar[hidden]) { grid-template-columns:minmax(0,1fr) }
-  #sidebar { display:flex; flex-direction:column; gap:10px; min-height:0; padding:12px 8px; background:var(--sidebar); border-right:1px solid var(--border) }
+  #shell { flex-direction:row }
+  #sidebar { display:flex; flex-direction:column; gap:10px; width:220px; flex-shrink:0; min-height:0; padding:12px 8px; background:var(--sidebar); border-right:1px solid var(--border) }
   #sidebar[hidden] { display:none }
   header, #mobileNav { display:none }
-  main { max-width:968px; margin:0 auto; width:auto; padding:44px 44px 22px }
+  main { flex:1; width:auto; max-width:968px; margin:0 auto; padding:44px 44px 22px }
   #pair { margin:8vh auto }
   .side-head { padding:0 8px }
 }
