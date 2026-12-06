@@ -135,6 +135,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   int _unreadCount = 0;
   bool _expanded = false;
   String _displayMode = 'desktop';
+  // 启动时要恢复的大窗（等到 harness 就绪再展开），以及 harness 是否已就绪。
+  bool _wantExpanded = false;
+  bool _harnessReady = false;
 
   /// Mirrors the native setting. Default is on, matching the bundle: the app is a normal app until
   /// the user turns the Dock icon off.
@@ -655,12 +658,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _readIslandGeometry(info);
       });
       _syncRegions();
-      // 上次关在大窗，这次也直接回大窗。放在读到设置之后、首帧之后做，
-      // 因为 _setExpanded 会同时改 Dart 状态并通知原生，两边一起变才不会错位。
-      // 不能按 displayMode 排除岛：从岛点进大窗时 displayMode 仍然是 island，
-      // 那种情况恰恰就是要恢复大窗。判据只有一个：关掉时是不是大窗。
+      // 上次关在大窗，这次也直接回大窗。不能按 displayMode 排除岛：
+      // 从岛点进大窗时 displayMode 仍然是 island，那种情况恰恰要恢复大窗。
+      // 判定只看一件事：关掉时是不是大窗。等 harness 就绪才真正展开。
       if (info['expanded'] == true && !_expanded) {
-        await _setExpanded(true);
+        _wantExpanded = true;
+        if (_harnessReady) {
+          _wantExpanded = false;
+          await _setExpanded(true);
+        }
       }
     } on MissingPluginException {
       /* Widget preview. */
@@ -1132,6 +1138,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _initializeHarness() async {
     await _harness.initialize();
+    _harnessReady = true;
+    // 大窗恢复要等 harness 就绪：不然 listSessions/openSession 都会失败，
+    // 窗口开了但历史是空的。两个初始化谁先完成都要检查一次。
+    if (_wantExpanded && mounted && !_expanded) {
+      _wantExpanded = false;
+      await _setExpanded(true);
+    }
     if (mounted && !_busy && _lastMessage == null) {
       setState(() => _reply = _harness.initialReply);
     }
