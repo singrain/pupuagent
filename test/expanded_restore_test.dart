@@ -50,4 +50,62 @@ void main() {
       expect(find.text('一起聊过的'), findsOneWidget);
     },
   );
+
+  testWidgets('the restored window loads its transcript once the harness is up',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1060, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const channel = MethodChannel('pupu/desktop');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getDisplaySettings') {
+            return <String, dynamic>{
+              'mode': 'island',
+              'topInset': 28,
+              'notchWidth': 180,
+              'barHeight': 28,
+              'expanded': true,
+            };
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    await tester.pumpWidget(PupuApp(harness: _HistoryHarness()));
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+
+    // 上次关在大窗、且 displayMode 还是岛：依然要回大窗，并带回历史。
+    expect(find.text('新对话'), findsOneWidget);
+    expect(find.text('历史里的那句话', findRichText: true), findsOneWidget);
+  });
+}
+
+class _HistoryHarness extends CompanionHarness {
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<CompanionHistory> listSessions() async => const CompanionHistory([
+        CompanionSession(id: 's1', title: '会话一', isDefault: true),
+      ], 's1');
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+    int? limit,
+  }) async =>
+      const [CompanionMessage('assistant', '历史里的那句话')];
+
+  @override
+  Future<CompanionReply> respond(String message) async =>
+      const CompanionReply('好。', PupuMood.idle);
 }

@@ -2037,7 +2037,9 @@ class MainFlutterWindow: NSWindow {
     longPressVoice = UserDefaults.standard.object(forKey: "longPressVoice") as? Bool ?? true
     displayMode = UserDefaults.standard.string(forKey: "displayMode") == "island" ? "island" : "desktop"
     applyDockIconVisibility()
-    if displayMode == "island" { placeIsland() }
+    // 上次关在大窗时不要先把岛摆出来：Dart 首帧就会恢复大窗，
+    // 先 placeIsland 会让人先看到一条岛再跳成窗口。
+    if displayMode == "island" && !UserDefaults.standard.bool(forKey: "pupu.expanded") { placeIsland() }
     screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self, self.displayMode == "island" else { return }
       self.placeIsland()

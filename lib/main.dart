@@ -135,9 +135,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   int _unreadCount = 0;
   bool _expanded = false;
   String _displayMode = 'desktop';
-  // 启动时要恢复的大窗（等到 harness 就绪再展开），以及 harness 是否已就绪。
-  bool _wantExpanded = false;
-  bool _harnessReady = false;
 
   /// Mirrors the native setting. Default is on, matching the bundle: the app is a normal app until
   /// the user turns the Dock icon off.
@@ -658,19 +655,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _readIslandGeometry(info);
       });
       _syncRegions();
-      // 上次关在大窗，这次也直接回大窗。不能按 displayMode 排除岛：
-      // 从岛点进大窗时 displayMode 仍然是 island，那种情况恰恰要恢复大窗。
-      // 判定只看一件事：关掉时是不是大窗。等 harness 就绪才真正展开。
       if (info['expanded'] == true && !_expanded) {
-        _wantExpanded = true;
-        if (_harnessReady) {
-          _wantExpanded = false;
-          try {
-            await _setExpanded(true);
-          } catch (_) {
-            // 同上：不让恢复失败影响后续。
-          }
-        }
+        // 状态先定，原生通知异步发：等它就绪才展开的话，用户会先看到岛、
+        // 输完密钥才突然变大窗。历史在 harness 就绪后统一加载。
+        setState(() {
+          _expanded = true;
+          _chat = true;
+        });
+        _syncRegions();
+        unawaited(_native('setExpanded', true));
+        // 这里也试一次：harness 可能已经就绪（只是显示设置读得晚），
+        // 没有就等 _initializeHarness 那边再补。
+        unawaited(_loadHistory());
       }
     } on MissingPluginException {
       /* Widget preview. */
@@ -1142,15 +1138,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _initializeHarness() async {
     await _harness.initialize();
-    _harnessReady = true;
-    // 大窗恢复要等 harness 就绪：不然 listSessions/openSession 都会失败，
-    // 窗口开了但历史是空的。两个初始化谁先完成都要检查一次。
-    if (_wantExpanded && mounted && !_expanded) {
-      _wantExpanded = false;
+    // harness 就绪后补一次完整加载：开局那次只拿列表不拿消息（见 initState），
+    // 所以恢复出来的大窗要在这里才能拿到历史。
+    if (mounted && _expanded) {
       try {
-        await _setExpanded(true);
+        await _loadHistory();
       } catch (_) {
-        // 恢复失败不该拦住后面的初始化。
+        // 失败就让下一轮活动/刷新重试。
       }
     }
     if (mounted && !_busy && _lastMessage == null) {
@@ -3237,7 +3231,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // 用后端给的 busy 判断，而不是只看本地状态：后台任务或定时任务在跑、
       // activity 事件还没到时，本地会以为是空闲，于是把激活读排到模型轮后面。
       final canActivate = allowActivate && !_working && !catalog.busy;
-      final id = _viewingTask ? _selectedSession : catalog.activeId;
+      final fallback = catalog.sessions.isEmpty ? null : catalog.sessions.first.id;
+      final id = _viewingTask ? _selectedSession : (catalog.activeId ?? fallback);
       final wasWorking = _busy || _collaborationBusy;
       // 刷新也走窗口：这条路径每轮、每次活动都会跑，整份读一次的代价会反复付。
       // 上限取「屏幕上的条数」和默认窗口里的较大者，已经往上翻过的那一段不会因为
