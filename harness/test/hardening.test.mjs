@@ -21,15 +21,15 @@ async function area(t) {
 test('memories gain ids, can be corrected, and only real credential shapes are refused', async t => {
   const { app } = await area(t);
   const store = new AppStore(app); await store.init();
-  const first = await store.remember('大哥喜欢简洁回答');
+  const first = await store.remember('示例用户喜欢简洁回答');
   assert.ok(first.id, 'a saved memory must carry a stable id');
   // A preference that merely mentions the word "token" is still a preference.
   assert.ok((await store.remember('用户说 token 这个词别过度解释')).id);
   await assert.rejects(store.remember('sk-abcdefghijklmnopqrstuvwx'), /密钥/);
   await assert.rejects(store.remember('密码是 hello123'), /密钥/);
-  const { entry, before } = await store.updateMemory('简洁回答', '大哥喜欢先给结论再说细节');
-  assert.equal(before, '大哥喜欢简洁回答');
-  assert.equal(entry.text, '大哥喜欢先给结论再说细节');
+  const { entry, before } = await store.updateMemory('简洁回答', '示例用户喜欢先给结论再说细节');
+  assert.equal(before, '示例用户喜欢简洁回答');
+  assert.equal(entry.text, '示例用户喜欢先给结论再说细节');
   assert.equal((await store.forget('token')).text, '用户说 token 这个词别过度解释');
   assert.equal(store.memories.length, 1);
   await assert.rejects(store.forget('根本没有这一条'), /没有找到/);

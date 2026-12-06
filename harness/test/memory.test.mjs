@@ -177,7 +177,7 @@ test('review regression: successful persistence is distinct from current recall 
 });
 test('R2: explicit language/name profile survives newer preferences, restart, update and opt-out', async t => {
   const a = await area(t), s = await a.open();
-  const base = await s.remember('回答一律用中文，称呼我大哥');
+  const base = await s.remember('回答一律用中文，称呼我示例用户');
   assert.equal(base.kind, 'profile'); assert.equal(base.pinned, true);
   for (let n = 0; n < 20; n++) await s.remember(`普通喜好${n}：${n}号配色`);
   assert.ok(s.recallMemories('帮我写个排序函数').some(e => e.id === base.id));
@@ -268,7 +268,7 @@ test('R3: profile classification requires complete name/language clauses, not in
   for (const text of ['用户叫我去看日志', '用户叫 我去看日志', '用户叫小明去看日志', '用户叫服务启动', '帮我把回答用中文写出来', '喜欢深色模式', '称呼0', '项目里叫我改配色', '回答用英文缩写', 'Call me when finished', '叫我去查日志', '叫我小明；这次帮我改代码']) {
     assert.equal(isCorePreference(text), false, text);
   }
-  for (const text of ['回答一律用中文，称呼我大哥', '用户叫小明', '用户称呼：小明', '回复语言：中文', '我叫小明', 'My name is DemoName', 'Always reply in English', 'Reply in Japanese', '请用日语回答']) {
+  for (const text of ['回答一律用中文，称呼我示例用户', '用户叫小明', '用户称呼：小明', '回复语言：中文', '我叫小明', 'My name is DemoName', 'Always reply in English', 'Reply in Japanese', '请用日语回答']) {
     assert.equal(isCorePreference(text), true, text);
   }
 });
@@ -279,7 +279,7 @@ test('R3: invalid explicit profile labels reject without filling slots or leavin
     await assert.rejects(s.remember(text, { kind: 'profile', source: { type: 'direct', text: `记住${text}` } }), /无法确认/);
   }
   assert.deepEqual(['facts', 'facts_fts', 'direct_sources', 'audit'].map(table => s.memory.db.prepare(`SELECT count(*) n FROM ${table}`).get().n), before);
-  const actual = await s.remember('叫我大哥', { kind: 'profile' });
+  const actual = await s.remember('叫我示例用户', { kind: 'profile' });
   assert.equal(actual.pinned, true);
   assert.ok(s.recallMemories('讲个笑话').some(e => e.id === actual.id));
   const ordinary = await s.remember('喜欢深色模式');

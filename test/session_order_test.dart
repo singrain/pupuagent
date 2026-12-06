@@ -16,13 +16,13 @@ void main() {
       'title': '打水漂小游戏',
       'kind': 'project',
       'project': {
-        'root': '/Volumes/XcodeSSD/Projects/roguelike game',
+        'root': '/tmp/project',
         'brief': '打水漂的玩法与关卡',
       },
     });
 
     expect(parsed.kind, 'project');
-    expect(parsed.projectRoot, '/Volumes/XcodeSSD/Projects/roguelike game');
+    expect(parsed.projectRoot, '/tmp/project');
     expect(parsed.projectBrief, '打水漂的玩法与关卡');
   });
 

@@ -1,11 +1,14 @@
 # Pupu
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 Pupu is an experimental macOS desktop companion built with Flutter and a PI-based agent harness. A small animated character is the entry point for conversation, memory, reminders, and tools. The model provider can be changed without replacing the companion.
 
 ## Features
 
 - A draggable desktop character with edge peeking, animation, and a typing pose while working.
 - A compact chat card and a resizable conversation window with session history, renaming, Markdown rendering, selection, and message copying.
+- Session search by title or by what was said, with matches opening the conversation directly from the sidebar.
 - A top-of-screen island mode using the same conversations and preferences.
 - Interfaces in Simplified/Traditional Chinese, English, Spanish, Portuguese, Japanese, and Korean, following the Mac or browser language.
 - Conversational model setup. API keys are stored in the macOS Keychain, separate from chat history.
@@ -15,6 +18,8 @@ Pupu is an experimental macOS desktop companion built with Flutter and a PI-base
 - On-demand desktop and browser tools. macOS permissions are requested when the corresponding features are used.
 - Optional delegation to existing or new Codex conversations, with results returned to the originating Pupu session.
 - On-device speech recognition through Apple Speech. Audio is not saved or sent to the language model.
+- Two composer modes. **Plan** keeps the turn read-only so investigation cannot change anything; **Triple-think** drafts three passes before answering. Either mode is marked on the message that carries it.
+- A task checklist for multi-step work. The assistant keeps the list, the strip above the conversation shows progress and the step in progress, and tapping it lists every step with blocked ones called out.
 
 This is a macOS demo. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
 
@@ -91,6 +96,8 @@ Tool schemas, capability summaries, and usage guidance are derived from the effe
 
 Enter sends a message; Shift+Enter inserts a line break. Up and Down recall recent messages when the composer is empty. Quick actions preserve an unsent draft and its attachments and are disabled while work is active.
 
+Longer jobs are tracked in a checklist (`update_plan`). Each step is `pending`, `in_progress`, `completed`, or `blocked`. While steps remain open the run keeps going instead of stopping after a partial result; it stops when the list is finished, when the remaining steps are all blocked on something only you can supply, or when repeated stops make no progress. A blocked step is reported as waiting on you rather than retried silently.
+
 Hiding Pupu hides its window without cancelling background work. Use the menu's Quit action to exit. Session history remains available after restarting. Model-context compaction does not delete the visible transcript or persistent memory; its budget depends on the configured model and the application's compaction policy.
 
 Transient successor model requests use bounded PI retries against existing tool results. Completed commands are not automatically replayed. If recovery fails, a short interruption status is saved in the original conversation instead of dumping command output into chat. See [command recovery](docs/COMMAND-RECOVERY.md).
@@ -155,3 +162,7 @@ Read the [UI system](docs/ui-system.md) before changing interface styles. Shared
 Scheduled desktop actions retain approvals and checkpoints across waits. See [scheduled desktop execution](docs/SCHEDULED-DESKTOP.md) for approval binding, conservative recovery, budgets, and current limitations.
 
 Foreground desktop batches distinguish action dispatch from failed observations. See [desktop failure recovery](docs/DESKTOP-FAILURE-RECOVERY.md) for evidence requirements, replay prevention, and deployment limitations.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
