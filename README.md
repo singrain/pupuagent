@@ -21,6 +21,8 @@
 </p>
 
 <p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#three-modes">Modes</a> ·
   <a href="#features">Features</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#development">Build</a> ·
@@ -30,6 +32,23 @@
 </p>
 
 ---
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/desktop-compact-en.png" width="46%" alt="The compact card on the desktop">
+  <img src="docs/screenshots/desktop-expanded-en.png" width="46%" alt="The expanded conversation with the task checklist">
+</p>
+
+## Three modes
+
+Pupu lives on your desktop in three shapes. Switching between them keeps the conversation, the memory and the permissions intact:
+
+- **Desktop pet** — a small character that sits on the desktop and peeks at the screen edge. Click it to open a compact chat card.
+- **Island** — a strip pinned along the top of the screen, like a status item. Click the strip to open the conversation, click again to fold it back.
+- **Large window** — the full conversation window, with the session sidebar, history and the task checklist.
+
+All three read the same sessions, the same model configuration and the same grants. A switch is a change of shape, not a second agent.
 
 ## Features
 
