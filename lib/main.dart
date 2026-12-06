@@ -657,8 +657,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _syncRegions();
       // 上次关在大窗，这次也直接回大窗。放在读到设置之后、首帧之后做，
       // 因为 _setExpanded 会同时改 Dart 状态并通知原生，两边一起变才不会错位。
-      // 岛模式下不恢复大窗：岛是另一种形态，两者不应同时成立。
-      if (info['expanded'] == true && !_expanded && _displayMode != 'island') {
+      // 不能按 displayMode 排除岛：从岛点进大窗时 displayMode 仍然是 island，
+      // 那种情况恰恰就是要恢复大窗。判据只有一个：关掉时是不是大窗。
+      if (info['expanded'] == true && !_expanded) {
         await _setExpanded(true);
       }
     } on MissingPluginException {
