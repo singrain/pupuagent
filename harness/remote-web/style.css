@@ -38,11 +38,11 @@ input { display:block; width:100%; margin:9px 0 16px }
 #pairForm select { display:block; width:100%; margin:9px 0 16px }
 h1 { font-size:28px; letter-spacing:-.5px }
 p,small { line-height:1.7; color:var(--secondary) }
-main { max-width:860px; width:100%; margin:0 auto; min-height:0; flex:1; display:flex; flex-direction:column; padding:15px 20px max(12px,env(safe-area-inset-bottom)) }
+main { max-width:860px; width:100%; margin:0 auto; min-height:0; min-width:0; flex:1; display:flex; flex-direction:column; padding:15px 20px max(12px,env(safe-area-inset-bottom)) }
 main[hidden] { display:none }
 nav { display:flex; gap:10px }
 nav select { flex:1 }
-#messages { overflow:auto; flex:1; padding:18px 0 8px; overscroll-behavior:contain }
+#messages { overflow:auto; flex:1; min-width:0; padding:18px 0 8px; overscroll-behavior:contain }
 .bubble { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.72; margin:0 0 20px; padding:0; max-width:100%; width:fit-content; user-select:text; font-size:15.5px }
 .user { margin-left:auto; background:var(--panel); border:1px solid var(--border); border-radius:20px; padding:10px 14px; max-width:86% }
 /* 图跟在文字下面，靠左对齐；不要撑破气泡，也不要把宽度占满（小图不该被拉大）。 */
@@ -58,7 +58,7 @@ nav select { flex:1 }
 #pictures .staged button { position:absolute; top:-5px; right:-5px; width:21px; height:21px; padding:0; border-radius:11px; font-size:11px; line-height:1; background:var(--solid); color:var(--solid-text); border:0 }
 .viewer { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(16,18,20,.9); padding:16px; cursor:zoom-out }
 .viewer img { max-width:100%; max-height:100%; border-radius:8px }
-#composer { display:flex; align-items:flex-end; gap:4px; padding:5px 6px 5px 4px; border:1px solid var(--border); border-radius:26px; background:var(--card); transition:border-color .14s ease }
+#composer { display:flex; align-items:flex-end; gap:4px; min-width:0; padding:5px 6px 5px 4px; border:1px solid var(--border); border-radius:26px; background:var(--card); transition:border-color .14s ease }
 #composer:focus-within { border-color:var(--focus) }
 #composer .field { flex:1; min-width:0; display:flex }
 #composer .actions { display:flex; align-items:center; gap:2px }
@@ -198,7 +198,7 @@ dialog, .approval { border-radius:var(--r-lg) }
 .settings-list button:hover { background:var(--hover) }
 
 /* 清单条：客户端那一条可点开看全部。 */
-#planStrip { text-align:left; background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:2px 8px; min-height:0; font-size:var(--t-caption); color:var(--secondary) }
+#planStrip { max-width:100%; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:2px 8px; min-height:0; font-size:var(--t-caption); color:var(--secondary) }
 .memory-list { max-height:56vh; overflow:auto; margin:12px 0 16px }
 .memory-list p { margin:0 0 8px; padding:10px 12px; background:var(--panel); border-radius:var(--r-md); font-size:var(--t-body); line-height:1.6; overflow-wrap:anywhere }
 .memory-list .empty { color:var(--muted); background:transparent; padding:4px 2px }
