@@ -665,7 +665,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _wantExpanded = true;
         if (_harnessReady) {
           _wantExpanded = false;
-          await _setExpanded(true);
+          try {
+            await _setExpanded(true);
+          } catch (_) {
+            // 同上：不让恢复失败影响后续。
+          }
         }
       }
     } on MissingPluginException {
@@ -1143,7 +1147,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 窗口开了但历史是空的。两个初始化谁先完成都要检查一次。
     if (_wantExpanded && mounted && !_expanded) {
       _wantExpanded = false;
-      await _setExpanded(true);
+      try {
+        await _setExpanded(true);
+      } catch (_) {
+        // 恢复失败不该拦住后面的初始化。
+      }
     }
     if (mounted && !_busy && _lastMessage == null) {
       setState(() => _reply = _harness.initialReply);
@@ -3086,7 +3094,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 必须把指令真发到原生，否则窗口永远收不掉。
     if (_expanded == expanded && !forceNative) return;
     if (expanded && !_chat) await _setChat(true);
-    if (notifyNative) await _native('setExpanded', expanded);
+    // 通知原生失败不能拖住 Dart 侧的状态：启动早期窗口可能还没准备好，
+    // 那时如果直接抛出去，setState 和 _loadHistory 都跑不到，界面就停在旧形态、
+    // 历史也空着。状态下定后 _syncRegions 会再通知一次。
+    if (notifyNative) {
+      try {
+        await _native('setExpanded', expanded);
+      } catch (_) {
+        // 原生没收到也继续，下一帧的 setRegions 会把它拉回正轨。
+      }
+    }
     if (!mounted) return;
     setState(() {
       _expanded = expanded;
