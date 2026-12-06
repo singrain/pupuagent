@@ -67,17 +67,19 @@ class _CompanionImageState extends State<CompanionImage> {
   @override
   void didUpdateWidget(covariant CompanionImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.messageId != widget.messageId ||
+    final changed = oldWidget.messageId != widget.messageId ||
         oldWidget.index != widget.index ||
-        oldWidget.sessionId != widget.sessionId) {
-      // 手上已经有一张图就别去动它。这一轮结束时，本地那版（带图）会被换成
-      // 后端那版（只有 id、不带图），跟它是不是同一个 id 无关——图早就在屏上了，
-      // 扔掉重取就是白白闪一下。
-      if (_bytes != null) return;
-      _bytes = widget.initialBytes;
-      _failed = false;
-      if (_bytes == null) _load();
-    }
+        oldWidget.sessionId != widget.sessionId;
+    if (!changed) return;
+    // 换了一张图就把旧的扔掉。列表会复用这个 State，旧图要是不清，
+    // 新消息就会先显示上一张，得等重建一次才换过来。
+    // 即使 id 只是从本地临时值换成真实值，也宁可重取一次：
+    // 取不到会回到占位块，而显示错图是用户看得到的错。
+    _bytes = widget.initialBytes;
+    _failed = false;
+    _attempt = 0;
+    _loading = false;
+    if (_bytes == null) _load();
   }
 
   Future<void> _load() async {
