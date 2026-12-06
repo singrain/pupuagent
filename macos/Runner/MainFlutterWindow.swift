@@ -945,6 +945,15 @@ class MainFlutterWindow: NSWindow {
   private var petHold = PupuHoldShortcut()
   private let speechInput = PupuSpeechInput()
   private var expandedMode = false
+
+  /// 按当前窗口的真实形态记一次。
+  ///
+  /// 平时靠 setExpandedMode 里的写入就够，但那条路要求那个分支真的跑到；
+  /// 退出时再按实际形态覆写一次，才不会出现「人明明在大窗、偏好里却没有记录」。
+  func persistExpandedState() {
+    UserDefaults.standard.set(expandedMode, forKey: "pupu.expanded")
+    UserDefaults.standard.synchronize()
+  }
   private var displayMode = "desktop"
 
   /// 窗口左上角那个 X 该干什么。空串 = 还没问过，第一次点的时候问一句；

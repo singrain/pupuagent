@@ -19,6 +19,10 @@ class AppDelegate: FlutterAppDelegate {
   /// dispose 不保证跑得到。残留的进程会一直占着 39431，下一次启动的
   /// 远程连接就报「设置未完成」——每次重启都会多留一个。
   override func applicationWillTerminate(_ notification: Notification) {
+    // 退出前按真实形态记一次：这次启动是不是大窗，下次就按它恢复。
+    if let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }) as? MainFlutterWindow {
+      window.persistExpandedState()
+    }
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
     task.arguments = ["-f", "pupu-harness/server.mjs"]
