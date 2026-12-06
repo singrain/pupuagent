@@ -2160,8 +2160,10 @@ class MainFlutterWindow: NSWindow {
       ignoresMouseEvents = false
       makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
-      // 关掉时是大窗，下次启动就回到大窗。
+      // 关掉时是大窗，下次启动就回到大窗。立刻落盘：UserDefaults 默认只写
+      // 内存缓存，进程被强杀或卡在退出流程时这一条会丢，下次启动就回岛了。
       UserDefaults.standard.set(true, forKey: "pupu.expanded")
+      UserDefaults.standard.synchronize()
     } else {
       // 只在真正从展开态收起时记住大窗口的几何，否则重复的 false 会把这个
       // 记录覆盖成已经变小的帧。
@@ -2181,6 +2183,7 @@ class MainFlutterWindow: NSWindow {
       else if chatOpen { clearDockClip() } else { applyDockClip() }
       updatePointer()
       UserDefaults.standard.set(false, forKey: "pupu.expanded")
+      UserDefaults.standard.synchronize()
     }
   }
 
