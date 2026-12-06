@@ -180,6 +180,12 @@ Pupu 可以从**同一个 Mac harness 进程**提供手机端网页聊天，共�
 
 定时桌面动作在等待期间会保留审批与检查点，见 [定时桌面执行](docs/SCHEDULED-DESKTOP.md)。前台桌面批处理会区分「动作已派发」和「观察失败」，见 [桌面失败恢复](docs/DESKTOP-FAILURE-RECOVERY.md)。
 
+## Star History
+
+<a href="https://star-history.com/#singrain/pupuagent&Date">
+  <img src="https://api.star-history.com/svg?repos=singrain/pupuagent&type=Date" alt="Star History Chart">
+</a>
+
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。

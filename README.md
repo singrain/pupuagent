@@ -190,6 +190,12 @@ Scheduled desktop actions retain approvals and checkpoints across waits. See [sc
 
 Foreground desktop batches distinguish action dispatch from failed observations. See [desktop failure recovery](docs/DESKTOP-FAILURE-RECOVERY.md) for evidence requirements, replay prevention, and deployment limitations.
 
+## Star History
+
+<a href="https://star-history.com/#singrain/pupuagent&Date">
+  <img src="https://api.star-history.com/svg?repos=singrain/pupuagent&type=Date" alt="Star History Chart">
+</a>
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
