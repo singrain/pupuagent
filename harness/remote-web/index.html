@@ -1,13 +1,137 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Pupu · 随身陪伴</title>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pupu · 随身陪伴</title>
 <meta name="theme-color" content="#fcfdfe">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pupu">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="apple-touch-icon" sizes="256x256" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body>
-<header><img class="pet" src="/pupu.png" alt="Pupu"><strong>pupu</strong><span id="connection"><span data-l10n="连接你的 Mac">连接你的 Mac</span></span><button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button><button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button><button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button></header>
-<section id="pair"><h1><span data-l10n="把 Pupu 带在身边">把 Pupu 带在身边</span></h1><p><span data-l10n="在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。">在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。</span></p><form id="pairForm"><label><span data-l10n="配对码">配对码</span><input id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required placeholder="12 位数字" data-l10n-placeholder="12 位数字"></label><label><span data-l10n="保持登录">保持登录</span><select id="lifetime"><option value="permanent" selected data-l10n="永久（直到主动撤销）">永久（直到主动撤销）</option><option value="24h" data-l10n="24 小时">24 小时</option></select></label><button><span data-l10n="连接 Pupu">连接 Pupu</span></button></form><small><span data-l10n="配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。">配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。</span></small></section>
-<main id="chat" hidden><nav><select id="sessions" aria-label="会话" data-l10n-label="会话"></select><button id="refresh"><span data-l10n="刷新">刷新</span></button></nav><div id="messages" aria-live="polite"></div><section id="approvals" aria-label="等待你的确认" data-l10n-label="等待你的确认"></section><section id="scheduledTasks" aria-live="polite"></section><section id="pictures" aria-live="polite"></section><form id="composer"><div id="modes"><button type="button" class="mode" data-mode="plan"><span data-l10n="计划">计划</span></button><button type="button" class="mode" data-mode="think"><span data-l10n="三思">三思</span></button></div><div class="field"><textarea id="message" rows="1" placeholder="跟 pupu 说句话…" data-l10n-placeholder="跟 pupu 说句话…" aria-label="消息" data-l10n-label="消息"></textarea></div><div class="actions"><button id="pick" type="button" aria-label="添加图片" data-l10n-label="添加图片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="pictureInput" type="file" accept="image/*" multiple hidden><button id="send" aria-label="发送" data-l10n-label="发送"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button id="stop" type="button" hidden aria-label="停止" data-l10n-label="停止"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z"/></svg></button></div></form></main>
-<dialog id="abilities"><h2><span data-l10n="能力中心">能力中心</span></h2><p><span data-l10n="选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。">选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。</span></p><div id="abilityList"></div><button id="refreshAbilities"><span data-l10n="刷新">刷新</span></button><button id="closeAbilities"><span data-l10n="返回对话">返回对话</span></button></dialog><dialog id="folders"><h2><span data-l10n="这台 Mac 的授权文件夹">这台 Mac 的授权文件夹</span></h2><div id="folderList"></div><p><span data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p><form id="folderForm"><label><span data-l10n="Mac 文件夹路径">Mac 文件夹路径</span><input id="folderPath" placeholder="/Users/your-name/Projects" required></label><button><span data-l10n="添加授权">添加授权</span></button></form><p><span data-l10n="macOS 的系统隐私权限首次仍需在 Mac 开启。">macOS 的系统隐私权限首次仍需在 Mac 开启。</span></p><button id="closeFolders"><span data-l10n="返回对话">返回对话</span></button></dialog><dialog id="permissions"><h2><span data-l10n="始终允许的操作">始终允许的操作</span></h2><p><span data-l10n="Mac 和手机共用这些授权。取消后，下次操作重新申请。">Mac 和手机共用这些授权。取消后，下次操作重新申请。</span></p><div id="permissionList"></div><button id="closePermissions"><span data-l10n="返回对话">返回对话</span></button></dialog><p id="error" role="status"></p>
-</body></html>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="shell">
+  <aside id="sidebar" hidden>
+    <div class="side-head">
+      <img class="pet" src="/pupu-ink.png" alt="Pupu">
+      <strong>pupu</strong>
+      <span id="sideConnection"></span>
+    </div>
+    <button id="newChat" class="side-new"><svg class="icon"><use href="/icons.svg#i-compose"/></svg><span data-l10n="新对话">新对话</span></button>
+    <div class="side-group">
+      <span data-l10n="一起聊过的">一起聊过的</span>
+      <button id="searchToggle" type="button" aria-label="搜索会话" data-l10n-label="搜索会话"><svg class="icon"><use href="/icons.svg#i-search"/></svg></button>
+    </div>
+    <label class="side-search" hidden>
+      <input id="sessionSearch" type="search" autocomplete="off" placeholder="搜索会话" data-l10n-placeholder="搜索会话" aria-label="搜索会话" data-l10n-label="搜索会话">
+    </label>
+    <nav id="sessionList" aria-label="会话" data-l10n-label="会话"></nav>
+    <div class="side-foot">
+      <button id="sideSettings"><svg class="icon"><use href="/icons.svg#i-settings"/></svg><span data-l10n="设置">设置</span></button>
+    </div>
+  </aside>
+
+  <header>
+    <img class="pet" src="/pupu-ink.png" alt="Pupu"><strong>pupu</strong>
+    <span id="connection"><span data-l10n="连接你的 Mac">连接你的 Mac</span></span>
+    <button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button>
+    <button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button>
+    <button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button>
+  </header>
+
+  <section id="pair">
+    <h1><span data-l10n="把 Pupu 带在身边">把 Pupu 带在身边</span></h1>
+    <p><span data-l10n="在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。">在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。</span></p>
+    <form id="pairForm">
+      <label><span data-l10n="配对码">配对码</span><input id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required placeholder="12 位数字" data-l10n-placeholder="12 位数字"></label>
+      <label><span data-l10n="保持登录">保持登录</span><select id="lifetime"><option value="permanent" selected data-l10n="永久（直到主动撤销）">永久（直到主动撤销）</option><option value="24h" data-l10n="24 小时">24 小时</option></select></label>
+      <button><span data-l10n="连接 Pupu">连接 Pupu</span></button>
+    </form>
+    <small><span data-l10n="配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。">配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。</span></small>
+  </section>
+
+  <main id="chat" hidden>
+    <nav id="mobileNav">
+      <select id="sessions" aria-label="会话" data-l10n-label="会话"></select>
+      <button id="refresh"><span data-l10n="刷新">刷新</span></button>
+    </nav>
+    <button id="planStrip" type="button" hidden></button>
+    <div id="messages" aria-live="polite"></div>
+    <section id="approvals" aria-label="等待你的确认" data-l10n-label="等待你的确认"></section>
+    <section id="scheduledTasks" aria-live="polite"></section>
+    <section id="pictures" aria-live="polite"></section>
+    <div id="quickActions">
+      <button type="button" class="chip" data-mode="plan"><svg class="icon"><use href="/icons.svg#i-list"/></svg><span data-l10n="计划">计划</span></button>
+      <button type="button" class="chip" data-mode="think"><svg class="icon"><use href="/icons.svg#i-spark"/></svg><span data-l10n="三思">三思</span></button>
+      <button type="button" class="chip" data-action="memory"><svg class="icon"><use href="/icons.svg#i-memory"/></svg><span data-l10n="查看记忆">查看记忆</span></button>
+      <button type="button" class="chip" data-action="tasks"><svg class="icon"><use href="/icons.svg#i-clock"/></svg><span data-l10n="查看任务">查看任务</span></button>
+      <button type="button" class="chip" data-action="abilities"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="我的能力">我的能力</span></button>
+    </div>
+    <form id="composer">
+      <div id="modes"></div>
+      <div class="field"><textarea id="message" rows="1" placeholder="跟 pupu 说句话…" data-l10n-placeholder="跟 pupu 说句话…" aria-label="消息" data-l10n-label="消息"></textarea></div>
+      <div class="actions">
+        <button id="pick" type="button" aria-label="添加图片" data-l10n-label="添加图片"><svg class="icon"><use href="/icons.svg#i-attachment"/></svg></button>
+        <input id="pictureInput" type="file" accept="image/*" multiple hidden>
+        <button id="send" aria-label="发送" data-l10n-label="发送"><svg class="icon"><use href="/icons.svg#i-send"/></svg></button>
+        <button id="stop" type="button" hidden aria-label="停止" data-l10n-label="停止"><svg class="icon"><use href="/icons.svg#i-stop"/></svg></button>
+      </div>
+    </form>
+  </main>
+</div>
+
+<dialog id="abilities">
+  <h2><span data-l10n="能力中心">能力中心</span></h2>
+  <p><span data-l10n="选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。">选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。</span></p>
+  <div id="abilityList"></div>
+  <button id="refreshAbilities"><span data-l10n="刷新">刷新</span></button>
+  <button id="closeAbilities"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
+<dialog id="folders">
+  <h2><span data-l10n="这台 Mac 的授权文件夹">这台 Mac 的授权文件夹</span></h2>
+  <div id="folderList"></div>
+  <p><span data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
+  <form id="folderForm">
+    <label><span data-l10n="Mac 文件夹路径">Mac 文件夹路径</span><input id="folderPath" placeholder="/Users/your-name/Projects" required></label>
+    <button><span data-l10n="添加授权">添加授权</span></button>
+  </form>
+  <p><span data-l10n="macOS 的系统隐私权限首次仍需在 Mac 开启。">macOS 的系统隐私权限首次仍需在 Mac 开启。</span></p>
+  <button id="closeFolders"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
+<dialog id="permissions">
+  <h2><span data-l10n="始终允许的操作">始终允许的操作</span></h2>
+  <p><span data-l10n="Mac 和手机共用这些授权。取消后，下次操作重新申请。">Mac 和手机共用这些授权。取消后，下次操作重新申请。</span></p>
+  <div id="permissionList"></div>
+  <button id="closePermissions"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
+<dialog id="settingsDialog">
+  <h2><span data-l10n="设置">设置</span></h2>
+  <div class="settings-list">
+    <button id="settingsAbilities"><span data-l10n="我的能力">我的能力</span></button>
+    <button id="settingsFolders"><span data-l10n="文件夹">文件夹</span></button>
+    <button id="settingsPermissions"><span data-l10n="授权">授权</span></button>
+  </div>
+  <button id="closeSettings"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
+<dialog id="memoryDialog">
+  <h2><span data-l10n="查看记忆">查看记忆</span></h2>
+  <div id="memoryList" class="memory-list"></div>
+  <button id="closeMemory"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
+<dialog id="tasksDialog">
+  <h2><span data-l10n="查看任务">查看任务</span></h2>
+  <div id="taskList" class="memory-list"></div>
+  <button id="closeTasks"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
+<dialog id="planDialog">
+  <h2><span data-l10n="任务清单">任务清单</span></h2>
+  <div id="planList" class="memory-list"></div>
+  <button id="closePlan"><span data-l10n="关闭">关闭</span></button>
+</dialog>
+<p id="error" role="status"></p>
+</body>
+</html>

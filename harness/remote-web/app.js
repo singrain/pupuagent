@@ -32,14 +32,14 @@ const $ = id => document.getElementById(id);
 let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
 let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
-let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0;
+let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
 function error(message) { $('error').textContent = message; }
 const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
 async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(tr(errors[value.error] || value.error || '暂时没连上 Mac。')); }
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(tr(errors[value.error] || value.error || '暂时没连上 Mac。')); }
   return value;
 }
 function inline(parent, source) {
@@ -102,7 +102,7 @@ function render(el, text) {
     }
   }
 }
-function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'user' && message?.mode) { const tag = document.createElement('span'); tag.className = 'mode-tag'; tag.textContent = `#${tr(message.mode === 'think' ? '三思' : '计划')}`; el.append(tag); } if (role === 'assistant') render(el, text); else if (text) { const body = document.createElement('span'); body.className = 'bubble-text'; body.textContent = text; el.append(body); } for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') { const who = document.createElement('span'); who.className = 'who'; who.textContent = 'Pupu'; el.append(who); } if (role === 'user' && message?.mode) { const tag = document.createElement('span'); tag.className = 'mode-tag'; tag.textContent = `#${tr(message.mode === 'think' ? '三思' : '计划')}`; el.append(tag); } if (role === 'assistant') render(el, text); else if (text) { const body = document.createElement('span'); body.className = 'bubble-text'; body.textContent = text; el.append(body); } for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
 
 // 选项卡片。Mac 上点一下就发一句话，手机上做同一件事：把选项原话送出去，
 // 而不是另造一套只有手机认识的协议。
@@ -185,12 +185,109 @@ async function history(older = false, force = false, follow = false) {
   pane.append(...previous);
   pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
 }
+let sessionItems = [];
+// 会话列表同时喂两处：窄屏的 <select> 和宽屏侧栏。两边共用同一份数据，
+// 切换走的是同一条路径，不会一个地方改了另一个不知道。
+function sessionLabel(item) {
+  return `${item.kind === 'task' ? tr('任务') + ' · ' : item.kind === 'project' ? tr('项目') + ' · ' : ''}${item.title}`;
+}
+// 侧栏每一行和客户端一样：左边一个类型图标，右边标题加一行小字说它是什么。
+function sessionIcon(kind) {
+  const name = kind === 'task' ? 'i-clock' : kind === 'project' ? 'i-globe' : 'i-chat';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+function sessionSub(item) {
+  return item.kind === 'task' ? tr('任务') : item.kind === 'project' ? tr('项目') : tr('默认会话');
+}
+function renderSessionList() {
+  const box = $('sessionList');
+  if (!box) return;
+  const query = ($('sessionSearch')?.value || '').trim().toLowerCase();
+  const items = sessionItems.filter(item => !query || String(item.title || '').toLowerCase().includes(query));
+  const visible = items.filter(item => item.kind !== 'task');
+  box.replaceChildren();
+  if (!visible.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = query ? tr('没有匹配的会话') : tr('聊起来后，会话会保存在这里。');
+    box.append(empty);
+    return;
+  }
+  for (const item of visible) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(sessionIcon(item.kind));
+    const body = document.createElement('span');
+    body.className = 'body';
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = item.title;
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    sub.textContent = sessionSub(item);
+    body.append(title, sub);
+    button.append(body);
+    button.classList.toggle('on', item.id === current);
+    button.onclick = () => selectSession(item.id);
+    box.append(button);
+  }
+}
+let lastPlan = null;
+function renderPlan(plan) {
+  lastPlan = plan;
+  const strip = $('planStrip');
+  if (!strip) return;
+  const items = Array.isArray(plan?.items) ? plan.items : [];
+  const open = items.filter(item => item && item.step);
+  if (!open.length) { strip.hidden = true; strip.textContent = ''; return; }
+  const done = open.filter(item => item.status === 'completed').length;
+  strip.hidden = false;
+  const running = open.find(item => item.status === 'in_progress');
+  strip.textContent = done === open.length
+    ? tr('清单 {0}/{1} · 全部完成', [done, open.length])
+    : running
+    ? tr('清单 {0}/{1} · {2}', [done, open.length, running.step])
+    : tr('清单 {0}/{1}', [done, open.length]);
+}
+function openPlan() {
+  const dialog = $('planDialog'), list = $('planList');
+  if (!dialog || !list || !lastPlan) return;
+  dialog.showModal();
+  list.replaceChildren();
+  for (const step of lastPlan.items || []) {
+    const p = document.createElement('p');
+    const mark = step.status === 'completed' ? '✓ ' : step.status === 'in_progress' ? '› ' : step.status === 'blocked' ? '! ' : '· ';
+    p.textContent = mark + step.step;
+    if (step.status === 'blocked') p.style.color = 'var(--error)';
+    list.append(p);
+  }
+}
+async function selectSession(id) {
+  if (!id || id === current) return;
+  if (runId) { $('sessions').value = current; error(tr('先等待当前任务完成，再切换对话。')); return; }
+  viewGeneration += 1;
+  current = id;
+  $('sessions').value = id;
+  renderSessionList();
+  await history().catch(e => error(e.message));
+}
 async function sessions() {
   const list = await api('query', { method: 'list_sessions' });
+  sessionItems = list.items || [];
+  // 排序和客户端一致：默认会话先，其次项目，最后其他对话。
+  const rank = item => (item.id === list.activeId ? 0 : item.kind === 'project' ? 1 : 2);
+  sessionItems = [...sessionItems].sort((a, b) => rank(a) - rank(b));
   $('sessions').replaceChildren();
-  for (const item of list.items) { const o = document.createElement('option'); o.value = item.id; o.textContent = `${item.kind === 'task' ? tr('任务') + ' · ' : item.kind === 'project' ? tr('项目') + ' · ' : ''}${item.title}`; $('sessions').append(o); }
-  if (!list.items.some(s => s.id === current)) current = list.activeId || list.items[0]?.id;
+  for (const item of sessionItems) { const o = document.createElement('option'); o.value = item.id; o.textContent = sessionLabel(item); $('sessions').append(o); }
+  if (!sessionItems.some(s => s.id === current)) current = list.activeId || sessionItems[0]?.id;
   if (current) $('sessions').value = current;
+  renderSessionList();
+  renderPlan(list.plan);
   await history();
 }
 function approvals(items) {
@@ -263,9 +360,11 @@ async function poll() {
   queueMicrotask(() => { try { settleChoices(); } catch {} });
   if (polling) return; polling = true;
   try {
-    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; scheduledTasks(state.scheduledTasks || []);
+    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
-    $('connection').textContent = tr("已连接你的 Mac"); error('');
+    $('connection').textContent = tr("已连接你的 Mac");
+    if ($('sideConnection')) $('sideConnection').textContent = tr("已连接你的 Mac");
+    if ($('sidebar')) $('sidebar').hidden = false; error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
       if ($('message').value.trim() === pendingSend.message) $('message').value = '';
       pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); refreshNeeded = true;
@@ -295,7 +394,7 @@ async function poll() {
   finally { polling = false; }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
-$('sessions').onchange = async () => { if (runId) { $('sessions').value = current; error(tr("先等待当前任务完成，再切换手机上的对话。")); return; } viewGeneration += 1; current = $('sessions').value; await history().catch(e => error(e.message)); };
+$('sessions').onchange = () => selectSession($('sessions').value);
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
 // 手机上选图：先存本地预览，发的时候再缩。照片动辄 4–8MB，直接传既慢又容易被上限拦住，
 // 而手机上根本不需要那么大：长边 2048 够看清细节，也比 Mac 那边 8192 像素的上限安全得多。
@@ -339,8 +438,21 @@ $('pick').onclick = () => $('pictureInput').click();
 const grow = () => { const el = $('message'); el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; };
 // 这一句用什么方式问：一次只挂一个，发出去就摘。和输入框里的 #计划 / #三思 是同一件事。
 let turnMode = null;
-const modeButtons = () => [...($('modes')?.children || [])];
-function paintModes() { for (const b of modeButtons()) b.classList.toggle('on', b.dataset.mode === turnMode); }
+const modeButtons = () => [...($('quickActions')?.querySelectorAll('.chip') || [])];
+function paintModes() {
+  for (const b of modeButtons()) b.classList.toggle('on', b.dataset.mode === turnMode);
+  const box = $('modes');
+  if (!box) return;
+  box.replaceChildren();
+  if (!turnMode) return;
+  const token = document.createElement('button');
+  token.type = 'button';
+  token.className = 'mode-token';
+  token.textContent = tr(turnMode === 'think' ? '三思' : '计划');
+  token.setAttribute('aria-label', tr(turnMode === 'think' ? '取消三思' : '取消计划'));
+  token.onclick = () => { turnMode = null; paintModes(); $('message').focus(); };
+  box.append(token);
+}
 for (const b of modeButtons()) b.onclick = () => { turnMode = turnMode === b.dataset.mode ? null : b.dataset.mode; paintModes(); $('message').focus(); };
 
 $('message').addEventListener('input', grow);
@@ -464,6 +576,64 @@ async function abilityList() {
 $('abilitiesButton').onclick = async () => { $('abilities').showModal(); try { await abilityList(); } catch (e) { error(e.message); } };
 $('refreshAbilities').onclick = () => abilityList().catch(e => error(e.message));
 $('closeAbilities').onclick = () => $('abilities').close();
+
+// 侧栏底部只有「设置」一项，跟客户端一致；三项能力入口放进去。
+$('sideSettings')?.addEventListener('click', () => $('settingsDialog')?.showModal());
+$('closeSettings')?.addEventListener('click', () => $('settingsDialog')?.close());
+for (const [entry, top] of [['settingsAbilities', 'abilitiesButton'], ['settingsFolders', 'foldersButton'], ['settingsPermissions', 'permissionsButton']]) {
+  $(entry)?.addEventListener('click', () => { $('settingsDialog')?.close(); $(top)?.click(); });
+}
+$('sessionSearch')?.addEventListener('input', () => renderSessionList());
+$('newChat')?.addEventListener('click', async () => {
+  $('newChat').disabled = true;
+  try { await api('query', { method: 'new_session' }); await sessions(); }
+  catch (e) { error(e.message); }
+  finally { $('newChat').disabled = false; }
+});
+$('searchToggle')?.addEventListener('click', () => {
+  const label = $('sidebar')?.querySelector('.side-search');
+  if (!label) return;
+  label.hidden = !label.hidden;
+  if (!label.hidden) $('sessionSearch')?.focus();
+});
+
+// 输入框上方那排入口：能做就在网页里做，做不到的才不摆。
+async function openMemory() {
+  const dialog = $('memoryDialog'), list = $('memoryList');
+  if (!dialog || !list) return;
+  dialog.showModal();
+  list.replaceChildren();
+  try {
+    const result = await api('query', { method: 'list_memories', query: '' });
+    const items = result.items || [];
+    if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有记住的事情。'); list.append(p); return; }
+    for (const item of items) { const p = document.createElement('p'); p.textContent = item.text; list.append(p); }
+  } catch (e) { list.textContent = e.message; }
+}
+function openTasks() {
+  const dialog = $('tasksDialog'), list = $('taskList');
+  if (!dialog || !list) return;
+  dialog.showModal();
+  list.replaceChildren();
+  const items = lastScheduled || [];
+  if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有定时任务。'); list.append(p); return; }
+  for (const item of items) {
+    const p = document.createElement('p');
+    p.textContent = [item.title || item.text || '', item.dueAt || ''].filter(Boolean).join(' · ');
+    list.append(p);
+  }
+}
+for (const chip of $('quickActions')?.querySelectorAll('.chip[data-action]') || []) {
+  chip.onclick = () => {
+    if (chip.dataset.action === 'abilities') $('abilitiesButton')?.click();
+    else if (chip.dataset.action === 'memory') openMemory();
+    else if (chip.dataset.action === 'tasks') openTasks();
+  };
+}
+$('closeMemory')?.addEventListener('click', () => $('memoryDialog')?.close());
+$('closeTasks')?.addEventListener('click', () => $('tasksDialog')?.close());
+$('planStrip')?.addEventListener('click', openPlan);
+$('closePlan')?.addEventListener('click', () => $('planDialog')?.close());
 
 // BROWSER_BOOTSTRAP
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));

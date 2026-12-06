@@ -20,7 +20,8 @@ body { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hi
 header { min-height:64px; flex-shrink:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 5vw; border-bottom:1px solid var(--border); background:var(--card) }
 header strong { font-size:19px; letter-spacing:-.4px }
 #connection { font-size:12px; color:var(--secondary); flex:1 }
-.pet { display:grid; place-items:center; object-fit:contain; background:transparent; border-radius:48% 48% 43% 43%; width:39px; height:34px }
+.pet { display:grid; place-items:center; object-fit:contain; background:transparent; border-radius:0; width:26px; height:23px }
+@media (prefers-color-scheme:dark) { .pet { content:url('/pupu-paper.png') } }
 button,input,textarea,select { font:inherit }
 button { min-height:44px; border:0; border-radius:10px; padding:11px 17px; font-size:14px; background:var(--accent-soft); cursor:pointer; color:var(--accent); transition:background .14s ease,box-shadow .14s ease }
 button:hover:not(:disabled) { background:#edf0f3 }
@@ -136,3 +137,100 @@ dialog > p { color:var(--secondary); font-size:13px }
 /* 记录里那枚标签：回头翻的时候能看出这句是计划还是三思。 */
 .bubble .mode-tag { display:inline-flex; align-self:flex-end; margin-bottom:4px; padding:1px 7px; border-radius:8px; background:var(--border); font-size:11px; line-height:1.6; opacity:.8 }
 .bubble .bubble-text { white-space:pre-wrap; overflow-wrap:anywhere }
+.bubble .who { display:block; margin-bottom:4px; font-size:13px; line-height:1.3; color:var(--secondary) }
+
+/* === 图标：统一来自 icons.svg，和客户端同一份几何 === */
+.icon { width:16px; height:16px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round }
+#sessionList button > svg { width:16px; height:16px }
+#quickActions .chip .icon { width:15px; height:15px }
+#pick .icon, #send .icon, #stop .icon { width:18px; height:18px }
+#pick { width:36px; height:36px; background:transparent }
+#pick:hover { background:var(--hover) }
+#send { width:36px; height:36px }
+#send .icon { stroke-width:1.9 }
+
+/* === 对齐客户端：圆角、字号、悬停都用同一套刻度 === */
+:root {
+  --r-sm:8px; --r-md:10px; --r-lg:12px;
+  --t-caption:11px; --t-label:13px; --t-body:15px; --t-title:17px;
+  --hover:color-mix(in srgb, var(--text) 8%, transparent);
+  --press:color-mix(in srgb, var(--text) 12%, transparent);
+}
+button:hover:not(:disabled) { background:var(--hover) }
+button:active:not(:disabled) { background:var(--press) }
+button, input, select { border-radius:var(--r-md) }
+dialog, .approval { border-radius:var(--r-lg) }
+
+/* === 外壳：窄屏纵向，宽屏两栏 === */
+#shell { display:flex; flex-direction:column; flex:1; min-height:0 }
+#sidebar { display:none }
+#sidebar[hidden] { display:none }
+
+.side-head { display:flex; align-items:center; gap:8px }
+.side-head strong { font-size:var(--t-title); letter-spacing:-.3px }
+.side-head span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--t-caption); color:var(--muted) }
+.side-new { display:flex; align-items:center; gap:8px; min-height:34px; padding:6px 8px; background:transparent; border-radius:var(--r-md); color:var(--text); font-size:var(--t-body) }
+.side-new:hover { background:var(--hover) }
+.side-new svg { width:16px; height:16px; stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round }
+.side-group { display:flex; align-items:center; gap:8px; padding:8px 4px 2px; font-size:var(--t-caption); color:var(--muted) }
+.side-group span { flex:1 }
+.side-group button { width:24px; height:24px; min-height:0; padding:0; background:transparent; color:var(--muted) }
+.side-group button svg { width:15px; height:15px; stroke:currentColor; stroke-width:1.7; fill:none; stroke-linecap:round }
+.side-search { display:flex; flex-direction:column; gap:4px }
+.side-search[hidden] { display:none }
+.side-search input { min-height:30px; margin:0; padding:6px 10px; font-size:var(--t-label) }
+#sessionList { display:flex; flex-direction:column; gap:2px; flex:1; min-height:0; overflow:auto }
+#sessionList button { display:flex; align-items:center; gap:10px; min-height:44px; padding:6px 8px; text-align:left; background:transparent; border-radius:var(--r-md); color:var(--text) }
+#sessionList button > svg { width:17px; height:17px; flex-shrink:0; color:var(--muted); stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round }
+#sessionList button .body { display:flex; flex-direction:column; min-width:0; flex:1 }
+#sessionList button .title { font-size:var(--t-body); line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#sessionList button .sub { font-size:var(--t-caption); line-height:1.4; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#sessionList button.on { background:var(--selected) }
+#sessionList .empty { padding:10px; font-size:var(--t-label); color:var(--muted) }
+.side-foot { padding-top:10px; border-top:1px solid var(--border) }
+.side-foot button { width:100%; display:flex; align-items:center; gap:10px; min-height:36px; padding:6px 8px; background:transparent; border-radius:var(--r-md); color:var(--secondary); font-size:var(--t-body) }
+.side-foot button svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round }
+.side-foot button:hover { background:var(--hover) }
+
+/* 设置：一个入口，里面再分三项。 */
+.settings-list { display:flex; flex-direction:column; gap:6px; margin:14px 0 18px }
+.settings-list button { width:100%; min-height:40px; text-align:left; padding:8px 12px; background:var(--panel); border:1px solid var(--border); color:var(--text); font-size:var(--t-body) }
+.settings-list button:hover { background:var(--hover) }
+
+/* 清单条：客户端那一条可点开看全部。 */
+#planStrip { text-align:left; background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:2px 8px; min-height:0; font-size:var(--t-caption); color:var(--secondary) }
+.memory-list { max-height:56vh; overflow:auto; margin:12px 0 16px }
+.memory-list p { margin:0 0 8px; padding:10px 12px; background:var(--panel); border-radius:var(--r-md); font-size:var(--t-body); line-height:1.6; overflow-wrap:anywhere }
+.memory-list .empty { color:var(--muted); background:transparent; padding:4px 2px }
+
+/* 这轮做到哪了：大窗顶上那一条，网页也有一条。 */
+#planStrip { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 0 2px; font-size:var(--t-label); color:var(--secondary) }
+#planStrip[hidden] { display:none }
+#planStrip button { min-height:28px; padding:2px 9px; background:var(--panel); border:1px solid var(--border); font-size:var(--t-label); color:var(--secondary) }
+
+@media (min-width:900px) {
+  #shell { display:grid; grid-template-columns:220px minmax(0,1fr) }
+  #shell:has(> #sidebar[hidden]) { grid-template-columns:minmax(0,1fr) }
+  #sidebar { display:flex; flex-direction:column; gap:10px; min-height:0; padding:12px 8px; background:var(--sidebar); border-right:1px solid var(--border) }
+  #sidebar[hidden] { display:none }
+  header, #mobileNav { display:none }
+  main { max-width:968px; margin:0 auto; width:auto; padding:44px 44px 22px }
+  #pair { margin:8vh auto }
+  .side-head { padding:0 8px }
+}
+
+/* 客户端侧栏没有连接状态，网页也不摆。 */
+#sideConnection { display:none }
+
+/* === 输入区向客户端看齐：上方 chips 行，框内 26px 圆角 === */
+#quickActions { display:flex; gap:16px; padding:4px 4px 10px; overflow-x:auto }
+#quickActions .chip { display:inline-flex; align-items:center; gap:6px; min-height:26px; padding:4px 4px; border:0; background:transparent; color:var(--secondary); font-size:13px; white-space:nowrap }
+#quickActions .chip svg { width:16px; height:16px; stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round }
+#quickActions .chip:hover { background:transparent; color:var(--text) }
+#quickActions .chip.on { color:var(--text); font-weight:500 }
+#composer { border-radius:18px; padding:4px 4px 4px 12px; gap:2px }
+#modes { gap:4px; flex-wrap:nowrap; align-items:center; padding:0 2px 2px 0 }
+#modes:empty { display:none }
+.mode-token { min-height:24px; padding:3px 9px; border-radius:8px; border:0; background:var(--press); color:var(--text); font-size:11px; white-space:nowrap }
+#pick, #send, #stop { width:34px; height:34px; border-radius:17px }
+#message { font-size:var(--t-body) }

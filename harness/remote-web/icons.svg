@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- 与 lib/widgets/pupu_icon.dart 的 PupuSymbol 一一对应，24 网格、线宽 1.65、圆头圆角。 -->
+  <symbol id="i-grid" viewBox="0 0 24 24">
+    <rect x="4" y="4" width="6" height="6" rx="1.6"/>
+    <rect x="14" y="4" width="6" height="6" rx="1.6"/>
+    <rect x="4" y="14" width="6" height="6" rx="1.6"/>
+    <rect x="14" y="14" width="6" height="6" rx="1.6"/>
+  </symbol>
+  <symbol id="i-list" viewBox="0 0 24 24">
+    <path d="M4 7h1.6M9.4 7H20M4 12h1.6M9.4 12H20M4 17h1.6M9.4 17H20"/>
+  </symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24">
+    <path d="M7 18L3 21V6Q3 3 6 3H18Q21 3 21 6V15Q21 18 18 18Z"/>
+  </symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.5"/>
+    <path d="M12 7V12L16 14"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <circle cx="10.5" cy="10.5" r="6.2"/>
+    <path d="M15 15L19.5 19.5"/>
+  </symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24">
+    <path d="M10 4H5L4 5V19H19V14"/>
+    <path d="M10 14L11 10L19 2L22 5L14 13Z"/>
+  </symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24">
+    <path d="M3 7H21M3 17H21"/>
+    <circle cx="8" cy="7" r="3" fill="currentColor" stroke="none"/>
+    <circle cx="16" cy="17" r="3" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-attachment" viewBox="0 0 24 24">
+    <path d="M8 12V7C8 1 17 1 17 7V17C17 24 5 24 5 17V8"/>
+    <path d="M11 8V17Q11 19 13 18V8"/>
+  </symbol>
+  <symbol id="i-send" viewBox="0 0 24 24">
+    <path d="M12 20V4M6 10L12 4L18 10"/>
+  </symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24">
+    <rect x="6" y="6" width="12" height="12" rx="2"/>
+  </symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24">
+    <rect x="9" y="2" width="6" height="13" rx="3"/>
+    <path d="M5 11C5 21 19 21 19 11M12 19V23M8 23H16"/>
+  </symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24">
+    <rect x="5" y="3" width="14" height="18" rx="2"/>
+    <path d="M9 8H15M9 12H15M9 16H13"/>
+  </symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24">
+    <path d="M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9Z"/>
+  </symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24">
+    <path d="M19 16C8 20 4 10 10 4C-2 7 4 26 17 20L19 16Z"/>
+  </symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24">
+    <path d="M3 10H10V3M10 10L3 3M21 14H14V21M14 14L21 21"/>
+  </symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24">
+    <path d="M9 3H3V9M3 3L10 10M15 21H21V15M21 21L14 14"/>
+  </symbol>
+  <symbol id="i-back" viewBox="0 0 24 24">
+    <path d="M20 12H4M10 6L4 12L10 18"/>
+  </symbol>
+  <symbol id="i-close" viewBox="0 0 24 24">
+    <path d="M6 6L18 18M18 6L6 18"/>
+  </symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24">
+    <path d="M3 7V5H10L12 8H21V19H3Z"/>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24">
+    <path d="M5 12L10 17L20 7"/>
+  </symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24">
+    <path d="M5 9L12 16L19 9"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24">
+    <path d="M12 5V19M5 12H19"/>
+  </symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9"/>
+    <ellipse cx="12" cy="12" rx="4" ry="9"/>
+    <path d="M3 12H21"/>
+  </symbol>
+</svg>

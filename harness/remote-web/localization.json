@@ -6310,5 +6310,61 @@
     "ko": "작업 목록",
     "pt": "Lista de tarefas",
     "zh-Hant": "任務清單"
+  },
+  "搜索会话": {
+    "en": "Search conversations",
+    "es": "Buscar conversaciones",
+    "ja": "会話を検索",
+    "ko": "대화 검색",
+    "pt": "Pesquisar conversas",
+    "zh-Hant": "搜尋會話"
+  },
+  "正在做：{0}": {
+    "en": "Working on: {0}",
+    "es": "En curso: {0}",
+    "ja": "進行中：{0}",
+    "ko": "진행 중: {0}",
+    "pt": "Em andamento: {0}",
+    "zh-Hant": "正在做：{0}"
+  },
+  "没有匹配的会话": {
+    "en": "No matching conversations",
+    "es": "Ninguna conversación coincide",
+    "ja": "一致する会話がありません",
+    "ko": "일치하는 대화가 없습니다",
+    "pt": "Nenhuma conversa corresponde",
+    "zh-Hant": "沒有符合的會話"
+  },
+  "还没有会话": {
+    "en": "No conversations yet",
+    "es": "Aún no hay conversaciones",
+    "ja": "まだ会話がありません",
+    "ko": "아직 대화가 없습니다",
+    "pt": "Ainda não há conversas",
+    "zh-Hant": "還沒有會話"
+  },
+  "先等待当前任务完成，再切换对话。": {
+    "en": "Wait for the current task to finish before switching conversations.",
+    "es": "Espera a que termine la tarea actual antes de cambiar de conversación.",
+    "ja": "現在のタスクが終わってから会話を切り替えてください。",
+    "ko": "현재 작업이 끝난 뒤 대화를 전환하세요.",
+    "pt": "Espere a tarefa atual terminar antes de trocar de conversa.",
+    "zh-Hant": "先等待目前任務完成，再切換對話。"
+  },
+  "还没有记住的事情。": {
+    "en": "Nothing remembered yet.",
+    "es": "Aún no hay nada recordado.",
+    "ja": "まだ何も覚えていません。",
+    "ko": "아직 기억한 것이 없습니다.",
+    "pt": "Ainda não há nada memorizado.",
+    "zh-Hant": "還沒有記住的事情。"
+  },
+  "还没有定时任务。": {
+    "en": "No scheduled tasks yet.",
+    "es": "Aún no hay tareas programadas.",
+    "ja": "まだ定期タスクがありません。",
+    "ko": "아직 예약된 작업이 없습니다.",
+    "pt": "Ainda não há tarefas agendadas.",
+    "zh-Hant": "還沒有定時任務。"
   }
 }
