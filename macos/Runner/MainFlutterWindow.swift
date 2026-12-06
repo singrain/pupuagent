@@ -2113,7 +2113,8 @@ class MainFlutterWindow: NSWindow {
       return max(0, right.minX - left.maxX)
     } ?? 0
     return ["mode": displayMode, "topInset": inset, "notchWidth": notch,
-      "barHeight": inset > 0 ? inset : max(22, NSStatusBar.system.thickness)]
+      "barHeight": inset > 0 ? inset : max(22, NSStatusBar.system.thickness),
+      "expanded": UserDefaults.standard.bool(forKey: "pupu.expanded")]
   }
 
   private func placeIsland() {
@@ -2157,6 +2158,8 @@ class MainFlutterWindow: NSWindow {
       ignoresMouseEvents = false
       makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
+      // 关掉时是大窗，下次启动就回到大窗。
+      UserDefaults.standard.set(true, forKey: "pupu.expanded")
     } else {
       // 只在真正从展开态收起时记住大窗口的几何，否则重复的 false 会把这个
       // 记录覆盖成已经变小的帧。
@@ -2175,6 +2178,7 @@ class MainFlutterWindow: NSWindow {
       if displayMode == "island" { placeIsland() }
       else if chatOpen { clearDockClip() } else { applyDockClip() }
       updatePointer()
+      UserDefaults.standard.set(false, forKey: "pupu.expanded")
     }
   }
 

@@ -655,6 +655,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _readIslandGeometry(info);
       });
       _syncRegions();
+      // 上次关在大窗，这次也直接回大窗。放在读到设置之后、首帧之后做，
+      // 因为 _setExpanded 会同时改 Dart 状态并通知原生，两边一起变才不会错位。
+      // 岛模式下不恢复大窗：岛是另一种形态，两者不应同时成立。
+      if (info['expanded'] == true && !_expanded && _displayMode != 'island') {
+        await _setExpanded(true);
+      }
     } on MissingPluginException {
       /* Widget preview. */
     }
