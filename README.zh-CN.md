@@ -1,8 +1,35 @@
-# Pupu
+<p align="center">
+  <img src="macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png" width="120" alt="Pupu">
+</p>
 
-[English](README.md) | 简体中文
+<h1 align="center">Pupu</h1>
 
-Pupu 是一个实验性质的 macOS 桌面伙伴：Flutter 做界面，PI 做智能体执行层。入口是一个会呼吸、会眨眼的小角色，对话、记忆、提醒和工具都从这里展开。模型供应商可以更换，不用整个换掉这个伙伴。
+<p align="center">
+  <b>住在桌面上的安静小伙伴。</b><br>
+  对话、记忆、提醒和工具都藏在一个小角色后面，模型供应商可以随时更换。
+</p>
+
+<p align="center">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.0-8b5cf6">
+  <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
+  <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <b>简体中文</b>
+</p>
+
+<p align="center">
+  <a href="#功能">功能</a> ·
+  <a href="#架构">架构</a> ·
+  <a href="#开发">构建</a> ·
+  <a href="#数据与权限">权限</a> ·
+  <a href="#手机访问预览">手机</a> ·
+  <a href="#许可证">许可证</a>
+</p>
+
+---
 
 ## 功能
 

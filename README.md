@@ -1,8 +1,35 @@
-# Pupu
+<p align="center">
+  <img src="macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png" width="120" alt="Pupu">
+</p>
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+<h1 align="center">Pupu</h1>
 
-Pupu is an experimental macOS desktop companion built with Flutter and a PI-based agent harness. A small animated character is the entry point for conversation, memory, reminders, and tools. The model provider can be changed without replacing the companion.
+<p align="center">
+  <b>A quiet little companion who lives on your desktop.</b><br>
+  Conversation, memory, reminders and tools behind one small character — with a model provider you can swap out.
+</p>
+
+<p align="center">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.0-8b5cf6">
+  <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
+  <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#development">Build</a> ·
+  <a href="#data-and-permissions">Permissions</a> ·
+  <a href="#phone-access-preview">Phone</a> ·
+  <a href="#license">License</a>
+</p>
+
+---
 
 ## Features
 
