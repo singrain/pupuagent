@@ -71,10 +71,16 @@ class _CompanionImageState extends State<CompanionImage> {
         oldWidget.index != widget.index ||
         oldWidget.sessionId != widget.sessionId;
     if (!changed) return;
-    // 换了一张图就把旧的扔掉。列表会复用这个 State，旧图要是不清，
+    // 同一条消息刚从本地版换成后端版：本地带字节、id 还是空的，后端版有了真 id
+    // 但不带字节。那张图已经在屏上了，重取就是白白闪一下。
+    final adopted = oldWidget.initialBytes != null &&
+        widget.initialBytes == null &&
+        oldWidget.messageId.isEmpty &&
+        widget.messageId.isNotEmpty &&
+        _bytes != null;
+    if (adopted) return;
+    // 其余情况一律当成了另一张图。列表会复用这个 State，旧图要是不清，
     // 新消息就会先显示上一张，得等重建一次才换过来。
-    // 即使 id 只是从本地临时值换成真实值，也宁可重取一次：
-    // 取不到会回到占位块，而显示错图是用户看得到的错。
     _bytes = widget.initialBytes;
     _failed = false;
     _attempt = 0;
