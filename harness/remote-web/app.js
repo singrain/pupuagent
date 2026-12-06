@@ -635,6 +635,26 @@ $('closeTasks')?.addEventListener('click', () => $('tasksDialog')?.close());
 $('planStrip')?.addEventListener('click', openPlan);
 $('closePlan')?.addEventListener('click', () => $('planDialog')?.close());
 
+// Safari 不支持 <use> 指向外部 svg 文件，会整片空白。启动时把 sprite 取回来
+// 插进本文档，再把外链换成同文档引用，图标就都有了。
+async function loadIcons() {
+  try {
+    const response = await fetch('/icons.svg');
+    if (!response.ok) return;
+    const text = await response.text();
+    const holder = document.createElement('div');
+    holder.id = 'pupu-icons';
+    holder.hidden = true;
+    holder.innerHTML = text;
+    document.body.prepend(holder);
+    for (const use of document.querySelectorAll('use[href^="/icons.svg#"]')) {
+      use.setAttribute('href', use.getAttribute('href').replace('/icons.svg', ''));
+    }
+  } catch (_) {
+    // 图标缺失不影响使用。
+  }
+}
 // BROWSER_BOOTSTRAP
+void loadIcons();
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));
 window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });
