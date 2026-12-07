@@ -296,7 +296,9 @@ export class RemoteBridge {
     // 总控页只跑在本机：它跟「这台机器能不能被远程连接」无关，
     // 所以远程关着也放行，但只放行 127.0.0.1 上的这三条路径。
     const onLoopback = req.headers.host === new URL(local).host;
-    const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js' || url.pathname.startsWith('/api/hub');
+    const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js'
+      || url.pathname === '/pupu-idle.png' || url.pathname === '/pupu-working.png'
+      || url.pathname.startsWith('/api/hub');
     if (!this.enabled && !(onLoopback && hubRoute)) throw failure('REMOTE_DISABLED', 503);
     const origins = [local, this.publicURL].filter(Boolean);
     // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
@@ -311,6 +313,8 @@ export class RemoteBridge {
       '/style.css': ['style.css', 'text/css; charset=utf-8'],
       '/hub': ['hub.html', 'text/html; charset=utf-8'],
       '/hub.js': ['hub.js', 'text/javascript; charset=utf-8'],
+      '/pupu-idle.png': ['pupu-idle.png', 'image/png'],
+      '/pupu-working.png': ['pupu-working.png', 'image/png'],
       '/icons.svg': ['icons.svg', 'image/svg+xml'],
       '/pupu.png': ['pupu.png', 'image/png'],
       '/pupu-ink.png': ['pupu-ink.png', 'image/png'],

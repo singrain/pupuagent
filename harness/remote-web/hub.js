@@ -111,7 +111,8 @@ list.addEventListener('click', async event => {
   const cell = event.target.closest('.hub-cell');
   if (!cell) return;
   const id = cell.dataset.id;
-  const role = event.target.dataset.role;
+  // 点到的是图片或文字也算；只有明确标了 role 的按钮才走别的分支。
+  const role = event.target.closest('[data-role]')?.dataset.role || 'open';
   if (role === 'rename') {
     const current = cell.querySelector('[data-role="name"]').textContent;
     const name = prompt('改成什么名字？', current);
@@ -127,6 +128,11 @@ list.addEventListener('click', async event => {
     return;
   }
   if (role === 'open') {
+    // 离线的那台跳过去也是打不开，先把话说清楚，别让人对着错误页发獴。
+    if (cell.classList.contains('offline') || cell.classList.contains('stale')) {
+      alert('这台现在连不上。去那台机器上把远程连接重新打开，再回这里点刷新。');
+      return;
+    }
     // 当成应用的一个层级：就在当前标签进去，不在新窗口里再开一层。
     location.href = `/api/hub/open?id=${encodeURIComponent(id)}`;
   }

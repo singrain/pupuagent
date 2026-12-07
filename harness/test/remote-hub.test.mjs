@@ -34,6 +34,13 @@ test('the hub page is served even when remote access is off', async t => {
   const response = await fetch(`${f.base}/hub`);
   assert.equal(response.status, 200);
   assert.match(await response.text(), /Pupu 总控/);
+  // 宫格里的两张角色图也必须在白名单里，否则整片都是破图。
+  for (const name of ['pupu-idle.png', 'pupu-working.png']) {
+    const picture = await fetch(`${f.base}/${name}`);
+    assert.equal(picture.status, 200, `${name} must be served`);
+    assert.equal(picture.headers.get('content-type'), 'image/png');
+  }
+
   // 但远程对话页仍旧不开放：远程关着时直接 503，不会因为总控放行就顺带打开。
   assert.equal((await f.call('/api/state')).status, 503);
 });
