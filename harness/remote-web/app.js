@@ -388,7 +388,11 @@ async function poll() {
     $('send').disabled = !state.available;
     if (!runId) ownRunId = null;
     // 这一轮收尾了：把排着的下一条发出去。
-    if (!runId) flushQueued();
+    if (!runId) {
+      // 这一轮收尾：排着的下一条可以发了，引导也算采纳完毕，不再占着提示。
+      if (guidance.length) { guidance.length = 0; paintGuidance(); }
+      flushQueued();
+    }
     approvals(state.approvals);
     $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
     const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100;
@@ -478,6 +482,8 @@ $('pictureInput').onchange = event => { stage([...event.target.files]); event.ta
 
 // 这一轮还没结束时按回车：先排着，等它收尾再自动发；⌘/Ctrl+回车才是现在就插进去。
 const queued = [];
+// 插话（引导）待采纳的文字：和排队分开，它已经在那一轮里了，只是还没落成一条消息。
+const guidance = [];
 let lastComposedAt = 0;
 $('message').addEventListener('compositionend', () => { lastComposedAt = Date.now(); });
 
@@ -573,6 +579,18 @@ function openQueueSheet() {
   dialog.showModal();
 }
 
+function paintGuidance() {
+  let note = $('guidanceNote');
+  if (!note) {
+    note = document.createElement('p');
+    note.id = 'guidanceNote';
+    note.className = 'guidance-note';
+    $('composer').before(note);
+  }
+  note.hidden = guidance.length === 0;
+  note.textContent = guidance.length ? tr("已引导 {0} 条，等待采纳", [guidance.length]) : '';
+}
+
 function paintQueued() {
   let box = $('queuedBox');
   if (!box) {
@@ -626,7 +644,9 @@ async function deliver({ text, pictures, mode, steer }) {
       // 它不会收到新的回执，所以这里的待确认记录要当场清掉，
       // 否则下一条发送会拿它比对，报「上一条是否接纳还未确认」。
       pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
-      bubble('user', text, mode ? { mode } : undefined);
+      // 和客户端一样：引导先不进消息流，只报个数；这一轮收尾时才算数。
+      guidance.push(text);
+      paintGuidance();
       return;
     }
     runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');

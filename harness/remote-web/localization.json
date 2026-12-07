@@ -1896,12 +1896,12 @@
     "zh-Hant": "已開啓 · 使用時檢查權限"
   },
   "已引导 {0} 条，等待采纳": {
-    "en": "{0} guidance messages awaiting adoption",
-    "es": "{0} indicaciones pendientes de aplicar",
-    "ja": "指示 {0} 件の適用待ち",
-    "ko": "안내 {0}개 적용 대기 중",
-    "pt": "{0} orientações aguardando aplicação",
-    "zh-Hant": "已引導 {0} 條，等待採納"
+    "en": "{0} steering note(s) waiting to be picked up.",
+    "es": "{0} indicación(es) esperando a que se adopten.",
+    "ja": "{0} 件の割り込みを送信済み。反映待ちです。",
+    "ko": "{0}개의 개입 메시지를 보냈고 반영을 기다리는 중입니다.",
+    "pt": "{0} orientação(ões) enviadas, aguardando adoção.",
+    "zh-Hant": "已引導 {0} 則，等待採納"
   },
   "已把剪贴板里的 {0} 个文件放到待发送。": {
     "en": "Added {0} clipboard files to the send queue.",

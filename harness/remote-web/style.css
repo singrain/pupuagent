@@ -261,6 +261,8 @@ dialog, .approval { border-radius:var(--r-lg) }
 .queued-more { align-self:flex-start; border:0; background:transparent; color:var(--secondary); font:inherit; font-size:11px; cursor:pointer; padding:2px 4px }
 .queued-more:hover { color:var(--text) }
 .queued-sheet { min-width:min(420px, calc(100% - 24px)); max-height:70dvh; overflow:auto }
+/* 已引导、等待采纳。不进消息流，只报个数。 */
+.guidance-note { margin:0 0 4px 6px; font-size:var(--t-caption); color:var(--secondary) }
 
 /* 总控页：一宫格一台机器。body 在聊天页是 flex + 满屏，这里要改回普通文档流。 */
 body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; padding:28px 20px 60px }
