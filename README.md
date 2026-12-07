@@ -23,6 +23,7 @@
 <p align="center">
   <a href="#screenshots">Screenshots</a> ·
   <a href="#three-modes">Modes</a> ·
+  <a href="#many-machines-one-hub">Hub</a> ·
   <a href="#features">Features</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#development">Build</a> ·
@@ -49,6 +50,18 @@ Pupu lives on your desktop in three shapes. Switching between them keeps the con
 - **Large window** — the full conversation window, with the session sidebar, history and the task checklist.
 
 All three read the same sessions, the same model configuration and the same grants. A switch is a change of shape, not a second agent.
+
+## Many machines, one hub
+
+Put Pupu on each Mac and you end up with as many Pupus as you have machines. Each one is its own agent — its own sessions, its own memory, its own grants — not a window onto a single remote brain.
+
+A page at `http://127.0.0.1:39431/hub` lists them all: which are online, which one is mid-turn, when each was last used. Rename them, remove them, or reconnect a machine whose tunnel address changed. Click a card and you are in that machine's conversation; the conversation page keeps an entry back to the hub.
+
+<p align="center">
+  <img src="docs/screenshots/hub-en.png" width="86%" alt="The hub listing four machines, one running a turn and one offline">
+</p>
+
+The page listens on loopback only and asks for no account. It can reach nothing except the machines this Mac has already paired with, and a machine that is off simply shows as offline — nothing is queued up for it.
 
 ## Features
 
