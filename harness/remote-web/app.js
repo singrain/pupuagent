@@ -489,9 +489,16 @@ function paintQueued() {
   queued.forEach((job, index) => {
     const row = document.createElement('div');
     row.className = 'queued-row';
-    const tag = document.createElement('span');
-    tag.className = 'queued-tag';
-    tag.textContent = tr("排队中");
+    const order = document.createElement('span');
+    order.className = 'queued-order';
+    order.textContent = String(index + 1);
+    row.append(order);
+    if (job.mode) {
+      const mode = document.createElement('span');
+      mode.className = 'queued-mode';
+      mode.textContent = `#${tr(job.mode === 'think' ? '三思' : '计划')}`;
+      row.append(mode);
+    }
     const text = document.createElement('span');
     text.className = 'queued-text';
     text.textContent = job.text || tr("图片");
@@ -500,7 +507,7 @@ function paintQueued() {
     cancel.className = 'queued-cancel';
     cancel.textContent = tr("取消");
     cancel.onclick = () => { queued.splice(index, 1); paintQueued(); };
-    row.append(tag, text, cancel);
+    row.append(text, cancel);
     box.append(row);
   });
   if (queued.length) pane.scrollTop = pane.scrollHeight;

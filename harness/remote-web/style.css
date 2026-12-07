@@ -236,7 +236,8 @@ dialog, .approval { border-radius:var(--r-lg) }
 /* 排队中的消息：虚线框小条，跟真气泡区分开。 */
 .queued-box { display:flex; flex-direction:column; gap:4px; margin-top:8px }
 .queued-row { display:flex; align-items:center; gap:8px; padding:6px 10px; border:1px dashed var(--border); border-radius:var(--r-sm); font-size:var(--t-caption); color:var(--secondary) }
-.queued-tag { flex:none; font-weight:600 }
+.queued-order { flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums }
+.queued-mode { flex:none; font-size:var(--t-caption); color:var(--secondary) }
 .queued-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text) }
 .queued-cancel { flex:none; border:0; background:transparent; color:var(--secondary); font:inherit; font-size:var(--t-caption); cursor:pointer; padding:2px 4px }
 .queued-cancel:hover { color:var(--text) }
