@@ -262,7 +262,7 @@ class PupuSettings extends StatelessWidget {
                 _section([
                   _CollapsibleGroup(
                     label: tr("手机远程连接"),
-                    summary: tr("用手机浏览器继续和这台 Mac 聊天"),
+                    summary: tr("在手机上继续聊天"),
                     children: [RemoteSettings(harness: harness!)],
                   ),
                 ], compact: true)
