@@ -193,8 +193,14 @@ function sessionLabel(item) {
   return `${item.kind === 'task' ? tr('任务') + ' · ' : item.kind === 'project' ? tr('项目') + ' · ' : ''}${item.title}`;
 }
 // 侧栏每一行和客户端一样：左边一个类型图标，右边标题加一行小字说它是什么。
-function sessionIcon(kind) {
-  const name = kind === 'task' ? 'i-clock' : kind === 'project' ? 'i-globe' : 'i-chat';
+// 与客户端 sessionSymbol 同一套规则：项目用自己的图标，任务用时钟，
+// 企微用渠道标志，其余是聊天气泡。
+const PROJECT_ICONS = ['code', 'gamepad', 'doc', 'chart', 'brush', 'cube', 'terminal', 'globe', 'monitor', 'spark', 'chat', 'folder'];
+function sessionIcon(item) {
+  const icon = item?.project?.icon;
+  const name = item?.kind === 'task' ? 'i-clock'
+    : item?.kind === 'project' ? `i-${PROJECT_ICONS.includes(icon) ? icon : 'folder'}`
+    : 'i-chat';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'icon');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
@@ -222,7 +228,7 @@ function renderSessionList() {
   for (const item of visible) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.append(sessionIcon(item.kind));
+    button.append(sessionIcon(item));
     const body = document.createElement('span');
     body.className = 'body';
     const title = document.createElement('span');
@@ -522,6 +528,9 @@ async function deliver({ text, pictures, mode, steer }) {
     const response = await api('send', pendingSend, 120000);
     if (response.steered) {
       // 插话：这一轮已经在跑，这句话只是塞进去了，没有新的一轮产生。
+      // 它不会收到新的回执，所以这里的待确认记录要当场清掉，
+      // 否则下一条发送会拿它比对，报「上一条是否接纳还未确认」。
+      pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
       bubble('user', text, mode ? { mode } : undefined);
       return;
     }
