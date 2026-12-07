@@ -20,7 +20,7 @@ class Node {
   replaceChildren(...nodes) { this.children = nodes; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
-  setAttribute() {}
+  setAttribute(name, value) { this[name] = value; }
   remove() {}
   before(node) { (this.siblingsBefore ||= []).push(node); }
   addEventListener(type, handler) { (this.listeners ||= {}); (this.listeners[type] ||= []).push(handler); }
@@ -33,7 +33,12 @@ class Node {
 
 const elements = new Map();
 const element = id => { if (!elements.has(id)) elements.set(id, new Node()); return elements.get(id); };
-globalThis.document = { getElementById: element, createElement: tag => new Node(tag), activeElement: null };
+globalThis.document = {
+  getElementById: element,
+  createElement: tag => new Node(tag),
+  createElementNS: (_, tag) => new Node(tag),
+  activeElement: null,
+};
 globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 let now = 1_000_000;
 Date.now = () => now;
@@ -55,7 +60,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, status: 200, json: async () => ({}) };
 };
 
-const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued };`)();
+const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon };`)();
 const base = () => ({ csrf: 'c', cursor: 1, session: { id: 's1', revision }, gap: false, events: [], approvals: [], folders: [], available: true, receipts: [], active: [] });
 const opens = () => calls.filter(name => name === 'open_session').length;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -210,4 +215,17 @@ test('more than three waiting messages collapse behind a count', async () => {
   const more = box.children.find(node => String(node.className) === 'queued-more');
   assert.ok(more, 'the rest collapses behind a count');
   assert.match(more.textContent, /2/);
+});
+
+test('a session row picks the same icon the client would', async () => {
+  const iconOf = item => {
+    const svg = app.icon(item);
+    const use = svg.children.find(child => String(child.tagName) === 'use');
+    return use?.href;
+  };
+  assert.equal(iconOf({ kind: 'project', project: { icon: 'code' } }), '/icons.svg#i-code');
+  assert.equal(iconOf({ kind: 'project', project: { icon: 'bogus' } }), '/icons.svg#i-folder');
+  assert.equal(iconOf({ kind: 'project', project: null }), '/icons.svg#i-folder');
+  assert.equal(iconOf({ kind: 'task' }), '/icons.svg#i-clock');
+  assert.equal(iconOf({ kind: 'chat' }), '/icons.svg#i-chat');
 });
