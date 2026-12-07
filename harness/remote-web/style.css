@@ -30,6 +30,9 @@ button:focus-visible,select:focus-visible { outline:2px solid var(--focus); outl
 button:disabled { opacity:.45; cursor:default }
 button.danger { background:var(--error-soft); color:var(--error) }
 header button { font-size:13px; padding:8px 10px; background:transparent; color:var(--secondary) }
+/* 回总控：单独给个边框，免得在一排淡按钮里看不见。 */
+#hubBack { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--border); border-radius:var(--r-sm); margin-left:8px }
+#hubBack:hover { background:var(--hover); color:var(--text) }
 input,textarea,select { min-height:44px; border:1px solid var(--border); border-radius:12px; background:var(--card); padding:13px; color:inherit; min-width:0; font-size:16px; transition:border-color .14s ease,box-shadow .14s ease }
 input:hover,textarea:hover,select:hover { border-color:#c9ccd0 }
 input:focus,textarea:focus,select:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 2px #5a61692b }
@@ -232,14 +235,20 @@ dialog, .approval { border-radius:var(--r-lg) }
 #modes:empty { display:none }
 .mode-token { min-height:24px; padding:3px 9px; border-radius:8px; border:0; background:var(--press); color:var(--text); font-size:11px; white-space:nowrap }
 #pick, #send, #stop { width:34px; height:34px; border-radius:17px }
+/* 停止：和客户端一样是深色圆底 + 白色方块，不是描边图标。 */
+#stop { background:var(--solid); color:var(--solid-text) }
+#stop .icon { stroke:none; fill:var(--solid-text); width:14px; height:14px }
 /* 排队中的消息：输入框上方，最多 3 条，多的进弹窗。 */
 .queued-box { display:flex; flex-direction:column; gap:4px; margin:0 0 6px }
 .queued-row { display:flex; align-items:center; gap:8px; padding:5px 10px; border:1px dashed var(--border); border-radius:var(--r-sm); font-size:var(--t-caption); color:var(--secondary) }
 .queued-order { flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums }
 .queued-mode { flex:none; font-size:var(--t-caption); color:var(--secondary) }
 .queued-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text) }
-.queued-cancel { flex:none; border:0; background:transparent; color:var(--secondary); font:inherit; font-size:var(--t-caption); cursor:pointer; padding:2px 4px }
-.queued-cancel:hover { color:var(--text) }
+.queued-actions { flex:none; display:flex; align-items:center; gap:2px }
+.queued-action { display:flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--secondary); cursor:pointer }
+.queued-action:hover { background:var(--hover); color:var(--text) }
+.queued-action:disabled { opacity:.35; cursor:default }
+.queued-action .icon { width:15px; height:15px }
 .queued-more { align-self:flex-start; border:0; background:transparent; color:var(--secondary); font:inherit; font-size:11px; cursor:pointer; padding:2px 4px }
 .queued-more:hover { color:var(--text) }
 .queued-sheet { min-width:min(420px, calc(100% - 24px)); max-height:70dvh; overflow:auto }

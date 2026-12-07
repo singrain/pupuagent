@@ -1928,12 +1928,12 @@
     "zh-Hant": "已排隊"
   },
   "已排队 {0} 条，⌘回车可当场引导": {
-    "en": "{0} queued · ⌘Return to guide now",
-    "es": "{0} en cola · ⌘Intro para indicar ahora",
-    "ja": "{0} 件待機中 · ⌘Return で今すぐ指示",
-    "ko": "{0}개 대기 중 · ⌘Return으로 바로 안내",
-    "pt": "{0} na fila · ⌘Enter para orientar agora",
-    "zh-Hant": "已排隊 {0} 條，⌘回車可當場引導"
+    "en": "{0} queued. Press ⌘Enter to steer this turn.",
+    "es": "{0} en cola. Pulsa ⌘Intro para guiar este turno.",
+    "ja": "{0} 件待機中。⌘Enter でこのターンに割り込めます。",
+    "ko": "{0}개 대기 중입니다. ⌘Enter로 이 턴에 개입할 수 있습니다.",
+    "pt": "{0} na fila. Use ⌘Enter para orientar este turno.",
+    "zh-Hant": "已排隊 {0} 則，⌘Enter 可當場引導"
   },
   "已排队 {0} 条，回车继续排": {
     "en": "{0} queued · Return to queue more",

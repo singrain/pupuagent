@@ -33,13 +33,17 @@ let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pen
 let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
-function error(message) { $('error').textContent = message; }
+let errorAt = 0;
+function error(message) {
+  if (message) errorAt = Date.now();
+  $('error').textContent = message;
+}
 const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
 async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(tr(errors[value.error] || value.error || '暂时没连上 Mac。')); }
+  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
   return value;
 }
 function inline(parent, source) {
@@ -371,7 +375,7 @@ async function poll() {
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
     $('connection').textContent = tr("已连接你的 Mac");
     if ($('sideConnection')) $('sideConnection').textContent = tr("已连接你的 Mac");
-    if ($('sidebar')) $('sidebar').hidden = false; error('');
+    if ($('sidebar')) $('sidebar').hidden = false; if (Date.now() - errorAt > 6000) error('');
     if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
       if ($('message').value.trim() === pendingSend.message) $('message').value = '';
       pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); refreshNeeded = true;
@@ -477,7 +481,24 @@ $('message').addEventListener('compositionend', () => { lastComposedAt = Date.no
 // 排队中的消息放在输入框上方，和附件一样属于「还没发出去」的东西：
 // 不进消息流（那会让它看起来像已经说过的话），最多摆 3 条，多了进弹窗。
 const QUEUED_VISIBLE = 3;
-function queuedRow(job, index, { compact = false } = {}) {
+function iconButton(name, label, onclick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'queued-action';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  // Safari 不认外部 <use>：等 sprite 进来之后改成同文档引用。
+  iconsReady.then(() => use.setAttribute('href', `#${name}`)).catch(() => {});
+  svg.append(use);
+  button.append(svg);
+  button.onclick = onclick;
+  return button;
+}
+
+function queuedRow(job, index) {
   const row = document.createElement('div');
   row.className = 'queued-row';
   const order = document.createElement('span');
@@ -493,12 +514,27 @@ function queuedRow(job, index, { compact = false } = {}) {
   const text = document.createElement('span');
   text.className = 'queued-text';
   text.textContent = job.text || tr("图片");
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.className = 'queued-cancel';
-  cancel.textContent = tr("取消");
-  cancel.onclick = () => { queued.splice(index, 1); paintQueued(); };
-  row.append(text, cancel);
+  row.append(text);
+
+  const actions = document.createElement('div');
+  actions.className = 'queued-actions';
+  // 挂着模式的消息不能单独拆出来引导，带了非图片附件的也不行，和客户端同一套限制。
+  const steerable = !job.mode && job.pictures.every(item => String(item.file?.type || '').startsWith('image/'));
+  const insert = iconButton('i-insert', steerable ? tr("改成引导") : tr("挂着模式的消息只能整轮发"), () => {
+    if (!steerable) return;
+    queued.splice(index, 1);
+    paintQueued();
+    void deliver({ text: job.text, pictures: job.pictures, mode: job.mode, steer: true }).catch(() => {});
+  });
+  if (!steerable) insert.disabled = true;
+  const edit = iconButton('i-compose', tr("改这条"), () => {
+    queued.splice(index, 1);
+    paintQueued();
+    $('message').value = job.text; grow(); $('message').focus();
+  });
+  const remove = iconButton('i-close', tr("删掉这条"), () => { queued.splice(index, 1); paintQueued(); });
+  actions.append(insert, edit, remove);
+  row.append(actions);
   return row;
 }
 
@@ -511,7 +547,7 @@ function openQueueSheet() {
   dialog.append(title);
   const list = document.createElement('div');
   list.className = 'queued-box';
-  queued.forEach((job, index) => list.append(queuedRow(job, index, { compact: true })));
+  queued.forEach((job, index) => list.append(queuedRow(job, index)));
   dialog.append(list);
   const menu = document.createElement('menu');
   const close = document.createElement('button');
@@ -544,6 +580,13 @@ function paintQueued() {
     more.textContent = tr("还有 {0} 条排队中的消息", [queued.length - QUEUED_VISIBLE]);
     more.onclick = openQueueSheet;
     box.append(more);
+  }
+  // 有排队时提示怎么插话，和客户端同一句话。
+  const field = $('message');
+  if (field) {
+    field.placeholder = queued.length
+      ? tr("已排队 {0} 条，⌘回车可当场引导", [queued.length])
+      : tr("跟 pupu 说句话…");
   }
 }
 
@@ -821,7 +864,8 @@ async function loadIcons() {
   button.addEventListener('click', () => { location.href = target; });
 })();
 
+// sprite 的加载交给页面；图标按钮等它就绪再写引用。
+const iconsReady = loadIcons();
 // BROWSER_BOOTSTRAP
-void loadIcons();
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));
 window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });

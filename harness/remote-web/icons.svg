@@ -127,4 +127,9 @@
     <path d="M12 17v4"/>
     <path d="M8 21h8"/>
   </symbol>
+  <symbol id="i-insert" viewBox="0 0 24 24">
+    <rect x="9" y="5" width="12" height="14" rx="3"/>
+    <path d="M2 12h6.6"/>
+    <path d="M6 9.4 8.6 12 6 14.6"/>
+  </symbol>
 </svg>
