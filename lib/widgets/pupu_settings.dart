@@ -124,6 +124,23 @@ class PupuSettings extends StatelessWidget {
     'commandOption': 'Command + Option',
     'off': '关闭快捷键',
   };
+  /// 远程连接面板自成一个对话框。
+  ///
+  /// 它是按整页宽度写的（开关、地址、配对码、设备列表、高级设置），
+  /// 直接塞进设置页那 720 宽的栏里会横向溢出。给足宽度就好了。
+  Future<void> _openRemote(BuildContext context) => showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+              child: RemoteSettings(harness: harness!),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.transparent,
@@ -260,12 +277,21 @@ class PupuSettings extends StatelessWidget {
               // 和能力中心原来那块一模一样：同样的面板、同样的折叠标题、
               // 同样的展开内容。只是不再需要跳过去才能看到。
               if (harness != null)
-                _CollapsibleGroup(
-                  label: tr("在手机上继续聊天"),
-                  summary: tr("通话设备、配对码与临时链接"),
-                  card: true,
-                  children: [RemoteSettings(harness: harness!)],
-                )
+                _section([
+                  PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.phone, size: 17),
+                    title: Text(
+                      tr("在手机上继续聊天"),
+                      style: PupuType.label(context),
+                    ),
+                    subtitle: Text(
+                      tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"),
+                      style: PupuType.caption(context),
+                    ),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => _openRemote(context),
+                  ),
+                ], compact: true)
               else
                 _section([
                   PupuNavigationTile(
@@ -695,16 +721,12 @@ class _CollapsibleGroup extends StatefulWidget {
     required this.summary,
     required this.children,
     this.initiallyOpen = false,
-    this.card = false,
   });
 
   final String label;
   final String summary;
   final List<Widget> children;
   final bool initiallyOpen;
-
-  /// 带卡片外框的样式：跟能力中心那块面板一致，用来放远程连接这类自带内容的块。
-  final bool card;
 
   @override
   State<_CollapsibleGroup> createState() => _CollapsibleGroupState();
@@ -716,11 +738,9 @@ class _CollapsibleGroupState extends State<_CollapsibleGroup> {
   @override
   Widget build(BuildContext context) {
     final colors = PupuColors.of(context);
-    final style = widget.card
-        ? PupuType.label(context)
-        : PupuType.caption(context)
-            .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.3);
-    final body = Column(
+    final style = PupuType.caption(context)
+        .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.3);
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -760,14 +780,6 @@ class _CollapsibleGroupState extends State<_CollapsibleGroup> {
         ),
         if (_open) ...widget.children,
       ],
-    );
-    if (!widget.card) return body;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: PupuPanel(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: body,
-      ),
     );
   }
 }
