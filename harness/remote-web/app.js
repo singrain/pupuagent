@@ -772,6 +772,8 @@ async function loadIcons() {
 // 从总控点进来时带着 ?hub=...：记住它，右上角就多一个「回总控」。
 // 直接打开这台（或者从手机直接访问）就没有这个入口，因为根本没地方可回。
 (function initHubBack() {
+  // 这个文件也会在 node 里被 eval（测试用）跑一遍，那里没有浏览器全局。
+  if (typeof location === 'undefined' || typeof localStorage === 'undefined') return;
   const param = new URLSearchParams(location.search).get('hub');
   if (param && /^https?:\/\/[^\s]+$/.test(param)) {
     try { localStorage.setItem('pupu.hub', param); } catch (_) {}
