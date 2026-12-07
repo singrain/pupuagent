@@ -38,7 +38,9 @@ function error(message) {
   if (message) errorAt = Date.now();
   $('error').textContent = message;
 }
-const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
+const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"),
+  PUPU_BUSY_TURN: tr("这一轮还没结束。按回车排队，或等它收尾再插话。"),
+  PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
 async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });

@@ -498,7 +498,10 @@ export class RemoteBridge {
           })).catch(() => {});
           this.json(res, 202, { runId: live.runId, steered: true }); return;
         }
-        throw failure('PUPU_BUSY_OR_UNAVAILABLE', 409);
+        // 不允许把插话当成新请求排上去：那等于插话失效。
+        // 分开报错，否则前端只能看到「忙或不可用」，分不清是这一轮还没完、
+        // 还是模型那边根本没就绪。
+        throw failure(live ? 'PUPU_BUSY_TURN' : 'PUPU_UNAVAILABLE', 409);
       }
       for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);

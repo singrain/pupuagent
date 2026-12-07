@@ -6438,5 +6438,21 @@
     "ko": "대기 중",
     "pt": "Na fila",
     "zh-Hant": "排隊中"
+  },
+  "这一轮还没结束。按回车排队，或等它收尾再插话。": {
+    "en": "This turn is still running. Press Enter to queue, or wait for it to finish.",
+    "es": "Este turno sigue en marcha. Pulsa Intro para ponerlo en cola o espera a que termine.",
+    "ja": "このターンはまだ実行中です。Enter で待機に回すか、終わってから割り込んでください。",
+    "ko": "이 턴이 아직 진행 중입니다. Enter로 대기시키거나 끝난 뒤 개입하세요.",
+    "pt": "Este turno ainda está em execução. Pressione Enter para enfileirar ou espere terminar.",
+    "zh-Hant": "這一輪還沒結束。按 Enter 排隊，或等它收尾再插話。"
+  },
+  "Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。": {
+    "en": "Pupu cannot take a new message right now: the model is not ready or the last turn is still winding down.",
+    "es": "Pupu no puede recibir un mensaje ahora: el modelo no está listo o el turno anterior aún se está cerrando.",
+    "ja": "Pupu はいま新しいメッセージを受け取れません。モデルの準備ができていないか、前のターンがまだ終わっていません。",
+    "ko": "Pupu가 지금 새 메시지를 받을 수 없습니다. 모델이 준비되지 않았거나 이전 턴이 아직 마무리 중입니다.",
+    "pt": "Pupu não pode receber uma nova mensagem agora: o modelo não está pronto ou o turno anterior ainda está terminando.",
+    "zh-Hant": "Pupu 現在接不了新訊息：模型未就緒，或上一輪還在收尾。"
   }
 }
