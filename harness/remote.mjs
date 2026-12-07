@@ -494,7 +494,10 @@ export class RemoteBridge {
         // 排一条新请求只会等它跑完，那等于插话失效——站在手机上的人本来就是想现在纠正它。
         const live = [...this.operations.values()].find(o => !o.ended);
         const steerText = text;
-        if (live && availableNow && url.pathname === '/api/send' && steerText && !Array.isArray(body.attachments)) {
+        // 注意：这里不能再要求 available()。它内部包含 !activeRun 和 !agentBusy，
+        // 有轮次在跑时必然为假，而插话本来就只发生在有轮次在跑的时候。
+        // 要的只是：确实有一轮没结束、目标是发送接口、有文字、没带附件。
+        if (live && url.pathname === '/api/send' && steerText && !Array.isArray(body.attachments)) {
           const steerId = `${key}:steer:${createHash('sha256').update(steerText).digest('hex').slice(0, 16)}`;
           this.context.run(live.context, () => this.dispatch({
             method: 'remote_steer', locale: resolveLocale(body.locale), id: steerId, message: steerText, sessionId: body.sessionId,
