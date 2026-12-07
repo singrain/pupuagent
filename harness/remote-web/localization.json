@@ -6374,5 +6374,13 @@
     "ko": "기기, 페어링 코드 및 임시 링크",
     "pt": "Dispositivos, código de emparelhamento e links temporários",
     "zh-Hant": "通話設備、配對碼與臨時連結"
+  },
+  "全部撤销": {
+    "en": "Revoke all",
+    "es": "Revocar todos",
+    "ja": "すべて取り消す",
+    "ko": "모두 취소",
+    "pt": "Revogar todos",
+    "zh-Hant": "全部撤銷"
   }
 }

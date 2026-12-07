@@ -5,6 +5,7 @@ import 'package:pupu/widgets/remote_settings.dart';
 
 class RemoteFake extends PreviewHarness {
   final calls = <String>[];
+  final devices = <Map<String, dynamic>>[];
   bool enabled = false;
   bool failTunnel = false;
   @override
@@ -17,10 +18,17 @@ class RemoteFake extends PreviewHarness {
     if (action == 'tunnel' && failTunnel) throw StateError('fixture failure');
     if (action == 'enable') enabled = true;
     if (action == 'disable') enabled = false;
+    if (action == 'revoke') {
+      if (deviceId == null) {
+        devices.clear();
+      } else {
+        devices.removeWhere((device) => device['id'] == deviceId);
+      }
+    }
     return {
       'enabled': enabled,
       'localURL': 'http://127.0.0.1:39431',
-      'devices': [],
+      'devices': devices,
       if (action == 'enable') 'code': '123456789012',
       if (action == 'tunnel')
         'publicURL':
@@ -82,4 +90,30 @@ void main() {
       ]);
     },
   );
+
+  testWidgets('revokes every remembered device in one go', (tester) async {
+    // 换浏览器、清缓存都会多出一条「永久登录」，久了就积一堆。
+    final harness = RemoteFake()..enabled = true;
+    harness.devices.addAll([
+      {'id': 'a' * 64, 'expires': null},
+      {'id': 'b' * 64, 'expires': null},
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: RemoteSettings(harness: harness)),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('全部撤销'), findsOneWidget);
+
+    await tester.tap(find.text('全部撤销'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(harness.calls, contains('revoke'));
+    expect(harness.devices, isEmpty);
+  });
 }

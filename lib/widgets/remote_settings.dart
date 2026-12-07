@@ -164,7 +164,21 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           if (devices.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(tr("已连接的设备"), style: PupuType.section(context)),
+            Row(
+              children: [
+                Text(tr("已连接的设备"), style: PupuType.section(context)),
+                const Spacer(),
+                // 重装或清了浏览器数据就会多一条「永久登录」，久了会积一堆。
+                // 不给个一次清干净的口子，就只能逐个点。
+                if (devices.length > 1)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _load('revoke'),
+                    child: Text(tr("全部撤销")),
+                  ),
+              ],
+            ),
             for (final device in devices)
               ListTile(
                 contentPadding: EdgeInsets.zero,
