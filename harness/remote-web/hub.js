@@ -127,8 +127,8 @@ list.addEventListener('click', async event => {
     return;
   }
   if (role === 'open') {
-    // 让本机做一次带凭证的跳转，浏览器拿到 cookie 就直接是对话页。
-    window.open(`/api/hub/open?id=${encodeURIComponent(id)}`, '_blank');
+    // 当成应用的一个层级：就在当前标签进去，不在新窗口里再开一层。
+    location.href = `/api/hub/open?id=${encodeURIComponent(id)}`;
   }
 });
 

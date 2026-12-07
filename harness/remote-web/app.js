@@ -654,6 +654,22 @@ async function loadIcons() {
     // 图标缺失不影响使用。
   }
 }
+// 从总控点进来时带着 ?hub=...：记住它，右上角就多一个「回总控」。
+// 直接打开这台（或者从手机直接访问）就没有这个入口，因为根本没地方可回。
+(function initHubBack() {
+  const param = new URLSearchParams(location.search).get('hub');
+  if (param && /^https?:\/\/[^\s]+$/.test(param)) {
+    try { localStorage.setItem('pupu.hub', param); } catch (_) {}
+  }
+  let target = null;
+  try { target = localStorage.getItem('pupu.hub'); } catch (_) {}
+  const button = document.getElementById('hubBack');
+  if (!button) return;
+  if (!target) { button.remove(); return; }
+  button.hidden = false;
+  button.addEventListener('click', () => { location.href = target; });
+})();
+
 // BROWSER_BOOTSTRAP
 void loadIcons();
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));

@@ -153,7 +153,8 @@ export class RemoteBridge {
       // 代价是 token 会出现在这一跳的 URL 里（本机浏览器历史、无 Referer 外泄）。
       const machine = data.machines.find(m => m.id === url.searchParams.get('id'));
       if (!machine || !machine.token) throw failure('HUB_MACHINE_INVALID');
-      res.writeHead(302, { Location: `${machine.url}/api/adopt?token=${encodeURIComponent(machine.token)}` });
+      const back = `http://127.0.0.1:${this.port}/hub`;
+      res.writeHead(302, { Location: `${machine.url}/api/adopt?token=${encodeURIComponent(machine.token)}&hub=${encodeURIComponent(back)}` });
       res.end(); return;
     }
     if (req.method !== 'POST') throw failure('METHOD_NOT_ALLOWED', 405);
@@ -338,7 +339,11 @@ export class RemoteBridge {
       device.lastSeen = this.clock();
       const maxAge = device.expires === null ? 34560000 : Math.max(0, Math.floor((device.expires - this.clock()) / 1000));
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${expected.startsWith('https:') ? '; Secure' : ''}`);
-      res.writeHead(302, { Location: '/' }); res.end(); return;
+      // 带着来源回去：那台页面右上角就会出现「回总控」。地址必须是我们自己传的 http(s)，
+      // 不认识的就不带，等同于用户直接从浏览器打开。
+      const hub = url.searchParams.get('hub') || '';
+      const back = /^https?:\/\/[^\s]+$/.test(hub) ? `?hub=${encodeURIComponent(hub)}` : '';
+      res.writeHead(302, { Location: `/${back}` }); res.end(); return;
     }
     if (req.method === 'POST' && url.pathname === '/api/pair') {
       this.attempts = this.attempts.filter(t => t > this.clock() - 600000);

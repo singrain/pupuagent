@@ -6414,5 +6414,13 @@
     "ko": "Cloudflare가 임시 터널을 제한하고 있습니다. 몇 분 후 다시 시도하세요.",
     "pt": "A Cloudflare está limitando os túneis temporários. Tente novamente em alguns minutos.",
     "zh-Hant": "Cloudflare 的臨時通道被限流了，過幾分鐘再試。"
+  },
+  "回总控": {
+    "en": "Back to hub",
+    "es": "Volver al centro",
+    "ja": "ハブに戻る",
+    "ko": "허브로 돌아가기",
+    "pt": "Voltar à central",
+    "zh-Hant": "回總控"
   }
 }

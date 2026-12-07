@@ -69,8 +69,12 @@ test('a known token becomes a cookie without typing the code again', async t => 
 
   const response = await fetch(`${f.base}/api/adopt?token=${token}`, { redirect: 'manual' });
   assert.equal(response.status, 302);
-  assert.equal(response.headers.get('location'), '/');
+  assert.match(response.headers.get('location'), /^\/(\?hub=.+)?$/);
   assert.match(response.headers.get('set-cookie') || '', /pupu_remote=already-paired-token/);
+
+  // 带了来源就把来源原样带回去，页面才知道「回总控」指向哪。
+  const back = await fetch(`${f.base}/api/adopt?token=${token}&hub=${encodeURIComponent('http://127.0.0.1:39431/hub')}`, { redirect: 'manual' });
+  assert.equal(back.headers.get('location'), '/?hub=http%3A%2F%2F127.0.0.1%3A39431%2Fhub');
 
   // 不认识的 token 不能换到任何东西。
   assert.equal((await fetch(`${f.base}/api/adopt?token=nope`, { redirect: 'manual' })).status, 401);
@@ -83,7 +87,10 @@ test('clicking a card jumps to that machine with its token', async t => {
   });
   const response = await fetch(`${f.base}/api/hub/open?id=a1`, { redirect: 'manual' });
   assert.equal(response.status, 302);
-  assert.equal(response.headers.get('location'), 'http://127.0.0.1:1/api/adopt?token=abc123');
+  const location = response.headers.get('location');
+  assert.match(location, /^http:\/\/127\.0\.0\.1:1\/api\/adopt\?token=abc123&hub=/);
+  // 带上来源，那台页面才知道右上角要放「回总控」。
+  assert.match(decodeURIComponent(location), /hub=http:\/\/127\.0\.0\.1:\d+\/hub$/);
 });
 
 test('a forged host cannot reach the hub endpoints', async t => {  const f = await fixture(t);
