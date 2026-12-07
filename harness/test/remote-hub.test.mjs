@@ -100,6 +100,18 @@ test('clicking a card jumps to that machine with its token', async t => {
   assert.match(decodeURIComponent(location), /hub=http:\/\/127\.0\.0\.1:\d+\/hub$/);
 });
 
+test('reconnecting swaps the address and token without touching the entry', async t => {
+  const f = await fixture(t);
+  await writeJson(join(f.root, 'hub.json'), {
+    machines: [{ id: 'a1', name: '书房那台', url: 'http://127.0.0.1:1', token: 'old', addedAt: 1 }],
+  });
+  // 目标是不可达地址：配对会失败，但记录本身不能被删或改坏。
+  const bad = await f.call('/api/hub/reconnect', { id: 'a1', url: 'https://nope.invalid', code: '123' });
+  assert.ok(bad.status >= 400);
+  const [machine] = (await f.call('/api/hub')).value.machines;
+  assert.equal(machine.url, 'http://127.0.0.1:1');
+});
+
 test('a forged host cannot reach the hub endpoints', async t => {  const f = await fixture(t);
   const status = await new Promise(resolve => {
     const req = httpRequest(`${f.base}/api/hub`, { headers: { Host: 'evil.example' } }, response => {

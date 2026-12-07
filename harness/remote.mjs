@@ -172,6 +172,21 @@ export class RemoteBridge {
       await this.writeHub(data);
       return this.json(res, 200, { ok: true });
     }
+    if (url.pathname === '/api/hub/reconnect') {
+      // 临时隧道重启就换域名，旧地址必然失效。这里允许改地址、重拿凭证，
+      // 不用把整条记录删了重加。
+      const machine = data.machines.find(m => m.id === String(body.id || ''));
+      if (!machine) throw failure('HUB_MACHINE_INVALID');
+      const raw = String(body.url || '').trim();
+      const code = String(body.code || '').trim();
+      let target; try { target = new URL(raw); } catch { throw failure('HUB_URL_INVALID'); }
+      if (!/^https?:$/.test(target.protocol) || target.username || target.password || target.search || target.hash) throw failure('HUB_URL_INVALID');
+      const base = (target.origin + target.pathname).replace(/\/$/, '');
+      const paired = await this.pairWith(base, code);
+      machine.url = base; machine.token = paired.token; machine.csrf = paired.csrf;
+      await this.writeHub(data);
+      return this.json(res, 200, { ok: true });
+    }
     if (url.pathname === '/api/hub/rename') {
       const machine = data.machines.find(m => m.id === String(body.id || ''));
       const name = String(body.name || '').trim().slice(0, 40);

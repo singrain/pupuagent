@@ -32,7 +32,7 @@ function render(machines) {
       : machine.needsPair ? '配对已失效' : '离线';
     const hint = machine.needsPair ? '重新添加一次' : machine.online ? when(machine.checkedAt) : '重新远程连接';
     return `
-      <article class="hub-cell ${state}" data-id="${escapeHtml(machine.id)}">
+      <article class="hub-cell ${state}" data-id="${escapeHtml(machine.id)}" data-url="${escapeHtml(machine.url)}">
         <button type="button" class="hub-open" data-role="open" aria-label="进入 ${escapeHtml(machine.name)}">
           <img class="hub-pet" src="/${picture}" alt="" draggable="false">
         </button>
@@ -42,6 +42,7 @@ function render(machines) {
           <div class="hub-sub">${escapeHtml(hint)}</div>
         </div>
         <div class="hub-cell-actions">
+          ${machine.online ? '' : '<button type="button" class="hub-btn hub-btn-small" data-role="reconnect">重新连接</button>'}
           <button type="button" class="hub-btn hub-btn-small" data-role="rename">改名</button>
           <button type="button" class="hub-btn hub-btn-small" data-role="remove">删除</button>
         </div>
@@ -74,6 +75,8 @@ async function post(path, body) {
   return response.json().catch(() => ({}));
 }
 
+let editing = null;   // 正在重新连接的那台；null 表示新增
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   addErr.hidden = true;
@@ -86,8 +89,10 @@ form.addEventListener('submit', async event => {
     return;
   }
   try {
-    await post('/api/hub/add', { name, url, code });
+    if (editing) await post('/api/hub/reconnect', { id: editing.id, url, code });
+    else await post('/api/hub/add', { name, url, code });
     dialog.close();
+    editing = null;
     form.reset();
     await load();
   } catch (error) {
@@ -97,13 +102,25 @@ form.addEventListener('submit', async event => {
         ? '地址不对，要 https:// 开头的完整网址。'
         : error.message === 'HUB_DUPLICATE'
           ? '这台机器已经在列表里了。'
-          : `添加失败（${error.message}）。`;
+          : `操作失败（${error.message}）。`;
     addErr.textContent = message;
     addErr.hidden = false;
   }
 });
 
-document.getElementById('add').addEventListener('click', () => { addErr.hidden = true; dialog.showModal(); });
+function openDialog(machine) {
+  editing = machine || null;
+  addErr.hidden = true;
+  document.querySelector('#addDialog h2').textContent = machine ? `重新连接 ${machine.name}` : '添加一台 Pupu';
+  document.getElementById('fName').value = machine ? machine.name : '';
+  document.getElementById('fUrl').value = machine ? machine.url : '';
+  document.getElementById('fCode').value = '';
+  dialog.showModal();
+  if (machine) document.getElementById('fUrl').select();
+  else document.getElementById('fName').focus();
+}
+
+document.getElementById('add').addEventListener('click', () => openDialog(null));
 document.getElementById('addCancel').addEventListener('click', () => dialog.close());
 document.getElementById('refresh').addEventListener('click', load);
 
@@ -119,6 +136,11 @@ list.addEventListener('click', async event => {
     if (!name || !name.trim() || name.trim() === current) return;
     await post('/api/hub/rename', { id, name: name.trim() }).catch(() => {});
     await load();
+    return;
+  }
+  if (role === 'reconnect') {
+    const name = cell.querySelector('[data-role="name"]').textContent;
+    openDialog({ id, name, url: cell.dataset.url || '' });
     return;
   }
   if (role === 'remove') {

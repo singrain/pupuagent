@@ -270,7 +270,7 @@ body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; pa
 .hub-dot.online { background:#3fae6b }
 .hub-dot.offline { background:#d0d4d8 }
 .hub-dot.stale { background:#e0a33c }
-.hub-cell-actions { display:flex; gap:6px; margin-top:4px }
+.hub-cell-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:4px }
 .hub-empty { color:var(--secondary); font-size:var(--t-label); line-height:1.7 }
 .hub-error { color:var(--error); font-size:var(--t-caption) }
 .hub-dialog { border:1px solid var(--border); border-radius:var(--r-lg); padding:20px; background:var(--card); color:var(--text); min-width:340px }
