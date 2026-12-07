@@ -10,6 +10,11 @@ import { readJson, writeJson } from './store.mjs';
 const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
+// “永久登录”不会到期，但不代表永远有用：换浏览器、清缓存之后那条就再也不会回来。
+// 超过这么久没响应的就当作不要了，免得到最后只剩一串删不完的旧记录。
+const DEVICE_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
+// lastSeen 只在展示和回收时用，不必每个请求都落盘。
+const LAST_SEEN_PERSIST_MS = 60 * 60 * 1000;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
 
 // 手机发图：一条消息最多带 5 张、合计 20MB，和引擎里的 LIMITS 同一个口径。
@@ -88,7 +93,8 @@ export class RemoteBridge {
     return { ...this.status(), code: this.code, codeExpires: this.codeExpires };
   }
   status() {
-    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, createdAt: d.createdAt, expires: d.expires })) };
+    this.pruneIdleDevices();
+    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
   }
   setURL(raw) {
     if (!raw) { this.publicURL = null; return this.status(); }
@@ -111,6 +117,29 @@ export class RemoteBridge {
   }
   close() { this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
   deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
+  /// 设备在用：记下这次心跳。顺带把长期没动的清掉。
+  touchDevice(id) {
+    const device = this.deviceById(id);
+    if (!device) return null;
+    const now = this.clock();
+    device.lastSeen = now;
+    if (now - (device.persistedAt ?? 0) > LAST_SEEN_PERSIST_MS) {
+      device.persistedAt = now;
+      void this.persist();
+    }
+    this.pruneIdleDevices(now);
+    return device;
+  }
+  pruneIdleDevices(now = this.clock()) {
+    const cutoff = now - DEVICE_IDLE_MS;
+    let dropped = false;
+    for (const [key, device] of this.devices) {
+      const seen = device.lastSeen ?? device.createdAt;
+      if (Number.isFinite(seen) && seen < cutoff) { this.devices.delete(key); dropped = true; }
+    }
+    if (dropped) void this.persist();
+    return dropped;
+  }
   newContext(device, runId = null, locale = null) {
     const key = randomBytes(24).toString('hex'); this.contexts.set(key, { deviceId: device.id, runId, locale }); return key;
   }
@@ -122,10 +151,10 @@ export class RemoteBridge {
     for (const entry of this.approvals.values()) if (entry.context === key) entry.finish({ approved: false });
   }
   // Host receives an opaque context only through its private stdin pipe. Web clients cannot manufacture one.
-  hostArgs(args) { const key = this.context.getStore(); if (key && (!this.contexts.has(key) || !this.deviceById(this.contexts.get(key).deviceId))) throw failure('REMOTE_AUTH_EXPIRED'); return key ? { ...args, _remoteContext: key, _locale: this.contexts.get(key).locale || undefined } : args; }
+  hostArgs(args) { const key = this.context.getStore(); if (key && (!this.contexts.has(key) || !this.touchDevice(this.contexts.get(key).deviceId))) throw failure('REMOTE_AUTH_EXPIRED'); return key ? { ...args, _remoteContext: key, _locale: this.contexts.get(key).locale || undefined } : args; }
   async prompt(payload) {
     const context = this.contexts.get(payload.context);
-    if (!context || !this.deviceById(context.deviceId)) throw failure('REMOTE_AUTH_EXPIRED');
+    if (!context || !this.touchDevice(context.deviceId)) throw failure('REMOTE_AUTH_EXPIRED');
     if (typeof payload.detail !== 'string' || payload.detail.length > 200000 || String(payload.title || '').length > 500) throw failure('APPROVAL_TOO_LARGE');
     if (this.approvals.size >= 16) throw failure('TOO_MANY_APPROVALS');
     const id = randomBytes(24).toString('hex');
@@ -207,7 +236,8 @@ export class RemoteBridge {
       const lifetime = body.lifetime ?? 'permanent';
       if (!['permanent', '24h'].includes(lifetime)) throw failure('INVALID_LOGIN_LIFETIME');
       const token = randomBytes(32).toString('base64url');
-      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: this.clock(), expires: lifetime === '24h' ? this.clock() + 86400000 : null };
+      const now = this.clock();
+      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: now, lastSeen: now, expires: lifetime === '24h' ? now + 86400000 : null };
       this.devices.set(hash(token).toString('hex'), device); this.code = null;
       await this.persist();
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${device.expires === null ? 34560000 : 86400}${expected.startsWith('https:') ? '; Secure' : ''}`);

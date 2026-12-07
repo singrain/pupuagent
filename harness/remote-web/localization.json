@@ -6382,5 +6382,13 @@
     "ko": "모두 취소",
     "pt": "Revogar todos",
     "zh-Hant": "全部撤銷"
+  },
+  "{0} 天前用过": {
+    "en": "Last used {0} days ago",
+    "es": "Usado por última vez hace {0} días",
+    "ja": "{0} 日前に使用",
+    "ko": "{0}일 전 사용",
+    "pt": "Usado há {0} dias",
+    "zh-Hant": "{0} 天前用過"
   }
 }

@@ -70,6 +70,16 @@ class _RemoteSettingsState extends State<RemoteSettings> {
     }
   }
 
+  String _deviceSubtitle(Map device) {
+    final parts = <String>[_expiry(device['expires'])];
+    final seen = device['lastSeen'];
+    if (seen is num) {
+      final days = (DateTime.now().millisecondsSinceEpoch - seen) ~/ 86400000;
+      if (days >= 1) parts.add(tr("{0} 天前用过", [days]));
+    }
+    return parts.join(' · ');
+  }
+
   String _expiry(dynamic value) {
     if (value == null) return tr("永久登录 · 可随时撤销");
     if (value is! num) return tr("登录期限未知");
@@ -188,7 +198,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
                   tr("手机浏览器 · {0}", [device['id'].toString().substring(0, 8)]),
                   style: const TextStyle(fontSize: 12),
                 ),
-                subtitle: Text(_expiry(device['expires']), style: hint),
+                subtitle: Text(_deviceSubtitle(device), style: hint),
                 trailing: TextButton(
                   onPressed: _busy
                       ? null
