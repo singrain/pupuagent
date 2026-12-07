@@ -888,7 +888,7 @@ async function loadIcons() {
   let target = `http://127.0.0.1:${location.port || 39431}/hub`;
   try { target = localStorage.getItem('pupu.hub') || target; } catch (_) {}
   // 两份入口：窄屏在顶栏，宽屏在侧栏底部（宽屏下整个 header 是隐藏的）。
-  for (const id of ['hubBack', 'hubBackTop', 'hubBackSide']) {
+  for (const id of ['hubBack', 'hubBackSide']) {
     const button = document.getElementById(id);
     if (!button) continue;
     button.hidden = false;

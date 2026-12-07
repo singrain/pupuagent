@@ -234,15 +234,6 @@ dialog, .approval { border-radius:var(--r-lg) }
 #modes { gap:4px; flex-wrap:nowrap; align-items:center; padding:0 2px 2px 0 }
 #modes:empty { display:none }
 .mode-token { min-height:24px; padding:3px 9px; border-radius:8px; border:0; background:var(--press); color:var(--text); font-size:11px; white-space:nowrap }
-/* 宽屏时 header 是隐藏的，所以「回总控」在内容区右上角另放一份。 */
-#topBar { display:none; justify-content:flex-end; padding-bottom:2px }
-@media (min-width:900px) {
-  #topBar { display:flex }
-}
-#hubBackTop { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--card); color:var(--secondary); font:inherit; font-size:var(--t-label); cursor:pointer }
-#hubBackTop:hover { background:var(--hover); color:var(--text) }
-#hubBackTop .icon { width:15px; height:15px }
-
 #pick, #send, #stop { width:34px; height:34px; border-radius:17px }
 /* 停止：和客户端一样是深色圆底 + 白色方块，不是描边图标。 */
 #stop { background:var(--solid); color:var(--solid-text) }
