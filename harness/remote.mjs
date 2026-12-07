@@ -62,26 +62,31 @@ export class RemoteBridge {
   async restore() {
     if (!this.root) return;
     const saved = await readJson(join(this.root, 'remote-access.json'), null);
+    // 本机服务总是起来：总控页（/hub）只跑在 127.0.0.1 上，
+    // 跟「这台机器能不能被远程连接」是两件事。
+    await this.listen();
     if (!saved) return;
     this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
     this.operations = new Map((saved.operations || []).map(([key, op]) => [key, { ...op, ended: true }]));
     this.publicURL = saved.publicURL || null;
     if (saved.enabled) {
-      await this.enable();
+      this.enabled = true;
       if (saved.temporary) void this.temporaryURL().catch(() => { this.tunnelError = true; });
     }
   }
+  async listen() {
+    if (this.server) return;
+    this.server = createServer((req, res) => this.handle(req, res).catch(error => {
+      if (!res.headersSent) this.json(res, error.status || 400, { error: error.message?.match(/^[A-Z_]+$/) ? error.message : 'REQUEST_FAILED' });
+      else res.end();
+    }));
+    await new Promise((resolve, reject) => {
+      this.server.once('error', reject); this.server.listen(this.port, '127.0.0.1', resolve);
+    }).catch(error => { this.server = null; throw error; });
+    this.port = this.server.address().port;
+  }
   async enable() {
-    if (!this.server) {
-      this.server = createServer((req, res) => this.handle(req, res).catch(error => {
-        if (!res.headersSent) this.json(res, error.status || 400, { error: error.message?.match(/^[A-Z_]+$/) ? error.message : 'REQUEST_FAILED' });
-        else res.end();
-      }));
-      await new Promise((resolve, reject) => {
-        this.server.once('error', reject); this.server.listen(this.port, '127.0.0.1', resolve);
-      }).catch(error => { this.server = null; throw error; });
-      this.port = this.server.address().port;
-    }
+    await this.listen();
     this.enabled = true;
     await this.persist(); return this.pairing();
   }
@@ -92,9 +97,85 @@ export class RemoteBridge {
     this.codeExpires = this.clock() + 300000;
     return { ...this.status(), code: this.code, codeExpires: this.codeExpires };
   }
+  // ---- 总控（本机页面，列多台机器） ----
+  hubPath() { return this.root ? join(this.root, 'hub.json') : null; }
+  async readHub() {
+    const path = this.hubPath();
+    const saved = path ? await readJson(path, null) : null;
+    const machines = Array.isArray(saved?.machines) ? saved.machines : [];
+    return { machines: machines.filter(m => m && typeof m.id === 'string' && typeof m.url === 'string') };
+  }
+  async writeHub(data) {
+    const path = this.hubPath();
+    if (path) await writeJson(path, { machines: data.machines });
+  }
+  /// 用配对码拿对方的 cookie。服务端持有它，才能在本机探测在线状态。
+  async pairWith(base, code) {
+    const response = await fetch(`${base}/api/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({ code }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw failure('HUB_PAIR_FAILED', 403);
+    const setCookie = response.headers.getSetCookie ? response.headers.getSetCookie()[0] : response.headers.get('set-cookie') || '';
+    const token = /pupu_remote=([^;]+)/.exec(setCookie)?.[1];
+    if (!token) throw failure('HUB_PAIR_FAILED', 403);
+    const value = await response.json().catch(() => ({}));
+    return { token, csrf: value.csrf || '' };
+  }
+  /// 探一次就在线一次：拿不到就是离线，401 说明对方把我们忘了。
+  async probe(machine) {
+    const base = { id: machine.id, name: machine.name, url: machine.url, checkedAt: this.clock() };
+    try {
+      const response = await fetch(`${machine.url}/api/state`, {
+        headers: machine.token ? { Cookie: `pupu_remote=${machine.token}` } : {},
+        signal: AbortSignal.timeout(3000),
+      });
+      return { ...base, online: response.ok, needsPair: response.status === 401 };
+    } catch {
+      return { ...base, online: false, needsPair: false };
+    }
+  }
+  async handleHub(req, res, url) {
+    const local = new URL(`http://127.0.0.1:${this.port}`).host;
+    if (req.headers.host !== local) throw failure('INVALID_HOST', 403);
+    const data = await this.readHub();
+    if (req.method === 'GET' && url.pathname === '/api/hub') {
+      return this.json(res, 200, { machines: await Promise.all(data.machines.map(m => this.probe(m))) });
+    }
+    if (req.method !== 'POST') throw failure('METHOD_NOT_ALLOWED', 405);
+    const body = await this.body(req);
+    if (url.pathname === '/api/hub/add') {
+      const name = String(body.name || '').trim().slice(0, 40) || 'Pupu';
+      const raw = String(body.url || '').trim();
+      const code = String(body.code || '').trim();
+      let target; try { target = new URL(raw); } catch { throw failure('HUB_URL_INVALID'); }
+      if (!/^https?:$/.test(target.protocol) || target.username || target.password || target.search || target.hash) throw failure('HUB_URL_INVALID');
+      const base = (target.origin + target.pathname).replace(/\/$/, '');
+      if (data.machines.some(m => m.url === base)) throw failure('HUB_DUPLICATE');
+      const paired = await this.pairWith(base, code);
+      data.machines.push({ id: randomBytes(8).toString('hex'), name, url: base, token: paired.token, csrf: paired.csrf, addedAt: this.clock() });
+      await this.writeHub(data);
+      return this.json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/hub/rename') {
+      const machine = data.machines.find(m => m.id === String(body.id || ''));
+      const name = String(body.name || '').trim().slice(0, 40);
+      if (!machine || !name) throw failure('HUB_MACHINE_INVALID');
+      machine.name = name;
+      await this.writeHub(data);
+      return this.json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/hub/remove') {
+      data.machines = data.machines.filter(m => m.id !== String(body.id || ''));
+      await this.writeHub(data);
+      return this.json(res, 200, { ok: true });
+    }
+    throw failure('UNKNOWN_HUB_ACTION', 404);
+  }
   status() {
-    this.pruneIdleDevices();
-    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
+    this.pruneIdleDevices();    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
   }
   setURL(raw) {
     if (!raw) { this.publicURL = null; return this.status(); }
@@ -112,6 +193,7 @@ export class RemoteBridge {
   }
   async disable() {
     this.enabled = false; this.code = null; this.tunnel.stop();
+    // 关掉远程就真的关掉服务：本机不再留监听端口。总控页也要先开远程才能进。
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();
   }
@@ -196,13 +278,17 @@ export class RemoteBridge {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-    if (!this.enabled) throw failure('REMOTE_DISABLED', 503);
     const local = `http://127.0.0.1:${this.port}`;
+    const url = new URL(req.url, local);
+    // 总控页只跑在本机：它跟「这台机器能不能被远程连接」无关，
+    // 所以远程关着也放行，但只放行 127.0.0.1 上的这三条路径。
+    const onLoopback = req.headers.host === new URL(local).host;
+    const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js' || url.pathname.startsWith('/api/hub');
+    if (!this.enabled && !(onLoopback && hubRoute)) throw failure('REMOTE_DISABLED', 503);
     const origins = [local, this.publicURL].filter(Boolean);
     // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
     const expected = origins.find(origin => new URL(origin).host === req.headers.host);
     if (!expected) throw failure('INVALID_HOST', 403);
-    const url = new URL(req.url, local);
     if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
     // Only the public shell and approved icon assets are available before pairing.
     const staticFiles = {
@@ -210,6 +296,8 @@ export class RemoteBridge {
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/localization.json': ['localization.json', 'application/json; charset=utf-8'],
       '/style.css': ['style.css', 'text/css; charset=utf-8'],
+      '/hub': ['hub.html', 'text/html; charset=utf-8'],
+      '/hub.js': ['hub.js', 'text/javascript; charset=utf-8'],
       '/icons.svg': ['icons.svg', 'image/svg+xml'],
       '/pupu.png': ['pupu.png', 'image/png'],
       '/pupu-ink.png': ['pupu-ink.png', 'image/png'],
@@ -227,6 +315,7 @@ export class RemoteBridge {
       res.writeHead(200, { 'Content-Type': type });
       res.end(await readFile(new URL(`./remote-web/${name}`, import.meta.url))); return;
     }
+    if (url.pathname.startsWith('/api/hub')) return this.handleHub(req, res, url);
     if (req.method === 'POST' && url.pathname === '/api/pair') {
       this.attempts = this.attempts.filter(t => t > this.clock() - 600000);
       if (this.attempts.length >= 5) throw failure('PAIR_RATE_LIMIT', 429);

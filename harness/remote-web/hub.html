@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pupu 总控</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="hub-page">
+<main class="hub">
+  <header class="hub-head">
+    <div>
+      <h1>Pupu 总控</h1>
+      <p class="hub-hint">这台 Mac 上记住的机器。打开页面时各探一次，离线就回那台机器重新开远程连接。</p>
+    </div>
+    <div class="hub-actions">
+      <button id="refresh" type="button" class="hub-btn">刷新</button>
+      <button id="add" type="button" class="hub-btn hub-btn-primary">添加</button>
+    </div>
+  </header>
+  <div id="list" class="hub-list"></div>
+  <p id="empty" class="hub-empty" hidden>还没有添加机器。点右上角「添加」，填名称、远程地址和配对码。</p>
+</main>
+
+<dialog id="addDialog" class="hub-dialog">
+  <form id="addForm">
+    <h2>添加一台 Pupu</h2>
+    <label>名称<input id="fName" maxlength="40" placeholder="开发机" autocomplete="off"></label>
+    <label>远程地址<input id="fUrl" placeholder="https://xxx.trycloudflare.com" autocomplete="off" spellcheck="false"></label>
+    <label>配对码<input id="fCode" placeholder="在那台机器的远程设置里生成" autocomplete="off" spellcheck="false"></label>
+    <p id="addErr" class="hub-error" hidden></p>
+    <menu>
+      <button type="button" id="addCancel" class="hub-btn">取消</button>
+      <button type="submit" id="addOk" class="hub-btn hub-btn-primary">添加</button>
+    </menu>
+  </form>
+</dialog>
+
+<script src="/hub.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@ import '../l10n/pupu_localizations.dart';
 
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'dart:io';
 
 import 'project_dialog.dart';
 import 'pupu_channel_binding.dart';
@@ -128,6 +129,16 @@ class PupuSettings extends StatelessWidget {
   ///
   /// 它是按整页宽度写的（开关、地址、配对码、设备列表、高级设置），
   /// 直接塞进设置页那 720 宽的栏里会横向溢出。给足宽度就好了。
+  /// 总控页由本机 harness 提供，只跑在 127.0.0.1 上。用户在 Mac 上打开，默认用 Safari。
+  Future<void> _openHub() async {
+    const url = 'http://127.0.0.1:39431/hub';
+    try {
+      await Process.start('open', ['-a', 'Safari', url]);
+    } catch (_) {
+      // 打不开浏览器就只能靠用户自己粘地址，不弹窗打断。
+    }
+  }
+
   Future<void> _openRemote(BuildContext context) => showDialog<void>(
         context: context,
         builder: (dialogContext) => Dialog(
@@ -290,6 +301,19 @@ class PupuSettings extends StatelessWidget {
                     ),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: () => _openRemote(context),
+                  ),
+                  PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.globe, size: 17),
+                    title: Text(
+                      tr("Pupu 总控"),
+                      style: PupuType.label(context),
+                    ),
+                    subtitle: Text(
+                      tr("在一页里看所有机器的连接状态，点一台就进对话。"),
+                      style: PupuType.caption(context),
+                    ),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: _openHub,
                   ),
                 ], compact: true)
               else

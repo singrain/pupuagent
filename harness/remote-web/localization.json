@@ -6390,5 +6390,21 @@
     "ko": "{0}일 전 사용",
     "pt": "Usado há {0} dias",
     "zh-Hant": "{0} 天前用過"
+  },
+  "Pupu 总控": {
+    "en": "Pupu hub",
+    "es": "Centro de Pupu",
+    "ja": "Pupu ハブ",
+    "ko": "Pupu 허브",
+    "pt": "Central do Pupu",
+    "zh-Hant": "Pupu 總控"
+  },
+  "在一页里看所有机器的连接状态，点一台就进对话。": {
+    "en": "See every machine on one page and open a conversation from there.",
+    "es": "Ver todas las máquinas en una página y abrir una conversación desde ahí.",
+    "ja": "すべてのマシンを 1 ページで確認し、そこから会話を開けます。",
+    "ko": "모든 기기를 한 페이지에서 보고 대화를 열 수 있습니다.",
+    "pt": "Veja todas as máquinas em uma página e abra uma conversa dali.",
+    "zh-Hant": "在一頁裡看所有機器的連線狀態，點一台就進對話。"
   }
 }
