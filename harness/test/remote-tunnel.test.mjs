@@ -57,3 +57,12 @@ test('bridge passes renewal through and preserves paired devices', async () => {
   assert.equal(renewed.publicURL, 'https://fixture-2.trycloudflare.com');
   assert.equal(renewed.devices.length, 1);
 });
+
+test('a rate limited tunnel says so instead of looking like a random failure', async t => {
+  const f = fixture(t);
+  const pending = f.tunnel.start(1234);
+  f.processes[0].stderr.emit('data', Buffer.from(
+    'ERR quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed',
+  ));
+  await assert.rejects(pending, /TUNNEL_RATE_LIMITED/);
+});

@@ -11,19 +11,22 @@ export class TemporaryTunnel {
     this.process = process;
     this.pending = new Promise((resolve, reject) => {
       let buffer = '', settled = false;
-      const fail = () => {
+      const fail = (reason = 'TUNNEL_UNAVAILABLE') => {
         clearTimeout(timer);
-        if (!settled) { settled = true; reject(new Error('TUNNEL_UNAVAILABLE')); }
+        if (!settled) { settled = true; reject(new Error(reason)); }
         if (this.process === process) { this.process = null; this.pending = null; this.ready = false; this.cancel = null; this.onURL(null); }
       };
       this.cancel = fail;
       const timer = setTimeout(() => { fail(); process.kill(); }, 45000); timer.unref();
       process.stderr.on('data', chunk => {
         buffer = (buffer + chunk.toString()).slice(-16000);
+        // Cloudflare 对免登录的 quick tunnel 限流，直接报 429。分出来说，
+        // 否则界面只能笼统地显示「失败」，用户不知道是等一会儿还是自己配错了。
+        if (!settled && /status 429\b/.test(buffer)) { fail('TUNNEL_RATE_LIMITED'); process.kill(); return; }
         const match = buffer.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/);
         if (match && !settled && this.process === process) { settled = true; this.ready = true; clearTimeout(timer); this.onURL(match[0]); resolve(match[0]); }
       });
-      process.once('error', fail); process.once('exit', fail);
+      process.once('error', () => fail()); process.once('exit', () => fail());
     });
     return this.pending;
   }

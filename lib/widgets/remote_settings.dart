@@ -56,12 +56,16 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             'codeExpires': _state['codeExpires'],
         };
       });
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           if (action == 'tunnel') _state['publicURL'] = null;
+          // 限流和别的失败不是一回事：前者等一会儿就好，后者要看配置。
+          final limited = error.toString().contains('TUNNEL_RATE_LIMITED');
           _error = action == 'tunnel'
-              ? tr("临时链接生成失败，旧临时链接已停止，请重试。")
+              ? (limited
+                  ? tr("Cloudflare 的临时隧道被限流了，过几分钟再试。")
+                  : tr("临时链接生成失败，旧临时链接已停止，请重试。"))
               : tr("远程连接设置未完成，请稍后重试。");
         });
       }

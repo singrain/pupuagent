@@ -6406,5 +6406,13 @@
     "ko": "모든 기기를 한 페이지에서 보고 대화를 열 수 있습니다.",
     "pt": "Veja todas as máquinas em uma página e abra uma conversa dali.",
     "zh-Hant": "在一頁裡看所有機器的連線狀態，點一台就進對話。"
+  },
+  "Cloudflare 的临时隧道被限流了，过几分钟再试。": {
+    "en": "Cloudflare is rate limiting temporary tunnels. Try again in a few minutes.",
+    "es": "Cloudflare está limitando los túneles temporales. Inténtalo de nuevo en unos minutos.",
+    "ja": "Cloudflare が一時トンネルを制限しています。数分後にもう一度お試しください。",
+    "ko": "Cloudflare가 임시 터널을 제한하고 있습니다. 몇 분 후 다시 시도하세요.",
+    "pt": "A Cloudflare está limitando os túneis temporários. Tente novamente em alguns minutos.",
+    "zh-Hant": "Cloudflare 的臨時通道被限流了，過幾分鐘再試。"
   }
 }
