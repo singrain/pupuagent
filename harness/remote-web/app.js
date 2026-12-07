@@ -184,6 +184,7 @@ async function history(older = false, force = false, follow = false) {
   for (const m of data.messages) bubble(m.role, m.text, m, selected);
   pane.append(...previous);
   pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
+  paintQueued();
 }
 let sessionItems = [];
 // 会话列表同时喂两处：窄屏的 <select> 和宽屏侧栏。两边共用同一份数据，
@@ -466,17 +467,37 @@ $('pictureInput').onchange = event => { stage([...event.target.files]); event.ta
 const queued = [];
 let lastComposedAt = 0;
 $('message').addEventListener('compositionend', () => { lastComposedAt = Date.now(); });
+
+// 排队中的消息直接画在对话末尾，和客户端一致：看得见内容，也能逐条取消。
 function paintQueued() {
-  let note = $('queuedNote');
-  if (!note) {
-    note = document.createElement('p');
-    note.id = 'queuedNote';
-    note.className = 'queued-note';
-    note.hidden = true;
-    $('composer').before(note);
+  const pane = $('messages');
+  if (!pane) return;
+  let box = pane.querySelector('.queued-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'queued-box';
+    pane.append(box);
   }
-  note.hidden = queued.length === 0;
-  note.textContent = queued.length ? tr("还有 {0} 条消息排队，这一轮结束就发。", [queued.length]) : '';
+  box.replaceChildren();
+  box.hidden = queued.length === 0;
+  queued.forEach((job, index) => {
+    const row = document.createElement('div');
+    row.className = 'queued-row';
+    const tag = document.createElement('span');
+    tag.className = 'queued-tag';
+    tag.textContent = tr("排队中");
+    const text = document.createElement('span');
+    text.className = 'queued-text';
+    text.textContent = job.text || tr("图片");
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'queued-cancel';
+    cancel.textContent = tr("取消");
+    cancel.onclick = () => { queued.splice(index, 1); paintQueued(); };
+    row.append(tag, text, cancel);
+    box.append(row);
+  });
+  if (queued.length) pane.scrollTop = pane.scrollHeight;
 }
 
 async function deliver({ text, pictures, mode, steer }) {

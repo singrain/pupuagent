@@ -6430,5 +6430,13 @@
     "ko": "{0}개 더 대기 중이며 이 턴이 끝나면 전송합니다.",
     "pt": "Mais {0} na fila, enviadas quando este turno terminar.",
     "zh-Hant": "還有 {0} 則訊息排隊，這一輪結束就送。"
+  },
+  "排队中": {
+    "en": "Queued",
+    "es": "En cola",
+    "ja": "待機中",
+    "ko": "대기 중",
+    "pt": "Na fila",
+    "zh-Hant": "排隊中"
   }
 }
