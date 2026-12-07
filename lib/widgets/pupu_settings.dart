@@ -7,6 +7,7 @@ import 'project_dialog.dart';
 import 'pupu_channel_binding.dart';
 import 'pupu_icon.dart';
 import 'model_section.dart';
+import 'remote_settings.dart';
 import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 
@@ -256,18 +257,24 @@ class PupuSettings extends StatelessWidget {
                 _section([ModelSection(harness: harness!)], compact: true),
               ],
               PupuSectionLabel(tr("连接")),
-              _section([
-                PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.phone, size: 17),
-                  title: Text(tr("手机远程连接"), style: PupuType.label(context)),
-                  subtitle: Text(
-                    tr("在能力中心管理连接和设备"),
-                    style: PupuType.caption(context),
+              // 就地展开，不必再跳进能力中心绕一圈。
+              if (harness != null)
+                _section([
+                  _CollapsibleGroup(
+                    label: tr("手机远程连接"),
+                    summary: tr("用手机浏览器继续和这台 Mac 聊天"),
+                    children: [RemoteSettings(harness: harness!)],
                   ),
-                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                  onTap: () => onAction('手机远程连接'),
-                ),
-              ], compact: true),
+                ], compact: true)
+              else
+                _section([
+                  PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.phone, size: 17),
+                    title: Text(tr("手机远程连接"), style: PupuType.label(context)),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => onAction('手机远程连接'),
+                  ),
+                ], compact: true),
               _section([
                 WecomBinding(
                   status: channelStatus,

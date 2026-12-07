@@ -258,7 +258,7 @@ void main() {
     );
   }
   testWidgets(
-    'remote settings is a link to one expanded form, then returns to settings',
+    'remote settings open right inside the settings page',
     (tester) async {
       await boot(tester);
       await tester.tap(find.byTooltip('设置'));
@@ -268,17 +268,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 240));
       await tester.tap(find.text('手机远程连接'));
       await settlePage(tester);
-      expect(find.byType(AbilityCenter), findsOneWidget);
-      expect(find.byType(RemoteSettings), findsOneWidget);
-      final remoteSwitch = find.descendant(
-        of: find.byType(RemoteSettings),
-        matching: find.byType(SwitchListTile),
-      );
-      expect(tester.getRect(remoteSwitch).bottom, lessThan(350));
-      await tester.tap(find.byTooltip('返回聊天'));
-      await settlePage(tester);
+      // 就地展开：不再跳进能力中心绕一圈。
+      expect(find.byType(AbilityCenter), findsNothing);
       expect(find.byType(PupuSettings), findsOneWidget);
-      expect(find.byType(RemoteSettings), findsNothing);
+      expect(find.byType(RemoteSettings), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

@@ -5,16 +5,13 @@ import 'package:flutter/material.dart';
 import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 import 'pupu_icon.dart';
-import 'remote_settings.dart';
 
 class AbilityCenter extends StatefulWidget {
   const AbilityCenter({
     super.key,
     required this.harness,
     this.onManage,
-    this.initialConnectionExpanded = false,
   });
-  final bool initialConnectionExpanded;
   final CompanionHarness harness;
   final ValueChanged<String>? onManage;
   @override
@@ -25,8 +22,6 @@ class _AbilityCenterState extends State<AbilityCenter> {
   Map<String, dynamic>? _state;
   String? _error;
   bool _busy = false;
-  final _connectionKey = GlobalKey();
-  bool _connectionFocused = false;
   @override
   void initState() {
     super.initState();
@@ -51,19 +46,6 @@ class _AbilityCenterState extends State<AbilityCenter> {
       final state = await widget.harness.abilityControl();
       if (mounted) {
         setState(() => _state = state);
-        if (widget.initialConnectionExpanded && !_connectionFocused) {
-          _connectionFocused = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            final target = _connectionKey.currentContext;
-            if (mounted && target != null && target.mounted) {
-              Scrollable.ensureVisible(
-                target,
-                alignment: 0,
-                duration: const Duration(milliseconds: 180),
-              );
-            }
-          });
-        }
       }
     } catch (error) {
       if (mounted) setState(() => _error = _failure(error));
@@ -199,17 +181,6 @@ class _AbilityCenterState extends State<AbilityCenter> {
                   ),
                 ),
               ],
-              PupuSectionLabel(tr("随身连接")),
-              PupuPanel(
-                key: _connectionKey,
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: PupuDisclosure(
-                  initiallyExpanded: widget.initialConnectionExpanded,
-                  title: Text(tr("在手机上继续聊天"), style: PupuType.label(context)),
-                  trailing: const PupuIcon(PupuSymbol.chevronDown, size: 15),
-                  children: [RemoteSettings(harness: widget.harness)],
-                ),
-              ),
             ],
           ),
         ),

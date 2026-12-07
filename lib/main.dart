@@ -340,7 +340,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _abilityView = false;
   bool _returnToAbility = false;
   bool _abilityFromSettings = false;
-  bool _abilityConnection = false;
   final _folderSettingsKey = GlobalKey();
   final _commandSettingsKey = GlobalKey();
   final _operationSettingsKey = GlobalKey();
@@ -1595,7 +1594,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _abilityView = false;
         _abilityFromSettings = false;
-        _abilityConnection = false;
         _settings = true;
         _settingsSection = null;
         _conversation = null;
@@ -4200,7 +4198,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_abilityView) {
       return AbilityCenter(
         harness: _harness,
-        initialConnectionExpanded: _abilityConnection,
         onManage: (target) {
           if (target == 'memory') {
             _openMemoryPage();
@@ -4575,7 +4572,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _conversation ??= (reply: _reply, message: _lastMessage);
       _detailTitle = tr("能力中心");
       _abilityFromSettings = fromSettings;
-      _abilityConnection = connection;
       _returnToAbility = false;
       _taskView = false;
       _memoryView = false;
