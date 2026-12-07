@@ -266,7 +266,7 @@ dialog, .approval { border-radius:var(--r-lg) }
 
 /* 总控页：一宫格一台机器。body 在聊天页是 flex + 满屏，这里要改回普通文档流。 */
 body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; padding:28px 20px 60px }
-.hub { max-width:960px; margin:0 }
+.hub { max-width:960px; margin:0 auto }
 .hub-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; background:transparent; border:0; padding:0; min-height:0 }
 .hub-title h1 { margin:0 0 6px; font-size:var(--t-title); font-weight:600 }
 .hub-hint { margin:0; font-size:var(--t-caption); color:var(--secondary); line-height:1.6 }
