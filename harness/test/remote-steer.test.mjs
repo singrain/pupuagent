@@ -70,6 +70,6 @@ test('a message with attachments is refused instead of being steered', async t =
     attachments: [{ name: 'a.png', mime: 'image/png', bytesBase64: 'AAAA' }],
   });
   assert.equal(result.status, 409);
-  assert.equal(result.value.error, 'PUPU_BUSY_TURN');
+  assert.equal(result.value.error, 'PUPU_BUSY_ATTACHMENT');
   assert.equal(f.calls.length, 0, 'nothing is steered when there are pictures');
 });

@@ -40,6 +40,7 @@ function error(message) {
 }
 const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"),
   PUPU_BUSY_TURN: tr("这一轮还没结束。按回车排队，或等它收尾再插话。"),
+  PUPU_BUSY_ATTACHMENT: tr("带图的消息不能插话，只能排队或等这一轮结束。"),
   PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
 async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
@@ -521,12 +522,20 @@ function queuedRow(job, index) {
   const actions = document.createElement('div');
   actions.className = 'queued-actions';
   // 挂着模式的消息不能单独拆出来引导，带了非图片附件的也不行，和客户端同一套限制。
-  const steerable = !job.mode && job.pictures.every(item => String(item.file?.type || '').startsWith('image/'));
-  const insert = iconButton('i-insert', steerable ? tr("改成引导") : tr("挂着模式的消息只能整轮发"), () => {
+  const steerable = !job.mode && (job.pictures || []).every(item => String(item.file?.type || '').startsWith('image/'));
+  const insert = iconButton('i-insert', steerable ? tr("改成引导") : tr("挂着模式的消息只能整轮发"), async () => {
     if (!steerable) return;
-    queued.splice(index, 1);
-    paintQueued();
-    void deliver({ text: job.text, pictures: job.pictures, mode: job.mode, steer: true }).catch(() => {});
+    const job = queued[index];
+    if (!job) return;
+    // 先发，成功了再从队列里拿掉。失败就把它放回原位，不能让人以为发出去了。
+    try {
+      await deliver({ text: job.text, pictures: job.pictures, mode: job.mode, steer: true });
+      const at = queued.indexOf(job);
+      if (at >= 0) queued.splice(at, 1);
+      paintQueued();
+    } catch (_) {
+      paintQueued();
+    }
   });
   if (!steerable) insert.disabled = true;
   const edit = iconButton('i-compose', tr("改这条"), () => {

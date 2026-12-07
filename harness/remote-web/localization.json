@@ -6454,5 +6454,13 @@
     "ko": "Pupu가 지금 새 메시지를 받을 수 없습니다. 모델이 준비되지 않았거나 이전 턴이 아직 마무리 중입니다.",
     "pt": "Pupu não pode receber uma nova mensagem agora: o modelo não está pronto ou o turno anterior ainda está terminando.",
     "zh-Hant": "Pupu 現在接不了新訊息：模型未就緒，或上一輪還在收尾。"
+  },
+  "带图的消息不能插话，只能排队或等这一轮结束。": {
+    "en": "A message with pictures cannot steer; queue it or wait for this turn.",
+    "es": "Un mensaje con imágenes no puede guiar; ponlo en cola o espera a que termine.",
+    "ja": "画像付きのメッセージは割り込めません。待機に回すか、このターンの終了を待ってください。",
+    "ko": "사진이 있는 메시지는 개입할 수 없습니다. 대기시키거나 이 턴이 끝나기를 기다리세요.",
+    "pt": "Uma mensagem com imagens não pode orientar; enfileire ou espere este turno.",
+    "zh-Hant": "帶圖的訊息不能插話，只能排隊或等這一輪結束。"
   }
 }
