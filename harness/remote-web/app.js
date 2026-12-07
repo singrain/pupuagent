@@ -474,43 +474,77 @@ const queued = [];
 let lastComposedAt = 0;
 $('message').addEventListener('compositionend', () => { lastComposedAt = Date.now(); });
 
-// 排队中的消息直接画在对话末尾，和客户端一致：看得见内容，也能逐条取消。
+// 排队中的消息放在输入框上方，和附件一样属于「还没发出去」的东西：
+// 不进消息流（那会让它看起来像已经说过的话），最多摆 3 条，多了进弹窗。
+const QUEUED_VISIBLE = 3;
+function queuedRow(job, index, { compact = false } = {}) {
+  const row = document.createElement('div');
+  row.className = 'queued-row';
+  const order = document.createElement('span');
+  order.className = 'queued-order';
+  order.textContent = String(index + 1);
+  row.append(order);
+  if (job.mode) {
+    const mode = document.createElement('span');
+    mode.className = 'queued-mode';
+    mode.textContent = `#${tr(job.mode === 'think' ? '三思' : '计划')}`;
+    row.append(mode);
+  }
+  const text = document.createElement('span');
+  text.className = 'queued-text';
+  text.textContent = job.text || tr("图片");
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'queued-cancel';
+  cancel.textContent = tr("取消");
+  cancel.onclick = () => { queued.splice(index, 1); paintQueued(); };
+  row.append(text, cancel);
+  return row;
+}
+
+function openQueueSheet() {
+  if (!queued.length) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'hub-dialog queued-sheet';
+  const title = document.createElement('h2');
+  title.textContent = tr("排队中的消息");
+  dialog.append(title);
+  const list = document.createElement('div');
+  list.className = 'queued-box';
+  queued.forEach((job, index) => list.append(queuedRow(job, index, { compact: true })));
+  dialog.append(list);
+  const menu = document.createElement('menu');
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'hub-btn';
+  close.textContent = tr("关闭");
+  close.onclick = () => dialog.close();
+  menu.append(close);
+  dialog.append(menu);
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function paintQueued() {
-  const pane = $('messages');
-  if (!pane) return;
-  let box = pane.querySelector('.queued-box');
+  let box = $('queuedBox');
   if (!box) {
     box = document.createElement('div');
+    box.id = 'queuedBox';
     box.className = 'queued-box';
-    pane.append(box);
+    $('composer').before(box);
   }
   box.replaceChildren();
   box.hidden = queued.length === 0;
-  queued.forEach((job, index) => {
-    const row = document.createElement('div');
-    row.className = 'queued-row';
-    const order = document.createElement('span');
-    order.className = 'queued-order';
-    order.textContent = String(index + 1);
-    row.append(order);
-    if (job.mode) {
-      const mode = document.createElement('span');
-      mode.className = 'queued-mode';
-      mode.textContent = `#${tr(job.mode === 'think' ? '三思' : '计划')}`;
-      row.append(mode);
-    }
-    const text = document.createElement('span');
-    text.className = 'queued-text';
-    text.textContent = job.text || tr("图片");
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'queued-cancel';
-    cancel.textContent = tr("取消");
-    cancel.onclick = () => { queued.splice(index, 1); paintQueued(); };
-    row.append(text, cancel);
-    box.append(row);
-  });
-  if (queued.length) pane.scrollTop = pane.scrollHeight;
+  queued.slice(0, QUEUED_VISIBLE).forEach((job, index) => box.append(queuedRow(job, index)));
+  if (queued.length > QUEUED_VISIBLE) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'queued-more';
+    more.textContent = tr("还有 {0} 条排队中的消息", [queued.length - QUEUED_VISIBLE]);
+    more.onclick = openQueueSheet;
+    box.append(more);
+  }
 }
 
 async function deliver({ text, pictures, mode, steer }) {

@@ -232,15 +232,17 @@ dialog, .approval { border-radius:var(--r-lg) }
 #modes:empty { display:none }
 .mode-token { min-height:24px; padding:3px 9px; border-radius:8px; border:0; background:var(--press); color:var(--text); font-size:11px; white-space:nowrap }
 #pick, #send, #stop { width:34px; height:34px; border-radius:17px }
-#message { font-size:var(--t-body) }
-/* 排队中的消息：虚线框小条，跟真气泡区分开。 */
-.queued-box { display:flex; flex-direction:column; gap:4px; margin-top:8px }
-.queued-row { display:flex; align-items:center; gap:8px; padding:6px 10px; border:1px dashed var(--border); border-radius:var(--r-sm); font-size:var(--t-caption); color:var(--secondary) }
+/* 排队中的消息：输入框上方，最多 3 条，多的进弹窗。 */
+.queued-box { display:flex; flex-direction:column; gap:4px; margin:0 0 6px }
+.queued-row { display:flex; align-items:center; gap:8px; padding:5px 10px; border:1px dashed var(--border); border-radius:var(--r-sm); font-size:var(--t-caption); color:var(--secondary) }
 .queued-order { flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums }
 .queued-mode { flex:none; font-size:var(--t-caption); color:var(--secondary) }
 .queued-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text) }
 .queued-cancel { flex:none; border:0; background:transparent; color:var(--secondary); font:inherit; font-size:var(--t-caption); cursor:pointer; padding:2px 4px }
 .queued-cancel:hover { color:var(--text) }
+.queued-more { align-self:flex-start; border:0; background:transparent; color:var(--secondary); font:inherit; font-size:11px; cursor:pointer; padding:2px 4px }
+.queued-more:hover { color:var(--text) }
+.queued-sheet { min-width:min(420px, calc(100% - 24px)); max-height:70dvh; overflow:auto }
 
 /* 总控页：一宫格一台机器。body 在聊天页是 flex + 满屏，这里要改回普通文档流。 */
 body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; padding:28px 20px 60px }
