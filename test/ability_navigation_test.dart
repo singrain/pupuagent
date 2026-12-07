@@ -264,9 +264,9 @@ void main() {
       await tester.tap(find.byTooltip('设置'));
       await settlePage(tester);
       expect(find.byType(RemoteSettings), findsNothing);
-      await tester.ensureVisible(find.text('手机远程连接'));
+      await tester.ensureVisible(find.text('在手机上继续聊天'));
       await tester.pump(const Duration(milliseconds: 240));
-      await tester.tap(find.text('手机远程连接'));
+      await tester.tap(find.text('在手机上继续聊天'));
       await settlePage(tester);
       // 就地展开：不再跳进能力中心绕一圈。
       expect(find.byType(AbilityCenter), findsNothing);

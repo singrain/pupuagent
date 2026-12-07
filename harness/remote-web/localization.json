@@ -6366,5 +6366,13 @@
     "ko": "아직 예약된 작업이 없습니다.",
     "pt": "Ainda não há tarefas agendadas.",
     "zh-Hant": "還沒有定時任務。"
+  },
+  "通话设备、配对码与临时链接": {
+    "en": "Devices, pairing code and temporary links",
+    "es": "Dispositivos, código de emparejamiento y enlaces temporales",
+    "ja": "端末、ペアリングコード、一時リンク",
+    "ko": "기기, 페어링 코드 및 임시 링크",
+    "pt": "Dispositivos, código de emparelhamento e links temporários",
+    "zh-Hant": "通話設備、配對碼與臨時連結"
   }
 }

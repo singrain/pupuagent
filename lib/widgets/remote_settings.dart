@@ -94,11 +94,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         SwitchListTile(
           shape: PupuTheme.controlShape,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          dense: true,
-          title: Text(
-            tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"),
-            style: PupuType.hint(context),
-          ),
+          title: Text(tr("手机远程连接"), style: PupuType.section(context)),
+          subtitle: Text(tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"), style: hint),
           value: enabled,
           onChanged: _busy
               ? null
@@ -113,7 +110,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         if (_notice != null) PupuHint(_notice!),
         if (enabled) ...[
           const SizedBox(height: 12),
-          Text(tr("连接地址"), style: PupuType.label(context)),
+          Text(tr("连接地址"), style: PupuType.section(context)),
           const SizedBox(height: 6),
           if (publicURL != null)
             SelectableText(
@@ -144,7 +141,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             style: hint,
           ),
           const SizedBox(height: 16),
-          Text(tr("一次性配对码 · 5 分钟有效"), style: PupuType.label(context)),
+          Text(tr("一次性配对码 · 5 分钟有效"), style: PupuType.section(context)),
           if (_state['code'] != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -167,7 +164,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
           if (devices.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(tr("已连接的设备"), style: PupuType.label(context)),
+            Text(tr("已连接的设备"), style: PupuType.section(context)),
             for (final device in devices)
               ListTile(
                 contentPadding: EdgeInsets.zero,

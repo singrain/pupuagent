@@ -256,16 +256,16 @@ class PupuSettings extends StatelessWidget {
                 PupuSectionLabel(tr("模型")),
                 _section([ModelSection(harness: harness!)], compact: true),
               ],
-              PupuSectionLabel(tr("连接")),
-              // 就地展开，不必再跳进能力中心绕一圈。
+              PupuSectionLabel(tr("随身连接")),
+              // 和能力中心原来那块一模一样：同样的面板、同样的折叠标题、
+              // 同样的展开内容。只是不再需要跳过去才能看到。
               if (harness != null)
-                _section([
-                  _CollapsibleGroup(
-                    label: tr("手机远程连接"),
-                    summary: tr("在手机上继续聊天"),
-                    children: [RemoteSettings(harness: harness!)],
-                  ),
-                ], compact: true)
+                _CollapsibleGroup(
+                  label: tr("在手机上继续聊天"),
+                  summary: tr("通话设备、配对码与临时链接"),
+                  card: true,
+                  children: [RemoteSettings(harness: harness!)],
+                )
               else
                 _section([
                   PupuNavigationTile(
@@ -695,12 +695,16 @@ class _CollapsibleGroup extends StatefulWidget {
     required this.summary,
     required this.children,
     this.initiallyOpen = false,
+    this.card = false,
   });
 
   final String label;
   final String summary;
   final List<Widget> children;
   final bool initiallyOpen;
+
+  /// 带卡片外框的样式：跟能力中心那块面板一致，用来放远程连接这类自带内容的块。
+  final bool card;
 
   @override
   State<_CollapsibleGroup> createState() => _CollapsibleGroupState();
@@ -712,9 +716,11 @@ class _CollapsibleGroupState extends State<_CollapsibleGroup> {
   @override
   Widget build(BuildContext context) {
     final colors = PupuColors.of(context);
-    final style = PupuType.caption(context)
-        .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.3);
-    return Column(
+    final style = widget.card
+        ? PupuType.label(context)
+        : PupuType.caption(context)
+            .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.3);
+    final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -754,6 +760,14 @@ class _CollapsibleGroupState extends State<_CollapsibleGroup> {
         ),
         if (_open) ...widget.children,
       ],
+    );
+    if (!widget.card) return body;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: PupuPanel(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: body,
+      ),
     );
   }
 }
