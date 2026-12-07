@@ -867,10 +867,13 @@ async function loadIcons() {
   }
   let target = `http://127.0.0.1:${location.port || 39431}/hub`;
   try { target = localStorage.getItem('pupu.hub') || target; } catch (_) {}
-  const button = document.getElementById('hubBack');
-  if (!button) return;
-  button.hidden = false;
-  button.addEventListener('click', () => { location.href = target; });
+  // 两份入口：窄屏在顶栏，宽屏在侧栏底部（宽屏下整个 header 是隐藏的）。
+  for (const id of ['hubBack', 'hubBackTop']) {
+    const button = document.getElementById(id);
+    if (!button) continue;
+    button.hidden = false;
+    button.addEventListener('click', () => { location.href = target; });
+  }
 })();
 
 // sprite 的加载交给页面；图标按钮等它就绪再写引用。
