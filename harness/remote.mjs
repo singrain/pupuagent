@@ -125,6 +125,7 @@ export class RemoteBridge {
     return { token, csrf: value.csrf || '' };
   }
   /// 探一次就在线一次：拿不到就是离线，401 说明对方把我们忘了。
+  /// 顺带看它手上有没有未结束的一轮，用来决定卡片上画工作还是待机。
   async probe(machine) {
     const base = { id: machine.id, name: machine.name, url: machine.url, checkedAt: this.clock() };
     try {
@@ -132,9 +133,12 @@ export class RemoteBridge {
         headers: machine.token ? { Cookie: `pupu_remote=${machine.token}` } : {},
         signal: AbortSignal.timeout(3000),
       });
-      return { ...base, online: response.ok, needsPair: response.status === 401 };
+      if (!response.ok) return { ...base, online: false, busy: false, needsPair: response.status === 401 };
+      const value = await response.json().catch(() => ({}));
+      const busy = Array.isArray(value.active) && value.active.length > 0;
+      return { ...base, online: true, busy, needsPair: false };
     } catch {
-      return { ...base, online: false, needsPair: false };
+      return { ...base, online: false, busy: false, needsPair: false };
     }
   }
   async handleHub(req, res, url) {

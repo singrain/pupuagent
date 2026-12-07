@@ -234,32 +234,36 @@ dialog, .approval { border-radius:var(--r-lg) }
 #pick, #send, #stop { width:34px; height:34px; border-radius:17px }
 #message { font-size:var(--t-body) }
 
-/* 总控页：一张卡片一台机器，沿用同一套 token。 */
-.hub-page { display:block; padding:32px 20px 60px }
-.hub { max-width:720px; margin:0 auto }
+/* 总控页：一宫格一台机器。body 在聊天页是 flex + 满屏，这里要改回普通文档流。 */
+body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; padding:28px 20px 60px }
+.hub { max-width:960px; margin:0 auto }
 .hub-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px }
-.hub-head h1 { margin:0 0 6px; font-size:var(--t-title); font-weight:600 }
+.hub-title h1 { margin:0 0 6px; font-size:var(--t-title); font-weight:600 }
 .hub-hint { margin:0; font-size:var(--t-caption); color:var(--secondary); line-height:1.6 }
 .hub-actions { display:flex; gap:8px; flex:none }
 .hub-btn { font:inherit; font-size:var(--t-label); padding:6px 14px; border-radius:var(--r-sm); border:1px solid var(--border); background:var(--card); color:var(--text); cursor:pointer }
 .hub-btn:hover { background:var(--hover) }
 .hub-btn:active { background:var(--press) }
 .hub-btn-primary { border-color:transparent; background:var(--solid); color:var(--solid-text) }
-.hub-btn-small { font-size:var(--t-caption); padding:4px 10px }
-.hub-list { display:flex; flex-direction:column; gap:10px }
-.hub-card { display:flex; align-items:center; gap:12px; padding:14px 16px; border:1px solid var(--border); border-radius:var(--r-lg); background:var(--card); cursor:pointer }
-.hub-card:hover { background:var(--hover) }
-.hub-dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--border) }
+.hub-btn-small { font-size:var(--t-caption); padding:3px 9px }
+.hub-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(176px,1fr)); gap:14px }
+.hub-cell { display:flex; flex-direction:column; align-items:center; gap:6px; padding:16px 12px 12px; border:1px solid var(--border); border-radius:var(--r-lg); background:var(--card) }
+.hub-cell:hover { background:var(--hover) }
+.hub-open { border:0; padding:0; background:transparent; cursor:pointer; line-height:0 }
+.hub-pet { width:84px; height:63px; object-fit:contain; display:block }
+.hub-cell.offline .hub-pet { opacity:.3 }
+.hub-cell.stale .hub-pet { opacity:.55 }
+.hub-meta { width:100%; min-width:0; text-align:center }
+.hub-name { font-size:var(--t-label); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.hub-state { display:flex; align-items:center; justify-content:center; gap:5px; font-size:var(--t-caption); color:var(--secondary); margin-top:2px }
+.hub-state.offline { color:var(--muted) }
+.hub-state.stale { color:#b07818 }
+.hub-sub { font-size:var(--t-caption); color:var(--muted); margin-top:1px }
+.hub-dot { width:7px; height:7px; border-radius:50%; flex:none; background:var(--border) }
 .hub-dot.online { background:#3fae6b }
 .hub-dot.offline { background:#d0d4d8 }
 .hub-dot.stale { background:#e0a33c }
-.hub-body { flex:1; min-width:0 }
-.hub-name { font-size:var(--t-body); font-weight:600 }
-.hub-url { font-size:var(--t-caption); color:var(--secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.hub-note { font-size:var(--t-caption); color:var(--secondary); margin-top:2px }
-.hub-note.offline { color:var(--muted) }
-.hub-note.stale { color:#b07818 }
-.hub-card-actions { display:flex; gap:6px; flex:none }
+.hub-cell-actions { display:flex; gap:6px; margin-top:4px }
 .hub-empty { color:var(--secondary); font-size:var(--t-label); line-height:1.7 }
 .hub-error { color:var(--error); font-size:var(--t-caption) }
 .hub-dialog { border:1px solid var(--border); border-radius:var(--r-lg); padding:20px; background:var(--card); color:var(--text); min-width:340px }
@@ -269,5 +273,5 @@ dialog, .approval { border-radius:var(--r-lg) }
 .hub-dialog menu { display:flex; justify-content:flex-end; gap:8px; margin:16px 0 0; padding:0 }
 @media(prefers-color-scheme:dark) {
   .hub-dot.offline { background:#4a5158 }
-  .hub-note.stale { color:#d0a050 }
+  .hub-state.stale { color:#d0a050 }
 }

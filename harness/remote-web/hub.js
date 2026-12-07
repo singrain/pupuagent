@@ -1,5 +1,4 @@
-// 总控页：列这台 Mac 记住的机器，点一张就进那台的远程对话页。
-// 探测由本机服务端做（见 remote.mjs 的 /api/hub），这样不用管跨域。
+// 总控页：一宫格一台机器。状态由本机服务端探测（见 remote.mjs 的 /api/hub）。
 
 const list = document.getElementById('list');
 const empty = document.getElementById('empty');
@@ -25,16 +24,24 @@ function render(machines) {
   empty.hidden = machines.length > 0;
   list.innerHTML = machines.map(machine => {
     const state = machine.online ? 'online' : machine.needsPair ? 'stale' : 'offline';
-    const note = machine.online ? '在线' : machine.needsPair ? '配对已失效，重新添加一次' : '离线 · 重新远程连接';
+    // 在线且手上有一轮没结束：显示工作的形象，其余用待机的。
+    const working = machine.online && machine.busy;
+    const picture = working ? 'pupu-working.png' : 'pupu-idle.png';
+    const note = machine.online
+      ? (working ? '工作中' : '在线')
+      : machine.needsPair ? '配对已失效' : '离线';
+    const hint = machine.needsPair ? '重新添加一次' : machine.online ? when(machine.checkedAt) : '重新远程连接';
     return `
-      <article class="hub-card" data-id="${escapeHtml(machine.id)}" data-url="${escapeHtml(machine.url)}">
-        <span class="hub-dot ${state}" aria-hidden="true"></span>
-        <div class="hub-body">
+      <article class="hub-cell ${state}" data-id="${escapeHtml(machine.id)}">
+        <button type="button" class="hub-open" data-role="open" aria-label="进入 ${escapeHtml(machine.name)}">
+          <img class="hub-pet" src="/${picture}" alt="" draggable="false">
+        </button>
+        <div class="hub-meta">
           <div class="hub-name" data-role="name">${escapeHtml(machine.name)}</div>
-          <div class="hub-url">${escapeHtml(machine.url)}</div>
-          <div class="hub-note ${state}">${note} · ${when(machine.checkedAt)}</div>
+          <div class="hub-state ${state}"><span class="hub-dot ${state}"></span>${note}</div>
+          <div class="hub-sub">${escapeHtml(hint)}</div>
         </div>
-        <div class="hub-card-actions">
+        <div class="hub-cell-actions">
           <button type="button" class="hub-btn hub-btn-small" data-role="rename">改名</button>
           <button type="button" class="hub-btn hub-btn-small" data-role="remove">删除</button>
         </div>
@@ -101,12 +108,12 @@ document.getElementById('addCancel').addEventListener('click', () => dialog.clos
 document.getElementById('refresh').addEventListener('click', load);
 
 list.addEventListener('click', async event => {
-  const card = event.target.closest('.hub-card');
-  if (!card) return;
-  const id = card.dataset.id;
+  const cell = event.target.closest('.hub-cell');
+  if (!cell) return;
+  const id = cell.dataset.id;
   const role = event.target.dataset.role;
   if (role === 'rename') {
-    const current = card.querySelector('[data-role="name"]').textContent;
+    const current = cell.querySelector('[data-role="name"]').textContent;
     const name = prompt('改成什么名字？', current);
     if (!name || !name.trim() || name.trim() === current) return;
     await post('/api/hub/rename', { id, name: name.trim() }).catch(() => {});
@@ -119,9 +126,10 @@ list.addEventListener('click', async event => {
     await load();
     return;
   }
-  // 点卡片本身：让本机做一次带凭证的跳转，浏览器拿到 cookie 就直接是对话页，
-  // 不用再手动输一遍配对码。
-  window.open(`/api/hub/open?id=${encodeURIComponent(id)}`, '_blank');
+  if (role === 'open') {
+    // 让本机做一次带凭证的跳转，浏览器拿到 cookie 就直接是对话页。
+    window.open(`/api/hub/open?id=${encodeURIComponent(id)}`, '_blank');
+  }
 });
 
 void load();
