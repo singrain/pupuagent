@@ -499,9 +499,11 @@ export class RemoteBridge {
         // 要的只是：确实有一轮没结束、目标是发送接口、有文字、没带附件。
         if (live && url.pathname === '/api/send' && steerText && !Array.isArray(body.attachments)) {
           const steerId = `${key}:steer:${createHash('sha256').update(steerText).digest('hex').slice(0, 16)}`;
-          this.context.run(live.context, () => this.dispatch({
+          // dispatch 不一定是 async（本机 handleRequest 就是同步的，返回 undefined），
+          // 直接 `.catch` 会在宿主里抛 TypeError，整条插话变成 REQUEST_FAILED。
+          Promise.resolve(this.context.run(live.context, () => this.dispatch({
             method: 'remote_steer', locale: resolveLocale(body.locale), id: steerId, message: steerText, sessionId: body.sessionId,
-          })).catch(() => {});
+          }))).catch(() => {});
           this.json(res, 202, { runId: live.runId, steered: true }); return;
         }
         // 不允许把插话当成新请求排上去：那等于插话失效。

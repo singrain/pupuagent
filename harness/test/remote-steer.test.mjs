@@ -12,7 +12,8 @@ async function fixture(t, { available }) {
     available,
     folders: () => [],
     revision: () => null,
-    dispatch: async request => { calls.push(request); },
+    // 真实宿主里 handleRequest 是同步的，dispatch 返回 undefined：这里必须照着它测。
+    dispatch: request => { calls.push(request); },
   });
   const info = await bridge.enable();
   t.after(() => bridge.disable());
