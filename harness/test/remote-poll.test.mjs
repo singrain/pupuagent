@@ -22,7 +22,10 @@ class Node {
   querySelectorAll() { return []; }
   setAttribute() {}
   remove() {}
-  addEventListener() {}
+  before(node) { (this.siblingsBefore ||= []).push(node); }
+  addEventListener(type, handler) { (this.listeners ||= {}); (this.listeners[type] ||= []).push(handler); }
+  fire(type, event = {}) { for (const handler of this.listeners?.[type] || []) handler(event); }
+  requestSubmit() { return this.onsubmit?.({ preventDefault() {} }); }
   closest() { return null; }
   showModal() {}
   close() {}
@@ -52,7 +55,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, status: 200, json: async () => ({}) };
 };
 
-const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision };`)();
+const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued };`)();
 const base = () => ({ csrf: 'c', cursor: 1, session: { id: 's1', revision }, gap: false, events: [], approvals: [], folders: [], available: true, receipts: [], active: [] });
 const opens = () => calls.filter(name => name === 'open_session').length;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -147,4 +150,64 @@ test('a malformed or foreign session id never triggers a read', async () => {
   state = { ...base(), session: null };
   now += 1200; await app.poll();
   assert.equal(opens(), 0);
+});
+
+// --- 输入框键盘与排队 -------------------------------------------------------
+
+test('Enter sends, and a busy turn makes it wait above the composer instead of in the transcript', async () => {
+  await sync();
+  app.el('message').value = '第一句';
+  state = base();
+  await app.poll();
+  // 不忙：回车直接发。
+  await app.el('composer').onsubmit({ preventDefault() {} });
+  assert.ok(calls.includes('send'), 'Enter sends when idle');
+  calls.length = 0;
+
+  // 忙：回车进队列，排队行出现在输入框上方，消息流里没有它。
+  const bubblesBefore = app.pane().children.filter(node => String(node.className).startsWith('bubble')).length;
+  state = { ...base(), active: ['run-1'] };
+  await app.poll();
+  app.el('message').value = '第二句';
+  app.el('message').fire('keydown', { key: 'Enter', shiftKey: false, isComposing: false, keyCode: 13, preventDefault() {} });
+  await tick();
+  assert.equal(app.queued().length, 1, 'the message waits instead of sending');
+  const box = app.el('queuedBox');
+  assert.equal(box.hidden, false);
+  assert.equal(box.children.length, 1);
+  assert.equal(String(box.children[0].className), 'queued-row');
+  assert.equal(app.queued()[0].text, '第二句');
+  assert.equal(
+    app.pane().children.filter(node => String(node.className).startsWith('bubble')).length,
+    bubblesBefore,
+    'a queued message is not a bubble',
+  );
+});
+
+test('Shift+Enter is a newline, and an input method Enter is not a send', async () => {
+  await sync();
+  app.el('message').value = 'abc';
+  app.el('message').fire('keydown', { key: 'Enter', shiftKey: true, isComposing: false, keyCode: 13, preventDefault() {} });
+  await tick();
+  assert.equal(calls.filter(name => name === 'send').length, 0, 'Shift+Enter must not send');
+  app.el('message').fire('keydown', { key: 'Enter', shiftKey: false, isComposing: true, keyCode: 229, preventDefault() {} });
+  await tick();
+  assert.equal(calls.filter(name => name === 'send').length, 0, 'an input method Enter must not send');
+});
+
+test('more than three waiting messages collapse behind a count', async () => {
+  await sync();
+  state = { ...base(), active: ['run-1'] };
+  await app.poll();
+  for (let i = 0; i < 5; i += 1) {
+    app.el('message').value = `第 ${i + 1} 句`;
+    await app.el('composer').onsubmit({ preventDefault() {} });
+  }
+  assert.equal(app.queued().length, 5);
+  const box = app.el('queuedBox');
+  const rows = box.children.filter(node => String(node.className) === 'queued-row');
+  assert.equal(rows.length, 3, 'only three rows are shown');
+  const more = box.children.find(node => String(node.className) === 'queued-more');
+  assert.ok(more, 'the rest collapses behind a count');
+  assert.match(more.textContent, /2/);
 });
