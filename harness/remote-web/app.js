@@ -553,6 +553,9 @@ $('message').addEventListener('keydown', event => {
 // 一轮结束（runId 清空）时把队列里的下一条发出去。
 function flushQueued() {
   if (runId || !queued.length || !current) return;
+  // 上一条还没被后端确认（receipts 里没出现）时不要抢着发：
+  // 那会让 deliver 里的一致性检查直接报错，队列就卡住了。
+  if (pendingSend) return;
   const next = queued.shift();
   paintQueued();
   void deliver(next).then(() => { if (!runId) $('send').disabled = false; }).catch(() => {});
