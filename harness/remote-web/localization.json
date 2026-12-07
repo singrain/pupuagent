@@ -6422,5 +6422,13 @@
     "ko": "허브로 돌아가기",
     "pt": "Voltar à central",
     "zh-Hant": "回總控"
+  },
+  "还有 {0} 条消息排队，这一轮结束就发。": {
+    "en": "{0} more queued, sent when this turn ends.",
+    "es": "{0} más en cola, se envían al terminar este turno.",
+    "ja": "あと {0} 件待機中。このターンが終わったら送信します。",
+    "ko": "{0}개 더 대기 중이며 이 턴이 끝나면 전송합니다.",
+    "pt": "Mais {0} na fila, enviadas quando este turno terminar.",
+    "zh-Hant": "還有 {0} 則訊息排隊，這一輪結束就送。"
   }
 }

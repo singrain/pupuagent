@@ -369,8 +369,12 @@ async function poll() {
       if ($('message').value.trim() === pendingSend.message) $('message').value = '';
       pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); refreshNeeded = true;
     }
-    runId = state.active[0] || null; $('stop').hidden = !runId; $('send').disabled = !state.available || !!runId;
+    runId = state.active[0] || null; $('stop').hidden = !runId;
+    // 忙的时候也能发：回车排队，⌘/Ctrl+回车插话。只在不可用时才禁。
+    $('send').disabled = !state.available;
     if (!runId) ownRunId = null;
+    // 这一轮收尾了：把排着的下一条发出去。
+    if (!runId) flushQueued();
     approvals(state.approvals);
     $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
     const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100;
@@ -457,12 +461,24 @@ for (const b of modeButtons()) b.onclick = () => { turnMode = turnMode === b.dat
 
 $('message').addEventListener('input', grow);
 $('pictureInput').onchange = event => { stage([...event.target.files]); event.target.value = ''; };
-$('composer').onsubmit = async e => {
-  e.preventDefault();
-  const text = $('message').value.trim();
-  if ((!text && !staged.length) || !current || (!staged.length && $('send').disabled)) return;
-  $('send').disabled = true; viewGeneration += 1;
-  const pictures = [...staged];
+
+// 这一轮还没结束时按回车：先排着，等它收尾再自动发；⌘/Ctrl+回车才是现在就插进去。
+const queued = [];
+function paintQueued() {
+  let note = $('queuedNote');
+  if (!note) {
+    note = document.createElement('p');
+    note.id = 'queuedNote';
+    note.className = 'queued-note';
+    note.hidden = true;
+    $('composer').before(note);
+  }
+  note.hidden = queued.length === 0;
+  note.textContent = queued.length ? tr("还有 {0} 条消息排队，这一轮结束就发。", [queued.length]) : '';
+}
+
+async function deliver({ text, pictures, mode, steer }) {
+  viewGeneration += 1;
   try {
     let attachments;
     if (pictures.length) {
@@ -471,24 +487,71 @@ $('composer').onsubmit = async e => {
     }
     // 没确认的那一条必须原样重发：文字、图的数量、每张图的大小都得对上，否则就不是同一个请求。
     const shape = item => JSON.stringify([item.message, (item.attachments || []).map(each => [each.mime, each.bytesBase64.length])]);
-    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}), ...(turnMode ? { mode: turnMode } : {}) };
+    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}), ...(mode ? { mode } : {}) };
     if (pendingSend && shape(pendingSend) !== shape(candidate)) throw Error(tr("上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。"));
     pendingSend ||= candidate;
     sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend));
     const response = await api('send', pendingSend, 120000);
-    // 模式只属于这一句：发完（无论成不成）就摘下，不会泼到下一句。
-    const sentMode = turnMode; turnMode = null; paintModes();
     if (response.steered) {
       // 插话：这一轮已经在跑，这句话只是塞进去了，没有新的一轮产生。
-      bubble('user', text, sentMode ? { mode: sentMode } : undefined);
-      $('message').value = ''; grow(); return;
+      bubble('user', text, mode ? { mode } : undefined);
+      return;
     }
     runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
-    bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })), ...(sentMode ? { mode: sentMode } : {}) });
+    bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })), ...(mode ? { mode } : {}) });
+  } catch (e) {
+    error(e.message);
+    $('send').disabled = false;
+    throw e;
+  }
+}
+
+$('composer').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('message').value.trim();
+  if ((!text && !staged.length) || !current) return;
+  // 忙的时候也允许：没按修饰键就排队，按了就当场插话。
+  const busy = !!runId;
+  const job = { text, pictures: [...staged], mode: turnMode };
+  $('send').disabled = true;
+  if (busy) { queued.push(job); paintQueued(); $('message').value = ''; grow(); staged = []; renderStaged(); turnMode = null; paintModes(); return; }
+  // 模式只属于这一句：发完（无论成不成）就摘下，不会泼到下一句。
+  const sentMode = turnMode; turnMode = null; paintModes();
+  try {
+    await deliver({ ...job, mode: sentMode });
     $('message').value = ''; grow();
     staged = []; renderStaged();
-  } catch(e) { error(e.message); $('send').disabled = false; }
+  } finally {
+    if (!runId) $('send').disabled = false;
+  }
 };
+
+$('message').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  if (event.shiftKey) return;               // Shift+回车：换行
+  if (event.altKey) return;                 // 留给输入法
+  const steer = event.metaKey || event.ctrlKey;
+  event.preventDefault();
+  if (steer) {
+    // 插话不排队：直接把当前输入送进正在跑的那一轮。
+    const text = $('message').value.trim();
+    if (!text || !current) return;
+    const pictures = [...staged], mode = turnMode;
+    $('message').value = ''; grow(); staged = []; renderStaged(); turnMode = null; paintModes();
+    void deliver({ text, pictures, mode, steer: true }).catch(() => {});
+    return;
+  }
+  $('composer').requestSubmit();
+});
+
+// 一轮结束（runId 清空）时把队列里的下一条发出去。
+function flushQueued() {
+  if (runId || !queued.length || !current) return;
+  const next = queued.shift();
+  paintQueued();
+  void deliver(next).then(() => { if (!runId) $('send').disabled = false; }).catch(() => {});
+}
+
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
 function closeFolders() { $('folders').close(); if (foldersFromAbilities) { foldersFromAbilities = false; $('abilities').showModal(); } }
 $('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = tr("返回对话"); $('folders').showModal(); };
