@@ -490,7 +490,12 @@ async function deliver({ text, pictures, mode, steer }) {
     // 没确认的那一条必须原样重发：文字、图的数量、每张图的大小都得对上，否则就不是同一个请求。
     const shape = item => JSON.stringify([item.message, (item.attachments || []).map(each => [each.mime, each.bytesBase64.length])]);
     const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}), ...(mode ? { mode } : {}) };
-    if (pendingSend && shape(pendingSend) !== shape(candidate)) throw Error(tr("上一条消息是否接纳还未确认，请先刷新核对，或重试原消息。"));
+    // 上一条一直没被确认就又要发新的：把它放掉，别让它永久挡住后面。
+    // 重发同一条（形状一致）仍走原来的确认逻辑。
+    if (pendingSend && shape(pendingSend) !== shape(candidate)) {
+      pendingSend = null;
+      sessionStorage.removeItem('pupu-pending-send');
+    }
     pendingSend ||= candidate;
     sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend));
     const response = await api('send', pendingSend, 120000);
@@ -513,7 +518,8 @@ $('composer').onsubmit = async e => {
   const text = $('message').value.trim();
   if ((!text && !staged.length) || !current) return;
   // 忙的时候也允许：没按修饰键就排队，按了就当场插话。
-  const busy = !!runId;
+  // 上一条还没被后端确认时也排着：那条可能已经在路上，抢着发只会报「未确认」。
+  const busy = !!runId || !!pendingSend;
   const job = { text, pictures: [...staged], mode: turnMode };
   $('send').disabled = true;
   if (busy) { queued.push(job); paintQueued(); $('message').value = ''; grow(); staged = []; renderStaged(); turnMode = null; paintModes(); return; }
