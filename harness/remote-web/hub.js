@@ -119,8 +119,9 @@ list.addEventListener('click', async event => {
     await load();
     return;
   }
-  // 点卡片本身：进那台的远程对话页。浏览器里已有的配对会直接放行。
-  window.open(card.dataset.url, '_blank', 'noopener');
+  // 点卡片本身：让本机做一次带凭证的跳转，浏览器拿到 cookie 就直接是对话页，
+  // 不用再手动输一遍配对码。
+  window.open(`/api/hub/open?id=${encodeURIComponent(id)}`, '_blank');
 });
 
 void load();

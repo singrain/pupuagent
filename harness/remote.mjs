@@ -144,6 +144,14 @@ export class RemoteBridge {
     if (req.method === 'GET' && url.pathname === '/api/hub') {
       return this.json(res, 200, { machines: await Promise.all(data.machines.map(m => this.probe(m))) });
     }
+    if (req.method === 'GET' && url.pathname === '/api/hub/open') {
+      // 跳转过去种种就把 cookie 带上，不用在浏览器里再配对一次。
+      // 代价是 token 会出现在这一跳的 URL 里（本机浏览器历史、无 Referer 外泄）。
+      const machine = data.machines.find(m => m.id === url.searchParams.get('id'));
+      if (!machine || !machine.token) throw failure('HUB_MACHINE_INVALID');
+      res.writeHead(302, { Location: `${machine.url}/api/adopt?token=${encodeURIComponent(machine.token)}` });
+      res.end(); return;
+    }
     if (req.method !== 'POST') throw failure('METHOD_NOT_ALLOWED', 405);
     const body = await this.body(req);
     if (url.pathname === '/api/hub/add') {
@@ -316,6 +324,18 @@ export class RemoteBridge {
       res.end(await readFile(new URL(`./remote-web/${name}`, import.meta.url))); return;
     }
     if (url.pathname.startsWith('/api/hub')) return this.handleHub(req, res, url);
+    // 别的机器拿总控里的 token 来换 cookie：不带 token 就还是普通配对流程。
+    // 这个端点必须在对账之前，它本身就是“已经配过”的凭证。
+    if (req.method === 'GET' && url.pathname === '/api/adopt') {
+      const token = url.searchParams.get('token') || '';
+      const key = hash(token).toString('hex');
+      const device = this.devices.get(key);
+      if (!device || !deviceValid(device, this.clock())) throw failure('PAIR_REQUIRED', 401);
+      device.lastSeen = this.clock();
+      const maxAge = device.expires === null ? 34560000 : Math.max(0, Math.floor((device.expires - this.clock()) / 1000));
+      res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${expected.startsWith('https:') ? '; Secure' : ''}`);
+      res.writeHead(302, { Location: '/' }); res.end(); return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/pair') {
       this.attempts = this.attempts.filter(t => t > this.clock() - 600000);
       if (this.attempts.length >= 5) throw failure('PAIR_RATE_LIMIT', 429);

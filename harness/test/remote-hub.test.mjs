@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,8 +60,33 @@ test('renaming and removing keep the list and the file in step', async t => {
   assert.deepEqual((await f.call('/api/hub')).value.machines, []);
 });
 
-test('a forged host cannot reach the hub endpoints', async t => {
+test('a known token becomes a cookie without typing the code again', async t => {
   const f = await fixture(t);
+  await f.bridge.enable();
+  const token = 'already-paired-token';
+  const key = createHash('sha256').update(token).digest('hex');
+  f.bridge.devices.set(key, { id: 'dev', createdAt: Date.now(), lastSeen: Date.now(), expires: null });
+
+  const response = await fetch(`${f.base}/api/adopt?token=${token}`, { redirect: 'manual' });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), '/');
+  assert.match(response.headers.get('set-cookie') || '', /pupu_remote=already-paired-token/);
+
+  // 不认识的 token 不能换到任何东西。
+  assert.equal((await fetch(`${f.base}/api/adopt?token=nope`, { redirect: 'manual' })).status, 401);
+});
+
+test('clicking a card jumps to that machine with its token', async t => {
+  const f = await fixture(t);
+  await writeJson(join(f.root, 'hub.json'), {
+    machines: [{ id: 'a1', name: '书房那台', url: 'http://127.0.0.1:1', token: 'abc123', addedAt: 1 }],
+  });
+  const response = await fetch(`${f.base}/api/hub/open?id=a1`, { redirect: 'manual' });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), 'http://127.0.0.1:1/api/adopt?token=abc123');
+});
+
+test('a forged host cannot reach the hub endpoints', async t => {  const f = await fixture(t);
   const status = await new Promise(resolve => {
     const req = httpRequest(`${f.base}/api/hub`, { headers: { Host: 'evil.example' } }, response => {
       response.resume();
