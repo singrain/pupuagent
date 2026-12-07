@@ -464,6 +464,8 @@ $('pictureInput').onchange = event => { stage([...event.target.files]); event.ta
 
 // 这一轮还没结束时按回车：先排着，等它收尾再自动发；⌘/Ctrl+回车才是现在就插进去。
 const queued = [];
+let lastComposedAt = 0;
+$('message').addEventListener('compositionend', () => { lastComposedAt = Date.now(); });
 function paintQueued() {
   let note = $('queuedNote');
   if (!note) {
@@ -527,7 +529,11 @@ $('composer').onsubmit = async e => {
 };
 
 $('message').addEventListener('keydown', event => {
-  if (event.key !== 'Enter' || event.isComposing) return;
+  if (event.key !== 'Enter') return;
+  // 输入法组字中的回车是上屏，不是发送。Safari 有时不把 isComposing 标真，
+  // 或者刚 compositionend 就把回车递过来，所以多拦两道。
+  if (event.isComposing || event.keyCode === 229) return;
+  if (Date.now() - lastComposedAt < 40) return;
   if (event.shiftKey) return;               // Shift+回车：换行
   if (event.altKey) return;                 // 留给输入法
   const steer = event.metaKey || event.ctrlKey;
