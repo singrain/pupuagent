@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PLAN_PROMPT, planTools } from '../pi-engine.mjs';
+import { PLAN_PROMPT, planTools } from '../agent/pi-engine.mjs';
 
 // 「计划模式」不是一个提示词特产，而是这一轮的工具表真的变了：
 // 能留痕迹的一个都不给，剩下的只够看清楚现状并提问。

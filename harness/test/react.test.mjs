@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
-import { PiEngine, resolveTurnText } from '../pi-engine.mjs';
+import { PiEngine, resolveTurnText } from '../agent/pi-engine.mjs';
 import { writeJson } from '../store.mjs';
 
 // A reaction is not a message. It rides on the user message it followed, so reopening a

@@ -4,8 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AbilityCenter } from '../ability-center.mjs';
-import { PiEngine } from '../pi-engine.mjs';
-import { Companion } from '../companion.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
+import { Companion } from '../agent/companion.mjs';
 import { Scheduler } from '../scheduler.mjs';
 import { capabilityCatalog } from '../capabilities.mjs';
 async function fixture(t) {

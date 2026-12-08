@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseTurnMode } from '../pi-engine.mjs';
+import { parseTurnMode } from '../agent/pi-engine.mjs';
 
 // 微信、手机远程这些通道没有开关，句首的 #计划 / #三思 就是唯一的入口。
 // 所以只认句首、只认一次，且不能把正常句子吃掉。

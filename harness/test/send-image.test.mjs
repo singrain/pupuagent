@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { FileAccess } from '../store/files.mjs';
 
 // 1x1 的 PNG，够真、又不占地方。

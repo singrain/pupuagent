@@ -1,12 +1,12 @@
-import { scheduledAuthority } from './scheduled-execution.mjs';
-import { languageInstruction } from './localization.mjs';
-import { jsonToolResult } from './tool-result.mjs';
+import { scheduledAuthority } from '../scheduled-execution.mjs';
+import { languageInstruction } from '../localization.mjs';
+import { jsonToolResult } from '../tool-result.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
-import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from './capabilities.mjs';
+import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from '../capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
-import { recordFailure } from './failure-log.mjs';
+import { recordFailure } from '../failure-log.mjs';
 import { join, basename } from 'node:path';
 import { mkdir, rm } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
@@ -403,14 +403,14 @@ export function undeliverableAttachments(attachments, imagesSupported) {
   }
   return rejected;
 }
-import { readJson, writeJson } from './store.mjs';
-import { createPausableDeadline } from './pausable-deadline.mjs';
-import { NetworkAccess } from './network.mjs';
-import { SearchAccess, nativeSearchProvider } from './search.mjs';
-import { FileAccess, imageMimeOf } from './store/files.mjs';
-import { CommandAccess } from './commands.mjs';
-import { CodexOutbox } from './codex-outbox.mjs';
-import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';
+import { readJson, writeJson } from '../store.mjs';
+import { createPausableDeadline } from '../pausable-deadline.mjs';
+import { NetworkAccess } from '../network.mjs';
+import { SearchAccess, nativeSearchProvider } from '../search.mjs';
+import { FileAccess, imageMimeOf } from '../store/files.mjs';
+import { CommandAccess } from '../commands.mjs';
+import { CodexOutbox } from '../codex-outbox.mjs';
+import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from '../model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
 import { budgetForContext, fitMessages } from './turn-budget.mjs';
 import { workingSetNote } from './compaction-recall.mjs';

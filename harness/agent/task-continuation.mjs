@@ -1,5 +1,5 @@
 import { Type } from '@earendil-works/pi-ai';
-import { createPausableDeadline } from './pausable-deadline.mjs';
+import { createPausableDeadline } from '../pausable-deadline.mjs';
 import { completedCount, normalizePlan, openSteps, planDigest, stuckOnUser } from './task-plan.mjs';
 
 export const taskExecutionPrompt = `执行用户已授权的任务时，持续使用工具完成修改、验证及要求的交付；中间进度不是任务结束，不要只说“接着做”就停止。普通聊天直接回答即可。

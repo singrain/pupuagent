@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PiEngine, chatReachable } from '../pi-engine.mjs';
+import { PiEngine, chatReachable } from '../agent/pi-engine.mjs';
 
 // 聊天渠道（企业微信 / 飞书）只能来去文字，所以「能看到什么」和「能做什么」必须分开算：
 // 表情和图片在那边根本画不出来，留着只会让模型以为发出去就算交代了。

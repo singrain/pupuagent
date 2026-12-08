@@ -4,8 +4,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from '../store.mjs';
-import { Companion } from '../companion.mjs';
-import { PiEngine } from '../pi-engine.mjs';
+import { Companion } from '../agent/companion.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { customModelLimits } from '../model-limits.mjs';
 
 const base = { provider: 'pupu-custom', model: 'custom-model', baseUrl: 'https://example.com/v1', api: 'openai-completions' };

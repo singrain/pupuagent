@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTEXT_CLOSE, CONTEXT_OPEN, stripTurnContext } from '../turn-context.mjs';
+import { CONTEXT_CLOSE, CONTEXT_OPEN, stripTurnContext } from '../agent/turn-context.mjs';
 
 // The block exists so the request prefix stays cacheable. If it ever leaks into the chat reader the
 // user sees a wall of machine text under their own message, so the strip has to be exact.

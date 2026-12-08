@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { MemoryRepository } from './store/memory.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
 import { profileIdentity, profilesWithCurrent, rememberProfile } from './model-profiles.mjs';
-import { sessionSummaries } from './session-summary.mjs';
+import { sessionSummaries } from './agent/session-summary.mjs';
 
 export async function readJson(path, fallback, { recover = false, onRecovery } = {}) {
   try { return JSON.parse(await readFile(path, 'utf8')); }

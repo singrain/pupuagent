@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 
 // 只借用原型上的调度逻辑：这里验的是「谁能进来」，不是模型调用。
 const bare = () => Object.create(PiEngine.prototype);

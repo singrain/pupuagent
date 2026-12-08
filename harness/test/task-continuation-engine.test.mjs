@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { AppStore } from '../store.mjs';
 const call = (name, args) => ({ name, args });
 const state = name => call('report_task_state', { state: name, reason: 'fixture only', ...(name === 'continue' ? { next_step: 'finish remaining fixture steps', next_step_mode: 'execute_now' } : {}) });

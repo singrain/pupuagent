@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readJson, writeJson } from '../store.mjs';
 import { Scheduler } from '../scheduler.mjs';
-import { Companion } from '../companion.mjs';
+import { Companion } from '../agent/companion.mjs';
 import { FileAccess } from '../store/files.mjs';
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-reliability-'));

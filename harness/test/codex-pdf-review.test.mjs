@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {deflateSync} from 'node:zlib';
-import {inlinableText} from '../pi-engine.mjs';
+import {inlinableText} from '../agent/pi-engine.mjs';
 function pdf(content){
  const contents=Array.isArray(content)?content:[content];
  const streams=contents.map(c=>deflateSync(Buffer.from(c,'latin1')));

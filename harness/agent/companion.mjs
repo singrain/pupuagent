@@ -1,9 +1,9 @@
-import { tr, canonicalAction, currentLocale } from './localization.mjs';
-import { capabilityText } from './capabilities.mjs';
-import { declaredModelLimits } from './model-limits.mjs';
-import { API_STYLES, apiStyleForUrl, apiStyleFromText } from './api-style.mjs';
-import { serviceAccount } from './model-profiles.mjs';
-import { recordFailure } from './failure-log.mjs';
+import { tr, canonicalAction, currentLocale } from '../localization.mjs';
+import { capabilityText } from '../capabilities.mjs';
+import { declaredModelLimits } from '../model-limits.mjs';
+import { API_STYLES, apiStyleForUrl, apiStyleFromText } from '../api-style.mjs';
+import { serviceAccount } from '../model-profiles.mjs';
+import { recordFailure } from '../failure-log.mjs';
 
 const providers = [
   { id: 'deepseek', names: /deepseek|深度求索/i },

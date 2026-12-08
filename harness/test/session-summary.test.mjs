@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
-import { sessionSummaries } from '../session-summary.mjs';
+import { sessionSummaries } from '../agent/session-summary.mjs';
 
 const say = async (root, role, text) => {
   const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));

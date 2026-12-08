@@ -4,8 +4,8 @@ import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordFailure } from '../failure-log.mjs';
-import { Companion, friendlyError } from '../companion.mjs';
-import { runDrafts } from '../pi-engine.mjs';
+import { Companion, friendlyError } from '../agent/companion.mjs';
+import { runDrafts } from '../agent/pi-engine.mjs';
 
 test('a failed request leaves one line with the status, phase and model', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-log-'));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 
 // The model we actually run declares `input: ["text"]` in the SDK's catalogue but reads images
 // without complaint. Trusting that metadata made images disappear the moment they travelled with

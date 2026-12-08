@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { retryPolicy } from '../pi-engine.mjs';
+import { retryPolicy } from '../agent/pi-engine.mjs';
 
 // SDK 的 provider 层默认 maxRetries 是 0：一个 429 会直接把整轮作废。
 // 真限流多半是「等一下就好」，所以留两次短退避重试。

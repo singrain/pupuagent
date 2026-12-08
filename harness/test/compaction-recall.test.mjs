@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickWorkingSet, workingSetNote } from '../compaction-recall.mjs';
+import { pickWorkingSet, workingSetNote } from '../agent/compaction-recall.mjs';
 
 const fileOf = (lines, name = 'line') => Array.from({ length: lines }, (_, index) => `${name}-${index + 1}`).join('\n');
 

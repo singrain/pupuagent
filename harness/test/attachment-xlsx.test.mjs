@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {inlineTextAttachments, undeliverableAttachments} from '../pi-engine.mjs';
+import {inlineTextAttachments, undeliverableAttachments} from '../agent/pi-engine.mjs';
 
 // Excel workbooks are carried the same way Word documents are: the desktop app reads the cells out
 // of the file and the engine only carries what it was given. These guard both halves — cells that

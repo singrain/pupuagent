@@ -5,15 +5,15 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Type } from '@earendil-works/pi-ai';
 import { capabilityCatalog, capabilityHelp, capabilityPrompt, capabilitySummary, capabilityText, validateCapabilityExamples } from '../capabilities.mjs';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { AppStore } from '../store.mjs';
 import { FileAccess } from '../store/files.mjs';
 import { CommandAccess } from '../commands.mjs';
 import { Scheduler } from '../scheduler.mjs';
 import { FullComputerUse } from '../computer-full.mjs';
 import { CodexTasks } from '../codex-tasks.mjs';
-import { Companion } from '../companion.mjs';
-import { createTaskContinuation } from '../task-continuation.mjs';
+import { Companion } from '../agent/companion.mjs';
+import { createTaskContinuation } from '../agent/task-continuation.mjs';
 const tool={name:'future_public_feature',label:'未来公开能力',description:'新增公开测试能力，不执行真实操作',parameters:Type.Object({value:Type.String()}),execute:async()=>{throw Error('MUST_NOT_EXECUTE');}};
 const config={provider:'deepseek',model:'deepseek-chat'};
 async function fixture(t){

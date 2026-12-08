@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Companion } from '../companion.mjs';
+import { Companion } from '../agent/companion.mjs';
 
 // A minimal store: the wizard only touches config, memories and saveConfig.
 function makeStore(config = null) {

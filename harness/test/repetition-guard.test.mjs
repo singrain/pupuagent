@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRepetitionGuard } from '../repetition-guard.mjs';
+import { createRepetitionGuard } from '../agent/repetition-guard.mjs';
 
 const feed = (guard, text, size = 7) => {
   for (let index = 0; index < text.length; index += size) {

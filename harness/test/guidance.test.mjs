@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 
 // Steering must refuse explicitly instead of ever degrading into a normal send, and it
 // must accept literal text only: no slash-command path may be reachable through it.

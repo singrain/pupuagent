@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   MAX_STEPS, completedCount, nextStep, normalizePlan, openSteps, parsePlan, planDigest, stuckOnUser,
-} from '../task-plan.mjs';
+} from '../agent/task-plan.mjs';
 
 const plan = (...items) => normalizePlan({ plan: items.map(([step, status]) => ({ step, status })) }).plan;
 

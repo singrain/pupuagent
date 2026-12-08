@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileAccess } from '../store/files.mjs';
 import { Scheduler } from '../scheduler.mjs';
-import { friendlyError } from '../companion.mjs';
+import { friendlyError } from '../agent/companion.mjs';
 
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-guards-'));

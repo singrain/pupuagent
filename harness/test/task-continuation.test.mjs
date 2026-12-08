@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTaskContinuation, reasoningReplayOptions } from '../task-continuation.mjs';
+import { createTaskContinuation, reasoningReplayOptions } from '../agent/task-continuation.mjs';
 
 test('reasoning replay compatibility is observed, model-scoped and preserves payload hooks', async () => {
   const model = { api: 'openai-completions', provider: 'fixture', id: 'model-a' };

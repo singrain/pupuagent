@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {inlineTextAttachments, undeliverableAttachments} from '../pi-engine.mjs';
+import {inlineTextAttachments, undeliverableAttachments} from '../agent/pi-engine.mjs';
 
 // The per-file ceiling is not a budget: one request can carry many files that are each small enough
 // on their own and still add up to more text than belongs in the context. The whole request is

@@ -8,7 +8,7 @@ import { WecomBot, incomingMessage, parseFrame, streamReplyFrame } from '../chan
 import { ChannelGateway, splitReply } from '../channels/gateway.mjs';
 import { ChannelRegistry } from '../channels/registry.mjs';
 import { SessionHistory } from '../store/history.mjs';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { AbilityCenter } from '../ability-center.mjs';
 import { capabilityMode, interactionContext } from '../capabilities.mjs';
 

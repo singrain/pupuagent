@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {inlineTextAttachments, undeliverableAttachments} from '../pi-engine.mjs';
+import {inlineTextAttachments, undeliverableAttachments} from '../agent/pi-engine.mjs';
 
 // A .docx used to arrive as application/octet-stream: the file was accepted, carried nowhere, and
 // reported as "this type is not supported". The desktop app now reads Word documents with the same

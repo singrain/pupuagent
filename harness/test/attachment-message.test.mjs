@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deliverableImages, undeliverableAttachments, validateAttachments, inlineTextAttachments } from '../pi-engine.mjs';
+import { deliverableImages, undeliverableAttachments, validateAttachments, inlineTextAttachments } from '../agent/pi-engine.mjs';
 
 // The submit shape is the part most likely to be got wrong, so it is asserted directly rather
 // than inferred from "a request was sent". Offline: no model, no network, no SDK session.

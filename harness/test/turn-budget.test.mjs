@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { OLD_TOOL_KEEP_CHARS, SINGLE_TOOL_KEEP_CHARS, budgetForContext, fitMessages, keepsForBudget, messagesChars, squeezeText } from '../turn-budget.mjs';
+import { OLD_TOOL_KEEP_CHARS, SINGLE_TOOL_KEEP_CHARS, budgetForContext, fitMessages, keepsForBudget, messagesChars, squeezeText } from '../agent/turn-budget.mjs';
 
 const tool = text => ({ role: 'toolResult', content: [{ type: 'text', text }] });
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });

@@ -9,7 +9,7 @@ import {
   runDrafts,
   thinkRoundsOf,
   turnPrompt,
-} from '../pi-engine.mjs';
+} from '../agent/pi-engine.mjs';
 
 // 「三思」不是提示词特产：这句话真的会跑三遍，前两遍只给读工具。
 // 这里守住两件最容易悄悄退化的东西：轮数上限，和草稿轮的手。

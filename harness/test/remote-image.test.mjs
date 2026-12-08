@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { request as httpRequest } from 'node:http';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { FileAccess } from '../store/files.mjs';
 import { RemoteBridge } from '../remote/remote.mjs';
 

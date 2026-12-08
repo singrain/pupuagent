@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { interruptionStatus } from '../run-interruption.mjs';
+import { interruptionStatus } from '../agent/run-interruption.mjs';
 
 test('host interruption records classify failures without copying private error bodies', () => {
   const secret = 'sk-DO-NOT-PERSIST-this-private-body';

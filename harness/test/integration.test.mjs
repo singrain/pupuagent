@@ -5,8 +5,8 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AppStore } from '../store.mjs';
-import { PiEngine } from '../pi-engine.mjs';
-import { Companion, friendlyError } from '../companion.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
+import { Companion, friendlyError } from '../agent/companion.mjs';
 import { SessionHistory } from '../store/history.mjs';
 
 async function fixture(t, engineOptions) {

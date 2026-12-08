@@ -93,7 +93,7 @@ test('source lookup resolves original entry after compaction and branch change',
   const legacy = await s.remember('无来源'); assert.equal((await s.memorySource(legacy.id)).available, false);
 });
 test('PI memory tools use accepted user messages, never a synthetic continuation as provenance', async t => {
-  const { PiEngine } = await import('../pi-engine.mjs');
+  const { PiEngine } = await import('../agent/pi-engine.mjs');
   const a = await area(t), store = await a.open(), engine = new PiEngine(store);
   const manager = SessionManager.create(a.root, join(a.root, 'sessions'));
   const original = manager.appendMessage({ role: 'user', content: '记住我喜欢绿色', timestamp: Date.now() });
@@ -160,14 +160,14 @@ test('review regression: empty search is newest-first, matching ignores Latin ca
   assert.equal(s.memory.list({ all: true }).length, 2);
 });
 test('review regression: scheduled execution can recall but never write a fake user memory', async t => {
-  const { PiEngine } = await import('../pi-engine.mjs');
+  const { PiEngine } = await import('../agent/pi-engine.mjs');
   const a = await area(t), s = await a.open(), engine = new PiEngine(s);
   const names = engine.collectTools({}, { options: { taskId: 'fixture' } }).map(t => t.name);
   assert.ok(names.includes('search_memory')); assert.ok(names.includes('read_memory'));
   assert.ok(!names.includes('remember_fact')); assert.ok(!names.includes('edit_memory'));
 });
 test('review regression: successful persistence is distinct from current recall selection', async t => {
-  const { PiEngine } = await import('../pi-engine.mjs');
+  const { PiEngine } = await import('../agent/pi-engine.mjs');
   const a = await area(t), s = await a.open(), engine = new PiEngine(s);
   for (let n = 0; n < 4; n++) await s.remember(`固定资料${n}`, { pinned: true });
   const tool = engine.memoryTools({ userMessages: new Set(['请记住这个要求']) }).find(t => t.name === 'remember_fact');
@@ -236,7 +236,7 @@ test('R2: legacy basic profiles migrate once and old over-limit pins are retaine
   assert.equal((await a.open()).memories.filter(e => e.pinned).length, 4);
 });
 test('R2: model tools can explicitly set/cancel fixed memory and never report failed pin as success', async t => {
-  const { PiEngine } = await import('../pi-engine.mjs');
+  const { PiEngine } = await import('../agent/pi-engine.mjs');
   const a = await area(t), s = await a.open(), engine = new PiEngine(s);
   const tools = engine.memoryTools();
   const saved = JSON.parse((await tools.find(t => t.name === 'remember_fact').execute('fixture', { fact: 'Reply in Japanese', kind: 'profile' })).content[0].text);

@@ -5,7 +5,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {AppStore} from '../store.mjs';
-import {PiEngine} from '../pi-engine.mjs';
+import {PiEngine} from '../agent/pi-engine.mjs';
 import {FullComputerUse} from '../computer-full.mjs';
 import {FileAccess} from '../store/files.mjs';
 import {CommandAccess} from '../commands.mjs';

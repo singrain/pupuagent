@@ -8,7 +8,7 @@ import { FileAccess } from '../store/files.mjs';
 import { Scheduler, TASK_HISTORY_LIMIT, EVENT_HISTORY_LIMIT } from '../scheduler.mjs';
 import { NetworkAccess, hourlyWindow } from '../network.mjs';
 import { customModelLimits } from '../model-limits.mjs';
-import { stripStaleCapabilityClaims } from '../pi-engine.mjs';
+import { stripStaleCapabilityClaims } from '../agent/pi-engine.mjs';
 
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-hardening-'));
@@ -165,7 +165,7 @@ test('an archived task still names its session', async t => {
 
 test('model setup retains capacity only for the same provider endpoint and model', async t => {
   const { app } = await area(t);
-  const { Companion } = await import('../companion.mjs');
+  const { Companion } = await import('../agent/companion.mjs');
   const store = new AppStore(app); await store.init();
   await store.saveConfig({ provider: 'pupu-custom', model: 'custom-model', baseUrl: 'https://example.com/v1',
     api: 'openai-completions', contextWindow: 200000, maxTokens: 8192 });
@@ -243,7 +243,7 @@ test('memory migration preserves malformed source and makes duplicate IDs indivi
 // 「它」，用户就得在脑子里维护一群陌生人的关系，还得判断谁靠谱。这条规则必须在提示词里，
 // 不能靠我每次自觉。
 test('the system prompt speaks as one person, not a cast of helpers', async () => {
-  const source = await readFile(new URL('../pi-engine.mjs', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../agent/pi-engine.mjs', import.meta.url), 'utf8');
   assert.ok(source.includes('说话只用第一人称'), 'the rule itself must exist');
   assert.ok(source.includes('${oneVoice}'), 'and it must actually reach the prompt');
 });

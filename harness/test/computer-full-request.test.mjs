@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 import { AppStore } from '../store.mjs';
 import { FullComputerUse } from '../computer-full.mjs';
 import { FileAccess } from '../store/files.mjs';

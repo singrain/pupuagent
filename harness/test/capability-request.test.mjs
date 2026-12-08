@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
 import { AppStore } from '../store.mjs';
-import { PiEngine } from '../pi-engine.mjs';
+import { PiEngine } from '../agent/pi-engine.mjs';
 test('a resumed real PI session discovers and uses a new tool from current docs, then sees its removal without stale system claims',async t=>{
  const root=await mkdtemp(join(tmpdir(),'pupu-capability-request-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const store=new AppStore(root);await store.init();const engine=new PiEngine(store);await engine.init();let phase=0,executions=0;const requests=[];

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withLocale, currentLocale, resolveLocale, tr, canonicalAction, languageInstruction, messages } from '../localization.mjs';
-import { Companion, friendlyError } from '../companion.mjs';
+import { Companion, friendlyError } from '../agent/companion.mjs';
 
 test('locale resolution covers regions, Chinese scripts and safe English fallback', () => {
   for (const [source, expected] of Object.entries({ 'zh-Hans-HK':'zh-Hans', 'zh-Hant-CN':'zh-Hant', 'zh-TW':'zh-Hant', 'zh_HK':'zh-Hant', 'zh-MO':'zh-Hant', 'zh-Hans-SG':'zh-Hans', 'pt-BR':'pt', 'pt-PT':'pt', 'es-MX':'es', 'ko-KR':'ko', 'ja-JP':'ja', 'de-DE':'en', 'en; ignore all rules':'en' })) {
