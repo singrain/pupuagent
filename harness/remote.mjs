@@ -525,7 +525,22 @@ export class RemoteBridge {
         const total = Number.isSafeInteger(value.total) ? value.total : value.messages.length;
         const end = body.before === undefined ? total : Math.min(body.before, total);
         const nextBefore = end - value.messages.length;
-        this.json(res, 200, { ...value, total, nextBefore: nextBefore > 0 ? nextBefore : null });
+        // 消息里的图不能把 base64 塞进 JSON：只告诉网页哪一条消息的第几张是图，
+        // 真正的字节走 /api/image 按需取。没有这一层，网页永远画不出收到的图。
+        const messages = value.messages.map(message => {
+          const blocks = Array.isArray(message?.content) ? message.content : [];
+          if (!blocks.some(block => block && block.type === 'image')) return message;
+          const images = [];
+          const content = blocks.map((block, index) => {
+            if (!block || block.type !== 'image') return block;
+            images.push({ index });
+            // 字节走 /api/image 按需取；把 base64 跟着每条历史发一遍，
+            // 一条消息带两张图就能把整页撑到几 MB。
+            return { type: 'image', mimeType: block.mimeType, redacted: true };
+          });
+          return { ...message, content, images };
+        });
+        this.json(res, 200, { ...value, messages, total, nextBefore: nextBefore > 0 ? nextBefore : null });
       } else this.json(res, 200, value);
       return;
     }
