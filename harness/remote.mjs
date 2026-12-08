@@ -498,6 +498,14 @@ export class RemoteBridge {
       this.cancelContext(op.context); this.dispatch({ method: 'abort', requestId: op.runId }); this.json(res, 200, { ok: true }); return;
     }
     if (url.pathname === '/api/query') {
+      // 记忆：只读列表。走非查询通道，因为那条路会直接返回结果，
+      // 而查询通道是按会话分页的形状写的。
+      if (body.method === 'list_memories') {
+        let result;
+        try { result = await this.dispatch({ method: 'list_memories', query: String(body.query || '').slice(0, 500) }); }
+        catch (_) { throw failure('MEMORY_UNAVAILABLE'); }
+        this.json(res, 200, { items: (result && result.items) || [] }); return;
+      }
       // 任务列表：网页上「查看任务」要能看到全部，而不只是等你处理的那几条。
       if (body.method === 'list_tasks') {
         if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');

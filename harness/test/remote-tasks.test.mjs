@@ -11,7 +11,9 @@ async function fixture(t, tasks) {
   const root = await mkdtemp(join(tmpdir(), 'tasks-'));
   const bridge = new RemoteBridge({
     root, port: 0, available: () => true, folders: () => [], revision: () => null,
-    dispatch: () => {}, tasks,
+    dispatch: request => request.method === 'list_memories'
+      ? { items: [{ id: 'm1', text: '用户喜欢安静' }] } : undefined,
+    tasks,
   });
   const info = await bridge.enable();
   t.after(async () => { await bridge.disable(); await rm(root, { recursive: true, force: true }); });
@@ -63,4 +65,12 @@ test('a bridge without a scheduler refuses instead of pretending', async t => {
   const result = await post('/api/query', { method: 'list_tasks' });
   assert.equal(result.status, 400);
   assert.equal(result.value.error, 'METHOD_NOT_ALLOWED');
+});
+
+test('the memory list is served through the same query route', async t => {
+  const post = await fixture(t, { listTasks: () => ({ tasks: [] }) });
+  const result = await post('/api/query', { method: 'list_memories' });
+  assert.equal(result.status, 200);
+  assert.equal(result.value.items.length, 1);
+  assert.equal(result.value.items[0].text, '用户喜欢安静');
 });
