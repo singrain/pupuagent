@@ -63,12 +63,20 @@ class UpdateChecker {
         .toList();
     if (assets.isEmpty) throw UpdateFailure('NO_DMG');
     final asset = assets.first;
+    // GitHub 自己在 asset 上带着摘要，优先用它：发布说明可以留空，校验照旧。
+    // 早期上传的包没有这个字段，再回退到说明里的那一行。
+    final digest = '${asset['digest'] ?? ''}';
+    final fromAsset = digest.startsWith('sha256:')
+        ? digest.substring('sha256:'.length).toLowerCase()
+        : '';
     final notes = '${json['body'] ?? ''}';
     final match = RegExp(r'SHA-?256[:\s`]*([0-9a-fA-F]{64})').firstMatch(notes);
     return PupuUpdate(
       version: tag,
       url: '${asset['browser_download_url'] ?? ''}',
-      sha256: match?.group(1)?.toLowerCase() ?? '',
+      sha256: fromAsset.isNotEmpty
+          ? fromAsset
+          : (match?.group(1)?.toLowerCase() ?? ''),
       size: (asset['size'] as num?)?.toInt() ?? 0,
     );
   }
