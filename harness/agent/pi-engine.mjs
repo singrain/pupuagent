@@ -409,7 +409,7 @@ import { NetworkAccess } from '../tool/network.mjs';
 import { SearchAccess, nativeSearchProvider } from '../tool/search.mjs';
 import { FileAccess, imageMimeOf } from '../store/files.mjs';
 import { CommandAccess } from '../tool/commands.mjs';
-import { CodexOutbox } from '../codex-outbox.mjs';
+import { CodexOutbox } from '../channels/codex-outbox.mjs';
 import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from '../model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';
 import { budgetForContext, fitMessages } from './turn-budget.mjs';

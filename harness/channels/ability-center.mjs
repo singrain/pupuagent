@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { readJson, writeJson } from './store.mjs';
+import { readJson, writeJson } from '../store.mjs';
 
 // One product registry owns tool grouping, settings and runtime switches. Future
 // skill/MCP adapters register here instead of inventing another user-facing list.

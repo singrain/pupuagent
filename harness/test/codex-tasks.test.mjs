@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CodexTasks, desktopTaskTurn } from '../codex-tasks.mjs';
-import { CallbackInbox } from '../callbacks.mjs';
+import { CodexTasks, desktopTaskTurn } from '../channels/codex-tasks.mjs';
+import { CallbackInbox } from '../channels/callbacks.mjs';
 const thread='a3d52e9b-77cb-50d4-a23e-3d8e3d290828';
 const session='public-session';
 async function fixture(t,{approve=true,desktopOwned=false,desktop=false,busy=false,failTurn=false}={}){

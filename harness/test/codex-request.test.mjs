@@ -8,8 +8,8 @@ import { EventEmitter } from 'node:events';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { FileAccess } from '../store/files.mjs';
-import { CodexTasks } from '../codex-tasks.mjs';
-import { CallbackInbox } from '../callbacks.mjs';
+import { CodexTasks } from '../channels/codex-tasks.mjs';
+import { CallbackInbox } from '../channels/callbacks.mjs';
 test('real PI delegates once, settles as waiting_external, and the independent Codex result returns to the exact source session',async t=>{
  const root=await mkdtemp(join(tmpdir(),'pupu-codex-request-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const workspace=join(root,'public-project');await mkdir(workspace);const store=new AppStore(root);await store.init();const engine=new PiEngine(store);await engine.init();

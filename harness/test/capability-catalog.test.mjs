@@ -11,7 +11,7 @@ import { FileAccess } from '../store/files.mjs';
 import { CommandAccess } from '../tool/commands.mjs';
 import { Scheduler } from '../scheduler/scheduler.mjs';
 import { FullComputerUse } from '../computer/computer-full.mjs';
-import { CodexTasks } from '../codex-tasks.mjs';
+import { CodexTasks } from '../channels/codex-tasks.mjs';
 import { Companion } from '../agent/companion.mjs';
 import { createTaskContinuation } from '../agent/task-continuation.mjs';
 const tool={name:'future_public_feature',label:'未来公开能力',description:'新增公开测试能力，不执行真实操作',parameters:Type.Object({value:Type.String()}),execute:async()=>{throw Error('MUST_NOT_EXECUTE');}};

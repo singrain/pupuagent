@@ -1,9 +1,9 @@
-import { jsonToolResult } from './tool-result.mjs';
+import { jsonToolResult } from '../tool-result.mjs';
 import { mkdir, readFile, readdir, writeFile, link, unlink, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
-import { writeJson } from './store.mjs';
+import { writeJson } from '../store.mjs';
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 const validThread = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);

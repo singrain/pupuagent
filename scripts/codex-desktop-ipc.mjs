@@ -1,1 +1,1 @@
-export { DesktopIPC } from '../harness/codex-desktop-ipc.mjs';
+export { DesktopIPC } from '../harness/channels/codex-desktop-ipc.mjs';

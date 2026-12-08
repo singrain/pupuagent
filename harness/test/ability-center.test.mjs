@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AbilityCenter } from '../ability-center.mjs';
+import { AbilityCenter } from '../channels/ability-center.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { Companion } from '../agent/companion.mjs';
 import { Scheduler } from '../scheduler/scheduler.mjs';

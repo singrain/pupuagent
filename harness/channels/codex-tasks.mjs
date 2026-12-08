@@ -1,10 +1,10 @@
-import { jsonToolResult as toolResult } from './tool-result.mjs';
+import { jsonToolResult as toolResult } from '../tool-result.mjs';
 import { mkdir, readdir, readFile, writeFile, unlink, link, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
-import { writeJson, readJson } from './store.mjs';
+import { writeJson, readJson } from '../store.mjs';
 import { CodexClient, codexExecutable, finalAnswer } from './codex-client.mjs';
 import { DesktopIPC } from './codex-desktop-ipc.mjs';
 const idOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CodexOutbox } from '../codex-outbox.mjs';
+import { CodexOutbox } from '../channels/codex-outbox.mjs';
 import { SessionHistory } from '../store/history.mjs';
 const thread = '91678bf0-d97c-56e0-82aa-e399cd62e4fa';
 const other = '83c47130-39d0-5807-9dd9-4177f5ea70e0';

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {IPCFrames} from '../codex-desktop-ipc.mjs';
+import {IPCFrames} from '../channels/codex-desktop-ipc.mjs';
 function frame(value) {
  const body=Buffer.from(JSON.stringify(value)),head=Buffer.alloc(4);
  head.writeUInt32LE(body.length); return Buffer.concat([head,body]);

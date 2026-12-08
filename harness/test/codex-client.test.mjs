@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
 import { EventEmitter } from 'node:events';
-import { CodexClient, finalAnswer } from '../codex-client.mjs';
+import { CodexClient, finalAnswer } from '../channels/codex-client.mjs';
 function fixture({approve=true}={}){
  const sent=[],approvals=[];const process=new EventEmitter();process.stdout=new PassThrough();process.stderr=new PassThrough();process.kill=()=>{};
  process.stdin=new Writable({write(chunk,_encoding,cb){const request=JSON.parse(chunk.toString());sent.push(request);if(request.method==='initialize')queueMicrotask(()=>process.stdout.write(JSON.stringify({id:request.id,result:{userAgent:'PUBLIC'}})+'\n'));cb();}});

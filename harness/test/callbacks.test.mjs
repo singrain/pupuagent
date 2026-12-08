@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { CallbackInbox, collaborationEvent } from '../callbacks.mjs';
+import { CallbackInbox, collaborationEvent } from '../channels/callbacks.mjs';
 import { SessionHistory } from '../store/history.mjs';
 import { writeJson } from '../store.mjs';
 
@@ -88,7 +88,7 @@ test('CLI repair requires bound existing session and retains explicit mode and w
   const { execFile } = await import('node:child_process');
   const { writeFile } = await import('node:fs/promises');
   const { fileURLToPath } = await import('node:url');
-  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { CodexOutbox } = await import('../channels/codex-outbox.mjs');
   const {root,first,second,inbox}=await fixture(t);
   await new CodexOutbox(root).bind('91678bf0-d97c-56e0-82aa-e399cd62e4fa',first.id);
   const message=join(root,'message.txt');await writeFile(message,'我是 Codex。修复隔离测试。');

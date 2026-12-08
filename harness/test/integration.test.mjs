@@ -621,7 +621,7 @@ test('an interrupted command in a collaboration stays in that session without ch
 
 test('a bound original session can reply to Codex through the real PI tool path', async t => {
   const { SessionHistory } = await import('../store/history.mjs');
-  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { CodexOutbox } = await import('../channels/codex-outbox.mjs');
   const { root, engine } = await fixture(t);
   const history = new SessionHistory(root), one = await history.create(), target = await history.target(one.id);
   const two = await history.create();
@@ -697,7 +697,7 @@ test('authorized repair resumes bound chat, writes only scoped workspace and lea
   const { FileAccess } = await import('../store/files.mjs');
   const { CommandAccess } = await import('../tool/commands.mjs');
   const { SessionHistory } = await import('../store/history.mjs');
-  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { CodexOutbox } = await import('../channels/codex-outbox.mjs');
   const { root, engine } = await fixture(t);
   const workspace=root+'-worktree', other=root+'-other'; await mkdir(workspace); await mkdir(other);
   t.after(()=>Promise.all([workspace,other].map(p=>rm(p,{recursive:true,force:true}))));
@@ -731,7 +731,7 @@ test('authorized repair resumes bound chat, writes only scoped workspace and lea
 test('due scheduled action and another chat can notify the same Codex destination through real PI', {timeout:15000}, async t=>{
   const {Scheduler}=await import('../scheduler/scheduler.mjs');
   const {SessionHistory}=await import('../store/history.mjs');
-  const {CodexOutbox}=await import('../codex-outbox.mjs');
+  const {CodexOutbox}=await import('../channels/codex-outbox.mjs');
   const {root,engine}=await fixture(t);
   const history=new SessionHistory(root),bound=await history.create(),active=await history.create();
   const outbox=new CodexOutbox(root),thread='91678bf0-d97c-56e0-82aa-e399cd62e4fa';
@@ -864,7 +864,7 @@ test('a read that fails is information for the model, not the end of the task', 
 test('finish work, verify saved result, then deliver that frozen result at a fixed time without the provider', async t => {
   const {engine,root}=await fixture(t);
   const {FileAccess}=await import('../store/files.mjs');const {Scheduler}=await import('../scheduler/scheduler.mjs');
-  const {CodexOutbox}=await import('../codex-outbox.mjs');const {scheduledCodexDelivery}=await import('../scheduler/scheduled-delivery.mjs');
+  const {CodexOutbox}=await import('../channels/codex-outbox.mjs');const {scheduledCodexDelivery}=await import('../scheduler/scheduled-delivery.mjs');
   const {SessionHistory}=await import('../store/history.mjs');const {mkdir}=await import('node:fs/promises');
   const workspace=join(root,'public-workspace');await mkdir(workspace);
   engine.files=new FileAccess(join(root,'private'));await engine.files.setRoots([workspace]);

@@ -25,7 +25,7 @@ test('history, heartbeat and fixed Codex delivery remain responsive while a mode
   const store = new AppStore(root); await store.init();
   await store.saveConfig({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const bound = await new SessionHistory(root).create();
-  const { CodexOutbox } = await import('../codex-outbox.mjs');
+  const { CodexOutbox } = await import('../channels/codex-outbox.mjs');
   const { Scheduler } = await import('../scheduler/scheduler.mjs');
   const { scheduledCodexDelivery } = await import('../scheduler/scheduled-delivery.mjs');
   const outbox = new CodexOutbox(root), thread = '91678bf0-d97c-56e0-82aa-e399cd62e4fa';
@@ -65,7 +65,7 @@ test('history, heartbeat and fixed Codex delivery remain responsive while a mode
   assert.equal(receipts.length, 1); assert.match(receipts[0].message, /PUBLIC_TRANSPORT_NOTIFICATION/);
   assert.ok(messages.some(message => message.notice?.kind === 'codex_notify'));
   assert.ok(!messages.some(message => message.id === 2 && message.result));
-  const { CallbackInbox } = await import('../callbacks.mjs');
+  const { CallbackInbox } = await import('../channels/callbacks.mjs');
   const inbox = new CallbackInbox(root, { resolveSession: id => new SessionHistory(root).target(id) });
   await inbox.enqueue({ id: 'while-busy', sessionId: history.result.items[0].id, message: 'Codex: review complete' });
   assert.equal((await inbox.status('while-busy')).status, 'queued', 'busy foreground turn keeps callback queued');
@@ -81,7 +81,7 @@ test('command-line notification is consumed by the running server in the specifi
   const { promisify } = await import('node:util');
   const { readFile } = await import('node:fs/promises');
   const { setTimeout: delay } = await import('node:timers/promises');
-  const { CallbackInbox } = await import('../callbacks.mjs');
+  const { CallbackInbox } = await import('../channels/callbacks.mjs');
   const root = await mkdtemp(join(tmpdir(), 'pupu-callback-server-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bodies = [];

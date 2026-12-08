@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, stat, link, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { writeJson } from './store.mjs';
+import { writeJson } from '../store.mjs';
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 
