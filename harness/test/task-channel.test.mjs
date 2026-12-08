@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Scheduler } from '../scheduler.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
 
 const make = (extra = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'pupu-task-channel-'));

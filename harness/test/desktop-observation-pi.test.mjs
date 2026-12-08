@@ -8,7 +8,7 @@ import {AppStore} from '../store.mjs';
 import {PiEngine} from '../agent/pi-engine.mjs';
 import {FullComputerUse} from '../computer/computer-full.mjs';
 import {FileAccess} from '../store/files.mjs';
-import {CommandAccess} from '../commands.mjs';
+import {CommandAccess} from '../tool/commands.mjs';
 test('real foreground PI loop recovers observation mismatch but cannot bypass it with commands or Codex', {timeout:15000}, async t=>{
  const root=await mkdtemp(join(tmpdir(),'pupu-observation-pi-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const store=new AppStore(root);await store.init();const engine=new PiEngine(store);await engine.init();engine.network={tools:()=>[]};engine.search={tools:()=>[]};

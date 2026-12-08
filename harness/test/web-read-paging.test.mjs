@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NetworkAccess, WEB_READ_CHARS } from '../network.mjs';
+import { NetworkAccess, WEB_READ_CHARS } from '../tool/network.mjs';
 
 const payload = reply => JSON.parse(reply.content[0].text);
 

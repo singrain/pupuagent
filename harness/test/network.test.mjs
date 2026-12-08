@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NetworkAccess, publicIPv4, readPublicUrl } from '../network.mjs';
+import { NetworkAccess, publicIPv4, readPublicUrl } from '../tool/network.mjs';
 
 test('public web reader rejects local, private and credential-bearing destinations', async () => {
   for (const address of ['127.0.0.1','10.2.3.4','172.16.0.2','192.168.0.1','169.254.169.254','100.64.0.1','0.0.0.0','224.0.0.1']) assert.equal(publicIPv4(address),false);
@@ -23,7 +23,7 @@ test('weather returns selected location, units, timestamps and source; web strip
 });
 
 test('web text honors charset headers and HTML meta for Chinese legacy encodings', async () => {
-  const { decodeWebText } = await import('../network.mjs');
+  const { decodeWebText } = await import('../tool/network.mjs');
   const gbk = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]);
   assert.equal(decodeWebText(gbk, 'text/plain; charset="GB18030"'), '你好');
   assert.equal(decodeWebText(Buffer.concat([Buffer.from('<meta charset=gbk>'), gbk]), 'text/html'), '<meta charset=gbk>你好');

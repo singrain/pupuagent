@@ -4,7 +4,7 @@ import { link, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileAccess } from '../store/files.mjs';
-import { Scheduler } from '../scheduler.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
 import { friendlyError } from '../agent/companion.mjs';
 
 async function area(t) {

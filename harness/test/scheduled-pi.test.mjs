@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { FileAccess } from '../store/files.mjs';
-import { CommandAccess } from '../commands.mjs';
-import { Scheduler } from '../scheduler.mjs';
-import { ScheduledExecution, scheduledContext, digest } from '../scheduled-execution.mjs';
+import { CommandAccess } from '../tool/commands.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
+import { ScheduledExecution, scheduledContext, digest } from '../scheduler/scheduled-execution.mjs';
 test('real PI loop exits on deferred approval, leaves foreground usable, resumes the same task without repeating effect',async t=>{
  const root=await mkdtemp(join(tmpdir(),'pupu-scheduled-pi-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const store=new AppStore(root);await store.init();const engine=new PiEngine(store);await engine.init();engine.network={tools:()=>[]};

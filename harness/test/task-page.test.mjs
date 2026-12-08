@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Scheduler } from '../scheduler.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
 
 test('task page is an immutable whitelist projection with stable groups, pagination and explicit truncation', () => {
   const scheduler = new Scheduler('/unused-fixture', { now: () => 1700000000000 });

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CommandAccess } from '../commands.mjs';
-import { executeCommand } from '../command-worker.mjs';
+import { CommandAccess } from '../tool/commands.mjs';
+import { executeCommand } from '../tool/command-worker.mjs';
 import { FileAccess } from '../store/files.mjs';
 
 async function area(t) {
@@ -52,7 +52,7 @@ test('isolated code edit, test, commit and push to self-created local bare remot
 });
 test('credential-looking environment variables never reach a command', async t => {
   const { cwd } = await area(t);
-  const { scrubbedEnvironment } = await import('../command-worker.mjs');
+  const { scrubbedEnvironment } = await import('../tool/command-worker.mjs');
   const secretNames = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY_ID',
     'GITHUB_TOKEN', 'DB_PASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS', 'DJANGO_SECRET_KEY', 'SSL_PRIVATE_KEY'];
   const source = { PATH: '/usr/bin', HOME: '/Users/example', npm_config_cache: '/tmp/c' };
@@ -87,7 +87,7 @@ test('command output bounded, nonzero exits retained, timeout and abort stop des
 test('host worker flushes a large escaped result before exiting', async t => {
   const { cwd } = await area(t);
   const child = spawn(process.execPath,
-    [fileURLToPath(new URL('../command-worker.mjs', import.meta.url)), '--host-worker'],
+    [fileURLToPath(new URL('../tool/command-worker.mjs', import.meta.url)), '--host-worker'],
     { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
   t.after(() => child.kill());
   child.stderr.resume();

@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Scheduler } from '../scheduler.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
 import { CodexOutbox } from '../codex-outbox.mjs';
-import { scheduledCodexDelivery } from '../scheduled-delivery.mjs';
+import { scheduledCodexDelivery } from '../scheduler/scheduled-delivery.mjs';
 const thread = '91678bf0-d97c-56e0-82aa-e399cd62e4fa';
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-scheduled-reliable-'));

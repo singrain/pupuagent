@@ -1,4 +1,4 @@
-import { jsonToolResult as textResult } from './tool-result.mjs';
+import { jsonToolResult as textResult } from '../tool-result.mjs';
 import { Type } from '@earendil-works/pi-ai';
 
 const EXA = 'https://mcp.exa.ai/mcp';

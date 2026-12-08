@@ -1,5 +1,5 @@
 import { batchFailure, recoveryTarget, effectKey, stepAction } from './desktop-outcome.mjs';
-import { scheduledContext } from '../scheduled-execution.mjs';
+import { scheduledContext } from '../scheduler/scheduled-execution.mjs';
 import { desktopState, desktopStopError, taskSuspension, driverDisconnected } from './desktop-state.mjs';
 import { jsonToolResult } from '../tool-result.mjs';
 import { Type } from '@earendil-works/pi-ai';

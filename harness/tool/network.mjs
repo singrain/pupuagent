@@ -1,4 +1,4 @@
-import { jsonToolResult as result } from './tool-result.mjs';
+import { jsonToolResult as result } from '../tool-result.mjs';
 import { request } from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { Type } from '@earendil-works/pi-ai';

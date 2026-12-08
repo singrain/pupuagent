@@ -1,4 +1,4 @@
-import { scheduledContext } from '../scheduled-execution.mjs';
+import { scheduledContext } from '../scheduler/scheduled-execution.mjs';
 import { desktopState, desktopStopError, taskSuspension, driverDisconnected } from './desktop-state.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';

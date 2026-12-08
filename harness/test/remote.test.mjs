@@ -1,5 +1,5 @@
-import { Scheduler } from '../scheduler.mjs';
-import { ScheduledExecution, digest } from '../scheduled-execution.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
+import { ScheduledExecution, digest } from '../scheduler/scheduled-execution.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

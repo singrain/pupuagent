@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Scheduler } from '../scheduler.mjs';
-import { ScheduledExecution, taskVersion, digest, suspension } from '../scheduled-execution.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
+import { ScheduledExecution, taskVersion, digest, suspension } from '../scheduler/scheduled-execution.mjs';
 import { DesktopControl } from '../computer/desktop-control.mjs';
 async function fixture(t) {
  const root = await mkdtemp(join(tmpdir(), 'pupu-task-approval-')); t.after(() => rm(root,{recursive:true,force:true}));

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore, readJson, writeJson } from '../store.mjs';
 import { FileAccess } from '../store/files.mjs';
-import { Scheduler, TASK_HISTORY_LIMIT, EVENT_HISTORY_LIMIT } from '../scheduler.mjs';
-import { NetworkAccess, hourlyWindow } from '../network.mjs';
+import { Scheduler, TASK_HISTORY_LIMIT, EVENT_HISTORY_LIMIT } from '../scheduler/scheduler.mjs';
+import { NetworkAccess, hourlyWindow } from '../tool/network.mjs';
 import { customModelLimits } from '../model-limits.mjs';
 import { stripStaleCapabilityClaims } from '../agent/pi-engine.mjs';
 

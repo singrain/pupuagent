@@ -1,11 +1,11 @@
-import { taskSuspension } from './computer/desktop-state.mjs';
+import { taskSuspension } from '../computer/desktop-state.mjs';
 import { decideTask, taskVersion } from './scheduled-execution.mjs';
-import { tr, currentLocale, withLocale } from './localization.mjs';
-import { jsonToolResult as content } from './tool-result.mjs';
+import { tr, currentLocale, withLocale } from '../localization.mjs';
+import { jsonToolResult as content } from '../tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
-import { readJson, writeJson } from './store.mjs';
+import { readJson, writeJson } from '../store.mjs';
 
 // Finished tasks and unread notices stay in the live file only up to these
 // limits; anything older moves to tasks-archive.json instead of being dropped.

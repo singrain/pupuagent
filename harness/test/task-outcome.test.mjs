@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Scheduler } from '../scheduler.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
 
 // 手机上设的动作任务：到点在本机跑，结果必须回到当初设它的那个会话。
 // 以前只有提醒会推回去，动作跑完只在本机任务页留一条——手机上什么都收不到，

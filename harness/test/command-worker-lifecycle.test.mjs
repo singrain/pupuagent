@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 // the worker's stdin and check the kill point moves accordingly. Offline: no model, no
 // network, and the command only sleeps.
 
-const worker = join(dirname(fileURLToPath(import.meta.url)), '..', 'command-worker.mjs');
+const worker = join(dirname(fileURLToPath(import.meta.url)), '..', 'tool', 'command-worker.mjs');
 
 function start(request) {
   const child = spawn(process.execPath, [worker, '--host-worker'], {

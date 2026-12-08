@@ -35,7 +35,7 @@ test('driver disconnection has a distinct stop reason and never grants an automa
  await assert.rejects(f.call.execute('disconnect',input),e=>e.desktop.reason==='driver_disconnected'&&e.desktop.result==='unknown'&&!e.desktop.canRenew);
 });
 test('scheduled catalog refuses transient snapshot mutation before requesting approval',async t=>{
- const {scheduledContext}=await import('../scheduled-execution.mjs');const f=fixture(t);let prompts=0;f.a.host=async()=>{prompts++;return{approved:true}};
+ const {scheduledContext}=await import('../scheduler/scheduled-execution.mjs');const f=fixture(t);let prompts=0;f.a.host=async()=>{prompts++;return{approved:true}};
  const result=await scheduledContext.run({},()=>f.a.catalogExecute({name:'click',arguments:{pid:42,window_id:7,element_token:'s00000001:1'},goal:'fixture'},{imagesSupported:false}));
  assert.match(JSON.stringify(result),/stable_target_required/);assert.equal(prompts,0);assert.equal(f.count(),0);
 });

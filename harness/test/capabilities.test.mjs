@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, symlink, rm } from 'node:fs/promis
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileAccess } from '../store/files.mjs';
-import { Scheduler } from '../scheduler.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
 import { writeJson } from '../store.mjs';
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-capabilities-'));

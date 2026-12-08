@@ -1,4 +1,4 @@
-import { abilityForTool } from './ability-center.mjs';
+import { abilityForTool } from '../ability-center.mjs';
 import { createHash } from 'node:crypto';
 import { Type, validateToolArguments } from '@earendil-works/pi-ai';
 

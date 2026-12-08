@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { userInfo } from 'node:os';
-import { createPausableDeadline } from './pausable-deadline.mjs';
+import { createPausableDeadline } from '../pausable-deadline.mjs';
 
 // The execution timer of the command currently running in this worker. Set by
 // executeCommand and reached only by the narrow lifecycle line on stdin, so the sleep

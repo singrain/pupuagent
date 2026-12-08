@@ -26,8 +26,8 @@ test('history, heartbeat and fixed Codex delivery remain responsive while a mode
   await store.saveConfig({ provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
   const bound = await new SessionHistory(root).create();
   const { CodexOutbox } = await import('../codex-outbox.mjs');
-  const { Scheduler } = await import('../scheduler.mjs');
-  const { scheduledCodexDelivery } = await import('../scheduled-delivery.mjs');
+  const { Scheduler } = await import('../scheduler/scheduler.mjs');
+  const { scheduledCodexDelivery } = await import('../scheduler/scheduled-delivery.mjs');
   const outbox = new CodexOutbox(root), thread = '91678bf0-d97c-56e0-82aa-e399cd62e4fa';
   await outbox.bind(thread, bound.id);
   const scheduler = new Scheduler(root, scheduledCodexDelivery(outbox)); await scheduler.init();

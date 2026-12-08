@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { AppStore } from '../store.mjs';
 import { FileAccess } from '../store/files.mjs';
-import { CommandAccess } from '../commands.mjs';
+import { CommandAccess } from '../tool/commands.mjs';
 import { ProjectRuns, projectTools } from '../store/projects.mjs';
 
 const config = { provider: 'deepseek', model: 'deepseek-chat' };

@@ -1,5 +1,5 @@
 import { tr, canonicalAction, currentLocale } from '../localization.mjs';
-import { capabilityText } from '../capabilities.mjs';
+import { capabilityText } from '../tool/capabilities.mjs';
 import { declaredModelLimits } from '../model-limits.mjs';
 import { API_STYLES, apiStyleForUrl, apiStyleFromText } from '../api-style.mjs';
 import { serviceAccount } from '../model-profiles.mjs';

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NOTICE_MAX_AGE_DAYS, Scheduler, TASK_HISTORY_LIMIT } from '../scheduler.mjs';
+import { NOTICE_MAX_AGE_DAYS, Scheduler, TASK_HISTORY_LIMIT } from '../scheduler/scheduler.mjs';
 import { readJson, writeJson } from '../store.mjs';
 
 async function area(t) {

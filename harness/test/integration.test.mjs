@@ -216,7 +216,7 @@ test('the setup asks about the protocol only when the address cannot say it', as
 test('PI schedules an action and later invokes a real file tool in a separate session', async t => {
   const { mkdir } = await import('node:fs/promises');
   const { FileAccess } = await import('../store/files.mjs');
-  const { Scheduler } = await import('../scheduler.mjs');
+  const { Scheduler } = await import('../scheduler/scheduler.mjs');
   const { root, store, engine, companion } = await fixture(t);
   const workspace = `${root}-workspace`; await mkdir(workspace);
   t.after(() => rm(workspace, { recursive: true, force: true }));
@@ -251,7 +251,7 @@ test('PI schedules an action and later invokes a real file tool in a separate se
 });
 
 test('real PI SDK calls weather tool and receives source-backed data', async t => {
-  const { NetworkAccess } = await import('../network.mjs');
+  const { NetworkAccess } = await import('../tool/network.mjs');
   const { store,engine,companion } = await fixture(t);
   engine.network = new NetworkAccess(async url => ({url,fetchedAt:'2026-10-14T08:00:00Z',type:'application/json',body:JSON.stringify(url.includes('geocoding') ?
     {results:[{name:'深圳',country:'中国',latitude:22.55,longitude:114.07}]} : {timezone:'Asia/Shanghai',current:{temperature_2m:27},current_units:{temperature_2m:'°C'}})}));
@@ -649,7 +649,7 @@ test('a bound original session can reply to Codex through the real PI tool path'
 test('resumed collaboration can write immediately while directory guards remain enforced', async t => {
   const { mkdir } = await import('node:fs/promises');
   const { FileAccess } = await import('../store/files.mjs');
-  const { CommandAccess } = await import('../commands.mjs');
+  const { CommandAccess } = await import('../tool/commands.mjs');
   const { SessionHistory } = await import('../store/history.mjs');
   const { root, store, engine, companion } = await fixture(t);
   const workspace = join(root, 'authorized'); await mkdir(workspace);
@@ -695,7 +695,7 @@ test('resumed collaboration can write immediately while directory guards remain 
 test('authorized repair resumes bound chat, writes only scoped workspace and leaves active chat untouched', async t => {
   const { mkdir } = await import('node:fs/promises');
   const { FileAccess } = await import('../store/files.mjs');
-  const { CommandAccess } = await import('../commands.mjs');
+  const { CommandAccess } = await import('../tool/commands.mjs');
   const { SessionHistory } = await import('../store/history.mjs');
   const { CodexOutbox } = await import('../codex-outbox.mjs');
   const { root, engine } = await fixture(t);
@@ -729,7 +729,7 @@ test('authorized repair resumes bound chat, writes only scoped workspace and lea
 });
 
 test('due scheduled action and another chat can notify the same Codex destination through real PI', {timeout:15000}, async t=>{
-  const {Scheduler}=await import('../scheduler.mjs');
+  const {Scheduler}=await import('../scheduler/scheduler.mjs');
   const {SessionHistory}=await import('../store/history.mjs');
   const {CodexOutbox}=await import('../codex-outbox.mjs');
   const {root,engine}=await fixture(t);
@@ -771,7 +771,7 @@ test('due scheduled action and another chat can notify the same Codex destinatio
 test('scheduled command keeps the same native permission path and retries a successor model request after progress text', async t => {
   const { engine, root } = await fixture(t);
   const { FileAccess } = await import('../store/files.mjs');
-  const { CommandAccess } = await import('../commands.mjs');
+  const { CommandAccess } = await import('../tool/commands.mjs');
   const { mkdir } = await import('node:fs/promises');
   const workspace = join(root, 'public-workspace'); await mkdir(workspace);
   engine.files = new FileAccess(join(root, 'private')); await engine.files.setRoots([workspace]);
@@ -863,8 +863,8 @@ test('a read that fails is information for the model, not the end of the task', 
 
 test('finish work, verify saved result, then deliver that frozen result at a fixed time without the provider', async t => {
   const {engine,root}=await fixture(t);
-  const {FileAccess}=await import('../store/files.mjs');const {Scheduler}=await import('../scheduler.mjs');
-  const {CodexOutbox}=await import('../codex-outbox.mjs');const {scheduledCodexDelivery}=await import('../scheduled-delivery.mjs');
+  const {FileAccess}=await import('../store/files.mjs');const {Scheduler}=await import('../scheduler/scheduler.mjs');
+  const {CodexOutbox}=await import('../codex-outbox.mjs');const {scheduledCodexDelivery}=await import('../scheduler/scheduled-delivery.mjs');
   const {SessionHistory}=await import('../store/history.mjs');const {mkdir}=await import('node:fs/promises');
   const workspace=join(root,'public-workspace');await mkdir(workspace);
   engine.files=new FileAccess(join(root,'private'));await engine.files.setRoots([workspace]);

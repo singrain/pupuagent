@@ -1,4 +1,4 @@
-import { jsonToolResult } from './tool-result.mjs';
+import { jsonToolResult } from '../tool-result.mjs';
 import { randomUUID } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
 

@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { AbilityCenter } from '../ability-center.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { Companion } from '../agent/companion.mjs';
-import { Scheduler } from '../scheduler.mjs';
-import { capabilityCatalog } from '../capabilities.mjs';
+import { Scheduler } from '../scheduler/scheduler.mjs';
+import { capabilityCatalog } from '../tool/capabilities.mjs';
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-ability-'));
   t.after(() => rm(root, { recursive: true, force: true }));

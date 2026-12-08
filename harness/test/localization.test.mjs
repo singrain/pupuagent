@@ -71,7 +71,7 @@ test('scheduled reminders retain their creation language after process recovery 
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
-  const { Scheduler } = await import('../scheduler.mjs');
+  const { Scheduler } = await import('../scheduler/scheduler.mjs');
   const root = await mkdtemp(join(tmpdir(), 'pupu-locale-task-')); t.after(() => rm(root, { recursive: true, force: true }));
   const now = Date.now();
   const scheduler = new Scheduler(root, { now: () => now }); await scheduler.init();

@@ -1,8 +1,8 @@
-import { scheduledAuthority } from '../scheduled-execution.mjs';
+import { scheduledAuthority } from '../scheduler/scheduled-execution.mjs';
 import { languageInstruction } from '../localization.mjs';
 import { jsonToolResult } from '../tool-result.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
-import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from '../capabilities.mjs';
+import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from '../tool/capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
@@ -405,10 +405,10 @@ export function undeliverableAttachments(attachments, imagesSupported) {
 }
 import { readJson, writeJson } from '../store.mjs';
 import { createPausableDeadline } from '../pausable-deadline.mjs';
-import { NetworkAccess } from '../network.mjs';
-import { SearchAccess, nativeSearchProvider } from '../search.mjs';
+import { NetworkAccess } from '../tool/network.mjs';
+import { SearchAccess, nativeSearchProvider } from '../tool/search.mjs';
 import { FileAccess, imageMimeOf } from '../store/files.mjs';
-import { CommandAccess } from '../commands.mjs';
+import { CommandAccess } from '../tool/commands.mjs';
 import { CodexOutbox } from '../codex-outbox.mjs';
 import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from '../model-limits.mjs';
 import { createTaskContinuation, taskExecutionPrompt } from './task-continuation.mjs';

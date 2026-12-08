@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SearchAccess, nativeSearchProvider } from '../search.mjs';
+import { SearchAccess, nativeSearchProvider } from '../tool/search.mjs';
 const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 function exaResponse(url, options) {
   if (options.method === 'DELETE') return new Response(null, { status: 204 });
