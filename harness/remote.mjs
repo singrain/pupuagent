@@ -498,6 +498,14 @@ export class RemoteBridge {
       this.cancelContext(op.context); this.dispatch({ method: 'abort', requestId: op.runId }); this.json(res, 200, { ok: true }); return;
     }
     if (url.pathname === '/api/query') {
+      // 任务列表：网页上「查看任务」要能看到全部，而不只是等你处理的那几条。
+      if (body.method === 'list_tasks') {
+        if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');
+        this.json(res, 200, { items: this.tasks.listTasks({ limit: 100 }).tasks.map(task => ({
+          id: task.id, title: task.title, text: task.text, kind: task.kind,
+          dueAt: task.dueAt, status: task.status, repeatMinutes: task.repeatMinutes,
+        })) }); return;
+      }
       if (!['list_sessions', 'open_session'].includes(body.method) || (body.method === 'open_session' && typeof body.sessionId !== 'string')) throw failure('METHOD_NOT_ALLOWED');
       if (body.before !== undefined && (!Number.isSafeInteger(body.before) || body.before < 0)) throw failure('INVALID_HISTORY_CURSOR');
       // 只取这一页。以前是先让后端把整个会话投影出来、再把 60 条切出去——手机流量省了，

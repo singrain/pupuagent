@@ -6462,5 +6462,53 @@
     "ko": "사진이 있는 메시지는 개입할 수 없습니다. 대기시키거나 이 턴이 끝나기를 기다리세요.",
     "pt": "Uma mensagem com imagens não pode orientar; enfileire ou espere este turno.",
     "zh-Hant": "帶圖的訊息不能插話，只能排隊或等這一輪結束。"
+  },
+  "进行中": {
+    "en": "Running",
+    "es": "En curso",
+    "ja": "実行中",
+    "ko": "진행 중",
+    "pt": "Em execução",
+    "zh-Hant": "進行中"
+  },
+  "等待中": {
+    "en": "Waiting",
+    "es": "En espera",
+    "ja": "待機中",
+    "ko": "대기 중",
+    "pt": "Aguardando",
+    "zh-Hant": "等待中"
+  },
+  "等待批准": {
+    "en": "Waiting for approval",
+    "es": "Esperando aprobación",
+    "ja": "承認待ち",
+    "ko": "승인 대기",
+    "pt": "Aguardando aprovação",
+    "zh-Hant": "等待批准"
+  },
+  "等待环境": {
+    "en": "Waiting for environment",
+    "es": "Esperando entorno",
+    "ja": "環境待ち",
+    "ko": "환경 대기",
+    "pt": "Aguardando ambiente",
+    "zh-Hant": "等待環境"
+  },
+  "待核对": {
+    "en": "Needs verification",
+    "es": "Requiere verificación",
+    "ja": "要確認",
+    "ko": "확인 필요",
+    "pt": "Precisa conferência",
+    "zh-Hant": "待核對"
+  },
+  "预算用尽": {
+    "en": "Budget exhausted",
+    "es": "Presupuesto agotado",
+    "ja": "予算切れ",
+    "ko": "예산 소진",
+    "pt": "Orçamento esgotado",
+    "zh-Hant": "預算用盡"
   }
 }

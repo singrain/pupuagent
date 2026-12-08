@@ -838,13 +838,24 @@ function openTasks() {
   if (!dialog || !list) return;
   dialog.showModal();
   list.replaceChildren();
-  const items = lastScheduled || [];
-  if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有定时任务。'); list.append(p); return; }
-  for (const item of items) {
-    const p = document.createElement('p');
-    p.textContent = [item.title || item.text || '', item.dueAt || ''].filter(Boolean).join(' · ');
-    list.append(p);
-  }
+  void (async () => {
+    try {
+      // 实时取全部任务：之前读的是轮询里那份「等你处理」的短名单，
+      // 普通的定时提醒根本不在里面，看起来像没接通。
+      const result = await api('query', { method: 'list_tasks' });
+      const items = result.items || [];
+      if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有定时任务。'); list.append(p); return; }
+      for (const item of items) {
+        const row = document.createElement('p');
+        const when = item.dueAt ? new Date(item.dueAt).toLocaleString(uiLocale === 'zh-Hans' ? 'zh-CN' : uiLocale) : '';
+        row.textContent = [item.title || item.text || '', when, tr(taskStatusLabel(item.status))].filter(Boolean).join(' · ');
+        list.append(row);
+      }
+    } catch (e) { list.textContent = e.message; }
+  })();
+}
+function taskStatusLabel(status) {
+  return ({ running: '进行中', pending: '等待中', done: '已完成', failed: '失败', waiting_approval: '等待批准', waiting_environment: '等待环境', needs_verification: '待核对', budget_exhausted: '预算用尽', cancelled: '已取消' })[status] || status || '';
 }
 for (const chip of $('quickActions')?.querySelectorAll('.chip[data-action]') || []) {
   chip.onclick = () => {
