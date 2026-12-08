@@ -5,7 +5,7 @@ import { test } from 'node:test';
 // The phone page is shipped as a single browser script. To test its real poll loop and its real
 // composer we run that exact source (everything before the bootstrap call) against a tiny DOM and a
 // scripted fetch, so these regressions are about behaviour, not about a copy of the logic.
-const source = readFileSync(new URL('../remote-web/app.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
 const slice = source.slice(0, source.indexOf('// BROWSER_BOOTSTRAP'));
 assert.ok(slice.includes('async function poll()') && slice.includes("$('composer').onsubmit"), 'poll and composer must be present in app.js');
 

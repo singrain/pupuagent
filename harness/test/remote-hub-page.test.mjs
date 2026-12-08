@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // hub.js 是浏览器脚本，这里照着 remote-poll 的做法：真实源码 + 小 DOM + 脚本化 fetch，
 // 验证的是页面自己的渲染和点击，不是复制一份逻辑再测。
-const source = readFileSync(new URL('../remote-web/hub.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../remote/remote-web/hub.js', import.meta.url), 'utf8');
 
 class Node {
   constructor(tag = 'div') {

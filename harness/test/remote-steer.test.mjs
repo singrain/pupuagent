@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { request as httpRequest } from 'node:http';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 // 忙的时候（引擎在跑一轮）available 一定是 false：它内部要求 !activeRun && !agentBusy。
 // 插话恰恰发生在这个状态里，所以这条路径必须能走通，不能被 available 挡住。

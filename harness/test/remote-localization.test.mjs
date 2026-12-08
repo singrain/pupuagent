@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-const catalog = JSON.parse(readFileSync(new URL('../remote-web/localization.json', import.meta.url), 'utf8'));
-const script = readFileSync(new URL('../remote-web/app.js', import.meta.url), 'utf8');
+const catalog = JSON.parse(readFileSync(new URL('../remote/remote-web/localization.json', import.meta.url), 'utf8'));
+const script = readFileSync(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
 const helper = script.slice(0, script.indexOf('const $ ='));
 
 test('real browser localization updates declared UI only, using each device language', async () => {

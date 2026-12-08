@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 // 退出方式不一定是正常的 ⌘Q：强退、崩溃、关机都可能留下一个占着端口却不应答的
 // harness。新的进程绑不上端口，总控页就一直打不开。

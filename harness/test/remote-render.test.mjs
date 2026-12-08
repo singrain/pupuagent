@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // The phone page is a plain browser script with no build step, so the only honest way to test
 // it here is to run the shipped source itself against a tiny DOM stub.
-const source = readFileSync(new URL('../remote-web/app.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
 const start = source.indexOf('function inline(parent, source)');
 const end = source.indexOf('function bubble(');
 assert.ok(start > 0 && end > start, 'render helpers must be found in app.js');

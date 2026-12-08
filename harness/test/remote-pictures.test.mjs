@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 // 网页渲染收到的图靠 message.images；后端如果不投影，图片块就永远到不了页面。
 async function fixture(t, messages) {

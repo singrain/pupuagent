@@ -9,7 +9,7 @@ export function resolveLocale(raw = 'en') {
   if (language === 'zh') return tag.split('-').includes('hant') || tag.split('-').some(x => ['tw', 'hk', 'mo'].includes(x)) ? 'zh-Hant' : 'zh-Hans';
   return supportedLocales.includes(language) ? language : 'en';
 }
-export const messages = JSON.parse(readFileSync(new URL('./remote-web/localization.json', import.meta.url), 'utf8'));
+export const messages = JSON.parse(readFileSync(new URL('./remote/remote-web/localization.json', import.meta.url), 'utf8'));
 const context = new AsyncLocalStorage();
 let systemLocale = resolveLocale(process.env.PUPU_LOCALE || 'zh-Hans');
 export const setSystemLocale = value => { systemLocale = resolveLocale(value); };

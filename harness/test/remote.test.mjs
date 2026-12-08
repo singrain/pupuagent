@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../history.mjs';
 

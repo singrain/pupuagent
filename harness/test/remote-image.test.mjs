@@ -8,7 +8,7 @@ import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../history.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 import { FileAccess } from '../files.mjs';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 // 1x1 的 PNG，跟真发出去的那张比字节。
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AARAAJ/wH0mB0AAAAASUVORK5CYII=', 'base64');

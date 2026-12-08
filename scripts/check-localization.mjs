@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const catalog = JSON.parse(await readFile(resolve(root, 'harness/remote-web/localization.json'), 'utf8'));
+const catalog = JSON.parse(await readFile(resolve(root, 'harness/remote/remote-web/localization.json'), 'utf8'));
 const locales = ['zh-Hant', 'en', 'es', 'pt', 'ja', 'ko'];
 const placeholders = text => [...new Set(text.match(/\{\d+\}/g) || [])].sort();
 for (const [source, entry] of Object.entries(catalog)) {
@@ -18,7 +18,7 @@ async function files(path) {
   const entries = await readdir(path, { withFileTypes: true });
   return (await Promise.all(entries.map(e => e.isDirectory() ? files(resolve(path, e.name)) : resolve(path, e.name)))).flat();
 }
-for (const path of [...await files(resolve(root, 'lib')), resolve(root, 'macos/Runner/MainFlutterWindow.swift'), ...['app.js', '../companion.mjs', '../scheduler.mjs', '../server.mjs', '../history.mjs', '../scheduled-execution.mjs'].map(p => resolve(root, 'harness/remote-web', p))]) {
+for (const path of [...await files(resolve(root, 'lib')), resolve(root, 'macos/Runner/MainFlutterWindow.swift'), resolve(root, 'harness/remote/remote-web/app.js'), ...['companion.mjs', 'scheduler.mjs', 'server.mjs', 'history.mjs', 'scheduled-execution.mjs'].map(p => resolve(root, 'harness', p))]) {
   const text = await readFile(path, 'utf8');
   for (const match of text.matchAll(/\b(?:tr|PupuNative\.text)\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g)) {
     const literal = match[1];

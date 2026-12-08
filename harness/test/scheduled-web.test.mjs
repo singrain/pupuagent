@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const source=readFileSync(new URL('../remote-web/app.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../remote/remote-web/app.js',import.meta.url),'utf8');
 const slice=source.slice(source.indexOf('let scheduledRevision'),source.indexOf('async function poll()'));
 test('phone scheduled approval preserves a live selection across polls and binds exact version/window',async()=>{
  class Node {constructor(tag){this.tag=tag;this.children=[];this.value='';} append(...nodes){this.children.push(...nodes);} replaceChildren(){this.children=[];}remove(){}}

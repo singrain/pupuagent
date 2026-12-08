@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 // 网页上的「查看任务」要能看到全部定时任务，而不是只看到等你处理的那几条。
 async function fixture(t, tasks) {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { writeJson } from '../store.mjs';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-hub-'));

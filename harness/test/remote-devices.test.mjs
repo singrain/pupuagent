@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RemoteBridge } from '../remote.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -40,7 +40,7 @@ test('status reports when a device was last seen', () => {
 
 test('pairing records what the browser says it is', async t => {
   const seen = [];
-  const bridge = new (await import('../remote.mjs')).RemoteBridge({
+  const bridge = new (await import('../remote/remote.mjs')).RemoteBridge({
     root: await (await import('node:fs/promises')).mkdtemp(
       (await import('node:path')).join((await import('node:os')).tmpdir(), 'ua-'),
     ),

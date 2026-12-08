@@ -1,4 +1,4 @@
-import { resolveLocale, withLocale } from './localization.mjs';
+import { resolveLocale, withLocale } from '../localization.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -6,7 +6,7 @@ import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readJson, writeJson } from './store.mjs';
+import { readJson, writeJson } from '../store.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);

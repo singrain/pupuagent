@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
-import { RemoteBridge } from '../remote.mjs';
-import { TemporaryTunnel } from '../remote-tunnel.mjs';
+import { RemoteBridge } from '../remote/remote.mjs';
+import { TemporaryTunnel } from '../remote/remote-tunnel.mjs';
 
 function fixture(t) {
   const processes = [], urls = [];

@@ -2,7 +2,7 @@ import { ScheduledExecution, scheduledContext } from './scheduled-execution.mjs'
 import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
 import { AbilityCenter } from './ability-center.mjs';
-import { RemoteBridge } from './remote.mjs';
+import { RemoteBridge } from './remote/remote.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
