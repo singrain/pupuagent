@@ -12,7 +12,7 @@ import { Companion } from './agent/companion.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { FileAccess } from './store/files.mjs';
 import { CommandAccess } from './commands.mjs';
-import { FullComputerUse } from './computer-full.mjs';
+import { FullComputerUse } from './computer/computer-full.mjs';
 import { CodexTasks } from './codex-tasks.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduled-delivery.mjs';

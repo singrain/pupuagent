@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { windowCandidates } from '../window-candidates.mjs';
-import { DesktopAccess } from '../computer-use.mjs';
-import { DesktopControl } from '../desktop-control.mjs';
+import { windowCandidates } from '../computer/window-candidates.mjs';
+import { DesktopAccess } from '../computer/computer-use.mjs';
+import { DesktopControl } from '../computer/desktop-control.mjs';
 
 const records = [
   { pid: 42, window_id: 7, title: '', is_on_screen: true, on_current_space: true, layer: 0, bounds: { width: 1470, height: 852 } },

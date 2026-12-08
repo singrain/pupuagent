@@ -10,7 +10,7 @@ import { AppStore } from '../store.mjs';
 import { FileAccess } from '../store/files.mjs';
 import { CommandAccess } from '../commands.mjs';
 import { Scheduler } from '../scheduler.mjs';
-import { FullComputerUse } from '../computer-full.mjs';
+import { FullComputerUse } from '../computer/computer-full.mjs';
 import { CodexTasks } from '../codex-tasks.mjs';
 import { Companion } from '../agent/companion.mjs';
 import { createTaskContinuation } from '../agent/task-continuation.mjs';

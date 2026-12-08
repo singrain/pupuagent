@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { AppStore } from '../store.mjs';
-import { DesktopControl } from '../desktop-control.mjs';
+import { DesktopControl } from '../computer/desktop-control.mjs';
 
 test('a text-only model drives an approved fixture and the run releases its control lease', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-control-request-'));

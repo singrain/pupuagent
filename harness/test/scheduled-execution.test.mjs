@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Scheduler } from '../scheduler.mjs';
 import { ScheduledExecution, taskVersion, digest, suspension } from '../scheduled-execution.mjs';
-import { DesktopControl } from '../desktop-control.mjs';
+import { DesktopControl } from '../computer/desktop-control.mjs';
 async function fixture(t) {
  const root = await mkdtemp(join(tmpdir(), 'pupu-task-approval-')); t.after(() => rm(root,{recursive:true,force:true}));
  let clock=Date.now(); const scheduler=new Scheduler(root,{now:()=>clock,execute:async()=>''});await scheduler.init();

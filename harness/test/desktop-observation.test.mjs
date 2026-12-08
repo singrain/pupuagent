@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {FullComputerUse} from '../computer-full.mjs';
-import {batchFailure} from '../desktop-outcome.mjs';
+import {FullComputerUse} from '../computer/computer-full.mjs';
+import {batchFailure} from '../computer/desktop-outcome.mjs';
 const target={pid:42,windowId:7,bundleId:'example.fixture',launchDate:1};
 const action={click:{pid:42,window_id:7,role:'link',name:'PUBLIC'}};
 const batch=(step=action)=>({name:'run_steps',arguments:{steps:[step]},goal:'PUBLIC fixture'});

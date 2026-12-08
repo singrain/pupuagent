@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DesktopControl, snapshotElements } from '../desktop-control.mjs';
-import { boundedManifest, controlArguments } from '../computer-use.mjs';
+import { DesktopControl, snapshotElements } from '../computer/desktop-control.mjs';
+import { boundedManifest, controlArguments } from '../computer/computer-use.mjs';
 
 test('control manifest grants only exact window actions; metadata and readonly manifests stay readonly', () => {
   assert.ok(!boundedManifest(42, null, true).allow.tools.includes('click'));

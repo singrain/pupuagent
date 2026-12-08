@@ -1,4 +1,4 @@
-import { taskSuspension } from './desktop-state.mjs';
+import { taskSuspension } from './computer/desktop-state.mjs';
 import { decideTask, taskVersion } from './scheduled-execution.mjs';
 import { tr, currentLocale, withLocale } from './localization.mjs';
 import { jsonToolResult as content } from './tool-result.mjs';

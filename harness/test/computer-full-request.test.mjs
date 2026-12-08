@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { AppStore } from '../store.mjs';
-import { FullComputerUse } from '../computer-full.mjs';
+import { FullComputerUse } from '../computer/computer-full.mjs';
 import { FileAccess } from '../store/files.mjs';
 
 test('real PI discovers the upstream launch schema, opens an authorized path through the generic confirmed channel and closes it', async t => {

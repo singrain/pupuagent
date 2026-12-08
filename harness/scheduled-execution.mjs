@@ -1,8 +1,8 @@
-import { catalogReadOnly } from './computer-catalog.mjs';
+import { catalogReadOnly } from './computer/computer-catalog.mjs';
 import { tr } from './localization.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { taskSuspension } from './desktop-state.mjs';
+import { taskSuspension } from './computer/desktop-state.mjs';
 export const scheduledContext = new AsyncLocalStorage();
 const ordered = value => Array.isArray(value) ? value.map(ordered) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, ordered(value[k])])) : value;
 export const digest = value => createHash('sha256').update(JSON.stringify(ordered(value))).digest('hex');

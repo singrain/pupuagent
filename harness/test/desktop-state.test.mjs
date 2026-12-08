@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FullComputerUse } from '../computer-full.mjs';
+import { FullComputerUse } from '../computer/computer-full.mjs';
 function fixture(t,{deny=false,hang=false}={}) {
  let effects=0;
  const a=new FullComputerUse('/unused-fixture',async n=>n==='desktopConfirmTool'?{approved:!deny,targets:[]}:true,()=>({start:async()=>{},close:async()=>{},call:async(n,args,signal)=>{

@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { catalog, catalogArguments, discover, SanitizingJsonSchemaValidator } from '../computer-catalog.mjs';
-import { CatalogDriver, FullComputerUse, guardComputerPaths, bindApprovedApps, desktopPermissionStopped } from '../computer-full.mjs';
+import { catalog, catalogArguments, discover, SanitizingJsonSchemaValidator } from '../computer/computer-catalog.mjs';
+import { CatalogDriver, FullComputerUse, guardComputerPaths, bindApprovedApps, desktopPermissionStopped } from '../computer/computer-full.mjs';
 function sample(s) {
   if(s.enum)return s.enum[0];if(s.const!==undefined)return s.const;
   if(s.anyOf||s.oneOf)return sample((s.anyOf||s.oneOf)[0]);

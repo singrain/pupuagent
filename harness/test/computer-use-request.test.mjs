@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { PiEngine } from '../agent/pi-engine.mjs';
-import { DesktopAccess } from '../computer-use.mjs';
+import { DesktopAccess } from '../computer/computer-use.mjs';
 import { AppStore } from '../store.mjs';
 async function engineFor(root, baseUrl) {
  const store=new AppStore(root);await store.init();

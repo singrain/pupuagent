@@ -1,5 +1,5 @@
 import { taskSuspension } from './desktop-state.mjs';
-import { jsonToolResult } from './tool-result.mjs';
+import { jsonToolResult } from '../tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';

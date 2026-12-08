@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { DesktopAccess, readOnlyArguments, driverEnvironment, boundedManifest, boundedText, verifyDriver } from '../computer-use.mjs';
+import { DesktopAccess, readOnlyArguments, driverEnvironment, boundedManifest, boundedText, verifyDriver } from '../computer/computer-use.mjs';
 
 test('desktop dispatch rejects write tools, discovery, configuration, and unknown tools', () => {
   for (const name of ['click', 'type_text', 'run_script', 'install_extension', 'set_config', 'check_for_update', 'computer_use_tools', 'unknown'])
