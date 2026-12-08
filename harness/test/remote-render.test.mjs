@@ -15,6 +15,7 @@ class Node {
     this.tagName = tag; this.children = []; this.dataset = {}; this.text = '';
   }
   append(...nodes) { this.children.push(...nodes); }
+  setAttribute(name, value) { this[name] = value; }
   replaceChildren(...nodes) { this.children = nodes; }
   set textContent(value) { this.text = String(value); }
   get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
@@ -24,6 +25,8 @@ class Node {
 }
 
 globalThis.document = { createElement: tag => new Node(tag) };
+// 这段切片不含 tr（它依赖运行时的界面语言）；这里只验结构，原文返回即可。
+globalThis.tr = source => source;
 const { render } = new Function(`${helpers}; return { render };`)();
 const draw = text => { const el = new Node('div'); render(el, text); return el; };
 
