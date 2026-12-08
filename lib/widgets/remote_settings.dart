@@ -74,6 +74,11 @@ class _RemoteSettingsState extends State<RemoteSettings> {
     }
   }
 
+  /// 只用来挑个图标：标签里有 iPhone/iPad/Android 就当手机，其余当电脑。
+  /// 早期设备没标签，也不去猜，直接当电脑图标——总比一律画成手机强。
+  bool _deviceIsMobile(Map device) =>
+      RegExp(r'iPhone|iPad|Android').hasMatch('${device['label'] ?? ''}');
+
   String _deviceSubtitle(Map device) {
     final parts = <String>[_expiry(device['expires'])];
     final seen = device['lastSeen'];
@@ -109,7 +114,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           shape: PupuTheme.controlShape,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
           title: Text(tr("手机远程连接"), style: PupuType.section(context)),
-          subtitle: Text(tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"), style: hint),
+          subtitle: Text(tr("用浏览器打开这台 Mac 上的 Pupu，手机和电脑都行。"), style: hint),
           value: enabled,
           onChanged: _busy
               ? null
@@ -197,9 +202,19 @@ class _RemoteSettingsState extends State<RemoteSettings> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                leading: const PupuIcon(PupuSymbol.phone, size: 20),
+                leading: Icon(
+                  _deviceIsMobile(device) ? Icons.smartphone : Icons.laptop_mac,
+                  size: 18,
+                  color: PupuColors.of(context).muted,
+                ),
                 title: Text(
-                  tr("手机浏览器 · {0}", [device['id'].toString().substring(0, 8)]),
+                  // 配对时记下了浏览器的自我描述，显示“平台 · 浏览器 · 短 ID”。
+                  // 早期记录没这个字段，退回到不报类型，而不是一律叫手机浏览器。
+                  [
+                    if ('${device['label'] ?? ''}'.isNotEmpty)
+                      '${device['label']}',
+                    device['id'].toString().substring(0, 8),
+                  ].join(' · '),
                   style: const TextStyle(fontSize: 12),
                 ),
                 subtitle: Text(_deviceSubtitle(device), style: hint),

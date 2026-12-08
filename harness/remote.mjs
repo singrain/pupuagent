@@ -11,6 +11,27 @@ import { readJson, writeJson } from './store.mjs';
 const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
+// 设备标签：配对时记下浏览器自己怎么说，好在设置里分清是手机还是电脑。
+// 不引解析库：认得出常见的几种就够，认不出的留空，前端自己兜底。
+function deviceLabel(userAgent) {
+  const ua = String(userAgent || '');
+  if (!ua) return '';
+  const platform = /iPhone/.test(ua) ? 'iPhone'
+    : /iPad/.test(ua) ? 'iPad'
+    : /Android/.test(ua) ? 'Android'
+    : /CrOS/.test(ua) ? 'ChromeOS'
+    : /Macintosh|Mac OS X/.test(ua) ? 'macOS'
+    : /Windows/.test(ua) ? 'Windows'
+    : /Linux/.test(ua) ? 'Linux'
+    : '';
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /OPR\//.test(ua) ? 'Opera'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari'
+    : '';
+  return [platform, browser].filter(Boolean).join(' · ');
+}
 // “永久登录”不会到期，但不代表永远有用：换浏览器、清缓存之后那条就再也不会回来。
 // 超过这么久没响应的就当作不要了，免得到最后只剩一串删不完的旧记录。
 const DEVICE_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -239,7 +260,7 @@ export class RemoteBridge {
     throw failure('UNKNOWN_HUB_ACTION', 404);
   }
   status() {
-    this.pruneIdleDevices();    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
+    this.pruneIdleDevices();    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, label: d.label || '', createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
   }
   setURL(raw) {
     if (!raw) { this.publicURL = null; return this.status(); }
@@ -410,7 +431,7 @@ export class RemoteBridge {
       if (!['permanent', '24h'].includes(lifetime)) throw failure('INVALID_LOGIN_LIFETIME');
       const token = randomBytes(32).toString('base64url');
       const now = this.clock();
-      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: now, lastSeen: now, expires: lifetime === '24h' ? now + 86400000 : null };
+      const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: now, lastSeen: now, expires: lifetime === '24h' ? now + 86400000 : null, label: deviceLabel(req.headers['user-agent']) };
       this.devices.set(hash(token).toString('hex'), device); this.code = null;
       await this.persist();
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${device.expires === null ? 34560000 : 86400}${expected.startsWith('https:') ? '; Secure' : ''}`);

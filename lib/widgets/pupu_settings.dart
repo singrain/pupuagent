@@ -300,7 +300,7 @@ class PupuSettings extends StatelessWidget {
                       style: PupuType.label(context),
                     ),
                     subtitle: Text(
-                      tr("用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。"),
+                      tr("用浏览器打开这台 Mac 上的 Pupu，手机和电脑都行。"),
                       style: PupuType.caption(context),
                     ),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),

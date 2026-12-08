@@ -37,3 +37,28 @@ test('status reports when a device was last seen', () => {
   const [device] = bridge.status().devices;
   assert.equal(device.lastSeen, now - DAY);
 });
+
+test('pairing records what the browser says it is', async t => {
+  const seen = [];
+  const bridge = new (await import('../remote.mjs')).RemoteBridge({
+    root: await (await import('node:fs/promises')).mkdtemp(
+      (await import('node:path')).join((await import('node:os')).tmpdir(), 'ua-'),
+    ),
+    port: 0, available: () => true, folders: () => [], revision: () => null, dispatch: () => {},
+  });
+  const info = await bridge.enable();
+  t.after(() => bridge.disable());
+  const base = info.localURL;
+  const pair = await fetch(`${base}/api/pair`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', Origin: base,
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+    },
+    body: JSON.stringify({ code: info.code }),
+  });
+  assert.equal(pair.status, 200);
+  const status = bridge.status();
+  seen.push(status.devices[0].label);
+  assert.equal(seen[0], 'macOS · Chrome');
+});

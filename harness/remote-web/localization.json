@@ -3823,14 +3823,6 @@
     "pt": "Você cancelou o comando; não foi executado.",
     "zh-Hant": "用戶取消了命令，未執行。"
   },
-  "用手机浏览器，继续和这台 Mac 上的 Pupu 聊天。": {
-    "en": "Continue chatting with this Mac’s Pupu in your phone browser.",
-    "es": "Sigue hablando con el Pupu de este Mac desde el navegador de tu móvil.",
-    "ja": "スマートフォンのブラウザで、この Mac の Pupu と会話を続けられます。",
-    "ko": "휴대폰 브라우저에서 이 Mac의 Pupu와 대화를 이어 가세요.",
-    "pt": "Continue conversando com o Pupu deste Mac pelo navegador do celular.",
-    "zh-Hant": "用手機瀏覽器，繼續和這台 Mac 上的 Pupu 聊天。"
-  },
   "电脑与工作": {
     "en": "Computer & work",
     "es": "Ordenador y trabajo",
@@ -6542,5 +6534,13 @@
     "ko": "휴대폰",
     "pt": "Celular",
     "zh-Hant": "手機"
+  },
+  "用浏览器打开这台 Mac 上的 Pupu，手机和电脑都行。": {
+    "en": "Open Pupu from this Mac in a browser — phone or computer both work.",
+    "es": "Abre Pupu de este Mac en un navegador; sirve el teléfono o el ordenador.",
+    "ja": "この Mac の Pupu をブラウザで開きます。スマホでもパソコンでも使えます。",
+    "ko": "이 Mac의 Pupu를 브라우저로 엽니다. 휴대폰도 컴퓨터도 됩니다.",
+    "pt": "Abra o Pupu deste Mac no navegador — celular ou computador, tanto faz.",
+    "zh-Hant": "用瀏覽器打開這台 Mac 上的 Pupu，手機和電腦都行。"
   }
 }
