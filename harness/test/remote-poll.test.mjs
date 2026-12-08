@@ -21,6 +21,7 @@ class Node {
   querySelector() { return null; }
   querySelectorAll() { return []; }
   setAttribute(name, value) { this[name] = value; }
+  focus() {}
   remove() {}
   before(node) { (this.siblingsBefore ||= []).push(node); }
   addEventListener(type, handler) { (this.listeners ||= {}); (this.listeners[type] ||= []).push(handler); }
@@ -60,7 +61,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, status: 200, json: async () => ({}) };
 };
 
-const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon, render };`)();
+const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon, render, addQuote, compose: composeWithQuotes, quotes: () => quotes };`)();
 const base = () => ({ csrf: 'c', cursor: 1, session: { id: 's1', revision }, gap: false, events: [], approvals: [], folders: [], available: true, receipts: [], active: [] });
 const opens = () => calls.filter(name => name === 'open_session').length;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -241,4 +242,25 @@ test('a fenced block gets a copy button beside it', () => {
   assert.ok(copy, 'copy button exists');
   assert.equal(copy.type, 'button');
   assert.ok(copy['aria-label'], 'copy button is labelled');
+});
+
+test('a quote rides in front of the message as a block quote', () => {
+  app.quotes().length = 0;
+  app.addQuote('上一句很重要');
+  assert.equal(app.compose('这次说点别的'), '> 上一句很重要\n\n这次说点别的');
+});
+
+test('quotes are deduplicated and capped', () => {
+  app.quotes().length = 0;
+  const long = 'x'.repeat(2000);
+  app.addQuote(long);
+  app.addQuote(long);
+  assert.equal(app.quotes().length, 1, 'same text is not added twice');
+  assert.equal(app.quotes()[0].length, 1201, 'capped with an ellipsis');
+  assert.ok(app.compose('').startsWith('> xxx'));
+});
+
+test('a message with no quote stays untouched', () => {
+  app.quotes().length = 0;
+  assert.equal(app.compose('就这样'), '就这样');
 });

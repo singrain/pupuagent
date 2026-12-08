@@ -511,6 +511,10 @@ $('pictureInput').onchange = event => { stage([...event.target.files]); event.ta
 
 // 这一轮还没结束时按回车：先排着，等它收尾再自动发；⌘/Ctrl+回车才是现在就插进去。
 const queued = [];
+// 引用：从消息里选一段文字存下来，发送时以 > 块引用跟在前面。
+// 和客户端一样，只存指针，每条封顶，重复的不再添。
+const quotes = [];
+const QUOTE_LIMIT = 1200;
 // 插话（引导）待采纳的文字：和排队分开，它已经在那一轮里了，只是还没落成一条消息。
 const guidance = [];
 let lastComposedAt = 0;
@@ -620,6 +624,80 @@ function paintGuidance() {
   note.textContent = guidance.length ? tr("已引导 {0} 条，等待采纳", [guidance.length]) : '';
 }
 
+function composeWithQuotes(text) {
+  if (!quotes.length) return text;
+  const block = quotes.map(quote => quote.split('\n').map(line => `> ${line}`).join('\n')).join('\n>\n');
+  return text ? `${block}\n\n${text}` : block;
+}
+
+function addQuote(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return;
+  const capped = text.length > QUOTE_LIMIT ? `${text.slice(0, QUOTE_LIMIT)}…` : text;
+  if (!quotes.includes(capped)) quotes.push(capped);
+  paintQuotes();
+  $('message')?.focus();
+}
+
+function paintQuotes() {
+  const box = $('quotes');
+  if (!box) return;
+  box.replaceChildren();
+  box.hidden = quotes.length === 0;
+  quotes.forEach((text, index) => {
+    const row = document.createElement('div');
+    row.className = 'quote-row';
+    const flat = text.replace(/\s+/g, ' ');
+    const label = document.createElement('span');
+    label.className = 'quote-text';
+    label.textContent = tr('引用：{0}', [flat.length > 42 ? `${flat.slice(0, 42)}…` : flat]);
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'quote-drop';
+    drop.setAttribute('aria-label', tr('取消引用'));
+    drop.textContent = '×';
+    drop.onclick = () => { quotes.splice(index, 1); paintQuotes(); };
+    row.append(label, drop);
+    box.append(row);
+  });
+}
+
+// 选中消息里的文字时，在选区下方浮一个小「引用」。
+// 浏览器自带的选区菜单管不到我们，所以自己算位置。
+function initQuoteSelection() {
+  const pill = $('quotePill'), pane = $('messages');
+  if (!pill || !pane) return;
+  const hide = () => { pill.hidden = true; pill.dataset.text = ''; };
+  const sync = () => {
+    // 触摸设备上长按要选词，浮层会挡住；让系统菜单先走。
+    if (window.matchMedia?.('(hover: none)').matches) { hide(); return; }
+    const selection = window.getSelection?.();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) { hide(); return; }
+    const range = selection.getRangeAt(0);
+    const text = String(selection.toString() || '').trim();
+    if (!text || !pane.contains(range.commonAncestorContainer)) { hide(); return; }
+    const rect = range.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) { hide(); return; }
+    pill.dataset.text = text.slice(0, QUOTE_LIMIT);
+    pill.hidden = false;
+    const host = pane.getBoundingClientRect();
+    const top = rect.bottom - host.top + pane.scrollTop + 6;
+    const left = Math.min(Math.max(rect.left - host.left, 4), Math.max(host.width - 64, 4));
+    pill.style.top = `${top}px`;
+    pill.style.left = `${left}px`;
+  };
+  document.addEventListener('selectionchange', sync);
+  pane.addEventListener('mouseup', () => setTimeout(sync, 0));
+  pane.addEventListener('scroll', hide, { passive: true });
+  pill.addEventListener('mousedown', event => event.preventDefault());
+  pill.addEventListener('click', () => {
+    const text = pill.dataset.text || '';
+    window.getSelection?.()?.removeAllRanges();
+    hide();
+    addQuote(text);
+  });
+}
+
 function paintQueued() {
   let box = $('queuedBox');
   if (!box) {
@@ -658,7 +736,9 @@ async function deliver({ text, pictures, mode, steer }) {
     }
     // 没确认的那一条必须原样重发：文字、图的数量、每张图的大小都得对上，否则就不是同一个请求。
     const shape = item => JSON.stringify([item.message, (item.attachments || []).map(each => [each.mime, each.bytesBase64.length])]);
-    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: text, ...(attachments ? { attachments } : {}), ...(mode ? { mode } : {}) };
+    // 引用拼在发送的正文里：模型靠 > 分清哪些是引来的、哪些是这次说的。
+    const body = composeWithQuotes(text);
+    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: body, ...(attachments ? { attachments } : {}), ...(mode ? { mode } : {}) };
     // 上一条一直没被确认就又要发新的：把它放掉，别让它永久挡住后面。
     // 重发同一条（形状一致）仍走原来的确认逻辑。
     if (pendingSend && shape(pendingSend) !== shape(candidate)) {
@@ -674,12 +754,15 @@ async function deliver({ text, pictures, mode, steer }) {
       // 否则下一条发送会拿它比对，报「上一条是否接纳还未确认」。
       pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
       // 和客户端一样：引导先不进消息流，只报个数；这一轮收尾时才算数。
-      guidance.push(text);
+      guidance.push(body);
       paintGuidance();
+      // 引已经送出去了，不能留到下一条再重复一遍。
+      quotes.length = 0; paintQuotes();
       return;
     }
     runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
-    bubble('user', text, { images: pictures.map((item, index) => ({ index, url: item.url })), ...(mode ? { mode } : {}) });
+    bubble('user', body, { images: pictures.map((item, index) => ({ index, url: item.url })), ...(mode ? { mode } : {}) });
+    quotes.length = 0; paintQuotes();
   } catch (e) {
     error(e.message);
     $('send').disabled = false;
@@ -939,5 +1022,6 @@ async function loadIcons() {
 // sprite 的加载交给页面；图标按钮等它就绪再写引用。
 const iconsReady = loadIcons();
 // BROWSER_BOOTSTRAP
+initQuoteSelection();
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));
 window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });

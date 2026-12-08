@@ -247,6 +247,20 @@ dialog, .approval { border-radius:var(--r-lg) }
 #modes { gap:4px; flex-wrap:nowrap; align-items:center; padding:0 2px 2px 0 }
 #modes:empty { display:none }
 .mode-token { min-height:24px; padding:3px 9px; border-radius:8px; border:0; background:var(--press); color:var(--text); font-size:11px; white-space:nowrap }
+/* 引用：选区旁的小药丸，和输入框上方那一排待发送的引用。 */
+#quotePill { position:absolute; z-index:5; padding:3px 9px; border:1px solid var(--border); border-radius:999px;
+  background:var(--card); color:var(--text); font:inherit; font-size:11.5px; cursor:pointer;
+  box-shadow:0 2px 8px rgba(0,0,0,.16) }
+#quotePill:hover { background:var(--hover) }
+#messages { position:relative }
+#quotes { display:flex; flex-direction:column; gap:3px; padding:0 2px 4px }
+#quotes[hidden] { display:none }
+.quote-row { display:flex; align-items:center; gap:6px; font-size:var(--t-caption); color:var(--secondary) }
+.quote-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.quote-drop { flex:none; width:18px; height:18px; padding:0; border:0; border-radius:9px; background:transparent;
+  color:var(--muted); font:inherit; font-size:14px; line-height:1; cursor:pointer }
+.quote-drop:hover { background:var(--hover); color:var(--text) }
+
 #pick, #send, #stop { width:34px; height:34px; border-radius:17px }
 /* 停止：和客户端一样是深色圆底 + 白色方块，不是描边图标。 */
 #stop { background:var(--solid); color:var(--solid-text) }

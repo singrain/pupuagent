@@ -6526,5 +6526,13 @@
     "ko": "복사 실패",
     "pt": "Falha ao copiar",
     "zh-Hant": "複製失敗"
+  },
+  "取消引用": {
+    "en": "Remove quote",
+    "es": "Quitar cita",
+    "ja": "引用を外す",
+    "ko": "인용 취소",
+    "pt": "Remover citação",
+    "zh-Hant": "取消引用"
   }
 }
