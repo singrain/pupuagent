@@ -6510,5 +6510,21 @@
     "ko": "예산 소진",
     "pt": "Orçamento esgotado",
     "zh-Hant": "預算用盡"
+  },
+  "复制": {
+    "en": "Copy",
+    "es": "Copiar",
+    "ja": "コピー",
+    "ko": "복사",
+    "pt": "Copiar",
+    "zh-Hant": "複製"
+  },
+  "复制失败": {
+    "en": "Copy failed",
+    "es": "No se pudo copiar",
+    "ja": "コピーできません",
+    "ko": "복사 실패",
+    "pt": "Falha ao copiar",
+    "zh-Hant": "複製失敗"
   }
 }

@@ -78,7 +78,36 @@ function render(el, text) {
   el.dataset.raw = text; el.replaceChildren();
   const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
   for (let index = 0; index < parts.length; index++) {
-    if (index % 2) { const pre = document.createElement('pre'); pre.textContent = parts[index]; el.append(pre); continue; }
+    if (index % 2) {
+      // 代码块：右上角一个复制按钮，悬停才出现，触屏上一直显示。
+      const wrap = document.createElement('div');
+      wrap.className = 'code-block';
+      const pre = document.createElement('pre');
+      pre.textContent = parts[index];
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'code-copy';
+      copy.setAttribute('aria-label', tr('复制代码'));
+      copy.textContent = tr('复制');
+      copy.onclick = async () => {
+        const code = parts[index];
+        let done = false;
+        try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
+        // 老浏览器或非安全上下文下剪贴板接口会被拒，退回选区复制。
+        if (!done) {
+          const area = document.createElement('textarea');
+          area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
+          document.body.append(area); area.select();
+          try { done = document.execCommand('copy'); } catch (_) { done = false; }
+          area.remove();
+        }
+        copy.textContent = done ? tr('已复制') : tr('复制失败');
+        setTimeout(() => { copy.textContent = tr('复制'); }, 1600);
+      };
+      wrap.append(pre, copy);
+      el.append(wrap);
+      continue;
+    }
     const lines = parts[index].split('\n');
     for (let i = 0; i < lines.length; i++) {
       const head = cells(lines[i]);

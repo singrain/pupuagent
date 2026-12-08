@@ -60,7 +60,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, status: 200, json: async () => ({}) };
 };
 
-const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon };`)();
+const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon, render };`)();
 const base = () => ({ csrf: 'c', cursor: 1, session: { id: 's1', revision }, gap: false, events: [], approvals: [], folders: [], available: true, receipts: [], active: [] });
 const opens = () => calls.filter(name => name === 'open_session').length;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -228,4 +228,17 @@ test('a session row picks the same icon the client would', async () => {
   assert.equal(iconOf({ kind: 'project', project: null }), '/icons.svg#i-folder');
   assert.equal(iconOf({ kind: 'task' }), '/icons.svg#i-clock');
   assert.equal(iconOf({ kind: 'chat' }), '/icons.svg#i-chat');
+});
+
+test('a fenced block gets a copy button beside it', () => {
+  const root = new Node('div');
+  app.render(root, 'before\n```sh\n./scripts/run.sh\n```\nafter');
+  const wrap = root.children.find(node => node.className === 'code-block');
+  assert.ok(wrap, 'code block is wrapped');
+  const pre = wrap.children.find(node => node.tagName === 'pre');
+  assert.equal(pre.textContent.trim(), './scripts/run.sh');
+  const copy = wrap.children.find(node => node.className === 'code-copy');
+  assert.ok(copy, 'copy button exists');
+  assert.equal(copy.type, 'button');
+  assert.ok(copy['aria-label'], 'copy button is labelled');
 });

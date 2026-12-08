@@ -94,6 +94,15 @@ dialog h2 { font-size:22px; letter-spacing:-.5px; margin-top:6px }
 dialog > p { color:var(--secondary); font-size:13px }
 #folderList p { overflow-wrap:anywhere; background:var(--panel); padding:10px; border-radius:10px }
 .bubble pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--panel); padding:14px; border-radius:10px; font:13px ui-monospace,monospace }
+/* 代码块：复制按钮贴右上角，悬停出现；触屏没有 hover，就常驻。 */
+.code-block { position:relative }
+.code-block pre { margin:0 }
+.code-copy { position:absolute; top:8px; right:8px; padding:3px 8px; border:1px solid var(--border); border-radius:6px;
+  background:var(--card); color:var(--secondary); font:inherit; font-size:11px; cursor:pointer;
+  opacity:0; transition:opacity .15s ease }
+.code-block:hover .code-copy, .code-copy:focus-visible { opacity:1 }
+.code-copy:hover { color:var(--text); border-color:var(--focus) }
+@media (hover:none) { .code-copy { opacity:1 } }
 .bubble code { background:var(--panel); padding:2px 4px; border-radius:4px; font:13px ui-monospace,monospace }
 .bubble table { border-collapse:collapse; margin:8px 0; font-size:14px; display:block; overflow-x:auto; max-width:100% }
 .bubble th,.bubble td { border:1px solid var(--border); padding:6px 10px; text-align:left; white-space:nowrap }
