@@ -6534,5 +6534,13 @@
     "ko": "인용 취소",
     "pt": "Remover citação",
     "zh-Hant": "取消引用"
+  },
+  "手机": {
+    "en": "Phone",
+    "es": "Teléfono",
+    "ja": "スマホ",
+    "ko": "휴대폰",
+    "pt": "Celular",
+    "zh-Hant": "手機"
   }
 }

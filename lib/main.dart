@@ -147,6 +147,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// 渠道绑定状态。null 表示还没读到，界面会显示「未连接」而不是假装已知。
   Map<String, dynamic>? _channelStatus;
+  /// 手机远程连接是否开着。侧栏那行摘要要和企业微信一起算，
+  /// 所以这里单独存一份，不依赖用户先点开设置页。
+  bool _remoteOnline = false;
   bool _channelBusy = false;
   String? _channelError;
   double _islandBarHeight = 24;
@@ -343,6 +346,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _folderSettingsKey = GlobalKey();
   final _commandSettingsKey = GlobalKey();
   final _operationSettingsKey = GlobalKey();
+  final _connectionSettingsKey = GlobalKey();
   int _settingsNavigation = 0;
   String? _settingsSection;
   bool _taskFinishedExpanded = false;
@@ -541,6 +545,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadDisplaySettings());
     unawaited(_loadDockIcon());
     unawaited(_loadCloseAction());
+    // 侧栏那行要报当前连了哪些渠道，所以开屏就取一次，不等用户点开设置。
+    unawaited(_loadChannels());
     unawaited(_refreshUnread());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
       ..repeat();
@@ -778,6 +784,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       // 读不到就保持原状：不要在界面上编一个状态。
     }
+    try {
+      final remote = await _harness.remoteControl('status');
+      if (!mounted) return;
+      setState(() => _remoteOnline = remote['enabled'] == true);
+    } catch (_) {
+      // 同上：读不到就不改，侧栏宁可少报一个渠道，也不编一个。
+    }
+  }
+
+  /// 侧栏那行的摘要：只列真的连上的渠道。
+  String get _connectionSummary {
+    final parts = <String>[];
+    final list = _channelStatus?['channels'];
+    if (list is List) {
+      for (final item in list) {
+        if (item is Map &&
+            item['channelId'] == 'wecom' &&
+            item['configured'] == true &&
+            '${item['status']}' == 'online') {
+          parts.add(tr("企业微信"));
+        }
+      }
+    }
+    if (_remoteOnline) parts.add(tr("手机"));
+    return parts.isEmpty ? tr("未连接") : parts.join(' · ');
   }
 
   Future<void> _connectChannel(String botId, String secret) async {
@@ -1010,6 +1041,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final anchor = switch (section) {
       'files' => _folderSettingsKey,
       'commands' => _commandSettingsKey,
+      'connection' => _connectionSettingsKey,
       _ => _operationSettingsKey,
     };
     final target = anchor.currentContext;
@@ -4088,10 +4120,39 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: PupuNavigationTile(
-                    leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                    title: Text(tr("设置"), style: PupuType.label(context)),
-                    onTap: _openSettings,
+                  child: Column(
+                    children: [
+                      // 随身连接的摘要摆在这里：不用先点开设置才知道自己连了哪几个渠道。
+                      PupuNavigationTile(
+                        leading: const PupuIcon(PupuSymbol.phone, size: 17),
+                        title: Text(
+                          tr("随身连接"),
+                          style: PupuType.label(context),
+                        ),
+                        subtitle: Text(
+                          _connectionSummary,
+                          style: PupuType.caption(context),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const PupuIcon(
+                          PupuSymbol.chevronRight,
+                          size: 14,
+                        ),
+                        onTap: () => _openSettings(section: 'connection'),
+                      ),
+                      PupuNavigationTile(
+                        leading: const PupuIcon(
+                          PupuSymbol.settings,
+                          size: 17,
+                        ),
+                        title: Text(
+                          tr("设置"),
+                          style: PupuType.label(context),
+                        ),
+                        onTap: _openSettings,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -4222,6 +4283,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         folderSectionKey: _folderSettingsKey,
         commandSectionKey: _commandSettingsKey,
         operationSectionKey: _operationSettingsKey,
+        connectionSectionKey: _connectionSettingsKey,
         expandAdvanced: _settingsSection != null,
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,

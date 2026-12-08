@@ -41,6 +41,7 @@ class PupuSettings extends StatelessWidget {
     this.folderSectionKey,
     this.commandSectionKey,
     this.operationSectionKey,
+    this.connectionSectionKey,
     this.expandAdvanced = false,
     required this.folders,
     required this.foldersBusy,
@@ -72,7 +73,7 @@ class PupuSettings extends StatelessWidget {
   final List<Map<String, dynamic>> trustedOperations;
   final ValueChanged<String>? onRevokeOperationTrust;
   final Key? scrollStorageKey;
-  final Key? folderSectionKey, commandSectionKey, operationSectionKey;
+  final Key? folderSectionKey, commandSectionKey, operationSectionKey, connectionSectionKey;
 
   /// 从能力中心「管理权限」跳过来时，先把权限那一块展开，
   /// 否则跳到一个收起的标题上，等于什么都没发生。
@@ -284,7 +285,10 @@ class PupuSettings extends StatelessWidget {
                 PupuSectionLabel(tr("模型")),
                 _section([ModelSection(harness: harness!)], compact: true),
               ],
-              PupuSectionLabel(tr("随身连接")),
+              KeyedSubtree(
+                key: connectionSectionKey,
+                child: PupuSectionLabel(tr("随身连接")),
+              ),
               // 和能力中心原来那块一模一样：同样的面板、同样的折叠标题、
               // 同样的展开内容。只是不再需要跳过去才能看到。
               if (harness != null)
