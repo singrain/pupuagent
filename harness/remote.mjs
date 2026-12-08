@@ -1,6 +1,7 @@
 import { resolveLocale, withLocale } from './localization.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
 import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
@@ -64,7 +65,8 @@ export class RemoteBridge {
     const saved = await readJson(join(this.root, 'remote-access.json'), null);
     // 本机服务总是起来：总控页（/hub）只跑在 127.0.0.1 上，
     // 跟「这台机器能不能被远程连接」是两件事。
-    await this.listen();
+    // 起不来也不能拖垮整个应用：对话、记忆、工具都不依赖它。
+    try { await this.listen(); } catch (_) {}
     if (!saved) return;
     this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
     this.operations = new Map((saved.operations || []).map(([key, op]) => [key, { ...op, ended: true }]));
@@ -74,16 +76,50 @@ export class RemoteBridge {
       if (saved.temporary) void this.temporaryURL().catch(() => { this.tunnelError = true; });
     }
   }
-  async listen() {
+  async listen(attempt = 0) {
     if (this.server) return;
     this.server = createServer((req, res) => this.handle(req, res).catch(error => {
       if (!res.headersSent) this.json(res, error.status || 400, { error: error.message?.match(/^[A-Z_]+$/) ? error.message : 'REQUEST_FAILED' });
       else res.end();
     }));
-    await new Promise((resolve, reject) => {
-      this.server.once('error', reject); this.server.listen(this.port, '127.0.0.1', resolve);
-    }).catch(error => { this.server = null; throw error; });
+    try {
+      await new Promise((resolve, reject) => {
+        this.server.once('error', reject); this.server.listen(this.port, '127.0.0.1', resolve);
+      });
+    } catch (error) {
+      this.server = null;
+      if (error.code === 'EADDRINUSE') {
+        // 上一轮退出时（强退、崩溃、关机）可能留下一个僵死的 harness，
+        // 它占着端口却不应答，新的进程就永远起不来。先确认它真的不应答再清掉，
+        // 免得误杀一台正在用的实例。
+        if (attempt === 0 && await this.reapStaleListener()) return this.listen(1);
+        // 端口刚释放时内核有时还会短暂占用，给它一点时间。
+        if (attempt < 6) {
+          await new Promise(resolve => setTimeout(resolve, 800));
+          return this.listen(attempt + 1);
+        }
+      }
+      throw error;
+    }
     this.port = this.server.address().port;
+  }
+  // 端口被占时，判断占着它的进程到底是不是活的：只要能回一个 HTTP 状态，
+  // 无论是 200 还是 401，都说明有服务在听，不该动它。
+  async reapStaleListener() {
+    const pids = await new Promise(resolve => {
+      execFile('/usr/sbin/lsof', ['-ti', `tcp:${this.port}`, '-sTCP:LISTEN'], (error, stdout) => {
+        resolve(error ? [] : String(stdout).trim().split('\n').filter(Boolean).map(Number));
+      });
+    });
+    const others = pids.filter(pid => pid && pid !== process.pid);
+    if (!others.length) return false;
+    const responsive = await Promise.race([
+      fetch(`http://127.0.0.1:${this.port}/api/state`, { signal: AbortSignal.timeout(1500) }).then(() => true, error => error.name === 'TimeoutError' ? false : true),
+      new Promise(resolve => setTimeout(() => resolve(false), 2000)),
+    ]);
+    if (responsive) return false;
+    for (const pid of others) { try { process.kill(pid, 'SIGKILL'); } catch (_) {} }
+    return true;
   }
   async enable() {
     await this.listen();

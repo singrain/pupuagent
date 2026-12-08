@@ -271,9 +271,25 @@ body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; pa
 .hub-cell { display:flex; flex-direction:column; align-items:center; gap:6px; padding:16px 12px 12px; border:1px solid var(--border); border-radius:var(--r-lg); background:var(--card) }
 .hub-cell:hover { background:var(--hover) }
 .hub-open { border:0; padding:0; background:transparent; cursor:pointer; line-height:0 }
-.hub-pet { width:84px; height:63px; object-fit:contain; display:block }
-.hub-cell.offline .hub-pet { opacity:.3 }
-.hub-cell.stale .hub-pet { opacity:.55 }
+/* 角色图轻微呼吸：节奏照客户端 sin(t * 1.55)，约 4 秒一个来回。
+   原点放在底部，像坐在桌面上起伏，而不是整体缩放。 */
+@keyframes pupu-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1px) scale(1.012); }
+}
+@keyframes pupu-breathe-busy {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1.5px) scale(1.016); }
+}
+.hub-pet { width:84px; height:63px; object-fit:contain; display:block;
+  animation:pupu-breathe 4.05s ease-in-out infinite; transform-origin:50% 100%; will-change:transform }
+/* 正在干活的那台略快、幅度略大，和静着的区别开。 */
+.hub-cell.online:has(.dot.busy) .hub-pet { animation:pupu-breathe-busy 3.1s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) {
+  .hub-pet, .hub-cell.online:has(.dot.busy) .hub-pet { animation:none }
+}
+.hub-cell.offline .hub-pet { opacity:.3; animation:none }
+.hub-cell.stale .hub-pet { opacity:.55; animation:none }
 .hub-meta { width:100%; min-width:0; text-align:center }
 .hub-name { font-size:var(--t-label); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .hub-state { display:flex; align-items:center; justify-content:center; gap:5px; font-size:var(--t-caption); color:var(--secondary); margin-top:2px }
