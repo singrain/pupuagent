@@ -6542,5 +6542,85 @@
     "ko": "이 Mac의 Pupu를 브라우저로 엽니다. 휴대폰도 컴퓨터도 됩니다.",
     "pt": "Abra o Pupu deste Mac no navegador — celular ou computador, tanto faz.",
     "zh-Hant": "用瀏覽器打開這台 Mac 上的 Pupu，手機和電腦都行。"
+  },
+  "检查新版本": {
+    "en": "Check for updates",
+    "es": "Buscar actualizaciones",
+    "ja": "アップデートを確認",
+    "ko": "업데이트 확인",
+    "pt": "Verificar atualizações",
+    "zh-Hant": "檢查新版本"
+  },
+  "检查中…": {
+    "en": "Checking…",
+    "es": "Buscando…",
+    "ja": "確認中…",
+    "ko": "확인 중…",
+    "pt": "Verificando…",
+    "zh-Hant": "檢查中…"
+  },
+  "已是最新": {
+    "en": "Up to date",
+    "es": "Ya está al día",
+    "ja": "最新です",
+    "ko": "최신 버전",
+    "pt": "Já atualizado",
+    "zh-Hant": "已是最新"
+  },
+  "有新版本 {0}": {
+    "en": "Version {0} available",
+    "es": "Versión {0} disponible",
+    "ja": "バージョン {0} があります",
+    "ko": "버전 {0} 사용 가능",
+    "pt": "Versão {0} disponível",
+    "zh-Hant": "有新版本 {0}"
+  },
+  "下载中…": {
+    "en": "Downloading…",
+    "es": "Descargando…",
+    "ja": "ダウンロード中…",
+    "ko": "다운로드 중…",
+    "pt": "Baixando…",
+    "zh-Hant": "下載中…"
+  },
+  "可以安装 {0}": {
+    "en": "Ready to install {0}",
+    "es": "Listo para instalar {0}",
+    "ja": "{0} をインストールできます",
+    "ko": "{0} 설치 가능",
+    "pt": "Pronto para instalar {0}",
+    "zh-Hant": "可以安裝 {0}"
+  },
+  "检查失败": {
+    "en": "Check failed",
+    "es": "No se pudo comprobar",
+    "ja": "確認に失敗しました",
+    "ko": "확인 실패",
+    "pt": "Falha ao verificar",
+    "zh-Hant": "檢查失敗"
+  },
+  "下载新版本": {
+    "en": "Download update",
+    "es": "Descargar actualización",
+    "ja": "アップデートをダウンロード",
+    "ko": "업데이트 다운로드",
+    "pt": "Baixar atualização",
+    "zh-Hant": "下載新版本"
+  },
+  "安装并重启": {
+    "en": "Install and restart",
+    "es": "Instalar y reiniciar",
+    "ja": "インストールして再起動",
+    "ko": "설치 후 재시작",
+    "pt": "Instalar e reiniciar",
+    "zh-Hant": "安裝並重新啟動"
+  },
+  "正在下载新版本": {
+    "en": "Downloading update",
+    "es": "Descargando actualización",
+    "ja": "アップデートをダウンロード中",
+    "ko": "업데이트 다운로드 중",
+    "pt": "Baixando atualização",
+    "zh-Hant": "正在下載新版本"
   }
 }

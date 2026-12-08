@@ -7,6 +7,7 @@ import 'dart:io';
 import 'project_dialog.dart';
 import 'pupu_channel_binding.dart';
 import 'pupu_icon.dart';
+import 'update_row.dart';
 import 'model_section.dart';
 import 'remote_settings.dart';
 import '../agent/companion_harness.dart';
@@ -170,6 +171,8 @@ class PupuSettings extends StatelessWidget {
                 title: tr("设置"),
                 subtitle: tr("把 Pupu 调整成你习惯的样子。"),
               ),
+              // 手动检查更新：和下面那些行同一个样子，不另造控件。
+              _section([const UpdateRow()], compact: true),
               PupuSectionLabel(tr("陪伴方式")),
               _section([
                 Text(tr("显示模式"), style: PupuType.section(context)),
