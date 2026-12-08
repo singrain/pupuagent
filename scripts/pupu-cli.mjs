@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { SessionHistory } from '../harness/history.mjs';
+import { SessionHistory } from '../harness/store/history.mjs';
 import { CallbackInbox } from '../harness/callbacks.mjs';
 import { CodexOutbox } from '../harness/codex-outbox.mjs';
 const args = process.argv.slice(2), command = args.shift();

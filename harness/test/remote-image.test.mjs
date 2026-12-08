@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { request as httpRequest } from 'node:http';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 import { PiEngine } from '../pi-engine.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 import { RemoteBridge } from '../remote/remote.mjs';
 
 // 1x1 的 PNG，跟真发出去的那张比字节。

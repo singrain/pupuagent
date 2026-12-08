@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 import { writeJson } from '../store.mjs';
-import { cleanProjectIcon, PROJECT_ICONS } from '../project-icons.mjs';
+import { cleanProjectIcon, PROJECT_ICONS } from '../store/project-icons.mjs';
 
 // 图标是索引里的一条记录，不是会话文件的一部分：换图标不该动历史，也不该丢历史。
 async function projectWith(t, icon) {

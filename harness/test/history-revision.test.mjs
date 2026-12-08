@@ -3,7 +3,7 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { boundSnapshot, fileMarker } from '../history.mjs';
+import { boundSnapshot, fileMarker } from '../store/history.mjs';
 
 test('a write that lands during the read is never marked as already seen', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'pupu-snapshot-'));

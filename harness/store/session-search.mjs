@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { stripTurnContext, stripImageDimensionNote } from './turn-context.mjs';
+import { stripTurnContext, stripImageDimensionNote } from '../turn-context.mjs';
 
 /// 一段消息内容里的纯文字。和会话投影用的是同一套取法：只要 text 块，
 /// 工具调用、思考、图片块都不算「聊过的话」。

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { readJson, writeJson } from '../store.mjs';
 import { Scheduler } from '../scheduler.mjs';
 import { Companion } from '../companion.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-reliability-'));
   t.after(() => rm(root, { recursive: true, force: true })); return root;

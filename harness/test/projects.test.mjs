@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { MAX_WORKERS, ProjectRuns, createAnnouncer, createRunWorker, resolveProject } from '../projects.mjs';
+import { MAX_WORKERS, ProjectRuns, createAnnouncer, createRunWorker, resolveProject } from '../store/projects.mjs';
 
 const items = [
   { id: 'main', title: '主会话', kind: 'chat', isDefault: true },

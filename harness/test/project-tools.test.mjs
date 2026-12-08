@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PiEngine } from '../pi-engine.mjs';
 import { AppStore } from '../store.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 import { CommandAccess } from '../commands.mjs';
-import { ProjectRuns, projectTools } from '../projects.mjs';
+import { ProjectRuns, projectTools } from '../store/projects.mjs';
 
 const config = { provider: 'deepseek', model: 'deepseek-chat' };
 const items = [

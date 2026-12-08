@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CallbackInbox, collaborationEvent } from '../callbacks.mjs';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 import { writeJson } from '../store.mjs';
 
 async function fixture(t) {

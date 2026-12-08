@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 
 async function workspace(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-read-'));

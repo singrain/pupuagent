@@ -9,7 +9,7 @@ import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RemoteBridge } from '../remote/remote.mjs';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 async function fixture(t, tasks) {
   const calls = [];

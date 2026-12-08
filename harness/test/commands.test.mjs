@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CommandAccess } from '../commands.mjs';
 import { executeCommand } from '../command-worker.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 
 async function area(t) {
   const base = await mkdtemp(join(tmpdir(), 'pupu-command-test-'));

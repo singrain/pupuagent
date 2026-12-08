@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { PiEngine } from '../pi-engine.mjs';
 import { AppStore } from '../store.mjs';
 import { FullComputerUse } from '../computer-full.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 
 test('real PI discovers the upstream launch schema, opens an authorized path through the generic confirmed channel and closes it', async t => {
  const root=await mkdtemp(join(tmpdir(),'pupu-full-request-'));t.after(()=>rm(root,{recursive:true,force:true}));

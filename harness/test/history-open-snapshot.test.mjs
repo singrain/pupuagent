@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { SessionHistory, fileMarker } from '../history.mjs';
+import { SessionHistory, fileMarker } from '../store/history.mjs';
 
 // Real PI sessions, real SessionHistory.open. PI's SessionManager loads the file into memory in
 // its constructor, so opening before taking the marker would pair a stale snapshot with a newer

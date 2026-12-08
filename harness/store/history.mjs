@@ -1,15 +1,15 @@
-import { tr } from './localization.mjs';
+import { tr } from '../localization.mjs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { readJson, writeJson } from './store.mjs';
+import { readJson, writeJson } from '../store.mjs';
 import { clearAttachmentsInFile } from './attachments-clear.mjs';
-import { interruptionType } from './run-interruption.mjs';
-import { stripTurnContext, stripImageDimensionNote, CONTEXT_OPEN } from './turn-context.mjs';
+import { interruptionType } from '../run-interruption.mjs';
+import { stripTurnContext, stripImageDimensionNote, CONTEXT_OPEN } from '../turn-context.mjs';
 import { hasUnreadMessages } from './unread.mjs';
-import { sessionSummaries } from './session-summary.mjs';
+import { sessionSummaries } from '../session-summary.mjs';
 import { searchSessionFile } from './session-search.mjs';
-import { isEmojiOnly } from './emoji-only.mjs';
+import { isEmojiOnly } from '../emoji-only.mjs';
 import { cleanProjectIcon } from './project-icons.mjs';
 
 const contentText = content => typeof content === 'string' ? content :

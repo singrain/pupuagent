@@ -1,4 +1,4 @@
-import { jsonToolResult } from './tool-result.mjs';
+import { jsonToolResult } from '../tool-result.mjs';
 import { access, lstat, mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';

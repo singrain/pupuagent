@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from '../store.mjs';
-import { memoryLimits } from '../memory.mjs';
+import { memoryLimits } from '../store/memory.mjs';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-memory-v1-'));
@@ -264,7 +264,7 @@ test('R2: basic classification does not turn project names or English timing ins
   assert.equal((await s.remember('回答语言是日语')).pinned, true);
 });
 test('R3: profile classification requires complete name/language clauses, not incidental words or tasks', async t => {
-  const { isCorePreference } = await import('../memory.mjs');
+  const { isCorePreference } = await import('../store/memory.mjs');
   for (const text of ['用户叫我去看日志', '用户叫 我去看日志', '用户叫小明去看日志', '用户叫服务启动', '帮我把回答用中文写出来', '喜欢深色模式', '称呼0', '项目里叫我改配色', '回答用英文缩写', 'Call me when finished', '叫我去查日志', '叫我小明；这次帮我改代码']) {
     assert.equal(isCorePreference(text), false, text);
   }

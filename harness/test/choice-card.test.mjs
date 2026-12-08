@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 async function area(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-choice-'));

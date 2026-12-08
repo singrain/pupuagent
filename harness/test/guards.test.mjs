@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { link, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 import { Scheduler } from '../scheduler.mjs';
 import { friendlyError } from '../companion.mjs';
 

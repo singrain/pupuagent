@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 import { Companion, friendlyError } from '../companion.mjs';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 async function fixture(t, engineOptions) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-pi-test-'));
@@ -215,7 +215,7 @@ test('the setup asks about the protocol only when the address cannot say it', as
 
 test('PI schedules an action and later invokes a real file tool in a separate session', async t => {
   const { mkdir } = await import('node:fs/promises');
-  const { FileAccess } = await import('../files.mjs');
+  const { FileAccess } = await import('../store/files.mjs');
   const { Scheduler } = await import('../scheduler.mjs');
   const { root, store, engine, companion } = await fixture(t);
   const workspace = `${root}-workspace`; await mkdir(workspace);
@@ -295,7 +295,7 @@ test('real PI SDK searches through the fallback tool and preserves all quick act
 });
 
 test('real PI SDK continues selected history, isolates a new chat and retains shared memory', async t => {
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const { root, store, engine } = await fixture(t);
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -358,7 +358,7 @@ test('a truncated current attempt never returns an earlier assistant answer afte
 
 test('long default chat compacts within a small model budget and keeps full visible history', { timeout: 20000 }, async t => {
   const { SessionManager } = await import('@earendil-works/pi-coding-agent');
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const { root, store, engine } = await fixture(t);
   const history = new SessionHistory(root);
   const first = await history.create();
@@ -391,7 +391,7 @@ test('long default chat compacts within a small model budget and keeps full visi
 
 test('configured OpenCode DeepSeek uses 1M and does not compact a 40K chat', async t => {
   const { SessionManager } = await import('@earendil-works/pi-coding-agent');
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const { root, engine } = await fixture(t);
   await new SessionHistory(root).create();
   const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
@@ -559,8 +559,8 @@ test('assistant intermediate messages stream before the multi-step turn finishes
 });
 
 test('targeted collaboration keeps write tools in its exact session and preserves active chat', async t => {
-  const { SessionHistory } = await import('../history.mjs');
-  const { FileAccess } = await import('../files.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
+  const { FileAccess } = await import('../store/files.mjs');
   const { root, store, engine } = await fixture(t);
   const history = new SessionHistory(root);
   const one = await history.create(), target = await history.target(one.id);
@@ -620,7 +620,7 @@ test('an interrupted command in a collaboration stays in that session without ch
 });
 
 test('a bound original session can reply to Codex through the real PI tool path', async t => {
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const { CodexOutbox } = await import('../codex-outbox.mjs');
   const { root, engine } = await fixture(t);
   const history = new SessionHistory(root), one = await history.create(), target = await history.target(one.id);
@@ -648,9 +648,9 @@ test('a bound original session can reply to Codex through the real PI tool path'
 
 test('resumed collaboration can write immediately while directory guards remain enforced', async t => {
   const { mkdir } = await import('node:fs/promises');
-  const { FileAccess } = await import('../files.mjs');
+  const { FileAccess } = await import('../store/files.mjs');
   const { CommandAccess } = await import('../commands.mjs');
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const { root, store, engine, companion } = await fixture(t);
   const workspace = join(root, 'authorized'); await mkdir(workspace);
   engine.files = new FileAccess(join(root, 'private')); await engine.files.setRoots([workspace]);
@@ -694,9 +694,9 @@ test('resumed collaboration can write immediately while directory guards remain 
 
 test('authorized repair resumes bound chat, writes only scoped workspace and leaves active chat untouched', async t => {
   const { mkdir } = await import('node:fs/promises');
-  const { FileAccess } = await import('../files.mjs');
+  const { FileAccess } = await import('../store/files.mjs');
   const { CommandAccess } = await import('../commands.mjs');
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const { CodexOutbox } = await import('../codex-outbox.mjs');
   const { root, engine } = await fixture(t);
   const workspace=root+'-worktree', other=root+'-other'; await mkdir(workspace); await mkdir(other);
@@ -730,7 +730,7 @@ test('authorized repair resumes bound chat, writes only scoped workspace and lea
 
 test('due scheduled action and another chat can notify the same Codex destination through real PI', {timeout:15000}, async t=>{
   const {Scheduler}=await import('../scheduler.mjs');
-  const {SessionHistory}=await import('../history.mjs');
+  const {SessionHistory}=await import('../store/history.mjs');
   const {CodexOutbox}=await import('../codex-outbox.mjs');
   const {root,engine}=await fixture(t);
   const history=new SessionHistory(root),bound=await history.create(),active=await history.create();
@@ -770,7 +770,7 @@ test('due scheduled action and another chat can notify the same Codex destinatio
 
 test('scheduled command keeps the same native permission path and retries a successor model request after progress text', async t => {
   const { engine, root } = await fixture(t);
-  const { FileAccess } = await import('../files.mjs');
+  const { FileAccess } = await import('../store/files.mjs');
   const { CommandAccess } = await import('../commands.mjs');
   const { mkdir } = await import('node:fs/promises');
   const workspace = join(root, 'public-workspace'); await mkdir(workspace);
@@ -863,9 +863,9 @@ test('a read that fails is information for the model, not the end of the task', 
 
 test('finish work, verify saved result, then deliver that frozen result at a fixed time without the provider', async t => {
   const {engine,root}=await fixture(t);
-  const {FileAccess}=await import('../files.mjs');const {Scheduler}=await import('../scheduler.mjs');
+  const {FileAccess}=await import('../store/files.mjs');const {Scheduler}=await import('../scheduler.mjs');
   const {CodexOutbox}=await import('../codex-outbox.mjs');const {scheduledCodexDelivery}=await import('../scheduled-delivery.mjs');
-  const {SessionHistory}=await import('../history.mjs');const {mkdir}=await import('node:fs/promises');
+  const {SessionHistory}=await import('../store/history.mjs');const {mkdir}=await import('node:fs/promises');
   const workspace=join(root,'public-workspace');await mkdir(workspace);
   engine.files=new FileAccess(join(root,'private'));await engine.files.setRoots([workspace]);
   let writes=0;const originalTools=engine.files.tools.bind(engine.files);

@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
-import { jsonToolResult } from './tool-result.mjs';
+import { jsonToolResult } from '../tool-result.mjs';
 
 /**
  * 派活的账本与路由。

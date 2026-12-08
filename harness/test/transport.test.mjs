@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppStore } from '../store.mjs';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 test('history, heartbeat and fixed Codex delivery remain responsive while a model turn is waiting', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-transport-'));

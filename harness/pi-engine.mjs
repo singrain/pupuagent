@@ -407,7 +407,7 @@ import { readJson, writeJson } from './store.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { NetworkAccess } from './network.mjs';
 import { SearchAccess, nativeSearchProvider } from './search.mjs';
-import { FileAccess, imageMimeOf } from './files.mjs';
+import { FileAccess, imageMimeOf } from './store/files.mjs';
 import { CommandAccess } from './commands.mjs';
 import { CodexOutbox } from './codex-outbox.mjs';
 import { catalogModelLimits, compactionBudget, customModelLimits, declaredModelLimits } from './model-limits.mjs';

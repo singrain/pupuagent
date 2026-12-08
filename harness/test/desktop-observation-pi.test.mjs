@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {AppStore} from '../store.mjs';
 import {PiEngine} from '../pi-engine.mjs';
 import {FullComputerUse} from '../computer-full.mjs';
-import {FileAccess} from '../files.mjs';
+import {FileAccess} from '../store/files.mjs';
 import {CommandAccess} from '../commands.mjs';
 test('real foreground PI loop recovers observation mismatch but cannot bypass it with commands or Codex', {timeout:15000}, async t=>{
  const root=await mkdtemp(join(tmpdir(),'pupu-observation-pi-'));t.after(()=>rm(root,{recursive:true,force:true}));

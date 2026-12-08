@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 import { CodexTasks } from '../codex-tasks.mjs';
 import { CallbackInbox } from '../callbacks.mjs';
 test('real PI delegates once, settles as waiting_external, and the independent Codex result returns to the exact source session',async t=>{

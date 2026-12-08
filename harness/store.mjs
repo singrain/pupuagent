@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MemoryRepository } from './memory.mjs';
+import { MemoryRepository } from './store/memory.mjs';
 import { declaredModelLimits } from './model-limits.mjs';
 import { profileIdentity, profilesWithCurrent, rememberProfile } from './model-profiles.mjs';
 import { sessionSummaries } from './session-summary.mjs';

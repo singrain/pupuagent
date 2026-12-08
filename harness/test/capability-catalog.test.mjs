@@ -7,7 +7,7 @@ import { Type } from '@earendil-works/pi-ai';
 import { capabilityCatalog, capabilityHelp, capabilityPrompt, capabilitySummary, capabilityText, validateCapabilityExamples } from '../capabilities.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 import { AppStore } from '../store.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 import { CommandAccess } from '../commands.mjs';
 import { Scheduler } from '../scheduler.mjs';
 import { FullComputerUse } from '../computer-full.mjs';

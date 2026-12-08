@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clearAttachmentsInFile } from '../attachments-clear.mjs';
+import { clearAttachmentsInFile } from '../store/attachments-clear.mjs';
 
 // Explicit clearing must be provable offline: these fixtures use temporary directories and
 // fabricated sessions only — never a real transcript — and one of them injects a failure to

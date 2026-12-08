@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppStore } from '../store.mjs';
 import { PiEngine } from '../pi-engine.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 import { CommandAccess } from '../commands.mjs';
 import { Scheduler } from '../scheduler.mjs';
 import { ScheduledExecution, scheduledContext, digest } from '../scheduled-execution.mjs';

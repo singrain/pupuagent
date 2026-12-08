@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { SessionHistory, withIndex } from '../history.mjs';
+import { SessionHistory, withIndex } from '../store/history.mjs';
 import { writeJson } from '../store.mjs';
 
 // 大图被缩放时，SDK 会在消息里插一段尺寸换算说明。它是给模型看的，不是用户打的字。

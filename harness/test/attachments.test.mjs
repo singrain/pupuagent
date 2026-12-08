@@ -9,8 +9,8 @@ import {
   parseSessionEntries,
   sessionEntryToContextMessages,
 } from '@earendil-works/pi-coding-agent';
-import { SessionHistory } from '../history.mjs';
-import { clearAttachmentsInFile } from '../attachments-clear.mjs';
+import { SessionHistory } from '../store/history.mjs';
+import { clearAttachmentsInFile } from '../store/attachments-clear.mjs';
 
 // Retention facts for message attachments, proven at runtime against the installed SDK.
 // No model, no network, no product changes. An earlier hand-written probe guessed an API

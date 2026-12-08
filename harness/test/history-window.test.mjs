@@ -4,7 +4,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 // 一窗历史：长会话整份投影能到 78MB，跨进程搬一次要在 UI 线程反序列化。
 // 这些测试盯住切片的方向和边界——错一个方向，「更早」就变成「更近」。

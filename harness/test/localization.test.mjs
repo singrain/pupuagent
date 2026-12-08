@@ -87,7 +87,7 @@ test('generated empty-chat titles follow request language while user-assigned ti
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
-  const { SessionHistory } = await import('../history.mjs');
+  const { SessionHistory } = await import('../store/history.mjs');
   const root = await mkdtemp(join(tmpdir(), 'pupu-locale-history-')); t.after(() => rm(root, {recursive:true, force:true}));
   const history = new SessionHistory(root);
   const created = await withLocale('es', () => history.create());

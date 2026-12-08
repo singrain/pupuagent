@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ChannelGateway, parseChoice } from '../channels/gateway.mjs';
 import { approveCommand, commandOptions } from '../channels/approval.mjs';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 const message = (id, text) => ({ messageId: id, reqId: `r-${id}`, chatKey: 'single:zhangsan', chatType: 'single', chatId: null, userId: 'zhangsan', text });
 

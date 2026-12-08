@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PiEngine } from '../pi-engine.mjs';
-import { FileAccess } from '../files.mjs';
+import { FileAccess } from '../store/files.mjs';
 
 // 授权只能从用户手里拿：工具负责把请求送到他面前，拿回来的东西原样交给文件层。
 // 这里盯住三件事——请求真的发出去了、首批就生效、被拒绝会变成一句能看懂的话而不是重试。

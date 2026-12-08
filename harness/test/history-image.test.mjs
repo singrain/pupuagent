@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 
 // 用户发过的图以前在历史里彻底消失：只取文字块，纯图片消息还被
 // `.filter(m => m.text.trim())` 整条丢掉。回看时看不到自己发过什么，

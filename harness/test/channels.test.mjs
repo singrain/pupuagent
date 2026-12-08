@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { WecomBot, incomingMessage, parseFrame, streamReplyFrame } from '../channels/wecom-aibot.mjs';
 import { ChannelGateway, splitReply } from '../channels/gateway.mjs';
 import { ChannelRegistry } from '../channels/registry.mjs';
-import { SessionHistory } from '../history.mjs';
+import { SessionHistory } from '../store/history.mjs';
 import { PiEngine } from '../pi-engine.mjs';
 import { AbilityCenter } from '../ability-center.mjs';
 import { capabilityMode, interactionContext } from '../capabilities.mjs';
