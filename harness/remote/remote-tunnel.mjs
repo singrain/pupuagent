@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export class TemporaryTunnel {
-  constructor(onURL, { binary = fileURLToPath(new URL('../pupu-runtime/cloudflared', import.meta.url)), spawnProcess = spawn } = {}) { Object.assign(this, { onURL, binary, spawnProcess }); }
+  constructor(onURL, { binary = fileURLToPath(new URL('../../pupu-runtime/cloudflared', import.meta.url)), spawnProcess = spawn } = {}) { Object.assign(this, { onURL, binary, spawnProcess }); }
   start(port, { renew = false } = {}) {
     // Share in-flight starts, but an explicit renewal must replace a live tunnel.
     if (this.pending && (!renew || !this.ready)) return this.pending;

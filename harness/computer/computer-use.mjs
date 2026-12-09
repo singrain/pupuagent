@@ -13,7 +13,7 @@ import { ensureInstalledDriver } from './driver-install.mjs';
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
-const lockPath = join(here, 'licenses/computer-use-runtime.json');
+const lockPath = join(here, '..', 'licenses/computer-use-runtime.json');
 const allowed = new Set(['list_windows', 'get_window_state', 'check_permissions']);
 
 // This is a dispatch boundary, not a model instruction. Callers never supply raw MCP arguments.
