@@ -246,6 +246,8 @@ async function controlMcp(request) {
   if (action === 'list') return { servers: mcp.list() };
   if (action === 'add') {
     const added = await mcp.add({ id: request.id, title: request.title, source: request.source });
+    // 和对话里装的一致：新装的能力默认关闭，用户自己决定什么时候把工具交给模型。
+    await abilityCenter.markDisabledByDefault(`mcp:${added.id}`);
     syncExternalAbilities();
     // 连一次好让用户立刻看到工具数；连不上也照样返回，错误会显示在那一行。
     await mcp.connect(added.id).catch(() => {});

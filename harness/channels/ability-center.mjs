@@ -83,6 +83,15 @@ export class AbilityCenter {
     return { revision: this.state.revision, pendingTasks, items: [...externalItems, ...builtinItems] };
   }
 
+  /// 新装的外部能力默认是关的：装完不等于立刻把几十个工具塞进上下文。
+  /// 这里不走 set()，因为那是用户操作、需要 revision 和二次确认；
+  /// 装的那一刻用户还没做任何决定，所以由系统静默置为关闭。
+  async markDisabledByDefault(id) {
+    if (this.state.disabled.includes(id)) return;
+    const next = { revision: this.state.revision + 1, disabled: [...this.state.disabled, id] };
+    await writeJson(this.path, next); this.state = next;
+  }
+
   set({ id, enabled, revision, confirmImpact = false }, { busy = false } = {}) {
     this.changing = (this.changing || 0) + 1;
     const run = this.queue.catch(() => {}).then(async () => {

@@ -35,6 +35,7 @@ test('a remote MCP can be installed straight from a conversation', async () => {
   const row = listed.items.find(item => item.id === 'mcp:demo');
   assert.ok(row, 'external ability appears in the ability center');
   assert.equal(row.removable, true, 'user-installed entries are removable');
+  assert.equal(row.enabled, false, 'a freshly installed MCP must start switched off');
 });
 
 test('a local command is refused until the user confirms', async () => {

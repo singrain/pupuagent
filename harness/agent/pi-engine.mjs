@@ -637,6 +637,8 @@ export class PiEngine {
             : { type: 'stdio', command, args: Array.isArray(args?.args) ? args.args.map(String) : [] };
           await this.mcp.add({ id: String(args.id), title: args.title, source });
           await this.mcp.connect(String(args.id)).catch(() => {});
+          // 装完先关着：用户还没决定要不要把这批工具交给模型。
+          await this.store.abilities?.markDisabledByDefault(`mcp:${args.id}`);
           const servers = refresh();
           const installed = servers.find(item => item.id === args.id);
           return jsonToolResult({ ok: true, server: installed, servers });
