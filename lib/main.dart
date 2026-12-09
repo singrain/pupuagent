@@ -3917,6 +3917,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _openSpace(CompanionSpace space) {
     setState(() => _activeSpace = space);
     unawaited(_harness.touchSpace(space.id));
+    // 打开时重读一次清单：用户可能刚改过 pupu.json（改了刷新脚本或加了 tasks），
+    // 列表里那份是旧的。拿回来再换掉 _activeSpace，页面本身不受影响。
+    unawaited(_refreshActiveSpace(space.id));
+  }
+
+  Future<void> _refreshActiveSpace(String spaceId) async {
+    try {
+      await _loadSpaces();
+      if (!mounted || _activeSpace?.id != spaceId) return;
+      final fresh = _spaces.where((item) => item.id == spaceId).firstOrNull;
+      if (fresh != null) setState(() => _activeSpace = fresh);
+    } catch (_) {
+      // 读不到就沿用旧的那份，不影响打开。
+    }
   }
 
   void _showHint(String text) {
