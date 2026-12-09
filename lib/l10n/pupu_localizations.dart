@@ -25,7 +25,7 @@ class PupuL10n {
 
   static Future<void> initialize() async {
     messages = jsonDecode(
-      await rootBundle.loadString('harness/remote-web/localization.json'),
+      await rootBundle.loadString('harness/remote/remote-web/localization.json'),
     ) as Map<String, dynamic>;
     followSystem(PlatformDispatcher.instance.locales);
   }

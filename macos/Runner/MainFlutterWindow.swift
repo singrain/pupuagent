@@ -586,7 +586,7 @@ enum PupuNative {
     return ["en", "es", "pt", "ja", "ko"].contains(language) ? language : "en"
   }
   static let messages: [String: [String: String]] = {
-    guard let path = Bundle.main.resourceURL?.appendingPathComponent("pupu-harness/remote-web/localization.json"),
+    guard let path = Bundle.main.resourceURL?.appendingPathComponent("pupu-harness/remote/remote-web/localization.json"),
           let data = try? Data(contentsOf: path),
           let value = try? JSONSerialization.jsonObject(with: data) as? [String: [String: String]] else { return [:] }
     return value
@@ -1735,7 +1735,7 @@ class MainFlutterWindow: NSWindow {
               guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
               let process = Process(), output = Pipe(), input = Pipe()
               process.executableURL = resources.appendingPathComponent("pupu-runtime/node")
-              process.arguments = ["--no-warnings", resources.appendingPathComponent("pupu-harness/command-worker.mjs").path, "--host-worker"]
+              process.arguments = ["--no-warnings", resources.appendingPathComponent("pupu-harness/tool/command-worker.mjs").path, "--host-worker"]
               process.currentDirectoryURL = directory
               process.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
               process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
