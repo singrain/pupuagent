@@ -50,6 +50,48 @@ void main() {
   );
 
   testWidgets(
+    'a sidebar-only refresh during the first load does not throw the transcript away',
+    (tester) async {
+      // 真实现场：完整加载刚拿到 300 条，onChannelSessions 触发的「只刷新列表」
+      // 把 revision 推高，完整加载在落盘前被判过期丢掉，界面停在欢迎语。
+      tester.view.physicalSize = const Size(1000, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const desktop = MethodChannel('pupu/desktop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, (call) async {
+            if (call.method == 'getDisplaySettings') {
+              return {'expanded': true, 'shortcut': 'control', 'longPress': true};
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktop, null),
+      );
+      final harness = _HistoryHarness()..active = 'two';
+      final gate = Completer<void>();
+      harness.gate = gate;
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.pump();
+      // 完整加载卡在 listSessions 里，此时侧栏刷新插进来。
+      harness.onChannelSessions?.call();
+      await tester.pump();
+      gate.complete();
+      harness.gate = null;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text('第二段回复', findRichText: true),
+        findsOneWidget,
+        reason: '侧栏刷新不能把正在进行的完整加载踢掉',
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'expanded mode browses sessions, continues a chat and keeps Pupu',
     (tester) async {
       tester.view.physicalSize = const Size(380, 524);
@@ -360,8 +402,15 @@ class _HistoryHarness extends CompanionHarness {
     'task': [const CompanionMessage('assistant', '后台任务结果')],
   };
   @override
-  Future<CompanionHistory> listSessions() async =>
-      CompanionHistory(sessions, active);
+  Future<CompanionHistory> listSessions() async {
+    // 测试可以卡住这一次列表读取，好在它进行中插进别的刷新。
+    final held = gate;
+    if (held != null) await held.future;
+    return CompanionHistory(sessions, active);
+  }
+
+  /// 卡住 listSessions 的闸门，用来复现"完整加载还没落地、侧栏刷新插进来"。
+  Completer<void>? gate;
   @override
   Future<List<CompanionMessage>> openSession(
     String id, {

@@ -3246,7 +3246,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }) async {
     // A newer load wins over any identity query that is still in flight.
     ++_sessionRevision;
-    final revision = ++_historyRevision;
+    // 只有真正会写消息流的那一次才推 revision。侧栏刷新（loadMessages: false）
+    // 本来就不写 _thread，但它以前也推一次，于是会把刚拿到 300 条历史、还没来得及
+    // 落盘的那次完整加载判成"过期"丢掉——启动时停在欢迎语就是这么来的。
+    if (loadMessages) ++_historyRevision;
+    final revision = _historyRevision;
     // 一轮正在跑的时候不发起激活读。激活读要改「当前会话 / 已读位置」，而后端故意
     // 不让它插队（那份状态运行中的那一轮也在读），于是它会排到模型跑完为止，
     // 遇上长回答就超时，界面上就是隔一阵冒一次「会话列表更新失败」。
