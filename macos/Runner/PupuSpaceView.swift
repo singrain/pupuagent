@@ -12,6 +12,9 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   private let spaceId: String
   private let rootURL: URL
   private var channel: FlutterMethodChannel?
+  /// 日得文件变化：用户用编辑器改完存盘，页面自己就更新了。
+  private var watcher: DispatchSourceFileSystemObject?
+  private var reloadWork: DispatchWorkItem?
 
   /// 往 Dart 发页面消息的通道。
   var events: FlutterMethodChannel?
@@ -57,7 +60,41 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     webView.navigationDelegate = self
     addSubview(webView)
 
+    startWatching()
     loadEntry()
+  }
+
+  deinit {
+    watcher?.cancel()
+  }
+
+  /// 盯住空间目录。改了、新建了、删了都会触发；防抖合并成一次重载，
+  /// 因为编辑器存一次文件往往伴随好几个事件（临时文件、重命名、写内容）。
+  private func startWatching() {
+    let fd = open(rootURL.path, O_EVTONLY)
+    guard fd >= 0 else { return }
+    let source = DispatchSource.makeFileSystemObjectSource(
+      fileDescriptor: fd,
+      eventMask: [.write, .rename, .delete],
+      queue: .main
+    )
+    source.setEventHandler { [weak self] in
+      self?.scheduleReload()
+    }
+    source.setCancelHandler { close(fd) }
+    source.resume()
+    watcher = source
+  }
+
+  private func scheduleReload() {
+    reloadWork?.cancel()
+    // 300ms 防抖：写到一半就加载会拿到残缺的 HTML。
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.webView.url != nil else { return }
+      self.webView.reload()
+    }
+    reloadWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
   }
 
   @available(*, unavailable)
@@ -162,7 +199,57 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
 }
 
 extension PupuSpaceView: WKNavigationDelegate {
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {}
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    injectBridge()
+  }
+
+  /// 页面一加载完就把 SDK 注入进去，而不是等页面来问。
+  ///
+  /// 反过来（页面先发 initialize、宿主再回）要两轮往返，页面得先写个
+  /// pending 队列；而页面在拿到 SDK 之前本来什么也干不了，直接送过去最简单。
+  /// 注入的是一个普通对象，没有 dom 操作、没有事件，只能调两个白名单方法。
+  private func injectBridge() {
+    let script = """
+    (function(){
+      if (window.pupuSpace) { return; }
+      var send = function(kind, payload) {
+        try {
+          window.webkit.messageHandlers.pupu.postMessage(
+            Object.assign({ kind: kind }, payload || {}));
+        } catch (e) {}
+      };
+      window.pupuSpace = Object.freeze({
+        version: 1,
+        spaceId: \(jsString(spaceId)),
+        // 把一份状态推给模型，让它知道你现在在看什么。
+        // 只是陈述，不是指令：模型会把它当资料读。
+        updateModelContext: function(context) {
+          send('pupu-space/context', { context: context });
+        },
+        // 请求刷新。宿主会重载整个页面，调用后不用再做什么。
+        requestRefresh: function() { send('pupu-space/refresh'); },
+        // 请求触发已声明的定时任务。不在空间的 tasks 白名单里会被丢掉。
+        runTask: function(taskId) {
+          send('pupu-space/run_task', { taskId: String(taskId) });
+        }
+      });
+    })();
+    """
+    webView.evaluateJavaScript(script) { _, error in
+      if let error = error {
+        NSLog("[pupu] space bridge inject failed: \(error.localizedDescription)")
+      }
+    }
+  }
+
+  /// 把字符串安全地嵌进 JS 字面量。空间 id 是我们自己生成的 UUID，
+  /// 这里仍然转义——注入的代码不应该依赖「调用方一定传了什么」。
+  private func jsString(_ value: String) -> String {
+    let escaped = value
+      .replacingOccurrences(of: "\\\\", with: "\\\\\\\\")
+      .replacingOccurrences(of: "\"", with: "\\\"")
+    return "\"\(escaped)\""
+  }
 
   /// 页面不能把整个窗口导航走，也不能自己开新窗口。
   /// 这些能力对数据看板没用，但一个坏页面能靠它们把界面占掉。

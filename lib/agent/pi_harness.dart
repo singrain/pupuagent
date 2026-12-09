@@ -789,6 +789,14 @@ class PiHarness extends CompanionHarness {
     return roots;
   }
 
+  /// 页面报上来的空间上下文，随下一条消息发出，用完即清。
+  Map<String, dynamic>? _spaceContext;
+
+  @override
+  void setSpaceContext(Map<String, dynamic>? context) {
+    _spaceContext = context;
+  }
+
   @override
   Future<CompanionReply> respond(String message) async {
     await initialize();
@@ -825,7 +833,11 @@ class PiHarness extends CompanionHarness {
           'attachments': [
             for (final draft in _stagedAttachments) draft.toJson(),
           ],
+        // 空间页面的自述状态：用户在看什么。只这一轮有效，
+        // 跟计划、三思一样读完就丢——下次没再报就是没在看。
+        if (_spaceContext != null) 'spaceContext': _spaceContext,
       });
+      _spaceContext = null;
       planMode = false;
       tripleThink = false;
       _apply(result);

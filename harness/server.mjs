@@ -682,6 +682,12 @@ function handleLocalizedRequest(request) {
             // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),
             ...(turnDelegation.projectTools.length ? { projectTools: turnDelegation.projectTools, delegationNotes: turnDelegation.delegationNotes } : {}),
+            // 空间页面报上来的状态：用户正在看哪个空间、面前是什么。
+            // 只转交不校验内容——它是页面的自述，模型当资料读；
+            // 真正的动作仍然要过工具白名单。
+            spaceContext: request.spaceContext && typeof request.spaceContext === 'object'
+              ? request.spaceContext
+              : undefined,
             onGuidance: text => {
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.

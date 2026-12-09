@@ -870,6 +870,12 @@ abstract class CompanionHarness {
   Future<List<String>?> addFolders() async => null;
   Future<List<String>> removeFolder(String path) async => [];
   Future<CompanionReply> respond(String message);
+
+  /// 设置本轮要带给模型的空间上下文，下次 respond 用完即清。
+  ///
+  /// 没走 respond 的参数是因为签名一变，几十个测试桩都要跟着改；
+  /// 而这件事本来就是「临时状态」——页面报一次，下一句话带上，然后作废。
+  void setSpaceContext(Map<String, dynamic>? context) {}
   Future<void> cancel() async {}
   Future<void> leaveDetail() async {}
   Future<CompanionHistory> listSessions() async =>

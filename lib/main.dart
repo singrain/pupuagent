@@ -3844,6 +3844,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       case 'pupu-space/ping':
         // 页面只是报一声在，不用回。
         break;
+      // 页面把「我现在是什么状态」推上来。存住，下一条消息带上；
+      // 是资料不是指令，模型会读到，但不能靠它触发动作。
+      case 'pupu-space/context':
+        final context = payload['context'];
+        if (context is! Map) return;
+        final space = _spaces.where((item) => item.id == spaceId).firstOrNull;
+        _harness.setSpaceContext({
+          'spaceId': spaceId,
+          'title': space?.title ?? '',
+          'state': Map<String, dynamic>.from(context),
+        });
       case 'pupu-space/refresh':
         if (_activeSpace?.id == spaceId) _reloadActiveSpace();
       case 'pupu-space/run_task':
