@@ -1009,7 +1009,9 @@ export class PiEngine {
     const mcpTools = this.mcp ? this.mcp.tools().map(item => ({
       name: item.name,
       label: item.name,
-      description: item.description || item.name,
+      // 第三方给的描述可能只有一句话，甚至为空。补上来源，模型才知道这批工具
+      // 是用户自己接的外部服务，而不是内置能力，出了问题也知道去查哪个 MCP。
+      description: `[外部 MCP] ${item.description || item.name}`,
       parameters: Type.Unsafe(item.inputSchema ?? { type: 'object', properties: {} }),
       execute: async (_id, args) => {
         const result = await this.mcp.callTool(item.name, args ?? {});
