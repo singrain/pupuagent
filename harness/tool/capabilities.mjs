@@ -89,16 +89,26 @@ export function capabilityText(info) {
     '实际操作仍会检查授权、登录和依赖，系统权限等用到时再申请。' +
     (labels.includes('定时提醒与任务') ? '\n定时任务需要 Pupu 保持运行；重启或唤醒后检查过期任务。' : '');
 }
-export function capabilityHelp(getTools, getContext) {
+export function capabilityHelp(getTools, getContext, getSkill) {
   return { name: 'capability_help', label: '查看能力与工具用法',
-    description: '只读查询本回合真正提供的工具与用法。无参数列分组/名称/用途；tool查完整说明、实际参数schema及用法示例，query按名称/标签/描述搜索。说不能做、猜参数或不清楚新能力前先查。电脑60项子工具仍用desktop_tools继续发现。本工具不执行动作、不申请权限、不开放被隐藏工具。',
+    description: '只读查询本回合真正提供的工具与用法。无参数列分组/名称/用途；tool查完整说明、实际参数schema及详细步骤，query按名称/标签/描述搜索。说不能做、猜参数或不清楚新能力前先查。电脑60项子工具仍用desktop_tools继续发现。本工具不执行动作、不申请权限、不开放被隐藏工具。',
     parameters: Type.Object({ tool: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) }, { additionalProperties: false }),
     execute: async (_id, args) => {
       const catalog = capabilityCatalog(getTools(), getContext());
       const base = { revision: catalog.revision, scope: catalog.scope, context: catalog.context };
       if (args.tool) {
         const tool = catalog.tools.find(tool => tool.name === args.tool);
-        return { content: [{ type: 'text', text: JSON.stringify(tool ? { ...base, tool, exampleNotice: '示例仅说明参数格式；占位符须替换为真实授权目录、ID、时间或内容，不能直接当作执行授权。' } : { ...base, error: '本回合未提供此工具。请查询本回合目录与模式；不能因此声称产品永远没有该能力。' }) }], ...(tool ? {} : { isError: true }), details: {} };
+        if (!tool) {
+          return { content: [{ type: 'text', text: JSON.stringify({ ...base, error: '本回合未提供此工具。请查询本回合目录与模式；不能因此声称产品永远没有该能力。' }) }], isError: true, details: {} };
+        }
+        // 详细步骤（如果有）—— 工具定义只说“是什么”，这里说“怎么做”。
+        // 不放在工具描述里：那段每轮都在上下文，而这段只在真的要动手时才读。
+        const guide = typeof getSkill === 'function' ? await getSkill(tool.name) : null;
+        return { content: [{ type: 'text', text: JSON.stringify({
+          ...base, tool,
+          ...(guide ? { guide } : {}),
+          exampleNotice: '示例仅说明参数格式；占位符须替换为真实授权目录、ID、时间或内容，不能直接当作执行授权。',
+        }) }], details: {} };
       }
       const query = args.query?.toLocaleLowerCase();
       return { content: [{ type: 'text', text: JSON.stringify({ ...base, groups: catalog.groups,

@@ -8,8 +8,9 @@ import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
 import { fetchModelList } from '../model-list.mjs';
-import { join, basename } from 'node:path';
-import { mkdir, rm } from 'node:fs/promises';
+import { join, basename, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mkdir, rm, readFile } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 
@@ -604,7 +605,7 @@ export class PiEngine {
       },
       {
         name: 'spaces_import', label: '导入空间',
-        description: '把一个本地目录注册成空间。目录里必须有 index.html，否则点开是白屏。只注册不复制，用户的文件原地不动。已在列表里的目录会返回 DUPLICATE。',
+        description: '把一个本地目录注册成空间。目录里必须有 index.html，否则点开是白屏。只注册不复制，用户的文件原地不动。已在列表里的目录会返回 DUPLICATE。完整流程、pupu.json 写法和出错处理调 capability_help 查。',
         parameters: Type.Object({
           path: Type.String({ description: '目录的绝对路径' }),
           title: Type.Optional(Type.String({ maxLength: 80, description: '显示名；不传就从页面 title 或目录名推断' })),
@@ -643,7 +644,7 @@ export class PiEngine {
       },
       {
         name: 'mcp_install', label: '安装 MCP',
-        description: '安装一个第三方 MCP 服务器。远程地址（https，或本机 http://127.0.0.1）可以直接装；本地命令必须在用户看到完整命令并同意后，带 confirmed=true 再调用一次，否则会被拒绝。装完会出现在能力中心，默认关闭，用户可自行开关或删除。',
+        description: '安装一个第三方 MCP 服务器。远程地址（https，或本机 http://127.0.0.1）可以直接装；本地命令必须在用户看到完整命令并同意后，带 confirmed=true 再调用一次，否则会被拒绝。装完会出现在能力中心，默认关闭，用户可自行开关或删除。完整流程和出错处理调 capability_help 查。',
         parameters: Type.Object({
           id: Type.String({ pattern: '^[a-z0-9][a-z0-9-]{0,31}$' }),
           title: Type.Optional(Type.String({ maxLength: 60 })),
@@ -1054,9 +1055,37 @@ export class PiEngine {
     })) : [];
     const withMcp = [...usable, ...mcpTools];
     const tools = this.store.abilities?.tools(withMcp) ?? [...withMcp];
-    tools.push(capabilityHelp(() => tools, () => this.capabilityContext(config, { ...options, files })));
+    tools.push(capabilityHelp(
+      () => tools,
+      () => this.capabilityContext(config, { ...options, files }),
+      toolName => this.skillFor(toolName),
+    ));
     return tools;
   }
+
+  /// 工具名 → 详细说明（harness/skills/*.md）。
+  ///
+  /// 只有流程长得一句话说不清的能力才有一份；写的时候按「判断 → 怎么做 → 出错了怎么办」
+  /// 组织，不要写成功能列表——模型要的是下一步做什么，不是这个东西有什么优点。
+  /// 读不到就当没有，不能因此报错。
+  async skillFor(toolName) {
+    const table = {
+      mcp_list: 'mcp.md', mcp_install: 'mcp.md', mcp_remove: 'mcp.md',
+      spaces_list: 'spaces.md', spaces_import: 'spaces.md', spaces_remove: 'spaces.md',
+    };
+    const file = table[toolName];
+    if (!file) return null;
+    // 打包后的 layout 与源码不同：源码里是 harness/skills/，
+    // 产物里整个 harness 被拷成 pupu-harness/，所以相对自己位置算。
+    const here = dirname(fileURLToPath(import.meta.url));
+    for (const base of [join(here, '..', 'skills'), join(this.store.root, 'skills')]) {
+      try {
+        return await readFile(join(base, file), 'utf8');
+      } catch { /* 换个位置再试 */ }
+    }
+    return null;
+  }
+
   capabilityContext(config, options = {}) {
     return { mode: capabilityMode(options), interaction: interactionContext(options), authorizedFolders: (options.files ?? this.files)?.roots || [], imagesSupported: this.supportsImages(config) };
   }
