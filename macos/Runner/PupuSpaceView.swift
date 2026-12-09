@@ -21,7 +21,7 @@ func pupuSpaceLog(_ text: String) {
 /// 拿不到自定义 scheme，就没法让每个空间跑在自己的源上。源隔离是这个功能的
 /// 安全底线——本地 HTML 能跑 JS，但绝不能碰到主应用。
 final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
-  private let webView: WKWebView
+  private var webView: WKWebView!
   private let spaceId: String
   private let rootURL: URL
   private var channel: FlutterMethodChannel?
@@ -49,20 +49,24 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     let path = args["path"] as? String ?? ""
     rootURL = URL(fileURLWithPath: path, isDirectory: true)
 
+    super.init(frame: frame)
+
+    // 顺序很要紧：WKWebView 在创建时就把 configuration 拷一份走，
+    // 之后再改 webView.configuration 是改在副本上，一律无效。
+    // 所以先把 scheme handler 和桥挂到 config 上，再拿它建 webView。
+    // 而这两件事都要用 self，所以 super.init 必须排在它们前面。
     let config = WKWebViewConfiguration()
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
     // 允许页面自己存状态（localStorage/IndexedDB），但按空间隔离，
     // 不同空间之间不共享，也不跟主应用共享。
     config.websiteDataStore = .nonPersistent()
+    // 自定义 scheme：每个空间一个独立源，天然读不到主应用的东西。
+    config.setURLSchemeHandler(self, forURLScheme: "pupu-space")
+    // 桥：页面只能通过这个口子跟宿主说话，宿主收到后按 kind 白名单处理。
+    config.userContentController.add(self, name: PupuSpaceView.bridgeName)
 
     webView = WKWebView(frame: frame, configuration: config)
-    super.init(frame: frame)
     webView.autoresizingMask = [.width, .height]
-    // 自定义 scheme：每个空间一个独立源，天然读不到主应用的东西。
-    webView.configuration.setURLSchemeHandler(self, forURLScheme: "pupu-space")
-    // 桥：页面只能通过这个口子跟宿主说话，宿主收到后按 kind 白名单处理。
-    // 放在 super.init 之后：add 要传 self，之前拿不到。
-    webView.configuration.userContentController.add(self, name: PupuSpaceView.bridgeName)
     webView.navigationDelegate = self
     addSubview(webView)
 
@@ -187,12 +191,35 @@ extension PupuSpaceView: WKNavigationDelegate {
     pupuSpaceLog("didFinish \(webView.url?.absoluteString ?? "nil")")
   }
 
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    pupuSpaceLog("didFail \(error.localizedDescription)")
-  }
-
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
     pupuSpaceLog("didFailProvisional \(error.localizedDescription)")
+    // 加载失败就把原因画在页面上：白屏对用户毫无信息量，而这里本来就知道原因。
+    showFailure(error.localizedDescription)
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    pupuSpaceLog("didFail \(error.localizedDescription)")
+    showFailure(error.localizedDescription)
+  }
+
+  /// 把错误摆到页面上，而不是留一片白。
+  private func showFailure(_ reason: String) {
+    let escaped = reason
+      .replacingOccurrences(of: "&", with: "&amp;")
+      .replacingOccurrences(of: "<", with: "&lt;")
+      .replacingOccurrences(of: ">", with: "&gt;")
+    let html = """
+    <!doctype html><meta charset="utf-8">
+    <style>
+      body{margin:0;padding:40px;font:14px/1.6 -apple-system;color:#8e8e93;background:#fff}
+      @media (prefers-color-scheme:dark){body{background:#1c1c1e;color:#98989d}}
+      h1{font-size:15px;font-weight:600;color:inherit;margin:0 0 8px}
+      code{font-size:12px;background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}
+    </style>
+    <h1>这个空间没能打开</h1>
+    <div><code>\(escaped)</code></div>
+    """
+    webView.loadHTMLString(html, baseURL: nil)
   }
   /// 页面不能把整个窗口导航走，也不能自己开新窗口。
   /// 这些能力对数据看板没用，但一个坏页面能靠它们把界面占掉。
