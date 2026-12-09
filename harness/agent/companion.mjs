@@ -185,7 +185,18 @@ export class Companion {
     }
     if (this.stage === 'model') {
       const models = this.engine.modelNames(this.pending.provider);
-      if (/哪些|列表|推荐/.test(text)) return this.view(models.length ? tr("可用名称有：{0}。选一个发给我就好。", [models.slice(0, 12).join('、')]) : tr("请使用服务提供方给出的模型名称。"));
+      if (/哪些|列表|推荐/.test(text)) {
+        // 手上有密钥时先问服务端要真清单；要不到就退回内置的那份。
+        // 内置清单只覆盖常见模型，第三方中转上的私有名字只能靠这一步发现。
+        let remote = [];
+        if (this.key && this.engine.remoteModelNames) {
+          try { remote = await this.engine.remoteModelNames(this.pending, this.key); } catch { remote = []; }
+        }
+        const available = remote.length ? remote : models;
+        if (!available.length) return this.view(tr("请使用服务提供方给出的模型名称。"));
+        if (remote.length) return this.view(tr("服务端返回了 {0} 个模型，前几个是：{1}。把名字发给我就好。", [remote.length, remote.slice(0, 12).join('、')]));
+        return this.view(tr("可用名称有：{0}。选一个发给我就好。", [available.slice(0, 12).join('、')]));
+      }
       const model = text.replace(/^(?:用|使用|模型是|模型叫|模型[:：])\s*/, '').trim();
       if (!model || /\s/.test(model) || model.length > 200) return this.view(tr("请发模型的准确名称，不需要添加其他文字。"));
       if (!this.pending.baseUrl && !models.includes(model)) return this.view(tr("这个名称不在该服务的模型列表中。说「有哪些模型」我帮你列出来；第三方模型可以选「自定义服务」。"));

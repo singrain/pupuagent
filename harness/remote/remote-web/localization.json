@@ -6622,5 +6622,13 @@
     "ko": "업데이트 다운로드 중",
     "pt": "Baixando atualização",
     "zh-Hant": "正在下載新版本"
+  },
+  "服务端返回了 {0} 个模型，前几个是：{1}。把名字发给我就好。": {
+    "zh-Hant": "服務端回傳了 {0} 個模型，前幾個是：{1}。把名字發給我就好。",
+    "en": "The service returned {0} models. The first few: {1}. Send me the one you want.",
+    "es": "El servicio devolvió {0} modelos. Los primeros: {1}. Envíame el que quieras.",
+    "ja": "サービスから {0} 個のモデルが返ってきました。先頭のいくつか：{1}。使いたい名前を送ってください。",
+    "ko": "서비스에서 모델 {0}개를 반환했습니다. 앞쪽 몇 개: {1}. 원하는 이름을 보내주세요.",
+    "pt": "O serviço retornou {0} modelos. Os primeiros: {1}. Envie o nome que você quer."
   }
 }

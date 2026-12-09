@@ -7,6 +7,7 @@ import { observeModelStream } from './stream-diagnostics.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
+import { fetchModelList } from '../model-list.mjs';
 import { join, basename } from 'node:path';
 import { mkdir, rm } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
@@ -510,6 +511,9 @@ export class PiEngine {
     });
   }
   modelNames(provider) { return this.runtime.getModels(provider).map(m => m.id); }
+  /// 向服务端要模型清单。只在已经有密钥时才可能成功——拉不到就抛错，
+  /// 由调用方退回内置清单或手填，绝不因为拿不到列表把设置流程卡死。
+  remoteModelNames(config, key) { return fetchModelList({ baseUrl: config?.baseUrl, api: config?.api, key }); }
   /// Whether to hand images to the model at all.
   ///
   /// This used to read the SDK's own `input` metadata (`["text"]` vs `["text","image"]`) and
