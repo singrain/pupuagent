@@ -590,6 +590,40 @@ export class PiEngine {
   ///
   /// 远程 MCP 只是连一个 URL，可以直接装；本地命令是要在用户机器上跑的第三方程序，
   /// 必须由用户先看到完整命令并明确同意，否则一律拒绝——模型不能自己决定跑别人的代码。
+  /// 空间的导入与查看。用户说「把之前做的网页迁到空间里」时走这里。
+  ///
+  /// 只注册目录，不搬文件：目录归用户管，用编辑器继续改就能生效。
+  spaceTools() {
+    if (!this.spaces) return [];
+    return [
+      {
+        name: 'spaces_list', label: '查看空间',
+        description: '列出用户的「空间」——本地 H5 小应用（看板、报表、工具页）。返回标题、目录路径和最近打开时间。只读。',
+        parameters: Type.Object({}),
+        execute: async () => jsonToolResult({ items: await this.spaces.list() }),
+      },
+      {
+        name: 'spaces_import', label: '导入空间',
+        description: '把一个本地目录注册成空间。目录里必须有 index.html，否则点开是白屏。只注册不复制，用户的文件原地不动。已在列表里的目录会返回 DUPLICATE。',
+        parameters: Type.Object({
+          path: Type.String({ description: '目录的绝对路径' }),
+          title: Type.Optional(Type.String({ maxLength: 80, description: '显示名；不传就从页面 title 或目录名推断' })),
+        }),
+        execute: async (_id, args) => {
+          const path = typeof args?.path === 'string' ? args.path.trim() : '';
+          if (!path) throw new Error('SPACE_NO_PATH');
+          return jsonToolResult(await this.spaces.add({ path, title: args?.title }));
+        },
+      },
+      {
+        name: 'spaces_remove', label: '移除空间',
+        description: '把一个空间从列表里移除。只移除注册，不删目录——用户的东西不该被我们删。',
+        parameters: Type.Object({ id: Type.String() }),
+        execute: async (_id, args) => jsonToolResult(await this.spaces.remove(String(args?.id || ''))),
+      },
+    ];
+  }
+
   mcpTools() {
     const refresh = () => {
       const list = this.mcp?.list() ?? [];
@@ -982,7 +1016,7 @@ export class PiEngine {
     const desktopAllowed = foreground || scheduledAuthority(options);
     const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
-    const candidates = [...codex, ...this.memoryTools(context), ...this.mcpTools(), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
+    const candidates = [...codex, ...this.memoryTools(context), ...this.mcpTools(), ...this.spaceTools(), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []), ...(context.projectTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];

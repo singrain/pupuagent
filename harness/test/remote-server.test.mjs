@@ -75,8 +75,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   };
   csrf = (await api('pair', { code: settings.code })).csrf;
   const catalog = await api('abilities', { action: 'list' });
-  // 内置能力数量：加一个 MCP 管理就要跟着改，这里显式写死是为了让新增能力被注意到。
-  assert.equal(catalog.items.length, 8);
+  // 内置能力数量：加一个能力组就要跟着改，这里显式写死是为了让新增能力被注意到。
+  assert.equal(catalog.items.length, 9);
   assert.ok(catalog.items.every(item => item.enabled));
   const closed = await api('abilities', { action: 'set', abilityId: 'network', enabled: false, revision: catalog.revision, confirmImpact: true });
   assert.equal(closed.items.find(item => item.id === 'network').enabled, false);

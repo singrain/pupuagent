@@ -37,6 +37,7 @@ const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
 // 空间注册表：只记目录与显示信息，不动用户的文件。
 const spaces = new Spaces(root); await spaces.init();
+engine.spaces = spaces;
 // 记忆的作用域靠会话索引判断：项目会话说清自己是谁，主会话不挂项目。
 engine.history = history;
 // 派活的账本。执行体是同一个进程里的独立引擎实例：模型密钥只活在内存里，子进程拿不到。
