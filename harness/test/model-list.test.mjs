@@ -42,13 +42,36 @@ test('de-duplicates when a gateway lists the same id twice', async () => {
   assert.deepEqual(ids, ['a', 'b']);
 });
 
-test('refuses protocols it cannot parse instead of guessing', () => {
-  assert.equal(modelListSupported('anthropic-messages'), false);
-  assert.equal(modelListSupported('google-generative-ai'), false);
-  return assert.rejects(
-    fetchModelList({ baseUrl: 'https://x/v1', api: 'anthropic-messages', key: 'k' }),
-    /MODEL_LIST_UNSUPPORTED/,
+test('all four protocols are supported now', () => {
+  for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']) {
+    assert.equal(modelListSupported(api), true, api);
+  }
+  assert.equal(modelListSupported('something-else'), false);
+});
+
+test('anthropic authenticates with x-api-key and a version header', async () => {
+  let seen;
+  const ids = await fetchModelList(
+    { baseUrl: 'https://api.anthropic.com/v1', api: 'anthropic-messages', key: 'sk-ant' },
+    { fetchImpl: async (url, init) => { seen = { url, init }; return json({ data: [{ id: 'claude-sonnet-4' }] }); } },
   );
+  assert.equal(seen.url, 'https://api.anthropic.com/v1/models');
+  assert.equal(seen.init.headers['x-api-key'], 'sk-ant');
+  assert.equal(seen.init.headers['anthropic-version'], '2023-06-01');
+  assert.equal(seen.init.headers.Authorization, undefined);
+  assert.deepEqual(ids, ['claude-sonnet-4']);
+});
+
+test('gemini authenticates with x-goog-api-key and keeps the key out of the url', async () => {
+  let seen;
+  const ids = await fetchModelList(
+    { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', api: 'google-generative-ai', key: 'AIza' },
+    { fetchImpl: async (url, init) => { seen = { url, init }; return json({ models: [{ name: 'models/gemini-2.5-pro' }, { name: 'models/gemini-2.5-flash' }] }); } },
+  );
+  assert.equal(seen.url, 'https://generativelanguage.googleapis.com/v1beta/models');
+  assert.ok(!seen.url.includes('AIza'), 'key must not travel in the URL');
+  assert.equal(seen.init.headers['x-goog-api-key'], 'AIza');
+  assert.deepEqual(ids, ['gemini-2.5-flash', 'gemini-2.5-pro']);
 });
 
 test('no key means no request at all', () => {
