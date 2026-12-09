@@ -279,10 +279,20 @@ export class Scheduler {
     if (!task) return { ok: false, error: 'NOT_FOUND' };
     if (task.status === 'running') return { ok: false, error: 'ALREADY_RUNNING' };
     if (!['pending', 'scheduled'].includes(task.status)) return { ok: false, error: 'NOT_TRIGGERABLE', status: task.status };
-    task.nextAttemptAt = new Date(this.now()).toISOString();
-    await this.save();
-    await this.runDue({ directOnly: true });
-    return { ok: true };
+    // 两次点击落到一起时只有一个该说“已开始”。光靠 runDue 的内锁
+    // 不够：它保证了只跑一次，但两个调用都会走完并各自回 ok，
+    // 界面上就会看到两条“已触发”。
+    this._triggering ??= new Set();
+    if (this._triggering.has(id)) return { ok: false, error: 'ALREADY_RUNNING' };
+    this._triggering.add(id);
+    try {
+      task.nextAttemptAt = new Date(this.now()).toISOString();
+      await this.save();
+      await this.runDue({ directOnly: true });
+      return { ok: true };
+    } finally {
+      this._triggering.delete(id);
+    }
   }
 
   async runDue(options = {}) {
