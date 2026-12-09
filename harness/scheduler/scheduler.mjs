@@ -269,6 +269,22 @@ export class Scheduler {
           .map(({ id, kind, title, dueAt, status, result }) => ({ id, kind, title, dueAt, status, result })) } };
   }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
+
+  /// 把一个待执行任务提前到现在，然后走正常的调度流程将它跑掉。
+  ///
+  /// 不改任务本身的 dueAt（那是用户设的），只给一个「现在就是时候」的标记：
+  /// 跑完后的重复计算仍然按原计划走，不会因为提前跑了一次就把节奏打乱。
+  async trigger(id) {
+    const task = this.tasks.find(t => t.id === id);
+    if (!task) return { ok: false, error: 'NOT_FOUND' };
+    if (task.status === 'running') return { ok: false, error: 'ALREADY_RUNNING' };
+    if (!['pending', 'scheduled'].includes(task.status)) return { ok: false, error: 'NOT_TRIGGERABLE', status: task.status };
+    task.nextAttemptAt = new Date(this.now()).toISOString();
+    await this.save();
+    await this.runDue({ directOnly: true });
+    return { ok: true };
+  }
+
   async runDue(options = {}) {
     const lane = options.directOnly ? 'directTick' : 'ticking';
     if (this[lane]) return;

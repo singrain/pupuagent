@@ -6950,5 +6950,13 @@
     "ko": "“{0}”의 새로 고침 스크립트 {1}을(를) 실행하세요. 폴더: {2}",
     "pt": "Execute o script de atualização {1} de “{0}”. Pasta: {2}",
     "zh-Hant": "跑一下「{0}」的更新腳本 {1}。目錄：{2}"
+  },
+  "这次没能触发，稍后再试。": {
+    "en": "Could not trigger it this time. Try again shortly.",
+    "es": "No se pudo activar esta vez. Inténtalo de nuevo en un momento.",
+    "ja": "今回は起動できませんでした。しばらくしてから再度お試しください。",
+    "ko": "이번에는 실행하지 못했습니다. 잠시 후 다시 시도하세요.",
+    "pt": "Não foi possível acionar desta vez. Tente novamente em instantes.",
+    "zh-Hant": "這次沒能觸發，請稍後再試。"
   }
 }

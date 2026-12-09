@@ -3842,9 +3842,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         break;
       case 'pupu-space/refresh':
         if (_activeSpace?.id == spaceId) _reloadActiveSpace();
+      case 'pupu-space/run_task':
+        // 页面只能触发它自己声明过的任务。白名单在空间的 pupu.json 里，
+        // 不在页面手里——拿一个任务 id 不能就让它跑起来。
+        final taskId = payload['taskId'] as String? ?? '';
+        final space = _activeSpace;
+        if (space == null || space.id != spaceId) return;
+        if (!space.tasks.contains(taskId)) {
+          return;
+        }
+        await _triggerTask(taskId);
       default:
         // 不认识的 kind 静默丢弃：页面不是可信来源，不能靠它触发动作。
         break;
+    }
+  }
+
+  Future<void> _triggerTask(String taskId) async {
+    try {
+      await _harness.taskAction('trigger', taskId: taskId);
+    } catch (_) {
+      if (mounted) _showHint(tr("这次没能触发，稍后再试。"));
     }
   }
 

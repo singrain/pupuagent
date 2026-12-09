@@ -95,10 +95,15 @@ export class Spaces {
     });
     // 刷新脚本从空间自己的 pupu.json 现读，不缓存到注册表：
     // 用户改配置文件应该立刻生效，而不是等我们重启一次。
-    return Promise.all(ordered.map(async item => ({
-      ...item,
-      refresh: (await this.manifest(item.path))?.refresh || item.refresh || '',
-    })));
+    return Promise.all(ordered.map(async item => {
+      const manifest = await this.manifest(item.path);
+      return {
+        ...item,
+        refresh: manifest?.refresh || item.refresh || '',
+        // 页面能触发的任务白名单，来自这个空间自己的清单。
+        tasks: manifest?.tasks || [],
+      };
+    }));
   }
 
   /// 读空间目录里的清单。读不到或格式不对就当没有，不报错——
@@ -109,8 +114,13 @@ export class Spaces {
       const parsed = JSON.parse(raw);
       const refresh = typeof parsed?.refresh === 'string' ? parsed.refresh.trim() : '';
       // 和 setRefresh 同一条规矩：只收目录内的相对路径。
-      if (refresh.startsWith('/') || refresh.includes('..')) return { refresh: '' };
-      return { refresh };
+      if (refresh.startsWith('/') || refresh.includes('..')) return { refresh: '', tasks: [] };
+      // 空间可以声明它能触发哪些定时任务。不声明就是空——页面不能凭空
+      // 拿到一个任务 id 就能跑，列表在这里，授权也在这里。
+      const tasks = Array.isArray(parsed?.tasks)
+        ? parsed.tasks.filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id))
+        : [];
+      return { refresh, tasks };
     } catch {
       return null;
     }

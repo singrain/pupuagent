@@ -103,6 +103,7 @@ class CompanionSpace {
     required this.path,
     this.lastOpenedAt = '',
     this.refresh = '',
+    this.tasks = const [],
   });
 
   final String id, title, path, lastOpenedAt;
@@ -110,12 +111,19 @@ class CompanionSpace {
   /// 空间目录内的刷新脚本相对路径。空表示没配，刷新按钮禁用。
   final String refresh;
 
+  /// 这个空间被允许触发的定时任务。页面发 run_task 时会对照这一份，
+  /// 不在这里的 id 直接丢掉。
+  final List<String> tasks;
+
   factory CompanionSpace.fromJson(Map<String, dynamic> json) => CompanionSpace(
     id: json['id'] as String? ?? '',
     title: json['title'] as String? ?? '',
     path: json['path'] as String? ?? '',
     lastOpenedAt: json['lastOpenedAt'] as String? ?? '',
     refresh: json['refresh'] as String? ?? '',
+    tasks: (json['tasks'] as List? ?? const [])
+        .whereType<String>()
+        .toList(growable: false),
   );
 }
 

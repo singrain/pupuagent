@@ -349,6 +349,8 @@ function handleLocalizedRequest(request) {
       if (request.action === 'cancel') return scheduler.cancel(request.taskId);
       if (request.action === 'refresh') return scheduler.refreshApproval(request.taskId);
       if (request.action === 'retry_environment') return scheduler.retryEnvironment(request.taskId);
+      // 空间页面点「跑一下」：把任务提前到现在跑一次。
+      if (request.action === 'trigger') return scheduler.trigger(request.taskId);
       throw new Error('INVALID_TASK_ACTION');
     }).then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message }));
     return;
