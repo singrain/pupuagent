@@ -28,6 +28,13 @@ class _AbilityCenterState extends State<AbilityCenter> {
     _load();
   }
 
+  /// 用户自己装的 MCP。内置能力不在里面——那些不可删除。
+  List<Map<String, dynamic>> get _externalItems => [
+    for (final raw in (_state?['items'] as List? ?? const []))
+      if (raw is Map && raw['source'] == '外部 MCP')
+        Map<String, dynamic>.from(raw),
+  ];
+
   String _failure(Object error) {
     final text = error.toString();
     if (text.contains('ABILITY_BUSY')) {
@@ -47,6 +54,40 @@ class _AbilityCenterState extends State<AbilityCenter> {
       if (mounted) {
         setState(() => _state = state);
       }
+    } catch (error) {
+      if (mounted) setState(() => _error = _failure(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 添加一个外部 MCP。两种来源都支持：远程地址，或一条本地命令。
+  /// 本地命令会原样展示给用户确认——那是要在他的机器上跑的代码，不能折叠成"某个 MCP"。
+  Future<void> _addMcp() async {
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AddMcpDialog(harness: widget.harness),
+    );
+    if (added == true) await _load();
+  }
+
+  Future<void> _removeMcp(Map<String, dynamic> item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr("移除这个外部能力？")),
+        content: Text(tr("{0} 会被断开连接并从能力中心移除，它提供的工具立刻不可用。", [tr(item['title']?.toString() ?? '')])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr("取消"))),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr("移除"))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.harness.mcpControl(action: 'remove', id: item['serverId']?.toString());
+      await _load();
     } catch (error) {
       if (mounted) setState(() => _error = _failure(error));
     } finally {
@@ -125,6 +166,29 @@ class _AbilityCenterState extends State<AbilityCenter> {
               if (_error != null) PupuHint(_error!, tone: PupuTone.error),
               if (_state != null && (_state!['items'] as List).isEmpty)
                 PupuHint(tr("当前连接未提供能力目录，请确认后台已更新后刷新。")),
+              // 外部能力排在最前：它们是用户自己装的，更可能被临时开关或移除。
+              if (_externalItems.isNotEmpty) ...[
+                PupuSectionLabel(tr("外部能力")),
+                PupuPanel(
+                  padding: EdgeInsets.zero,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    children: [
+                      for (final item in _externalItems) _row(item),
+                    ],
+                  ),
+                ),
+              ],
+              PupuPanel(
+                padding: EdgeInsets.zero,
+                margin: const EdgeInsets.only(bottom: 16),
+                child: PupuNavigationTile(
+                  leading: const PupuIcon(PupuSymbol.spark, size: 17),
+                  title: Text(tr("添加外部 MCP"), style: PupuType.label(context)),
+                  trailing: Text(tr("从官方市场或手动"), style: PupuType.caption(context)),
+                  onTap: _busy ? null : _addMcp,
+                ),
+              ),
               for (final group in [
                 (tr("日常陪伴"), ['memory', 'network', 'scheduler']),
                 (tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']),
@@ -290,6 +354,20 @@ class _AbilityCenterState extends State<AbilityCenter> {
                           ),
                         ),
                       ),
+                    if (item['removable'] == true)
+                      TextButton(
+                        onPressed: _busy ? null : () => _removeMcp(item),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(28, 26),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        ),
+                        child: Text(
+                          tr("移除"),
+                          style: PupuType.caption(context).copyWith(
+                            color: PupuColors.of(context).error,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ],
@@ -309,6 +387,139 @@ class _AbilityCenterState extends State<AbilityCenter> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 添加外部 MCP 的表单。远程填地址，本地填命令——后者是要在这台机器上跑的代码，
+/// 所以原样显示、不做任何美化，用户点了确认才真正安装。
+class _AddMcpDialog extends StatefulWidget {
+  const _AddMcpDialog({required this.harness});
+  final CompanionHarness harness;
+  @override
+  State<_AddMcpDialog> createState() => _AddMcpDialogState();
+}
+
+class _AddMcpDialogState extends State<_AddMcpDialog> {
+  final _id = TextEditingController();
+  final _title = TextEditingController();
+  final _url = TextEditingController();
+  final _command = TextEditingController();
+  final _args = TextEditingController();
+  bool _remote = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _id.dispose();
+    _title.dispose();
+    _url.dispose();
+    _command.dispose();
+    _args.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final id = _id.text.trim().toLowerCase();
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,31}$').hasMatch(id)) {
+      setState(() => _error = tr("标识只能用字母、数字和连字符，最多 32 位。"));
+      return;
+    }
+    final source = _remote
+        ? {'type': 'remote', 'url': _url.text.trim()}
+        : {
+            'type': 'stdio',
+            'command': _command.text.trim(),
+            'args': _args.text.trim().isEmpty
+                ? <String>[]
+                : _args.text.trim().split(RegExp(r'\s+')),
+          };
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.harness.mcpControl(
+        action: 'add',
+        id: id,
+        title: _title.text.trim().isEmpty ? id : _title.text.trim(),
+        source: source,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      final text = error.toString();
+      if (mounted) {
+        setState(() {
+          _error = text.contains('MCP_DUPLICATE_ID')
+              ? tr("这个标识已经用过了，换一个。")
+              : text.contains('MCP_BAD_URL')
+              ? tr("地址需要是 https，或本机的 http://127.0.0.1。")
+              : tr("添加没有完成，请核对后重试。");
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr("添加外部 MCP")),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(value: true, label: Text(tr("远程地址"))),
+                  ButtonSegment(value: false, label: Text(tr("本地命令"))),
+                ],
+                selected: {_remote},
+                onSelectionChanged: (value) => setState(() => _remote = value.first),
+              ),
+              const SizedBox(height: 12),
+              TextField(controller: _id, decoration: InputDecoration(labelText: tr("标识"), hintText: 'github')),
+              const SizedBox(height: 8),
+              TextField(controller: _title, decoration: InputDecoration(labelText: tr("显示名称"), hintText: 'GitHub')),
+              const SizedBox(height: 8),
+              if (_remote)
+                TextField(
+                  controller: _url,
+                  decoration: const InputDecoration(labelText: 'URL', hintText: 'https://example.com/mcp'),
+                )
+              else ...[
+                TextField(
+                  controller: _command,
+                  decoration: InputDecoration(labelText: tr("命令"), hintText: 'npx'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _args,
+                  decoration: InputDecoration(
+                    labelText: tr("参数"),
+                    hintText: '-y @modelcontextprotocol/server-filesystem /path',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr("这条命令会以你的权限在这台 Mac 上运行。确认前请看清每一个参数。"),
+                  style: PupuType.caption(context).copyWith(color: PupuColors.of(context).error),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                PupuHint(_error!, tone: PupuTone.error),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: Text(tr("取消"))),
+        TextButton(onPressed: _busy ? null : _submit, child: Text(_busy ? tr("添加中…") : tr("添加"))),
+      ],
     );
   }
 }

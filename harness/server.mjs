@@ -2,6 +2,7 @@ import { ScheduledExecution, scheduledContext } from './scheduler/scheduled-exec
 import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
 import { AbilityCenter } from './channels/ability-center.mjs';
+import { McpServers } from './mcp-servers.mjs';
 import { RemoteBridge } from './remote/remote.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking } from './model-profiles.mjs';
@@ -27,7 +28,9 @@ if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
 const abilityCenter = new AbilityCenter(root); await abilityCenter.init();
 store.abilities = abilityCenter;
+const mcp = new McpServers(root); await mcp.init();
 const engine = new PiEngine(store); await engine.init();
+engine.mcp = mcp;
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
 // 记忆的作用域靠会话索引判断：项目会话说清自己是谁，主会话不挂项目。
@@ -224,8 +227,43 @@ const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const working = () => agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0;
 function abilityState() {
   return abilityCenter.list({ pendingTasks: scheduler.tasks.filter(task => task.status === 'pending').length,
-    modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop });
+    modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop,
+    external: mcp.list().map(item => ({ ...item, id: `mcp:${item.id}`, serverId: item.id })) });
 }
+/// 外部 MCP 的能力清单：能力中心用这份列表展示与开关。
+/// 连接失败也照样列出来，让用户看到"装过但连不上"，而不是凭空消失。
+function syncExternalAbilities() {
+  abilityCenter.registerExternal(mcp.list().map(item => ({
+    id: `mcp:${item.id}`, serverId: item.id, title: item.title,
+    description: item.source.type === 'remote' ? `远程 MCP：${item.source.url}` : `本地 MCP：${item.source.command}`,
+    status: item.status, error: item.error, tools: item.tools,
+  })));
+}
+
+async function controlMcp(request) {
+  const action = request.action;
+  if (action === 'list') return { servers: mcp.list() };
+  if (action === 'add') {
+    const added = await mcp.add({ id: request.id, title: request.title, source: request.source });
+    syncExternalAbilities();
+    // 连一次好让用户立刻看到工具数；连不上也照样返回，错误会显示在那一行。
+    await mcp.connect(added.id).catch(() => {});
+    syncExternalAbilities();
+    return { servers: mcp.list() };
+  }
+  if (action === 'remove') {
+    await mcp.remove(String(request.id || ''));
+    syncExternalAbilities();
+    return { servers: mcp.list() };
+  }
+  if (action === 'connect') {
+    await mcp.connect(String(request.id || ''));
+    syncExternalAbilities();
+    return { servers: mcp.list() };
+  }
+  throw Error('MCP_INVALID_ACTION');
+}
+
 async function controlAbilities(request) {
   if (request.action === 'set') await abilityCenter.set({ ...request, id: request.abilityId }, { busy: working });
   else if (request.action !== 'list') throw Error('ABILITY_INVALID');
@@ -276,6 +314,10 @@ function handleLocalizedRequest(request) {
   }
   if (request.method === 'ability_control') {
     controlAbilities(request).then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: error.message })); return;
+  }
+  if (request.method === 'mcp_control') {
+    controlMcp(request).then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: error.message })); return;
   }
   if (request.hostId) {

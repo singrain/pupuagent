@@ -710,6 +710,14 @@ abstract class CompanionHarness {
     int? revision,
     bool confirmImpact = false,
   }) async => {'revision': 0, 'items': <dynamic>[]};
+
+  /// 第三方 MCP 服务器：列出、添加、移除、重连。
+  Future<Map<String, dynamic>> mcpControl({
+    String action = 'list',
+    String? id,
+    String? title,
+    Map<String, dynamic>? source,
+  }) async => {'servers': <dynamic>[]};
   Future<Map<String, dynamic>> remoteControl(
     String action, {
     String? url,

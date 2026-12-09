@@ -6630,5 +6630,149 @@
     "ja": "サービスから {0} 個のモデルが返ってきました。先頭のいくつか：{1}。使いたい名前を送ってください。",
     "ko": "서비스에서 모델 {0}개를 반환했습니다. 앞쪽 몇 개: {1}. 원하는 이름을 보내주세요.",
     "pt": "O serviço retornou {0} modelos. Os primeiros: {1}. Envie o nome que você quer."
+  },
+  "移除这个外部能力？": {
+    "zh-Hant": "移除这个外部能力？",
+    "en": "Remove this external ability?",
+    "es": "¿Quitar esta capacidad externa?",
+    "ja": "この外部機能を削除しますか？",
+    "ko": "이 외부 기능을 제거할까요?",
+    "pt": "Remover esta capacidade externa?"
+  },
+  "移除": {
+    "zh-Hant": "移除",
+    "en": "Remove",
+    "es": "Quitar",
+    "ja": "削除",
+    "ko": "제거",
+    "pt": "Remover"
+  },
+  "外部能力": {
+    "zh-Hant": "外部能力",
+    "en": "External abilities",
+    "es": "Capacidades externas",
+    "ja": "外部機能",
+    "ko": "외부 기능",
+    "pt": "Capacidades externas"
+  },
+  "添加外部 MCP": {
+    "zh-Hant": "添加外部 MCP",
+    "en": "Add an external MCP",
+    "es": "Añadir un MCP externo",
+    "ja": "外部 MCP を追加",
+    "ko": "외부 MCP 추가",
+    "pt": "Adicionar um MCP externo"
+  },
+  "从官方市场或手动": {
+    "zh-Hant": "从官方市场或手动",
+    "en": "From the official registry or by hand",
+    "es": "Desde el registro oficial o a mano",
+    "ja": "公式レジストリから、または手動で",
+    "ko": "공식 레지스트리 또는 직접",
+    "pt": "Do registro oficial ou manualmente"
+  },
+  "标识": {
+    "zh-Hant": "标识",
+    "en": "Identifier",
+    "es": "Identificador",
+    "ja": "識別子",
+    "ko": "식별자",
+    "pt": "Identificador"
+  },
+  "显示名称": {
+    "zh-Hant": "显示名称",
+    "en": "Display name",
+    "es": "Nombre visible",
+    "ja": "表示名",
+    "ko": "표시 이름",
+    "pt": "Nome exibido"
+  },
+  "命令": {
+    "zh-Hant": "命令",
+    "en": "Command",
+    "es": "Comando",
+    "ja": "コマンド",
+    "ko": "명령",
+    "pt": "Comando"
+  },
+  "参数": {
+    "zh-Hant": "参数",
+    "en": "Arguments",
+    "es": "Argumentos",
+    "ja": "引数",
+    "ko": "인수",
+    "pt": "Argumentos"
+  },
+  "远程地址": {
+    "zh-Hant": "远程地址",
+    "en": "Remote URL",
+    "es": "URL remota",
+    "ja": "リモート URL",
+    "ko": "원격 URL",
+    "pt": "URL remota"
+  },
+  "本地命令": {
+    "zh-Hant": "本地命令",
+    "en": "Local command",
+    "es": "Comando local",
+    "ja": "ローカルコマンド",
+    "ko": "로컬 명령",
+    "pt": "Comando local"
+  },
+  "这条命令会以你的权限在这台 Mac 上运行。确认前请看清每一个参数。": {
+    "zh-Hant": "这条命令会以你的权限在这台 Mac 上运行。确认前请看清每一个参数。",
+    "en": "This command will run on this Mac with your permissions. Read every argument before confirming.",
+    "es": "Este comando se ejecutará en este Mac con tus permisos. Revisa cada argumento antes de confirmar.",
+    "ja": "このコマンドはあなたの権限でこの Mac 上で実行されます。確認前に各引数をよく読んでください。",
+    "ko": "이 명령은 사용자의 권한으로 이 Mac에서 실행됩니다. 확인하기 전에 각 인수를 확인하세요.",
+    "pt": "Este comando será executado neste Mac com suas permissões. Leia cada argumento antes de confirmar."
+  },
+  "标识只能用字母、数字和连字符，最多 32 位。": {
+    "zh-Hant": "标识只能用字母、数字和连字符，最多 32 位。",
+    "en": "The identifier may contain only letters, digits and hyphens, up to 32 characters.",
+    "es": "El identificador solo puede tener letras, números y guiones, hasta 32 caracteres.",
+    "ja": "識別子は英数字とハイフンのみ、32 文字までです。",
+    "ko": "식별자는 영문, 숫자, 하이픈만 사용할 수 있으며 최대 32자입니다.",
+    "pt": "O identificador pode conter apenas letras, números e hífens, até 32 caracteres."
+  },
+  "这个标识已经用过了，换一个。": {
+    "zh-Hant": "这个标识已经用过了，换一个。",
+    "en": "That identifier is already taken. Pick another.",
+    "es": "Ese identificador ya está en uso. Elige otro.",
+    "ja": "この識別子は既に使われています。別のものにしてください。",
+    "ko": "이미 사용 중인 식별자입니다. 다른 것을 사용하세요.",
+    "pt": "Esse identificador já está em uso. Escolha outro."
+  },
+  "地址需要是 https，或本机的 http://127.0.0.1。": {
+    "zh-Hant": "地址需要是 https，或本机的 http://127.0.0.1。",
+    "en": "The URL must be https, or http://127.0.0.1 for a local server.",
+    "es": "La URL debe ser https, o http://127.0.0.1 para un servidor local.",
+    "ja": "URL は https、またはローカルの http://127.0.0.1 である必要があります。",
+    "ko": "URL은 https 또는 로컬의 http://127.0.0.1 이어야 합니다.",
+    "pt": "A URL deve ser https, ou http://127.0.0.1 para um servidor local."
+  },
+  "添加没有完成，请核对后重试。": {
+    "zh-Hant": "添加没有完成，请核对后重试。",
+    "en": "Adding did not finish. Check the fields and try again.",
+    "es": "No se pudo añadir. Revisa los campos y vuelve a intentarlo.",
+    "ja": "追加できませんでした。内容を確認して再試行してください。",
+    "ko": "추가하지 못했습니다. 내용을 확인하고 다시 시도하세요.",
+    "pt": "Não foi possível adicionar. Verifique os campos e tente novamente."
+  },
+  "添加中…": {
+    "zh-Hant": "添加中…",
+    "en": "Adding…",
+    "es": "Añadiendo…",
+    "ja": "追加中…",
+    "ko": "추가 중…",
+    "pt": "Adicionando…"
+  },
+  "{0} 会被断开连接并从能力中心移除，它提供的工具立刻不可用。": {
+    "zh-Hant": "{0} 会被断开连接并从能力中心移除，它提供的工具立刻不可用。",
+    "en": "{0} will be disconnected and removed from the ability center; its tools become unavailable immediately.",
+    "es": "{0} se desconectará y se quitará del centro de capacidades; sus herramientas dejarán de estar disponibles de inmediato.",
+    "ja": "{0} は切断され、機能センターから削除されます。提供していたツールはすぐに使えなくなります。",
+    "ko": "{0}의 연결이 끊기고 기능 센터에서 제거됩니다. 제공하던 도구는 즉시 사용할 수 없게 됩니다.",
+    "pt": "{0} será desconectado e removido do centro de capacidades; as ferramentas deixam de funcionar imediatamente."
   }
 }

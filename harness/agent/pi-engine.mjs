@@ -932,7 +932,20 @@ export class PiEngine {
     // 剥掉它们，模型才不会以为贴了个表情就算回答，也不会把一张图发进没人看得见的地方。
     const reachable = chatReachable(selected, options.channel);
     const usable = planTools(reachable, options.plan);
-    const tools = this.store.abilities?.tools(usable) ?? [...usable];
+    // 第三方 MCP 的工具：只在它对应的能力被开启时才进来。名字已带 mcp__<id>__ 前缀，
+    // 参数用 Type.Unsafe 原样接住 MCP 给的 JSON Schema，不手抄一遍容易抄漏。
+    const mcpTools = this.mcp ? this.mcp.tools().map(item => ({
+      name: item.name,
+      label: item.name,
+      description: item.description || item.name,
+      parameters: Type.Unsafe(item.inputSchema ?? { type: 'object', properties: {} }),
+      execute: async (_id, args) => {
+        const result = await this.mcp.callTool(item.name, args ?? {});
+        return jsonToolResult(result);
+      },
+    })) : [];
+    const withMcp = [...usable, ...mcpTools];
+    const tools = this.store.abilities?.tools(withMcp) ?? [...withMcp];
     tools.push(capabilityHelp(() => tools, () => this.capabilityContext(config, { ...options, files })));
     return tools;
   }

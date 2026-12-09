@@ -168,6 +168,19 @@ class PiHarness extends CompanionHarness {
   });
 
   @override
+  Future<Map<String, dynamic>> mcpControl({
+    String action = 'list',
+    String? id,
+    String? title,
+    Map<String, dynamic>? source,
+  }) => _request('mcp_control', {
+    'action': action,
+    'id': ?id,
+    'title': ?title,
+    'source': ?source,
+  });
+
+  @override
   Future<Map<String, dynamic>> remoteControl(
     String action, {
     String? url,
