@@ -18,8 +18,8 @@ Existing single-project grants remain narrow. They are not silently upgraded. Ne
 
 ## Validation
 
-- `scripts/test-operation-trust.sh`: production scope construction, nested-action classification, image-consent direction, group membership and invalidation.
-- `scripts/test-operation-approval.sh`: production approval helper with isolated preferences and fake phone responses; reuse, denial, cancellation and revocation without touching real user grants.
+- `scripts/manual/test-operation-trust.sh`: production scope construction, nested-action classification, image-consent direction, group membership and invalidation.
+- `scripts/manual/test-operation-approval.sh`: production approval helper with isolated preferences and fake phone responses; reuse, denial, cancellation and revocation without touching real user grants.
 - Backend tests: named-target binding, step-by-step cancellation, and web approval transport that cannot widen the native scope.
 
 This change keeps existing once/always choices rather than adding a second task-duration authorization mode. It does not classify arbitrary shell text as safe based on command names.

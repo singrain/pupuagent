@@ -6,7 +6,15 @@ PUPU_APP="${PUPU_APP:-$PUPU_ROOT/build/macos/Build/Products/Release/pupu.app}"
 PUPU_RESOURCES="$PUPU_APP/Contents/Resources"
 mkdir -p "$PUPU_RESOURCES/pupu-harness" "$PUPU_RESOURCES/pupu-runtime"
 cp "$PUPU_ROOT"/harness/*.mjs "$PUPU_ROOT/harness/character.json" "$PUPU_ROOT/harness/package.json" "$PUPU_RESOURCES/pupu-harness/"
-/usr/bin/rsync -a --delete "$PUPU_ROOT/harness/remote/" "$PUPU_RESOURCES/pupu-harness/remote/"
+# Copy every harness subdirectory that ships code, instead of naming them one by one:
+# a new group must never be able to silently drop out of the package.
+for pupu_dir in "$PUPU_ROOT"/harness/*/; do
+  pupu_name=$(basename "$pupu_dir")
+  case "$pupu_name" in
+    test|node_modules|licenses) continue ;;
+  esac
+  /usr/bin/rsync -a --delete "$pupu_dir" "$PUPU_RESOURCES/pupu-harness/$pupu_name/"
+done
 # server.mjs imports this directory, so a bundle without it cannot start its backend at all.
 /usr/bin/rsync -a --delete "$PUPU_ROOT/harness/channels/" "$PUPU_RESOURCES/pupu-harness/channels/"
 mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
@@ -38,7 +46,7 @@ PLIST
 rm -rf "$PUPU_RESOURCES/pupu-dart"
 # A missing import directory is a dead backend, not a cosmetic gap: fail here instead of
 # shipping an app that starts and immediately dies.
-for pupu_required in server.mjs channels/gateway.mjs remote/remote.mjs remote/remote-web/app.js; do
+for pupu_required in server.mjs store.mjs tool-result.mjs agent/pi-engine.mjs store/history.mjs scheduler/scheduler.mjs computer/computer-use.mjs tool/commands.mjs channels/gateway.mjs remote/remote.mjs remote/remote-web/app.js; do
   [ -f "$PUPU_RESOURCES/pupu-harness/$pupu_required" ] || { echo "Missing harness file: $pupu_required" >&2; exit 1; }
 done
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/macos/Runner/Release.entitlements" "$PUPU_APP"

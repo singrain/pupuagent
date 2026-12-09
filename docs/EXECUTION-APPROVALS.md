@@ -34,8 +34,8 @@ The authenticated permissions endpoint only lists or revokes existing native ope
 
 - Prior V1 complete backend suite: 363 tests passed, including explicit host execution, default sandbox denial, no automatic escalation, command cancellation/timeout, native delegation, remote trust/cancellation, and authenticated list/revoke restrictions.
 - Prior V1 complete Flutter suite: 117 tests passed, including grant-list revocation and compact/expanded settings layout. Static analysis passed.
-- `scripts/test-operation-trust.sh`: production native fingerprint tests cover request/transport variation, changed command/cwd/mode, changed target/process/parameters, canonical dictionary ordering, and malformed JSON rejection.
-- `scripts/test-operation-approval.sh`: production native approval helper with an isolated preference suite and fake remote answers covers allow-once, trust persistence/reuse, revocation, refusal, and cancellation before/during a prompt. It does not display a system sheet or execute commands.
+- `scripts/manual/test-operation-trust.sh`: production native fingerprint tests cover request/transport variation, changed command/cwd/mode, changed target/process/parameters, canonical dictionary ordering, and malformed JSON rejection.
+- `scripts/manual/test-operation-approval.sh`: production native approval helper with an isolated preference suite and fake remote answers covers allow-once, trust persistence/reuse, revocation, refusal, and cancellation before/during a prompt. It does not display a system sheet or execute commands.
 - Isolated browser acceptance confirmed the approval card, cancel path, management dialog, and revocation. All commands and service tests used synthetic files/data; no real user task or account was executed.
 - Release compilation and deep strict signature verification passed. Packaging is distinct from restarting an existing running app or testing a real provider/account authorization flow.
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Exercise production locale resolution and formatting with the shared catalog.
 set -euo pipefail
-source "$(dirname "$0")/dev-env.sh"
+source "$(dirname "$0")/../dev-env.sh"
 fixture="$PUPU_ROOT/.dev/tmp/localization-test.swift"
 printf 'import Foundation\nimport CryptoKit\nlet fixtureCatalog: URL? = URL(fileURLWithPath: CommandLine.arguments[1])\n' > "$fixture"
 sed -n '/^\/\/ BEGIN_PUPU_LOCALIZATION$/,/^\/\/ END_PUPU_LOCALIZATION$/p' "$PUPU_ROOT/macos/Runner/MainFlutterWindow.swift" |

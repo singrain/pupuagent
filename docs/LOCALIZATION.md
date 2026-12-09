@@ -24,8 +24,8 @@ New product copy must have all six translations in the catalog. Use `tr(source, 
 ## Validation
 
 - `node scripts/check-localization.mjs` checks translation completeness and placeholder parity.
-- `scripts/test-localization.sh` executes production Swift formatting and authorization-scope construction against the shared catalog.
-- `scripts/test-operation-trust.sh` and `scripts/test-operation-approval.sh` verify existing approval, denial, cancellation and revocation behavior with isolated preferences.
+- `scripts/manual/test-localization.sh` executes production Swift formatting and authorization-scope construction against the shared catalog.
+- `scripts/manual/test-operation-trust.sh` and `scripts/manual/test-operation-approval.sh` verify existing approval, denial, cancellation and revocation behavior with isolated preferences.
 - Flutter tests cover all seven settings layouts at a compact width, action IDs, locale resolution, and draft preservation during a system-language change.
 - Backend tests cover onboarding, secret-step cancellation, async locale isolation, browser UI-only translation, remote approval context, idempotent retries and reminder recovery.
 

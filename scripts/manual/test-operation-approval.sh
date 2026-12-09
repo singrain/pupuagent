@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run the production approval helper with a fake remote response, never show a sheet.
 set -euo pipefail
-source "$(dirname "$0")/dev-env.sh"
+source "$(dirname "$0")/../dev-env.sh"
 source_file="$PUPU_ROOT/macos/Runner/MainFlutterWindow.swift"
 fixture="$PUPU_ROOT/.dev/tmp/operation-approval-test.swift"
 printf 'import Cocoa\nimport CryptoKit\n' > "$fixture"

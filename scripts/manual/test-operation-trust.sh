@@ -1,7 +1,7 @@
 #!/bin/bash
 # Exercise the native grant fingerprint using the exact production source.
 set -euo pipefail
-source "$(dirname "$0")/dev-env.sh"
+source "$(dirname "$0")/../dev-env.sh"
 source_file="$PUPU_ROOT/macos/Runner/MainFlutterWindow.swift"
 fixture="$PUPU_ROOT/.dev/tmp/operation-trust-test.swift"
 printf 'import Foundation\nimport CryptoKit\n' > "$fixture"

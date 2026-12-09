@@ -18,7 +18,7 @@ async function files(path) {
   const entries = await readdir(path, { withFileTypes: true });
   return (await Promise.all(entries.map(e => e.isDirectory() ? files(resolve(path, e.name)) : resolve(path, e.name)))).flat();
 }
-for (const path of [...await files(resolve(root, 'lib')), resolve(root, 'macos/Runner/MainFlutterWindow.swift'), resolve(root, 'harness/remote/remote-web/app.js'), ...['companion.mjs', 'scheduler.mjs', 'server.mjs', 'history.mjs', 'scheduled-execution.mjs'].map(p => resolve(root, 'harness', p))]) {
+for (const path of [...await files(resolve(root, 'lib')), resolve(root, 'macos/Runner/MainFlutterWindow.swift'), resolve(root, 'harness/remote/remote-web/app.js'), ...['agent/companion.mjs', 'scheduler/scheduler.mjs', 'server.mjs', 'store/history.mjs', 'scheduler/scheduled-execution.mjs'].map(p => resolve(root, 'harness', p))]) {
   const text = await readFile(path, 'utf8');
   for (const match of text.matchAll(/\b(?:tr|PupuNative\.text)\(\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g)) {
     const literal = match[1];

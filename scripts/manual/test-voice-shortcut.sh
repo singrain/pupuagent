@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname "$0")/dev-env.sh"
+source "$(dirname "$0")/../dev-env.sh"
 cd "$PUPU_ROOT"
 /usr/bin/python3 - <<'PY'
 from pathlib import Path

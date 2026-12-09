@@ -1,7 +1,7 @@
 #!/bin/bash
 # Execute the production resolver against isolated app identities, never query UI.
 set -euo pipefail
-source "$(dirname "$0")/dev-env.sh"
+source "$(dirname "$0")/../dev-env.sh"
 fixture="$PUPU_ROOT/.dev/tmp/application-selector-test.swift"
 printf 'import Foundation\n' > "$fixture"
 sed -n '/^\/\/ BEGIN_APPLICATION_SELECTOR$/,/^\/\/ END_APPLICATION_SELECTOR$/p' "$PUPU_ROOT/macos/Runner/MainFlutterWindow.swift" >> "$fixture"
