@@ -1064,6 +1064,7 @@ class MainFlutterWindow: NSWindow {
       PupuSpaceViewFactory(messenger: controller.engine.binaryMessenger),
       withId: "pupu/space"
     )
+    NSLog("[pupu] space view factory registered")
     dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
     dataChannel?.setMethodCallHandler { call, rawResult in
       let incoming = call.arguments as? [String: Any] ?? [:]

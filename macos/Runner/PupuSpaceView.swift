@@ -203,6 +203,7 @@ final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
 
   func create(withViewIdentifier viewId: Int64, arguments args: Any?) -> NSView {
     let parsed = args as? [String: Any] ?? [:]
+    NSLog("[pupu] space view create id=\(viewId) path=\(parsed["path"] as? String ?? "nil")")
     let view = PupuSpaceView(frame: .zero, args: parsed)
     let channel = FlutterMethodChannel(
       name: "pupu/space/\(viewId)",

@@ -3789,23 +3789,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
         if (!_spacesCollapsed)
           Flexible(
-            child: _spaces.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 2, 14, 10),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        tr("还没有空间。导入一个本地网页，就能放在这里。"),
-                        style: PupuType.hint(context),
+            fit: FlexFit.loose,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: _spaces.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 2, 14, 10),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          tr("还没有空间。导入一个本地网页，就能放在这里。"),
+                          style: PupuType.hint(context),
+                        ),
                       ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      itemCount: _spaces.length,
+                      itemBuilder: (_, index) => _spaceTile(_spaces[index]),
                     ),
-                  )
-                : ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount: _spaces.length,
-                    itemBuilder: (_, index) => _spaceTile(_spaces[index]),
-                  ),
+            ),
           ),
       ],
     );
@@ -4368,33 +4372,36 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ),
                   ),
                 if (!_sessionsCollapsed)
-                  Expanded(
-                    // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
-                    // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
-                    // 是看得见的。按需建，成本只跟屏幕上的行数走。
-                    child: _searchQuery.isNotEmpty
-                        ? _searchResultsList()
-                        : ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            itemCount: ordered.isEmpty ? 1 : ordered.length,
-                            itemBuilder: (_, index) {
-                              if (ordered.isEmpty) {
-                                return Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Text(
-                                    tr("聊起来后，会话会保存在这里。"),
-                                    style: PupuType.hint(context),
-                                  ),
-                                );
-                              }
-                              return _sessionHistoryTile(ordered[index]);
-                            },
-                          ),
-                  )
-                else if (_spaces.isEmpty)
-                  // 两个分组都收着的时候，别让中间的空白把底部按钮推到奇怪的位置。
-                  const Spacer(),
+                  // loose 而不是 expanded：会话少的时候列表就短，空间紧接着排在它下面，
+                  // 中间的空白由末尾的 Spacer 收走，不会在两个分组之间留一道深沟。
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 320),
+                      child: _searchQuery.isNotEmpty
+                          ? _searchResultsList()
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              itemCount: ordered.isEmpty ? 1 : ordered.length,
+                              itemBuilder: (_, index) {
+                                if (ordered.isEmpty) {
+                                  return Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Text(
+                                      tr("聊起来后，会话会保存在这里。"),
+                                      style: PupuType.hint(context),
+                                    ),
+                                  );
+                                }
+                                return _sessionHistoryTile(ordered[index]);
+                              },
+                            ),
+                    ),
+                  ),
                 _spacesSection(context),
+                // 分组都排完之后的剩余空间归这里，设置与随身连接就永远贴着底部。
+                const Spacer(),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Column(
