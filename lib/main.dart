@@ -197,6 +197,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _spacesCollapsed = false;
   // 当前打开的空间。非空时右侧主区域换成空间视图，聊天让位。
   CompanionSpace? _activeSpace;
+  // 空间页面发来的消息：页面用 window.webkit.messageHandlers.pupu 发，
+  // 原生转到一个全局通道，这里按 kind 白名单处理。
+  final _spaceEvents = MethodChannel('pupu/space-events');
   // 侧栏搜索：输入框只在要用的才展开，展开后列表换成结果。
   // 标题本地立刻过（这份列表手里就有，而且是刚改过名的那份），
   // 正文交给后端扫，扫不完会带着 partial 回来。
@@ -560,6 +563,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 侧栏两个分组的折叠状态与空间列表：开屏就取，打开窗口就看清有哪些。
     unawaited(_loadSidebarSections());
     unawaited(_loadSpaces());
+    _spaceEvents.setMethodCallHandler(_onSpaceMessage);
     unawaited(_refreshUnread());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
       ..repeat();
@@ -3819,6 +3823,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ),
       onTap: () => _openSpace(space),
     );
+  }
+
+  /// 空间页面的消息入口。
+  ///
+  /// 只认白名单里的 kind：页面能说的话很有限，宿主不会把它当指令执行。
+  /// 现在的白名单只有「报一声在」和「请求刷新」，别的直接丢掉。
+  Future<void> _onSpaceMessage(MethodCall call) async {
+    if (call.method != 'spaceMessage') return;
+    final args = call.arguments as Map?;
+    final spaceId = args?['spaceId'] as String? ?? '';
+    final payload = args?['payload'];
+    if (spaceId.isEmpty || payload is! Map) return;
+    final kind = payload['kind'] as String? ?? '';
+    switch (kind) {
+      case 'pupu-space/ping':
+        // 页面只是报一声在，不用回。
+        break;
+      case 'pupu-space/refresh':
+        if (_activeSpace?.id == spaceId) _reloadActiveSpace();
+      default:
+        // 不认识的 kind 静默丢弃：页面不是可信来源，不能靠它触发动作。
+        break;
+    }
   }
 
   Future<void> _importSpace() async {

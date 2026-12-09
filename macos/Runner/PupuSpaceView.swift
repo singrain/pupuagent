@@ -7,10 +7,18 @@ import WebKit
 /// 为什么自己写而不是用 webview_flutter：那个包不暴露 `WKURLSchemeHandler`，
 /// 拿不到自定义 scheme，就没法让每个空间跑在自己的源上。源隔离是这个功能的
 /// 安全底线——本地 HTML 能跑 JS，但绝不能碰到主应用。
-final class PupuSpaceView: NSView, WKURLSchemeHandler {
+final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   private let webView: WKWebView
   private let spaceId: String
   private let rootURL: URL
+  private var channel: FlutterMethodChannel?
+
+  /// 往 Dart 发页面消息的通道。
+  var events: FlutterMethodChannel?
+
+  /// 宿主与页面之间唯一的桥名。页面用
+  /// `window.webkit.messageHandlers.pupu.postMessage({...})` 发过来。
+  static let bridgeName = "pupu"
 
   /// 允许子请求的扩展名之外，一律按二进制回。清单短是故意的：
   /// 页面只需要能加载自己的标记、样式、脚本和图片。
@@ -39,6 +47,9 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler {
     webView.autoresizingMask = [.width, .height]
     // 自定义 scheme：每个空间一个独立源，天然读不到主应用的东西。
     webView.configuration.setURLSchemeHandler(self, forURLScheme: "pupu-space")
+    // 桥：页面只能通过这个口子跟宿主说话，宿主收到后按 kind 白名单处理。
+    // 放在 super.init 之后：add 要传 self，之前拿不到。
+    webView.configuration.userContentController.add(self, name: PupuSpaceView.bridgeName)
     webView.navigationDelegate = self
     addSubview(webView)
 
@@ -104,6 +115,25 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler {
 
   func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 
+  // MARK: - 页面 → 宿主
+
+  /// 页面发来的消息在这里落地。只转交给 Dart，不在这里执行任何动作：
+  /// 权限、白名单、副作用都在 Dart 侧一处判断，两面各写一份迟早会不一致。
+  func userContentController(
+    _ userContentController: WKUserContentController,
+    didReceive message: WKScriptMessage
+  ) {
+    guard message.name == PupuSpaceView.bridgeName else { return }
+    events?.invokeMethod("spaceMessage", arguments: [
+      "spaceId": spaceId,
+      "payload": message.body,
+    ])
+  }
+
+  func bind(_ channel: FlutterMethodChannel) {
+    self.channel = channel
+  }
+
   // MARK: - 从 Dart 侧进来的调用
 
   func handle(_ method: String, args: [String: Any], result: @escaping FlutterResult) {
@@ -156,6 +186,9 @@ extension PupuSpaceView: WKNavigationDelegate {
 }
 
 /// PlatformView 工厂。id 用 "pupu/space"。
+///
+/// 页面发来的消息统一走一个全局通道（pupu/space-events），不按视图 id 分开：
+/// Dart 侧拿不到原生分配的 viewId，而消息里本来就带着 spaceId，按它分发够了。
 final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
   private let messenger: FlutterBinaryMessenger
 
@@ -173,6 +206,12 @@ final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
     let view = PupuSpaceView(frame: .zero, args: parsed)
     let channel = FlutterMethodChannel(
       name: "pupu/space/\(viewId)",
+      binaryMessenger: messenger
+    )
+    view.bind(channel)
+    // 页面 → Dart 的单一出口。多个空间同时开着也只有一条通道，按 spaceId 区分。
+    view.events = FlutterMethodChannel(
+      name: "pupu/space-events",
       binaryMessenger: messenger
     )
     channel.setMethodCallHandler { [weak view] call, result in
