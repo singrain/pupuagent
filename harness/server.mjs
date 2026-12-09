@@ -3,6 +3,7 @@ import { currentLocale, withLocale, setSystemLocale, tr } from './localization.m
 import { createInterface } from 'node:readline';
 import { AbilityCenter } from './channels/ability-center.mjs';
 import { McpServers } from './mcp-servers.mjs';
+import { searchRegistry, fetchRegistryEntry } from './mcp-registry.mjs';
 import { RemoteBridge } from './remote/remote.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking } from './model-profiles.mjs';
@@ -255,6 +256,12 @@ async function controlMcp(request) {
     await mcp.remove(String(request.id || ''));
     syncExternalAbilities();
     return { servers: mcp.list() };
+  }
+  if (action === 'search') {
+    return { results: await searchRegistry(String(request.query || '')) };
+  }
+  if (action === 'resolve') {
+    return { entry: await fetchRegistryEntry(String(request.name || '')) };
   }
   if (action === 'connect') {
     await mcp.connect(String(request.id || ''));

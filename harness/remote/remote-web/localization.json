@@ -6774,5 +6774,53 @@
     "ja": "{0} は切断され、機能センターから削除されます。提供していたツールはすぐに使えなくなります。",
     "ko": "{0}의 연결이 끊기고 기능 센터에서 제거됩니다. 제공하던 도구는 즉시 사용할 수 없게 됩니다.",
     "pt": "{0} será desconectado e removido do centro de capacidades; as ferramentas deixam de funcionar imediatamente."
+  },
+  "至少输入三个字符。": {
+    "zh-Hant": "至少输入三个字符。",
+    "en": "Type at least three characters.",
+    "es": "Escribe al menos tres caracteres.",
+    "ja": "3 文字以上入力してください。",
+    "ko": "세 글자 이상 입력하세요.",
+    "pt": "Digite pelo menos três caracteres."
+  },
+  "搜索官方市场": {
+    "zh-Hant": "搜索官方市场",
+    "en": "Search the official registry",
+    "es": "Buscar en el registro oficial",
+    "ja": "公式レジストリを検索",
+    "ko": "공식 레지스트리 검색",
+    "pt": "Buscar no registro oficial"
+  },
+  "搜索": {
+    "zh-Hant": "搜索",
+    "en": "Search",
+    "es": "Buscar",
+    "ja": "検索",
+    "ko": "검색",
+    "pt": "Buscar"
+  },
+  "搜索中…": {
+    "zh-Hant": "搜索中…",
+    "en": "Searching…",
+    "es": "Buscando…",
+    "ja": "検索中…",
+    "ko": "검색 중…",
+    "pt": "Buscando…"
+  },
+  "连不上官方注册表，可以改用手动填写。": {
+    "zh-Hant": "连不上官方注册表，可以改用手动填写。",
+    "en": "Cannot reach the official registry; fill the fields by hand instead.",
+    "es": "No se puede acceder al registro oficial; rellena los campos a mano.",
+    "ja": "公式レジストリに接続できません。手動で入力してください。",
+    "ko": "공식 레지스트리에 연결할 수 없습니다. 직접 입력하세요.",
+    "pt": "Não foi possível acessar o registro oficial; preencha manualmente."
+  },
+  "这条没有可用的连接方式。": {
+    "zh-Hant": "这条没有可用的连接方式。",
+    "en": "This entry has no usable connection method.",
+    "es": "Esta entrada no tiene un método de conexión utilizable.",
+    "ja": "この項目には利用できる接続方法がありません。",
+    "ko": "이 항목에는 사용할 수 있는 연결 방법이 없습니다.",
+    "pt": "Esta entrada não tem um método de conexão utilizável."
   }
 }

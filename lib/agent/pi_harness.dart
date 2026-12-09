@@ -173,11 +173,15 @@ class PiHarness extends CompanionHarness {
     String? id,
     String? title,
     Map<String, dynamic>? source,
+    String? query,
+    String? name,
   }) => _request('mcp_control', {
     'action': action,
     'id': ?id,
     'title': ?title,
     'source': ?source,
+    'query': ?query,
+    'name': ?name,
   });
 
   @override

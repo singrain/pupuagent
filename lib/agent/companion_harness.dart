@@ -717,6 +717,8 @@ abstract class CompanionHarness {
     String? id,
     String? title,
     Map<String, dynamic>? source,
+    String? query,
+    String? name,
   }) async => {'servers': <dynamic>[]};
   Future<Map<String, dynamic>> remoteControl(
     String action, {

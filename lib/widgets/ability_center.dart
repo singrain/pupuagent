@@ -409,6 +409,10 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
   bool _remote = true;
   bool _busy = false;
   String? _error;
+  final _search = TextEditingController();
+  List<Map<String, dynamic>> _results = const [];
+  bool _searching = false;
+  String? _searchError;
 
   @override
   void dispose() {
@@ -417,7 +421,59 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
     _url.dispose();
     _command.dispose();
     _args.dispose();
+    _search.dispose();
     super.dispose();
+  }
+
+  /// 搜官方注册表。只填元数据，不做安装——用户还要自己核对一遍再点添加。
+  Future<void> _runSearch() async {
+    final term = _search.text.trim();
+    if (term.length < 3) {
+      setState(() => _searchError = tr("至少输入三个字符。"));
+      return;
+    }
+    setState(() { _searching = true; _searchError = null; });
+    try {
+      final result = await widget.harness.mcpControl(action: 'search', query: term);
+      final rows = [
+        for (final raw in (result['results'] as List? ?? const []))
+          if (raw is Map) Map<String, dynamic>.from(raw),
+      ];
+      if (mounted) setState(() => _results = rows);
+    } catch (error) {
+      final text = error.toString();
+      if (mounted) {
+        setState(() => _searchError = text.contains('REGISTRY_QUERY_TOO_SHORT')
+            ? tr("至少输入三个字符。")
+            : tr("连不上官方注册表，可以改用手动填写。"));
+      }
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  /// 选中一条：把名称、标识和连接方式填进表单，剩下的交给用户核对。
+  void _pick(Map<String, dynamic> entry) {
+    final source = entry['source'];
+    if (source is! Map) {
+      setState(() => _searchError = tr("这条没有可用的连接方式。"));
+      return;
+    }
+    final map = Map<String, dynamic>.from(source);
+    setState(() {
+      _results = const [];
+      _id.text = entry['suggestedId']?.toString() ?? '';
+      _title.text = entry['title']?.toString() ?? '';
+      if (map['type'] == 'remote') {
+        _remote = true;
+        _url.text = map['url']?.toString() ?? '';
+      } else {
+        _remote = false;
+        _command.text = map['command']?.toString() ?? 'npx';
+        _args.text = (map['args'] as List? ?? const []).map((a) => a.toString()).join(' ');
+      }
+      _error = null;
+    });
   }
 
   Future<void> _submit() async {
@@ -471,6 +527,70 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _search,
+                      decoration: InputDecoration(
+                        labelText: tr("搜索官方市场"),
+                        hintText: 'github, filesystem…',
+                      ),
+                      onSubmitted: (_) => _runSearch(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: _searching ? null : _runSearch,
+                    child: Text(_searching ? tr("搜索中…") : tr("搜索")),
+                  ),
+                ],
+              ),
+              if (_searchError != null) ...[
+                const SizedBox(height: 8),
+                PupuHint(_searchError!, tone: PupuTone.error),
+              ],
+              if (_results.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: PupuColors.of(context).border),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _results.length,
+                    itemBuilder: (context, index) {
+                      final entry = _results[index];
+                      return InkWell(
+                        onTap: () => _pick(entry),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                entry['title']?.toString() ?? '',
+                                style: PupuType.label(context),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                entry['description']?.toString() ?? '',
+                                style: PupuType.caption(context),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SegmentedButton<bool>(
                 segments: [
                   ButtonSegment(value: true, label: Text(tr("远程地址"))),
