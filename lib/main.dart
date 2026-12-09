@@ -4371,37 +4371,40 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       onRetry: _loadHistory,
                     ),
                   ),
-                if (!_sessionsCollapsed)
-                  // loose 而不是 expanded：会话少的时候列表就短，空间紧接着排在它下面，
-                  // 中间的空白由末尾的 Spacer 收走，不会在两个分组之间留一道深沟。
-                  Flexible(
-                    fit: FlexFit.loose,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 320),
-                      child: _searchQuery.isNotEmpty
-                          ? _searchResultsList()
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              itemCount: ordered.isEmpty ? 1 : ordered.length,
-                              itemBuilder: (_, index) {
-                                if (ordered.isEmpty) {
-                                  return Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Text(
-                                      tr("聊起来后，会话会保存在这里。"),
-                                      style: PupuType.hint(context),
-                                    ),
-                                  );
-                                }
-                                return _sessionHistoryTile(ordered[index]);
-                              },
-                            ),
-                    ),
+                // 会话列表与空间包在一起：外层 Expanded 占满剩余高度，
+                // 内层列表 loose——内容少时它就短，空间自然紧跟上去；
+                // 内容多时列表在 Expanded 内滚动，不会被裁掉。
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!_sessionsCollapsed)
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: _searchQuery.isNotEmpty
+                              ? _searchResultsList()
+                              : ListView.builder(
+                                  shrinkWrap: true,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  itemCount: ordered.isEmpty ? 1 : ordered.length,
+                                  itemBuilder: (_, index) {
+                                    if (ordered.isEmpty) {
+                                      return Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Text(
+                                          tr("聊起来后，会话会保存在这里。"),
+                                          style: PupuType.hint(context),
+                                        ),
+                                      );
+                                    }
+                                    return _sessionHistoryTile(ordered[index]);
+                                  },
+                                ),
+                        ),
+                      _spacesSection(context),
+                    ],
                   ),
-                _spacesSection(context),
-                // 分组都排完之后的剩余空间归这里，设置与随身连接就永远贴着底部。
-                const Spacer(),
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Column(

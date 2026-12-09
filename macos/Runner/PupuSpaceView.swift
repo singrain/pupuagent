@@ -2,19 +2,6 @@ import Cocoa
 import FlutterMacOS
 import WebKit
 
-/// 临时诊断：NSLog 不一定进系统日志，写文件才靠得住。诊断完删。
-func pupuSpaceLog(_ text: String) {
-  let line = "[\(Date())] \(text)\n"
-  let url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads/pupu-space-diag.log")
-  if let handle = try? FileHandle(forWritingTo: url) {
-    handle.seekToEndOfFile()
-    handle.write(line.data(using: .utf8) ?? Data())
-    try? handle.close()
-  } else {
-    try? line.write(to: url, atomically: true, encoding: .utf8)
-  }
-}
-
 /// 空间（Spaces）的渲染视图。
 ///
 /// 为什么自己写而不是用 webview_flutter：那个包不暴露 `WKURLSchemeHandler`，
@@ -82,16 +69,9 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   }
 
   private func loadEntry() {
-    guard var comps = URLComponents(string: "pupu-space://space/") else {
-      pupuSpaceLog("loadEntry: URLComponents 构造失败")
-      return
-    }
+    guard var comps = URLComponents(string: "pupu-space://space/") else { return }
     comps.path = "/index.html"
-    guard let url = comps.url else {
-      pupuSpaceLog("loadEntry: URL 构造失败")
-      return
-    }
-    pupuSpaceLog("loadEntry: \(url.absoluteString) root=\(rootURL.path)")
+    guard let url = comps.url else { return }
     webView.load(URLRequest(url: url))
   }
 
@@ -110,20 +90,15 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
 
   func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
     guard let url = urlSchemeTask.request.url, let fileURL = resolve(url.path) else {
-      pupuSpaceLog("scheme fail: \(urlSchemeTask.request.url?.absoluteString ?? "nil")")
       urlSchemeTask.didFailWithError(NSError(domain: "PupuSpace", code: 404))
       return
     }
     guard let data = try? Data(contentsOf: fileURL) else {
-      pupuSpaceLog("read fail: \(fileURL.path)")
       urlSchemeTask.didFailWithError(NSError(domain: "PupuSpace", code: 404))
       return
     }
-    pupuSpaceLog("serve \(url.path) \(data.count) bytes")
     let ext = fileURL.pathExtension.lowercased()
     let mime = PupuSpaceView.textTypes[ext] ?? "application/octet-stream"
-    // 页面自己发起的请求没有网络权限可言：CSP 只放行同源与内联资源，
-    // 需要联网时由宿主按空间开关插入允许项（第一版先全开，见方案文档）。
     let headers = [
       "Content-Type": mime,
       "X-Content-Type-Options": "nosniff",
@@ -187,40 +162,8 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
 }
 
 extension PupuSpaceView: WKNavigationDelegate {
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    pupuSpaceLog("didFinish \(webView.url?.absoluteString ?? "nil")")
-  }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {}
 
-  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-    pupuSpaceLog("didFailProvisional \(error.localizedDescription)")
-    // 加载失败就把原因画在页面上：白屏对用户毫无信息量，而这里本来就知道原因。
-    showFailure(error.localizedDescription)
-  }
-
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    pupuSpaceLog("didFail \(error.localizedDescription)")
-    showFailure(error.localizedDescription)
-  }
-
-  /// 把错误摆到页面上，而不是留一片白。
-  private func showFailure(_ reason: String) {
-    let escaped = reason
-      .replacingOccurrences(of: "&", with: "&amp;")
-      .replacingOccurrences(of: "<", with: "&lt;")
-      .replacingOccurrences(of: ">", with: "&gt;")
-    let html = """
-    <!doctype html><meta charset="utf-8">
-    <style>
-      body{margin:0;padding:40px;font:14px/1.6 -apple-system;color:#8e8e93;background:#fff}
-      @media (prefers-color-scheme:dark){body{background:#1c1c1e;color:#98989d}}
-      h1{font-size:15px;font-weight:600;color:inherit;margin:0 0 8px}
-      code{font-size:12px;background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}
-    </style>
-    <h1>这个空间没能打开</h1>
-    <div><code>\(escaped)</code></div>
-    """
-    webView.loadHTMLString(html, baseURL: nil)
-  }
   /// 页面不能把整个窗口导航走，也不能自己开新窗口。
   /// 这些能力对数据看板没用，但一个坏页面能靠它们把界面占掉。
   func webView(
@@ -244,6 +187,34 @@ extension PupuSpaceView: WKNavigationDelegate {
     // 外链不让页面自己跳，避免它把视图换成别的东西。
     decisionHandler(.cancel)
   }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    showFailure(error.localizedDescription)
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    showFailure(error.localizedDescription)
+  }
+
+  /// 加载失败就把原因画在页面上：白屏对用户毫无信息量，而这里本来就知道原因。
+  private func showFailure(_ reason: String) {
+    let escaped = reason
+      .replacingOccurrences(of: "&", with: "&amp;")
+      .replacingOccurrences(of: "<", with: "&lt;")
+      .replacingOccurrences(of: ">", with: "&gt;")
+    let html = """
+    <!doctype html><meta charset="utf-8">
+    <style>
+      body{margin:0;padding:40px;font:14px/1.6 -apple-system;color:#8e8e93;background:#fff}
+      @media (prefers-color-scheme:dark){body{background:#1c1c1e;color:#98989d}}
+      h1{font-size:15px;font-weight:600;color:inherit;margin:0 0 8px}
+      code{font-size:12px;background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}
+    </style>
+    <h1>这个空间没能打开</h1>
+    <div><code>\(escaped)</code></div>
+    """
+    webView.loadHTMLString(html, baseURL: nil)
+  }
 }
 
 /// PlatformView 工厂。id 用 "pupu/space"。
@@ -264,7 +235,6 @@ final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
 
   func create(withViewIdentifier viewId: Int64, arguments args: Any?) -> NSView {
     let parsed = args as? [String: Any] ?? [:]
-    pupuSpaceLog("create id=\(viewId) path=\(parsed["path"] as? String ?? "nil")")
     let view = PupuSpaceView(frame: .zero, args: parsed)
     let channel = FlutterMethodChannel(
       name: "pupu/space/\(viewId)",
