@@ -14,6 +14,7 @@ export const abilities = [
   { id: 'network', title: '联网与搜索', description: '查天气、搜索信息和读取网页。', match: name => ['weather_query', 'web_read', 'web_search'].includes(name) },
   { id: 'desktop', title: '电脑与浏览器', description: '查看和操作应用、窗口与网页，用到时再申请权限。', match: name => name.startsWith('desktop_'), manage: 'permissions' },
   { id: 'codex', title: 'Codex 协作', description: '把工作交给 Codex，并接收协作结果；关闭后暂停新协作。', match: name => name.startsWith('codex_') || name === 'notify_codex' },
+  { id: 'mcp', title: 'MCP 管理', description: '在对话里查看、安装和移除第三方 MCP；安装后可以在能力中心单独开关。', match: name => ['mcp_list', 'mcp_install', 'mcp_remove'].includes(name) },
   { id: 'scheduler', title: '定时提醒与任务', description: '安排提醒和自动任务；关闭期间不执行，重新开启后检查到期任务。', match: name => ['current_time', 'schedule_task', 'list_tasks', 'cancel_task'].includes(name), manage: 'tasks' },
 ];
 

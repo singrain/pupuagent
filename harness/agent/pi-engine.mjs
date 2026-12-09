@@ -585,6 +585,76 @@ export class PiEngine {
       ...(modelMaxOutput ? { modelMaxOutput } : {}),
       source: `${catalog.source}+user-declared` };
   }
+  /// 对话里管理第三方 MCP。和设置页写同一份配置、同一份开关，
+  /// 所以在这里装的东西也会出现在能力中心，可以单独关闭或删除。
+  ///
+  /// 远程 MCP 只是连一个 URL，可以直接装；本地命令是要在用户机器上跑的第三方程序，
+  /// 必须由用户先看到完整命令并明确同意，否则一律拒绝——模型不能自己决定跑别人的代码。
+  mcpTools() {
+    const refresh = () => {
+      const list = this.mcp?.list() ?? [];
+      this.store.abilities?.registerExternal(list.map(item => ({
+        id: `mcp:${item.id}`, serverId: item.id, title: item.title,
+        description: item.source.type === 'remote' ? `远程 MCP：${item.source.url}` : `本地 MCP：${item.source.command}`,
+        status: item.status, error: item.error, tools: item.tools,
+      })));
+      return list;
+    };
+    return [
+      {
+        name: 'mcp_list', label: '查看已装 MCP',
+        description: '列出用户已安装的第三方 MCP 服务器，以及它们的状态和工具数量。只读。',
+        parameters: Type.Object({}),
+        execute: async () => jsonToolResult({ servers: refresh() }),
+      },
+      {
+        name: 'mcp_install', label: '安装 MCP',
+        description: '安装一个第三方 MCP 服务器。远程地址（https，或本机 http://127.0.0.1）可以直接装；本地命令必须在用户看到完整命令并同意后，带 confirmed=true 再调用一次，否则会被拒绝。装完会出现在能力中心，默认关闭，用户可自行开关或删除。',
+        parameters: Type.Object({
+          id: Type.String({ pattern: '^[a-z0-9][a-z0-9-]{0,31}$' }),
+          title: Type.Optional(Type.String({ maxLength: 60 })),
+          url: Type.Optional(Type.String({ description: '远程 MCP 地址' })),
+          command: Type.Optional(Type.String({ description: '本地命令，例如 npx' })),
+          args: Type.Optional(Type.Array(Type.String(), { description: '本地命令的参数' })),
+          confirmed: Type.Optional(Type.Boolean({ description: '本地命令必须由用户确认后传 true' })),
+        }),
+        execute: async (_id, args) => {
+          if (!this.mcp) throw new Error('MCP_UNAVAILABLE');
+          const remote = typeof args?.url === 'string' && args.url.trim();
+          const command = typeof args?.command === 'string' && args.command.trim();
+          if (!remote && !command) throw new Error('MCP_BAD_SOURCE');
+          // 本地命令是这台机器上的第三方代码，模型不能替用户拍板。
+          if (command && args?.confirmed !== true) {
+            return jsonToolResult({
+              needsConfirmation: true,
+              command,
+              args: Array.isArray(args?.args) ? args.args : [],
+              message: '本地 MCP 会在用户机器上运行第三方程序。请把完整命令原样展示给用户，得到明确同意后再带 confirmed=true 重新调用。',
+            });
+          }
+          const source = remote
+            ? { type: 'remote', url: String(args.url).trim() }
+            : { type: 'stdio', command, args: Array.isArray(args?.args) ? args.args.map(String) : [] };
+          await this.mcp.add({ id: String(args.id), title: args.title, source });
+          await this.mcp.connect(String(args.id)).catch(() => {});
+          const servers = refresh();
+          const installed = servers.find(item => item.id === args.id);
+          return jsonToolResult({ ok: true, server: installed, servers });
+        },
+      },
+      {
+        name: 'mcp_remove', label: '移除 MCP',
+        description: '移除一个已安装的第三方 MCP 服务器：断开连接、删除配置，它提供的工具立刻不可用。',
+        parameters: Type.Object({ id: Type.String({ minLength: 1, maxLength: 32 }) }),
+        execute: async (_id, args) => {
+          if (!this.mcp) throw new Error('MCP_UNAVAILABLE');
+          await this.mcp.remove(String(args.id));
+          return jsonToolResult({ ok: true, servers: refresh() });
+        },
+      },
+    ];
+  }
+
   memoryTools({ manager, userMessages, recallQuery, memoryProject = null } = {}) {
     const source = () => {
       const entry = manager?.getBranch().findLast(e => {
@@ -910,7 +980,7 @@ export class PiEngine {
     const desktopAllowed = foreground || scheduledAuthority(options);
     const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
-    const candidates = [...codex, ...this.memoryTools(context), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
+    const candidates = [...codex, ...this.memoryTools(context), ...this.mcpTools(), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []), ...(context.projectTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
