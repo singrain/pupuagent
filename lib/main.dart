@@ -4544,12 +4544,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              IconButton(
-                tooltip: tr("刷新"),
-                onPressed: () => _reloadActiveSpace(),
-                icon: const PupuIcon(PupuSymbol.refresh, size: 16),
+              // 只有图标认不出来：用户对着右上角一个旋风不知道它是干什么的。
+              // 带文字、带状态，才知道现在能不能点。
+              TextButton.icon(
+                onPressed: space.refresh.isEmpty ? null : _reloadActiveSpace,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.secondary,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                icon: const PupuIcon(PupuSymbol.refresh, size: 15),
+                label: Text(tr("立即更新"), style: PupuType.label(context)),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
             ],
           ),
         ),
