@@ -6934,5 +6934,21 @@
     "ko": "가져오기",
     "pt": "Importar",
     "zh-Hant": "匯入"
+  },
+  "这个空间没有声明刷新脚本。": {
+    "en": "This space does not declare a refresh script.",
+    "es": "Este espacio no declara un script de actualización.",
+    "ja": "このスペースは更新スクリプトを宣言していません。",
+    "ko": "이 공간은 새로 고침 스크립트를 선언하지 않았습니다.",
+    "pt": "Este espaço não declara um script de atualização.",
+    "zh-Hant": "這個空間沒有宣告更新腳本。"
+  },
+  "跑一下「{0}」的刷新脚本 {1}。目录：{2}": {
+    "en": "Run the refresh script {1} for “{0}”. Folder: {2}",
+    "es": "Ejecuta el script de actualización {1} de «{0}». Carpeta: {2}",
+    "ja": "「{0}」の更新スクリプト {1} を実行してください。フォルダー：{2}",
+    "ko": "“{0}”의 새로 고침 스크립트 {1}을(를) 실행하세요. 폴더: {2}",
+    "pt": "Execute o script de atualização {1} de “{0}”. Pasta: {2}",
+    "zh-Hant": "跑一下「{0}」的更新腳本 {1}。目錄：{2}"
   }
 }

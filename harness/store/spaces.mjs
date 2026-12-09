@@ -10,6 +10,9 @@ import { randomUUID } from 'node:crypto';
 /// 为什么放在 harness 而不是 Dart 侧直接读写：Agent 也要能导入空间（用户说
 /// 「把之前做的网页迁进来」），两边共用一份写入逻辑比各自实现安全。
 const ENTRY = 'index.html';
+// 空间自己声明的清单。只认一个字段（refresh），多了不读：
+// 我们不想因为一个配置文件就把一个普通网页变成一个会写文件的程序。
+const MANIFEST = 'pupu.json';
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 async function exists(path) {
@@ -85,11 +88,32 @@ export class Spaces {
   }
 
   async list() {
-    return [...this.items].sort((a, b) => {
+    const ordered = [...this.items].sort((a, b) => {
       const left = a.lastOpenedAt || a.createdAt || '';
       const right = b.lastOpenedAt || b.createdAt || '';
       return right.localeCompare(left);
     });
+    // 刷新脚本从空间自己的 pupu.json 现读，不缓存到注册表：
+    // 用户改配置文件应该立刻生效，而不是等我们重启一次。
+    return Promise.all(ordered.map(async item => ({
+      ...item,
+      refresh: (await this.manifest(item.path))?.refresh || item.refresh || '',
+    })));
+  }
+
+  /// 读空间目录里的清单。读不到或格式不对就当没有，不报错——
+  /// 没有清单的空间是完全合法的，只是没有刷新按钮。
+  async manifest(dir) {
+    try {
+      const raw = await readFile(join(dir, MANIFEST), 'utf8');
+      const parsed = JSON.parse(raw);
+      const refresh = typeof parsed?.refresh === 'string' ? parsed.refresh.trim() : '';
+      // 和 setRefresh 同一条规矩：只收目录内的相对路径。
+      if (refresh.startsWith('/') || refresh.includes('..')) return { refresh: '' };
+      return { refresh };
+    } catch {
+      return null;
+    }
   }
 
   find(id) {

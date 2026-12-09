@@ -122,3 +122,38 @@ test('非法 id 不会被当成匹配', async () => {
   assert.equal(spaces.find('../../etc'), null);
   assert.equal(spaces.find(''), null);
 });
+
+test('清单里的刷新脚本会出现在列表里', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  await writeFile(join(dir, 'pupu.json'), JSON.stringify({ refresh: 'scripts/build.py' }), 'utf8');
+  await spaces.add({ path: dir });
+  const [item] = await spaces.list();
+  assert.equal(item.refresh, 'scripts/build.py');
+});
+
+test('清单改了立刻生效，不用重启', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  await spaces.add({ path: dir });
+  assert.equal((await spaces.list())[0].refresh, '');
+  await writeFile(join(dir, 'pupu.json'), JSON.stringify({ refresh: 'build.sh' }), 'utf8');
+  assert.equal((await spaces.list())[0].refresh, 'build.sh');
+});
+
+test('清单里爬出目录的路径直接忽略', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  await writeFile(join(dir, 'pupu.json'), JSON.stringify({ refresh: '../../evil.sh' }), 'utf8');
+  await spaces.add({ path: dir });
+  assert.equal((await spaces.list())[0].refresh, '');
+});
+
+test('坏掉的清单不影响导入和使用', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  await writeFile(join(dir, 'pupu.json'), '{ not json', 'utf8');
+  const got = await spaces.add({ path: dir });
+  assert.equal(got.ok, true);
+  assert.equal((await spaces.list())[0].refresh, '');
+});

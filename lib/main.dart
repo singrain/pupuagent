@@ -4525,10 +4525,32 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 每个空间视图的通道 id 由原生侧分配，Dart 这里按 viewId 找不到。
-  /// 先记一份「当前空间的 viewId → 通道」，刷新就直接重载整个页面。
+  /// 工具栏的「刷新」：先重载页面，再把自己交回聊天。
+  ///
+  /// 不在这里直接开子进程跑脚本：命令授权、沙箱、sandbox/host 选择这些
+  /// 已经有一整套在模型那一侧，绕过去就会变成两个不一致的执行路径。
+  /// 用户看到的是页面刷新 + 一句带着脚本路径的话，把剩下的事交给同一条链。
   void _reloadActiveSpace() {
+    final space = _activeSpace;
+    if (space == null) return;
+    // 先让页面重新加载一遍：如果刷新脚本只是产出了一份新的 data.json，
+    // 这一下就能看到。
     setState(() {});
+    if (space.refresh.isEmpty) {
+      _showHint(tr("这个空间没有声明刷新脚本。"));
+      return;
+    }
+    final script = space.refresh;
+    setState(() => _activeSpace = null);
+    unawaited(
+      _send(
+        tr('跑一下「{0}」的刷新脚本 {1}。目录：{2}', [
+          space.title,
+          script,
+          space.path,
+        ]),
+      ),
+    );
   }
 
   /// 顶部那行清单摘要。没有清单就什么都不画，和以前完全一样。
