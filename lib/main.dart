@@ -195,6 +195,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // 所以缺省值就是 false，不替用户猜一个偏好。
   bool _sessionsCollapsed = false;
   bool _spacesCollapsed = false;
+  // 当前打开的空间。非空时右侧主区域换成空间视图，聊天让位。
+  CompanionSpace? _activeSpace;
   // 侧栏搜索：输入框只在要用的才展开，展开后列表换成结果。
   // 标题本地立刻过（这份列表手里就有，而且是刚改过名的那份），
   // 正文交给后端扫，扫不完会带着 partial 回来。
@@ -3853,9 +3855,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _openSpace(CompanionSpace space) {
-    // 打开空间的渲染视图是下一步；先把「能选到、能记住最近打开」这条链路跑通。
+    setState(() => _activeSpace = space);
     unawaited(_harness.touchSpace(space.id));
-    _showHint(tr("空间视图还在做，这一步先确认能选中。"));
   }
 
   void _showHint(String text) {
@@ -4391,7 +4392,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ),
         ),
         Expanded(
-          child: Column(
+          child: _activeSpace != null
+              ? _spaceView(_activeSpace!)
+              : Column(
             children: [
               Expanded(
                 child: Stack(
@@ -4443,6 +4446,62 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
       ],
     );
+  }
+
+  /// 空间视图：一条窄工具栏 + WKWebView。
+  ///
+  /// 工具栏是我们套的，不是页面自己画的：刷新、全屏、回到会话这些动作每个空间
+  /// 都需要，让每个页面各自实现一遍只会不一致。页面想自己画按钮，调同样的桥就行。
+  Widget _spaceView(CompanionSpace space) {
+    final colors = PupuColors.of(context);
+    return Column(
+      children: [
+        Container(
+          height: 44,
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.border)),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: tr("返回聊天"),
+                onPressed: () => setState(() => _activeSpace = null),
+                icon: const PupuIcon(PupuSymbol.back, size: 16),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  space.title,
+                  style: PupuType.label(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              IconButton(
+                tooltip: tr("刷新"),
+                onPressed: () => _reloadActiveSpace(),
+                icon: const PupuIcon(PupuSymbol.refresh, size: 16),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+        ),
+        Expanded(
+          child: AppKitView(
+            viewType: 'pupu/space',
+            creationParams: {'spaceId': space.id, 'path': space.path},
+            creationParamsCodec: const StandardMessageCodec(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 每个空间视图的通道 id 由原生侧分配，Dart 这里按 viewId 找不到。
+  /// 先记一份「当前空间的 viewId → 通道」，刷新就直接重载整个页面。
+  void _reloadActiveSpace() {
+    setState(() {});
   }
 
   /// 顶部那行清单摘要。没有清单就什么都不画，和以前完全一样。

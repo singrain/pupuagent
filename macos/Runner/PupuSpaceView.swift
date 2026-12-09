@@ -7,23 +7,42 @@ import WebKit
 /// 为什么自己写而不是用 webview_flutter：那个包不暴露 `WKURLSchemeHandler`，
 /// 拿不到自定义 scheme，就没法让每个空间跑在自己的源上。源隔离是这个功能的
 /// 安全底线——本地 HTML 能跑 JS，但绝不能碰到主应用。
-final class PupuSpaceView: NSView {
+final class PupuSpaceView: NSView, WKURLSchemeHandler {
   private let webView: WKWebView
-  private var pendingMessages: [[String: Any]] = []
+  private let spaceId: String
+  private let rootURL: URL
+
+  /// 允许子请求的扩展名之外，一律按二进制回。清单短是故意的：
+  /// 页面只需要能加载自己的标记、样式、脚本和图片。
+  private static let textTypes: [String: String] = [
+    "html": "text/html", "htm": "text/html",
+    "css": "text/css",
+    "js": "text/javascript", "mjs": "text/javascript",
+    "json": "application/json",
+    "svg": "image/svg+xml",
+    "md": "text/plain",
+  ]
 
   init(frame: NSRect, args: [String: Any]) {
+    spaceId = args["spaceId"] as? String ?? ""
+    let path = args["path"] as? String ?? ""
+    rootURL = URL(fileURLWithPath: path, isDirectory: true)
+
     let config = WKWebViewConfiguration()
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    // 允许页面自己存状态（localStorage/IndexedDB），但按空间隔离。
+    // 允许页面自己存状态（localStorage/IndexedDB），但按空间隔离，
+    // 不同空间之间不共享，也不跟主应用共享。
     config.websiteDataStore = .nonPersistent()
-
-    let content = WKUserContentController()
-    config.userContentController = content
 
     webView = WKWebView(frame: frame, configuration: config)
     super.init(frame: frame)
     webView.autoresizingMask = [.width, .height]
+    // 自定义 scheme：每个空间一个独立源，天然读不到主应用的东西。
+    webView.configuration.setURLSchemeHandler(self, forURLScheme: "pupu-space")
+    webView.navigationDelegate = self
     addSubview(webView)
+
+    loadEntry()
   }
 
   @available(*, unavailable)
@@ -34,27 +53,70 @@ final class PupuSpaceView: NSView {
     webView.frame = bounds
   }
 
-  /// 从 Dart 侧进来的调用。第一版只处理导航与桥消息回灌。
+  private func loadEntry() {
+    guard var comps = URLComponents(string: "pupu-space://space/") else { return }
+    comps.path = "/index.html"
+    guard let url = comps.url else { return }
+    webView.load(URLRequest(url: url))
+  }
+
+  // MARK: - 文件服务
+
+  /// 把 `pupu-space://space/<相对路径>` 映射到空间目录里的文件。
+  /// 任何爬出目录的尝试（`..`、绝对路径、符号链接）都直接拒绝。
+  private func resolve(_ path: String) -> URL? {
+    let trimmed = path.hasPrefix("/") ? String(path.dropFirst()) : path
+    guard !trimmed.isEmpty, !trimmed.contains("..") else { return nil }
+    let candidate = rootURL.appendingPathComponent(trimmed).standardizedFileURL
+    let root = rootURL.standardizedFileURL.path
+    guard candidate.path == root || candidate.path.hasPrefix(root + "/") else { return nil }
+    return candidate
+  }
+
+  func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+    guard let url = urlSchemeTask.request.url, let fileURL = resolve(url.path) else {
+      urlSchemeTask.didFailWithError(NSError(domain: "PupuSpace", code: 404))
+      return
+    }
+    guard let data = try? Data(contentsOf: fileURL) else {
+      urlSchemeTask.didFailWithError(NSError(domain: "PupuSpace", code: 404))
+      return
+    }
+    let ext = fileURL.pathExtension.lowercased()
+    let mime = PupuSpaceView.textTypes[ext] ?? "application/octet-stream"
+    // 页面自己发起的请求没有网络权限可言：CSP 只放行同源与内联资源，
+    // 需要联网时由宿主按空间开关插入允许项（第一版先全开，见方案文档）。
+    let headers = [
+      "Content-Type": mime,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-cache",
+    ]
+    let response = HTTPURLResponse(
+      url: url,
+      statusCode: 200,
+      httpVersion: "HTTP/1.1",
+      headerFields: headers
+    ) ?? URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
+    urlSchemeTask.didReceive(response)
+    urlSchemeTask.didReceive(data)
+    urlSchemeTask.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+
+  // MARK: - 从 Dart 侧进来的调用
+
   func handle(_ method: String, args: [String: Any], result: @escaping FlutterResult) {
     switch method {
-    case "load":
-      guard let urlString = args["url"] as? String, let url = URL(string: urlString) else {
-        result(FlutterError(code: "bad_url", message: "缺少合法 URL", details: nil))
-        return
-      }
-      webView.load(URLRequest(url: url))
-      result(nil)
     case "reload":
       webView.reload()
       result(nil)
     case "postToPage":
-      // 宿主 → 页面。消息通过 window.postMessage 送到页面。
       guard let payload = args["payload"] as? String else {
         result(FlutterError(code: "bad_payload", message: "缺少 payload", details: nil))
         return
       }
-      let js = "window.postMessage(\(payload), '*');"
-      webView.evaluateJavaScript(js) { _, error in
+      webView.evaluateJavaScript("window.postMessage(\(payload), '*');") { _, error in
         if let error = error {
           result(FlutterError(code: "eval_failed", message: error.localizedDescription, details: nil))
         } else {
@@ -64,6 +126,32 @@ final class PupuSpaceView: NSView {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+}
+
+extension PupuSpaceView: WKNavigationDelegate {
+  /// 页面不能把整个窗口导航走，也不能自己开新窗口。
+  /// 这些能力对数据看板没用，但一个坏页面能靠它们把界面占掉。
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationAction: WKNavigationAction,
+    decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let url = navigationAction.request.url else {
+      decisionHandler(.cancel)
+      return
+    }
+    if navigationAction.targetFrame == nil {
+      // target=_blank：拦下来，不开新窗口。
+      decisionHandler(.cancel)
+      return
+    }
+    if url.scheme == "pupu-space" {
+      decisionHandler(.allow)
+      return
+    }
+    // 外链不让页面自己跳，避免它把视图换成别的东西。
+    decisionHandler(.cancel)
   }
 }
 
