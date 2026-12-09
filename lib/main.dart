@@ -187,6 +187,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // never show up as staged input in another one.
   final _sessionQuotes = <String, List<_Quote>>{};
   List<CompanionSession> _sessions = [];
+  // 空间：侧边栏里那一组本地 H5 小应用。列表只存目录与显示信息，
+  // 真正的页面在空间视图里加载。
+  List<CompanionSpace> _spaces = [];
+  bool _spacesLoading = false;
+  // 两个分组都能折起来。默认展开，用户动过才记——
+  // 所以缺省值就是 false，不替用户猜一个偏好。
+  bool _sessionsCollapsed = false;
+  bool _spacesCollapsed = false;
   // 侧栏搜索：输入框只在要用的才展开，展开后列表换成结果。
   // 标题本地立刻过（这份列表手里就有，而且是刚改过名的那份），
   // 正文交给后端扫，扫不完会带着 partial 回来。
@@ -547,6 +555,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadCloseAction());
     // 侧栏那行要报当前连了哪些渠道，所以开屏就取一次，不等用户点开设置。
     unawaited(_loadChannels());
+    // 侧栏两个分组的折叠状态与空间列表：开屏就取，打开窗口就看清有哪些。
+    unawaited(_loadSidebarSections());
+    unawaited(_loadSpaces());
     unawaited(_refreshUnread());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
       ..repeat();
@@ -647,6 +658,55 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _islandBarHeight =
         (info['barHeight'] as num?)?.toDouble() ?? (inset > 0 ? inset : 24);
     _islandNotchWidth = (info['notchWidth'] as num?)?.toDouble() ?? 0;
+  }
+
+  Future<void> _loadSidebarSections() async {
+    try {
+      final info = await _desktop.invokeMapMethod<String, dynamic>(
+        'getSidebarSections',
+      );
+      if (!mounted || info == null) return;
+      setState(() {
+        _sessionsCollapsed = info['sessionsCollapsed'] == true;
+        _spacesCollapsed = info['spacesCollapsed'] == true;
+      });
+    } on MissingPluginException {
+      /* Widget preview：默认都展开。 */
+    }
+  }
+
+  Future<void> _setSidebarSection(String name, bool collapsed) async {
+    setState(() {
+      if (name == 'sessions') {
+        _sessionsCollapsed = collapsed;
+      } else {
+        _spacesCollapsed = collapsed;
+      }
+    });
+    try {
+      await _desktop.invokeMethod('setSidebarSection', {
+        'name': name,
+        'collapsed': collapsed,
+      });
+    } on MissingPluginException {
+      /* Widget preview：状态只活在本次运行。 */
+    } catch (_) {
+      // 存不进去不影响这次折叠，下次启动可能忘掉，但不阻塞用户。
+    }
+  }
+
+  Future<void> _loadSpaces() async {
+    if (_spacesLoading) return;
+    _spacesLoading = true;
+    try {
+      final items = await _harness.listSpaces();
+      if (!mounted) return;
+      setState(() => _spaces = items);
+    } catch (_) {
+      // 空间列表读不到时保持现状，不用一个错误条占掉侧栏。
+    } finally {
+      _spacesLoading = false;
+    }
   }
 
   Future<void> _loadDisplaySettings() async {
@@ -3672,6 +3732,139 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// 空间那一组。列表里有几个就摆几行；折叠时只留标题行。
+  Widget _spacesSection(BuildContext context) {
+    final colors = PupuColors.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () =>
+                      _setSidebarSection('spaces', !_spacesCollapsed),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      children: [
+                        PupuIcon(
+                          _spacesCollapsed
+                              ? PupuSymbol.chevronRight
+                              : PupuSymbol.chevronDown,
+                          size: 12,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(tr("空间"), style: PupuType.caption(context)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: tr("导入空间"),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: _importSpace,
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: PupuIcon(PupuSymbol.plus, size: 15, color: colors.muted),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!_spacesCollapsed)
+          Flexible(
+            child: _spaces.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 2, 14, 10),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        tr("还没有空间。导入一个本地网页，就能放在这里。"),
+                        style: PupuType.hint(context),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    itemCount: _spaces.length,
+                    itemBuilder: (_, index) => _spaceTile(_spaces[index]),
+                  ),
+          ),
+      ],
+    );
+  }
+
+  Widget _spaceTile(CompanionSpace space) {
+    final colors = PupuColors.of(context);
+    return PupuNavigationTile(
+      leading: PupuIcon(PupuSymbol.grid, size: 16, color: colors.secondary),
+      title: Text(
+        space.title,
+        style: PupuType.label(context),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: () => _openSpace(space),
+    );
+  }
+
+  Future<void> _importSpace() async {
+    try {
+      final picked = await _desktop.invokeMethod<String>('pickSpaceFolder');
+      if (!mounted || picked == null || picked.isEmpty) return;
+      final result = await _harness.addSpace(path: picked);
+      if (!mounted) return;
+      if (result['ok'] != true) {
+        _showHint(_spaceImportError(result));
+        return;
+      }
+      await _loadSpaces();
+    } on MissingPluginException {
+      _showHint(tr("这个版本不支持导入空间。"));
+    } catch (_) {
+      _showHint(tr("导入失败，稍后再试。"));
+    }
+  }
+
+  String _spaceImportError(Map<String, dynamic> result) {
+    switch (result['error']) {
+      case 'NOT_FOUND':
+        return tr("这个目录不存在。");
+      case 'NOT_DIR':
+        return tr("要选一个目录，不是单个文件。");
+      case 'NO_ENTRY':
+        return tr("目录里没有 index.html，导入后会是空白。");
+      case 'DUPLICATE':
+        return tr("这个目录已经在空间里了。");
+      default:
+        return tr("导入失败，稍后再试。");
+    }
+  }
+
+  void _openSpace(CompanionSpace space) {
+    // 打开空间的渲染视图是下一步；先把「能选到、能记住最近打开」这条链路跑通。
+    unawaited(_harness.touchSpace(space.id));
+    _showHint(tr("空间视图还在做，这一步先确认能选中。"));
+  }
+
+  void _showHint(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
+    );
+  }
+
   Widget _searchToggle() {
     final colors = PupuColors.of(context);
     return Tooltip(
@@ -4080,17 +4273,46 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 24, 14, 6),
+                  padding: const EdgeInsets.fromLTRB(14, 24, 14, 6),
                   child: Row(
                     children: [
-                      Text(tr("一起聊过的"), style: PupuType.caption(context)),
-                      const Spacer(),
+                      // 点整行都能折起来：箭头只是提示，不是唯一可点的 12px 区域。
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => _setSidebarSection(
+                            'sessions',
+                            !_sessionsCollapsed,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Row(
+                              children: [
+                                PupuIcon(
+                                  _sessionsCollapsed
+                                      ? PupuSymbol.chevronRight
+                                      : PupuSymbol.chevronDown,
+                                  size: 12,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  tr("一起聊过的"),
+                                  style: PupuType.caption(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                       _searchToggle(),
                     ],
                   ),
                 ),
                 if (_searchOpen) _searchField(),
-                if (_historyError != null)
+                if (_historyError != null && !_sessionsCollapsed)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
                     child: PupuHint(
@@ -4099,29 +4321,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       onRetry: _loadHistory,
                     ),
                   ),
-                Expanded(
-                  // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
-                  // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
-                  // 是看得见的。按需建，成本只跟屏幕上的行数走。
-                  child: _searchQuery.isNotEmpty
-                      ? _searchResultsList()
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          itemCount: ordered.isEmpty ? 1 : ordered.length,
-                          itemBuilder: (_, index) {
-                            if (ordered.isEmpty) {
-                              return Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Text(
-                                  tr("聊起来后，会话会保存在这里。"),
-                                  style: PupuType.hint(context),
-                                ),
-                              );
-                            }
-                            return _sessionHistoryTile(ordered[index]);
-                          },
-                        ),
-                ),
+                if (!_sessionsCollapsed)
+                  Expanded(
+                    // builder 而不是一次性摊开全部子项：会话多了以后每次 setState
+                    // （包括鼠标在侧栏上划过）都要把整列重建一遍，本来只有一屏多一点
+                    // 是看得见的。按需建，成本只跟屏幕上的行数走。
+                    child: _searchQuery.isNotEmpty
+                        ? _searchResultsList()
+                        : ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            itemCount: ordered.isEmpty ? 1 : ordered.length,
+                            itemBuilder: (_, index) {
+                              if (ordered.isEmpty) {
+                                return Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    tr("聊起来后，会话会保存在这里。"),
+                                    style: PupuType.hint(context),
+                                  ),
+                                );
+                              }
+                              return _sessionHistoryTile(ordered[index]);
+                            },
+                          ),
+                  )
+                else if (_spaces.isEmpty)
+                  // 两个分组都收着的时候，别让中间的空白把底部按钮推到奇怪的位置。
+                  const Spacer(),
+                _spacesSection(context),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Column(

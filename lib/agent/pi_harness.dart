@@ -908,6 +908,48 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<List<CompanionSpace>> listSpaces() async {
+    await initialize();
+    final result = await _request('list_spaces', {});
+    return (result['items'] as List? ?? [])
+        .map(
+          (item) => CompanionSpace.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>> addSpace({
+    required String path,
+    String? title,
+  }) async {
+    await initialize();
+    return _request('add_space', {'path': path, 'title': ?title});
+  }
+
+  @override
+  Future<bool> renameSpace(String id, String title) async {
+    await initialize();
+    final result = await _request('rename_space', {'id': id, 'title': title});
+    return result['ok'] == true;
+  }
+
+  @override
+  Future<bool> removeSpace(String id) async {
+    await initialize();
+    final result = await _request('remove_space', {'id': id});
+    return result['ok'] == true;
+  }
+
+  @override
+  Future<void> touchSpace(String id) async {
+    await initialize();
+    await _request('touch_space', {'id': id});
+  }
+
+  @override
   Future<int> unreadTotal() async {
     await initialize();
     final result = await _request('unread_total', {});

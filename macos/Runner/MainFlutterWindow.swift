@@ -1058,6 +1058,12 @@ class MainFlutterWindow: NSWindow {
     setContentSize(NSSize(width: 380, height: 524))
     setFrame(NSRect(x: visible.maxX - 390, y: visible.minY + 20, width: 380, height: 524), display: true)
     RegisterGeneratedPlugins(registry: controller)
+    // 空间视图：每个空间一个 WKWebView，走自定义 scheme 做源隔离。
+    let spaceRegistrar = controller.registrar(forPlugin: "PupuSpacePlugin")
+    spaceRegistrar.register(
+      PupuSpaceViewFactory(messenger: controller.engine.binaryMessenger),
+      withId: "pupu/space"
+    )
     dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
     dataChannel?.setMethodCallHandler { call, rawResult in
       let incoming = call.arguments as? [String: Any] ?? [:]
@@ -1490,6 +1496,22 @@ class MainFlutterWindow: NSWindow {
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: PupuNative.text("所选文件夹没能全部完成授权，已有授权保持不变。", locale: uiLocale), details: nil)) }
         }
+      // 选一个目录作为空间。只返回路径，不改文件；导入是否合法由 harness 判断，
+      // 因为那边才知道「是不是已经在列表里了」。
+      case "pickSpaceFolder":
+        self.ignoresMouseEvents = false
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.title = PupuNative.text("选择要放到空间里的目录", locale: uiLocale)
+        panel.message = PupuNative.text("目录里要有 index.html。", locale: uiLocale)
+        panel.prompt = PupuNative.text("导入", locale: uiLocale)
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+          guard response == .OK, let url = panel.urls.first else { result(nil); return }
+          result(url.path)
+        }
       case "chooseAttachments":
         // Same native-panel pattern as folder selection. Binaries are read here and returned
         // as base64 so the Dart side never has to guess a path's format, and the size limit
@@ -1876,6 +1898,23 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "getDisplaySettings":
         result(self.displaySettings())
+      // 侧栏两个分组的折叠状态。默认都展开，用户动过就记住——这是「用户动过才算数」，
+      // 所以缺省返回 false，不返回一个猜出来的偏好。
+      case "getSidebarSections":
+        let defaults = UserDefaults.standard
+        result([
+          "sessionsCollapsed": defaults.bool(forKey: "pupu.sidebar.sessionsCollapsed"),
+          "spacesCollapsed": defaults.bool(forKey: "pupu.sidebar.spacesCollapsed"),
+        ])
+      case "setSidebarSection":
+        guard let args = call.arguments as? [String: Any],
+              let name = args["name"] as? String,
+              ["sessions", "spaces"].contains(name),
+              let collapsed = args["collapsed"] as? Bool else {
+          result(FlutterError(code: "BAD_SECTION", message: PupuNative.text("折叠设置不正确"), details: nil)); return
+        }
+        UserDefaults.standard.set(collapsed, forKey: "pupu.sidebar.\(name)Collapsed")
+        result(collapsed)
       case "getDockIcon":
         result(self.dockIconVisible)
       case "getCloseAction":

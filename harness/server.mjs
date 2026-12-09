@@ -19,6 +19,7 @@ import { CodexTasks } from './channels/codex-tasks.mjs';
 import { Scheduler } from './scheduler/scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduler/scheduled-delivery.mjs';
 import { SessionHistory } from './store/history.mjs';
+import { Spaces } from './store/spaces.mjs';
 import { ProjectRuns, createAnnouncer, createRunWorker } from './store/projects.mjs';
 import { CallbackInbox, collaborationEvent } from './channels/callbacks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -34,6 +35,8 @@ const engine = new PiEngine(store); await engine.init();
 engine.mcp = mcp;
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
+// 空间注册表：只记目录与显示信息，不动用户的文件。
+const spaces = new Spaces(root); await spaces.init();
 // 记忆的作用域靠会话索引判断：项目会话说清自己是谁，主会话不挂项目。
 engine.history = history;
 // 派活的账本。执行体是同一个进程里的独立引擎实例：模型密钥只活在内存里，子进程拿不到。
@@ -577,6 +580,13 @@ function handleLocalizedRequest(request) {
         await engine.files.setRoots(request.roots || []); result = companion.view(tr("文件夹已授权，现在可以让我操作里面的文件啦。"));
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
+      // 空间：只读列表与元数据。导入/重命名/移除都是本地操作，不进模型上下文。
+      else if (request.method === 'list_spaces') result = { items: await spaces.list() };
+      else if (request.method === 'add_space') result = await spaces.add({ path: request.path, title: request.title });
+      else if (request.method === 'rename_space') result = await spaces.rename(request.id, request.title);
+      else if (request.method === 'remove_space') result = await spaces.remove(request.id);
+      else if (request.method === 'touch_space') result = await spaces.touch(request.id);
+      else if (request.method === 'set_space_refresh') result = await spaces.setRefresh(request.id, request.refresh);
       // 会话搜索：标题与正文一起找。正文按预算流式扫，扫不完就带着已有结果标 partial，
       // 不从队列里绕出去——它读的是同一批会话文件，不跟正在跑的一轮抢。
       // scope=body 时只扫正文：标题界面自己就有，先显示出来，正文慢慢补。

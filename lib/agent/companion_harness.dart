@@ -93,6 +93,32 @@ class CompanionSteerResult {
   final bool duplicate;
 }
 
+/// 一个空间：用户本地目录里的 H5 小应用（数据看板、报表、工具页）。
+///
+/// 只记目录路径与显示信息，不搬文件——用户继续用编辑器改，这边看到的就是最新的。
+class CompanionSpace {
+  const CompanionSpace({
+    required this.id,
+    required this.title,
+    required this.path,
+    this.lastOpenedAt = '',
+    this.refresh = '',
+  });
+
+  final String id, title, path, lastOpenedAt;
+
+  /// 空间目录内的刷新脚本相对路径。空表示没配，刷新按钮禁用。
+  final String refresh;
+
+  factory CompanionSpace.fromJson(Map<String, dynamic> json) => CompanionSpace(
+    id: json['id'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    path: json['path'] as String? ?? '',
+    lastOpenedAt: json['lastOpenedAt'] as String? ?? '',
+    refresh: json['refresh'] as String? ?? '',
+  );
+}
+
 class CompanionSession {
   const CompanionSession({
     required this.id,
@@ -840,6 +866,19 @@ abstract class CompanionHarness {
   Future<void> leaveDetail() async {}
   Future<CompanionHistory> listSessions() async =>
       const CompanionHistory([], null);
+
+  /// 空间列表。默认空表示后端没有这个能力，不是「一个空间都没有」。
+  Future<List<CompanionSpace>> listSpaces() async => const [];
+
+  /// 导入一个目录。返回结果带 ok/error，让界面能说清楚为什么没成。
+  Future<Map<String, dynamic>> addSpace({
+    required String path,
+    String? title,
+  }) async => {'ok': false, 'error': 'UNSUPPORTED'};
+
+  Future<bool> renameSpace(String id, String title) async => false;
+  Future<bool> removeSpace(String id) async => false;
+  Future<void> touchSpace(String id) async {}
 
   /// Dock 角标用的未读总数。拿不到就是 0，不要用一个猜出来的数字冒充。
   Future<int> unreadTotal() async => 0;

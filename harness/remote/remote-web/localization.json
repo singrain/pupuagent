@@ -6822,5 +6822,117 @@
     "ja": "この項目には利用できる接続方法がありません。",
     "ko": "이 항목에는 사용할 수 있는 연결 방법이 없습니다.",
     "pt": "Esta entrada não tem um método de conexão utilizável."
+  },
+  "空间": {
+    "en": "Spaces",
+    "es": "Espacios",
+    "ja": "スペース",
+    "ko": "공간",
+    "pt": "Espaços",
+    "zh-Hant": "空間"
+  },
+  "导入空间": {
+    "en": "Import a space",
+    "es": "Importar un espacio",
+    "ja": "スペースを読み込む",
+    "ko": "공간 가져오기",
+    "pt": "Importar um espaço",
+    "zh-Hant": "匯入空間"
+  },
+  "还没有空间。导入一个本地网页，就能放在这里。": {
+    "en": "No spaces yet. Import a local page and it will show up here.",
+    "es": "Aún no hay espacios. Importa una página local y aparecerá aquí.",
+    "ja": "スペースはまだありません。ローカルのページを読み込むとここに並びます。",
+    "ko": "아직 공간이 없습니다. 로컬 페이지를 가져오면 여기에 표시됩니다.",
+    "pt": "Ainda não há espaços. Importe uma página local e ela aparecerá aqui.",
+    "zh-Hant": "還沒有空間。匯入一個本機網頁，就會出現在這裡。"
+  },
+  "这个版本不支持导入空间。": {
+    "en": "This build cannot import spaces.",
+    "es": "Esta versión no puede importar espacios.",
+    "ja": "このバージョンではスペースを読み込めません。",
+    "ko": "이 버전에서는 공간을 가져올 수 없습니다.",
+    "pt": "Esta versão não pode importar espaços.",
+    "zh-Hant": "這個版本不支援匯入空間。"
+  },
+  "导入失败，稍后再试。": {
+    "en": "Import failed. Try again in a moment.",
+    "es": "La importación falló. Inténtalo de nuevo en un momento.",
+    "ja": "読み込みに失敗しました。しばらくしてから再度お試しください。",
+    "ko": "가져오기에 실패했습니다. 잠시 후 다시 시도하세요.",
+    "pt": "A importação falhou. Tente novamente em instantes.",
+    "zh-Hant": "匯入失敗，請稍後再試。"
+  },
+  "这个目录不存在。": {
+    "en": "That folder does not exist.",
+    "es": "Esa carpeta no existe.",
+    "ja": "そのフォルダーは存在しません。",
+    "ko": "해당 폴더가 없습니다.",
+    "pt": "Essa pasta não existe.",
+    "zh-Hant": "這個目錄不存在。"
+  },
+  "要选一个目录，不是单个文件。": {
+    "en": "Pick a folder, not a single file.",
+    "es": "Elige una carpeta, no un archivo.",
+    "ja": "単一のファイルではなくフォルダーを選んでください。",
+    "ko": "단일 파일이 아니라 폴더를 선택하세요.",
+    "pt": "Escolha uma pasta, não um arquivo.",
+    "zh-Hant": "要選一個目錄，不是單一檔案。"
+  },
+  "目录里没有 index.html，导入后会是空白。": {
+    "en": "The folder has no index.html, so it would open blank.",
+    "es": "La carpeta no tiene index.html, así que se abriría en blanco.",
+    "ja": "フォルダーに index.html がないため、真っ白に表示されます。",
+    "ko": "폴더에 index.html이 없어 빈 화면으로 열립니다.",
+    "pt": "A pasta não tem index.html, então abriria em branco.",
+    "zh-Hant": "目錄裡沒有 index.html，匯入後會是空白。"
+  },
+  "这个目录已经在空间里了。": {
+    "en": "That folder is already a space.",
+    "es": "Esa carpeta ya es un espacio.",
+    "ja": "そのフォルダーは既にスペースにあります。",
+    "ko": "해당 폴더는 이미 공간에 있습니다.",
+    "pt": "Essa pasta já é um espaço.",
+    "zh-Hant": "這個目錄已經在空間裡了。"
+  },
+  "空间视图还在做，这一步先确认能选中。": {
+    "en": "The space view is still being built. For now this confirms selection works.",
+    "es": "La vista de espacio aún se está construyendo. Por ahora esto confirma que la selección funciona.",
+    "ja": "スペース表示はまだ作成中です。今は選択が機能することだけ確認しています。",
+    "ko": "공간 보기는 아직 만들고 있습니다. 지금은 선택이 되는지만 확인합니다.",
+    "pt": "A visualização de espaço ainda está sendo feita. Por ora isto confirma que a seleção funciona.",
+    "zh-Hant": "空間檢視還在開發，這一步先確認能選中。"
+  },
+  "折叠设置不正确": {
+    "en": "That collapse setting is not valid.",
+    "es": "Esa configuración de plegado no es válida.",
+    "ja": "その折りたたみ設定は正しくありません。",
+    "ko": "해당 접기 설정이 올바르지 않습니다.",
+    "pt": "Essa configuração de recolhimento não é válida.",
+    "zh-Hant": "摺疊設定不正確"
+  },
+  "选择要放到空间里的目录": {
+    "en": "Choose a folder to put in Spaces",
+    "es": "Elige una carpeta para Espacios",
+    "ja": "スペースに入れるフォルダーを選択",
+    "ko": "공간에 넣을 폴더 선택",
+    "pt": "Escolha uma pasta para os Espaços",
+    "zh-Hant": "選擇要放到空間裡的目錄"
+  },
+  "目录里要有 index.html。": {
+    "en": "The folder needs an index.html.",
+    "es": "La carpeta necesita un index.html.",
+    "ja": "フォルダーに index.html が必要です。",
+    "ko": "폴더에 index.html이 있어야 합니다.",
+    "pt": "A pasta precisa de um index.html.",
+    "zh-Hant": "目錄裡要有 index.html。"
+  },
+  "导入": {
+    "en": "Import",
+    "es": "Importar",
+    "ja": "読み込む",
+    "ko": "가져오기",
+    "pt": "Importar",
+    "zh-Hant": "匯入"
   }
 }

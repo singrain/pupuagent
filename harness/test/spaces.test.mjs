@@ -1,0 +1,124 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Spaces } from '../store/spaces.mjs';
+
+async function sandbox() {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-spaces-'));
+  const spaces = new Spaces(root);
+  await spaces.init();
+  return { root, spaces };
+}
+
+async function makeSpace(root, name, html = '<html><head><title>数据看板</title></head><body></body></html>') {
+  const dir = join(root, name);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'index.html'), html, 'utf8');
+  return dir;
+}
+
+test('空注册表起步', async () => {
+  const { spaces } = await sandbox();
+  assert.deepEqual(await spaces.list(), []);
+});
+
+test('没有 index.html 的目录不能导入', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = join(root, 'empty');
+  await mkdir(dir, { recursive: true });
+  const got = await spaces.add({ path: dir });
+  assert.equal(got.ok, false);
+  assert.equal(got.error, 'NO_ENTRY');
+});
+
+test('不存在的目录不能导入', async () => {
+  const { spaces } = await sandbox();
+  const got = await spaces.add({ path: '/tmp/definitely-not-here-xyz' });
+  assert.equal(got.ok, false);
+  assert.equal(got.error, 'NOT_FOUND');
+});
+
+test('导入一个目录，标题从 title 标签来', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  const got = await spaces.add({ path: dir });
+  assert.equal(got.ok, true);
+  assert.equal(got.item.title, '数据看板');
+  assert.equal(got.item.path, dir);
+  assert.equal((await spaces.list()).length, 1);
+});
+
+test('标题读不到时退回目录名', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'reports', '<html><body>no title</body></html>');
+  const got = await spaces.add({ path: dir });
+  assert.equal(got.ok, true);
+  assert.equal(got.item.title, 'reports');
+});
+
+test('同一个目录不能加两次', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  await spaces.add({ path: dir });
+  const again = await spaces.add({ path: dir });
+  assert.equal(again.ok, false);
+  assert.equal(again.error, 'DUPLICATE');
+});
+
+test('重启后还在', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  await spaces.add({ path: dir });
+  const reopened = new Spaces(root);
+  await reopened.init();
+  assert.equal((await reopened.list()).length, 1);
+});
+
+test('重命名', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  const { item } = await spaces.add({ path: dir });
+  const got = await spaces.rename(item.id, '  周报  ');
+  assert.equal(got.ok, true);
+  assert.equal(got.item.title, '周报');
+  assert.equal((await spaces.rename(item.id, '   ')).ok, false);
+});
+
+test('移除只从列表消失', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  const { item } = await spaces.add({ path: dir });
+  const got = await spaces.remove(item.id);
+  assert.equal(got.ok, true);
+  assert.equal((await spaces.list()).length, 0);
+  // 目录还在
+  const check = await spaces.validate(dir);
+  assert.equal(check.ok, true, '目录不该被删');
+});
+
+test('最近打开的排在前面', async () => {
+  const { root, spaces } = await sandbox();
+  const first = await spaces.add({ path: await makeSpace(root, 'a') });
+  await new Promise(r => setTimeout(r, 5));
+  const second = await spaces.add({ path: await makeSpace(root, 'b') });
+  await spaces.touch(first.item.id);
+  const list = await spaces.list();
+  assert.equal(list[0].id, first.item.id);
+  assert.equal(list[1].id, second.item.id);
+});
+
+test('刷新脚本只接受目录内相对路径', async () => {
+  const { root, spaces } = await sandbox();
+  const { item } = await spaces.add({ path: await makeSpace(root, 'dash') });
+  assert.equal((await spaces.setRefresh(item.id, 'scripts/build.py')).ok, true);
+  assert.equal((await spaces.setRefresh(item.id, '/etc/passwd')).ok, false);
+  assert.equal((await spaces.setRefresh(item.id, '../outside.py')).ok, false);
+});
+
+test('非法 id 不会被当成匹配', async () => {
+  const { spaces } = await sandbox();
+  assert.equal(spaces.find('../../etc'), null);
+  assert.equal(spaces.find(''), null);
+});
