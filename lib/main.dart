@@ -1171,11 +1171,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     await _harness.initialize();
     // harness 就绪后补一次完整加载：开局那次只拿列表不拿消息（见 initState），
     // 所以恢复出来的大窗要在这里才能拿到历史。
-    // 这里不再看 _expanded。它曾经是个条件，但那会漏掉一种顺序：harness 先就绪
-    // （此时还没读到显示设置，_expanded 仍是 false），显示设置后到把 _expanded 打开，
-    // 而那条路径只在"从 false 变成 true"时才补加载——于是两边都不加载，界面停在欢迎语，
-    // 直到用户手动切一次会话。历史本来就该在 harness 就绪后无条件读一次。
-    if (mounted) {
+    if (mounted && _expanded) {
       try {
         await _loadHistory();
       } catch (_) {
