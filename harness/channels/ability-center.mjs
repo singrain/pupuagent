@@ -16,6 +16,10 @@ export const abilities = [
   { id: 'codex', title: 'Codex 协作', description: '把工作交给 Codex，并接收协作结果；关闭后暂停新协作。', match: name => name.startsWith('codex_') || name === 'notify_codex' },
   { id: 'mcp', title: 'MCP 管理', description: '在对话里查看、安装和移除第三方 MCP；安装后可以在能力中心单独开关。', match: name => ['mcp_list', 'mcp_install', 'mcp_remove'].includes(name) },
   { id: 'spaces', title: '空间', description: '导入和管理本地 H5 小应用（看板、报表、工具页）。只注册目录，不搬文件。', match: name => ['spaces_list', 'spaces_import', 'spaces_remove'].includes(name) },
+  // 清单是工作方式而不是外部能力，但用户应该能关掉它：多步任务里它确实有用，
+  // 闲聊或一问一答的时候它只是噪音。关闭后 report_task_state 仍然可用（它不属于这里），
+  // 所以不会出现“没法声明状态”的死角。
+  { id: 'plan', title: '任务清单', description: '多步任务时把步骤拆成清单，做完一条勾一条；关闭后不再拆步骤，改为一口气做完再汇报。', match: name => name === 'update_plan' },
   { id: 'scheduler', title: '定时提醒与任务', description: '安排提醒和自动任务；关闭期间不执行，重新开启后检查到期任务。', match: name => ['current_time', 'schedule_task', 'list_tasks', 'cancel_task'].includes(name), manage: 'tasks' },
 ];
 
