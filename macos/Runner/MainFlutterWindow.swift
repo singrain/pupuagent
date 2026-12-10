@@ -1497,22 +1497,6 @@ class MainFlutterWindow: NSWindow {
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: PupuNative.text("所选文件夹没能全部完成授权，已有授权保持不变。", locale: uiLocale), details: nil)) }
         }
-      // 选一个目录作为空间。只返回路径，不改文件；导入是否合法由 harness 判断，
-      // 因为那边才知道「是不是已经在列表里了」。
-      case "pickSpaceFolder":
-        self.ignoresMouseEvents = false
-        NSApp.activate(ignoringOtherApps: true)
-        let panel = NSOpenPanel()
-        panel.title = PupuNative.text("选择要放到空间里的目录", locale: uiLocale)
-        panel.message = PupuNative.text("目录里要有 index.html。", locale: uiLocale)
-        panel.prompt = PupuNative.text("导入", locale: uiLocale)
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.begin { response in
-          guard response == .OK, let url = panel.urls.first else { result(nil); return }
-          result(url.path)
-        }
       case "chooseAttachments":
         // Same native-panel pattern as folder selection. Binaries are read here and returned
         // as base64 so the Dart side never has to guess a path's format, and the size limit
@@ -1906,6 +1890,27 @@ class MainFlutterWindow: NSWindow {
       case "zoomWindow":
         self.zoom(nil)
         result(nil)
+      // 选一个目录作为空间。只返回路径，不改文件；导入是否合法由 harness 判断，
+      // 因为那边才知道「是不是已经在列表里了」。
+      //
+      // 这个方法一度被写在 pupu/data 的 handler 里，而 Dart 调的是 pupu/desktop，
+      // 结果就是侧栏那个 + 号永远回“这个版本不支持导入空间”。
+      case "pickSpaceFolder":
+        // 这个 handler 不像 pupu/data 那样先把 locale 解出来，所以在这里单独取一次。
+        let locale = PupuNative.resolve((call.arguments as? [String: Any])?["_locale"] as? String ?? PupuNative.systemLocale)
+        self.ignoresMouseEvents = false
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.title = PupuNative.text("选择要放到空间里的目录", locale: locale)
+        panel.message = PupuNative.text("目录里要有 index.html。", locale: locale)
+        panel.prompt = PupuNative.text("导入", locale: locale)
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+          guard response == .OK, let url = panel.urls.first else { result(nil); return }
+          result(url.path)
+        }
       // 侧栏两个分组的折叠状态。默认都展开，用户动过就记住——这是「用户动过才算数」，
       // 所以缺省返回 false，不返回一个猜出来的偏好。
       case "getSidebarSections":
