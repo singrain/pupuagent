@@ -707,6 +707,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       final items = await _harness.listSpaces();
       if (!mounted) return;
+      // 每轮对话结束都会来查一次（Agent 可能在对话里装了空间），
+      // 没变化就别 setState——侧栏整块重建会打断正在看的滚动位置。
+      String fingerprint(List<CompanionSpace> list) =>
+          list.map((item) => '${item.id}\u0000${item.title}').join('|');
+      if (fingerprint(items) == fingerprint(_spaces)) return;
       setState(() => _spaces = items);
     } catch (_) {
       // 空间列表读不到时保持现状，不用一个错误条占掉侧栏。
@@ -2396,6 +2401,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
     });
     if (response.completed && _queued.isEmpty) _completed();
+    // 这一轮里 Agent 可能装了空间（对话里说"放进空间"走的是 spaces_import）。
+    // 不重读的话侧栏还是旧列表，用户要重启才看得到。
+    unawaited(_loadSpaces());
     if (_expanded) {
       unawaited(
         _loadHistory(
