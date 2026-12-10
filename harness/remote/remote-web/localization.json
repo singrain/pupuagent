@@ -6966,5 +6966,37 @@
     "ko": "지금 업데이트",
     "pt": "Atualizar agora",
     "zh-Hant": "立即更新"
+  },
+  "添加外部能力": {
+    "en": "Add an external ability",
+    "es": "Añadir una capacidad externa",
+    "ja": "外部の能力を追加",
+    "ko": "외부 기능 추가",
+    "pt": "Adicionar uma capacidade externa",
+    "zh-Hant": "新增外部能力"
+  },
+  "应用与内容": {
+    "en": "Apps and content",
+    "es": "Aplicaciones y contenido",
+    "ja": "アプリとコンテンツ",
+    "ko": "앱과 콘텐츠",
+    "pt": "Apps e conteúdo",
+    "zh-Hant": "應用與內容"
+  },
+  "工作方式": {
+    "en": "How I work",
+    "es": "Cómo trabajo",
+    "ja": "進め方",
+    "ko": "작업 방식",
+    "pt": "Como eu trabalho",
+    "zh-Hant": "工作方式"
+  },
+  "你安装的能力": {
+    "en": "Abilities you installed",
+    "es": "Capacidades que instalaste",
+    "ja": "あなたが追加した能力",
+    "ko": "직접 설치한 기능",
+    "pt": "Capacidades que você instalou",
+    "zh-Hant": "你安裝的能力"
   }
 }

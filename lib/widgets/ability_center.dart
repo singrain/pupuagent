@@ -166,9 +166,11 @@ class _AbilityCenterState extends State<AbilityCenter> {
               if (_error != null) PupuHint(_error!, tone: PupuTone.error),
               if (_state != null && (_state!['items'] as List).isEmpty)
                 PupuHint(tr("当前连接未提供能力目录，请确认后台已更新后刷新。")),
-              // 外部能力排在最前：它们是用户自己装的，更可能被临时开关或移除。
+              // 外部能力单独一组：它们不是按用途分的，是用户自己装的，
+              // 需要能随时开关或移除。标题写清楚这一点，而不是笼统地叫“外部能力”——
+              // 那会让人以为下面那些内置能力是“内部的”，而用户不关心这个区别。
               if (_externalItems.isNotEmpty) ...[
-                PupuSectionLabel(tr("外部能力")),
+                PupuSectionLabel(tr("你安装的能力")),
                 PupuPanel(
                   padding: EdgeInsets.zero,
                   margin: const EdgeInsets.only(bottom: 12),
@@ -184,7 +186,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
                 margin: const EdgeInsets.only(bottom: 16),
                 child: PupuNavigationTile(
                   leading: const PupuIcon(PupuSymbol.spark, size: 17),
-                  title: Text(tr("添加外部 MCP"), style: PupuType.label(context)),
+                  title: Text(tr("添加外部能力"), style: PupuType.label(context)),
                   trailing: Text(tr("从官方市场或手动"), style: PupuType.caption(context)),
                   onTap: _busy ? null : _addMcp,
                 ),
@@ -192,6 +194,10 @@ class _AbilityCenterState extends State<AbilityCenter> {
               for (final group in [
                 (tr("日常陪伴"), ['memory', 'network', 'scheduler']),
                 (tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']),
+                // 按用途分组，不按来源：用户找东西是「我要干什么」，
+                // 不是「这是谁提供的」。来源在行内标。
+                (tr("应用与内容"), ['spaces']),
+                (tr("工作方式"), ['plan']),
               ]) ...[
                 if ((_state?['items'] as List? ?? []).any(
                   (item) => group.$2.contains(item['id']),
@@ -222,6 +228,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
                   'commands',
                   'desktop',
                   'codex',
+                  'spaces',
+                  'plan',
                 ].contains(item['id']),
               )) ...[
                 PupuSectionLabel(tr("更多能力")),
@@ -238,6 +246,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
                           'commands',
                           'desktop',
                           'codex',
+                          'spaces',
+                          'plan',
                         ].contains(item['id']),
                       ))
                         _row(Map<String, dynamic>.from(raw as Map)),
