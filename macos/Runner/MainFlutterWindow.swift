@@ -1899,6 +1899,13 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "getDisplaySettings":
         result(self.displaySettings())
+      // 双击标题栏放大/缩小。macOS 的默认行为是 NSWindow 自己处理双击，
+      // 但我们用了 fullSizeContentView，Flutter 的内容盖住了标题栏，
+      // 双击落到了 Flutter 那边。所以这里接一个显式入口，由 Dart 在顶部
+      // 空白区双击时调过来。
+      case "zoomWindow":
+        self.zoom(nil)
+        result(nil)
       // 侧栏两个分组的折叠状态。默认都展开，用户动过就记住——这是「用户动过才算数」，
       // 所以缺省返回 false，不返回一个猜出来的偏好。
       case "getSidebarSections":

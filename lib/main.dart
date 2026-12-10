@@ -873,7 +873,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       }
     }
-    if (_remoteOnline) parts.add(tr("手机"));
+    // 侧栏只写“网页”：连上来的可能是手机、平板或另一台电脑，
+    // 写“手机”会让用 iPad 或笔电连的人觉得说的不是自己。
+    if (_remoteOnline) parts.add(tr("网页"));
     return parts.isEmpty ? tr("未连接") : parts.join(' · ');
   }
 
@@ -4479,6 +4481,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               Expanded(
                 child: Stack(
                   children: [
+                    // 顶部 32pt 空白带双击 = 放大/缩小，跟其他 Mac 窗口一样。
+                    // 我们用了 fullSizeContentView，Flutter 的内容盖住了标题栏，
+                    // 系统默认的双击到不了，所以自己接一下。
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 32,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onDoubleTap: () =>
+                            unawaited(_native('zoomWindow')),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                     Positioned.fill(
                       child: Padding(
                         padding: const EdgeInsets.only(top: 32),
@@ -4536,12 +4553,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final colors = PupuColors.of(context);
     return Column(
       children: [
-        Container(
-          height: 44,
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: colors.border)),
-          ),
-          child: Row(
+        // 工具栏本身也是窗口顶部，双击同样应该放大/缩小。
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTap: () => unawaited(_native('zoomWindow')),
+          child: Container(
+            height: 44,
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colors.border)),
+            ),
+            child: Row(
             children: [
               const SizedBox(width: 8),
               IconButton(
@@ -4575,6 +4596,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               const SizedBox(width: 12),
             ],
           ),
+        ),
         ),
         Expanded(
           child: AppKitView(

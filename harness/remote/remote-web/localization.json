@@ -6998,5 +6998,13 @@
     "ko": "직접 설치한 기능",
     "pt": "Capacidades que você instalou",
     "zh-Hant": "你安裝的能力"
+  },
+  "网页": {
+    "en": "Web",
+    "es": "Web",
+    "ja": "ウェブ",
+    "ko": "웹",
+    "pt": "Web",
+    "zh-Hant": "網頁"
   }
 }
