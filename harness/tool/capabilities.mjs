@@ -65,6 +65,10 @@ const routes = [
   ['mcp_list', '用户问“装了哪些 MCP”“有没有某个能力”时先 mcp_list 看实际清单，不要凭印象回答。'],
   ['mcp_install', '用户明确要求安装 MCP 时才 mcp_install；远程地址可直接装，本地命令必须先把它给出的 needsConfirmation 和完整命令行原样展示给用户，得到明确同意后才带 confirmed=true 重调，不得自行决定运行第三方代码。装完的能力默认关闭，告诉用户去能力中心开启，不要说已经可用。'],
   ['mcp_remove', '移除 MCP 前先说清楚会断开连接、工具立刻不可用；用户确认后再调 mcp_remove。'],
+  // 这两个功能用户会用“空间”“装个技能”这样的词提，而工具名是 spaces_*、skill_*。
+  // 不写这一步，模型得靠猜才能把它们对上。
+  ['spaces_import', '用户说「放进空间」「迁移到空间」「做个看板/小工具」时走 spaces_*：先 spaces_list 看现状；不知道目录在哪就 file_search 找 index.html，找不到就问。目录里没有 index.html 时不要擅自改名或复制用户文件，先问。只注册不复制。'],
+  ['skill_install', '用户说要装某个 Skill 时才装：第一次调用只返回文件清单、不落盘，把清单（特别标出带脚本的）原样给他看，同意后再带 confirmed=true 调一次。装完默认关闭，说清要去能力中心开。'],
 ];
 export function capabilityPrompt(catalog) {
   const names = new Set(catalog.tools.map(tool => tool.name));

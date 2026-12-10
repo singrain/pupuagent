@@ -60,3 +60,13 @@ test('the same effective filters apply to scheduled, collaboration and probe doc
 test('selection guidance is concise and never claims removed providers or tools are available',()=>{
  const prompt=capabilityPrompt(capabilityCatalog([tool]));assert.ok(prompt.includes('capability_help'));assert.ok(!prompt.includes('先用 weather_query'));assert.ok(!prompt.includes('委托Codex用 codex_task'));
 });
+test('用户说「迁移到空间」「装个技能」时，路由能把这两个词接到工具上',()=>{
+ const spaces={name:'spaces_import',label:'导入空间',description:'注册空间',parameters:Type.Object({}),execute:async()=>{}};
+ const skills={name:'skill_install',label:'安装 Skill',description:'装 skill',parameters:Type.Object({}),execute:async()=>{}};
+ const prompt=capabilityPrompt(capabilityCatalog([spaces,skills]));
+ // 工具叫 spaces_import / skill_install，用户说的是「空间」「技能」。
+ // 路由不写这层映射，模型只能靠猜才能把两边的词对上。
+ assert.ok(prompt.includes('迁移到空间'));
+ assert.ok(prompt.includes('index.html'));
+ assert.ok(prompt.includes('confirmed=true'));
+});
