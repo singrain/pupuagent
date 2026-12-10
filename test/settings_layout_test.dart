@@ -101,10 +101,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(revoked.last, 'fixture-grant');
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('手机远程连接'));
+        await tester.ensureVisible(find.text('网页连接'));
         await tester.pumpAndSettle();
         expect(find.byType(RemoteSettings), findsNothing);
-        expect(find.text('手机远程连接'), findsOneWidget);
+        expect(find.text('网页连接'), findsOneWidget);
         expect(tester.takeException(), isNull);
         final render =
             boundary.currentContext!.findRenderObject()!

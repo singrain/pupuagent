@@ -1219,8 +1219,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _settingsAction(String text) {
-    if (text == '能力中心' || text == '手机远程连接') {
-      _openAbilityCenter(connection: text == '手机远程连接');
+    // 两个词都认：改名前用户习惯说「手机远程连接」，改名后说「网页连接」。
+    // 已经形成习惯的叫法不能因为文案改了就不管用。
+    if (text == '能力中心' || text == '手机远程连接' || text == '网页连接') {
+      _openAbilityCenter(
+        connection: text == '手机远程连接' || text == '网页连接',
+      );
       return;
     }
     if (_working) {

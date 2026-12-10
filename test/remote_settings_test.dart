@@ -56,7 +56,7 @@ void main() {
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
       expect(find.text('123456789012'), findsOneWidget);
-      await tester.tap(find.text('生成手机临时链接'));
+      await tester.tap(find.text('生成临时链接'));
       await tester.pumpAndSettle();
       expect(find.text('https://fixture-1.example'), findsOneWidget);
       expect(find.text('123456789012'), findsOneWidget);
@@ -64,16 +64,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('https://fixture-2.example'), findsOneWidget);
       expect(find.text('https://fixture-1.example'), findsNothing);
-      expect(find.text('新的连接地址已生成，请复制到手机打开。'), findsOneWidget);
+      expect(find.text('新的连接地址已生成，请复制到浏览器打开。'), findsOneWidget);
       expect(find.text('123456789012'), findsOneWidget);
       harness.failTunnel = true;
       await tester.tap(find.text('重新获取临时链接'));
       await tester.pumpAndSettle();
       expect(find.text('https://fixture-2.example'), findsNothing);
       expect(find.text('临时链接生成失败，旧临时链接已停止，请重试。'), findsOneWidget);
-      expect(find.text('生成手机临时链接'), findsOneWidget);
+      expect(find.text('生成临时链接'), findsOneWidget);
       harness.failTunnel = false;
-      await tester.tap(find.text('生成手机临时链接'));
+      await tester.tap(find.text('生成临时链接'));
       await tester.pumpAndSettle();
       expect(find.text('https://fixture-4.example'), findsOneWidget);
       await tester.tap(find.byType(SwitchListTile));

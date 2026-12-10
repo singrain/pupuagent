@@ -47,7 +47,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       );
       if (!mounted) return;
       setState(() {
-        if (action == 'tunnel') _notice = tr("新的连接地址已生成，请复制到手机打开。");
+        if (action == 'tunnel') _notice = tr("新的连接地址已生成，请复制到浏览器打开。");
         _state = {
           ...value,
           if (value['code'] == null && action != 'disable')
@@ -113,8 +113,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         SwitchListTile(
           shape: PupuTheme.controlShape,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          title: Text(tr("手机远程连接"), style: PupuType.section(context)),
-          subtitle: Text(tr("用浏览器打开这台 Mac 上的 Pupu，手机和电脑都行。"), style: hint),
+          title: Text(tr("网页连接"), style: PupuType.section(context)),
+          subtitle: Text(tr("用浏览器打开这台 Mac 上的 Pupu，手机、平板、电脑都行。"), style: hint),
           value: enabled,
           onChanged: _busy
               ? null
@@ -143,7 +143,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
               TextButton(
                 onPressed: _busy ? null : () => _load('tunnel'),
                 child: Text(
-                  publicURL == null ? tr("生成手机临时链接") : tr("重新获取临时链接"),
+                  publicURL == null ? tr("生成临时链接") : tr("重新获取临时链接"),
                 ),
               ),
               if (publicURL != null)
@@ -156,7 +156,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             ],
           ),
           Text(
-            tr("在手机打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。"),
+            tr("在浏览器打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。"),
             style: hint,
           ),
           const SizedBox(height: 16),
@@ -178,7 +178,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             child: Text(tr("生成新的配对码")),
           ),
           Text(
-            tr("手机配对时可选择「永久」或「24 小时」，默认永久。永久登录可随时在下方撤销；清除浏览器数据后需要重新配对。"),
+            tr("配对时可选择「永久」或「24 小时」，默认永久。永久登录可随时在下方撤销；清除浏览器数据后需要重新配对。"),
             style: hint,
           ),
           if (devices.isNotEmpty) ...[

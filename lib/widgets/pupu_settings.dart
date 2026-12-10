@@ -299,11 +299,11 @@ class PupuSettings extends StatelessWidget {
                   PupuNavigationTile(
                     leading: const PupuIcon(PupuSymbol.phone, size: 17),
                     title: Text(
-                      tr("在手机上继续聊天"),
+                      tr("用网页继续聊天"),
                       style: PupuType.label(context),
                     ),
                     subtitle: Text(
-                      tr("用浏览器打开这台 Mac 上的 Pupu，手机和电脑都行。"),
+                      tr("用浏览器打开这台 Mac 上的 Pupu，手机、平板、电脑都行。"),
                       style: PupuType.caption(context),
                     ),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
@@ -327,7 +327,7 @@ class PupuSettings extends StatelessWidget {
                 _section([
                   PupuNavigationTile(
                     leading: const PupuIcon(PupuSymbol.phone, size: 17),
-                    title: Text(tr("手机远程连接"), style: PupuType.label(context)),
+                    title: Text(tr("网页连接"), style: PupuType.label(context)),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: () => onAction('手机远程连接'),
                   ),
@@ -471,7 +471,7 @@ class PupuSettings extends StatelessWidget {
                     Text(tr("始终允许的操作"), style: PupuType.section(context)),
                     const SizedBox(height: 8),
                     Text(
-                      tr("Mac 与手机共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。"),
+                      tr("Mac 与网页共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。"),
                       style: PupuType.hint(context),
                     ),
                     if (trustedOperations.isEmpty)

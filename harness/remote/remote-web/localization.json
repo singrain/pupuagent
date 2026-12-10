@@ -7006,5 +7006,69 @@
     "ko": "웹",
     "pt": "Web",
     "zh-Hant": "網頁"
+  },
+  "用网页继续聊天": {
+    "en": "Continue in the browser",
+    "es": "Continuar en el navegador",
+    "ja": "ブラウザで続ける",
+    "ko": "브라우저에서 이어서",
+    "pt": "Continuar no navegador",
+    "zh-Hant": "用網頁繼續聊天"
+  },
+  "用浏览器打开这台 Mac 上的 Pupu，手机、平板、电脑都行。": {
+    "en": "Open this Mac's Pupu in a browser — phone, tablet or another computer.",
+    "es": "Abre el Pupu de este Mac en un navegador: móvil, tableta u otro ordenador.",
+    "ja": "この Mac の Pupu をブラウザで開きます。スマートフォン、タブレット、別のパソコンからどうぞ。",
+    "ko": "이 Mac의 Pupu를 브라우저에서 엽니다. 휴대폰, 태블릿, 다른 컴퓨터 모두 됩니다.",
+    "pt": "Abra o Pupu deste Mac no navegador — celular, tablet ou outro computador.",
+    "zh-Hant": "用瀏覽器開啟這台 Mac 上的 Pupu，手機、平板、電腦都行。"
+  },
+  "网页连接": {
+    "en": "Web access",
+    "es": "Acceso web",
+    "ja": "ウェブ接続",
+    "ko": "웹 연결",
+    "pt": "Acesso web",
+    "zh-Hant": "網頁連線"
+  },
+  "Mac 与网页共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。": {
+    "en": "Shared with the web session. Open to see the full scope or revoke it; after revoking, the next action asks again.",
+    "es": "Compartido con la sesión web. Ábrelo para ver el alcance completo o revocarlo; tras revocar, la próxima acción volverá a preguntar.",
+    "ja": "ウェブ接続と共有しています。開いて範囲を確認するか取り消せます。取り消すと、次の操作でもう一度確認します。",
+    "ko": "웹 연결과 공유됩니다. 열어서 전체 범위를 보거나 취소하세요. 취소하면 다음 작업에서 다시 확인합니다.",
+    "pt": "Compartilhado com a sessão web. Abra para ver o escopo completo ou revogar; após revogar, a próxima ação pergunta de novo.",
+    "zh-Hant": "Mac 與網頁共用。點開查看完整範圍或撤銷；撤銷後，下次操作重新確認。"
+  },
+  "新的连接地址已生成，请复制到浏览器打开。": {
+    "en": "A new address was generated. Copy it into a browser.",
+    "es": "Se generó una dirección nueva. Cópiala en un navegador.",
+    "ja": "新しいアドレスを生成しました。ブラウザに貼り付けて開いてください。",
+    "ko": "새 주소가 생성되었습니다. 브라우저에 붙여 넣어 여세요.",
+    "pt": "Um novo endereço foi gerado. Copie para o navegador.",
+    "zh-Hant": "新的連線位址已產生，請複製到瀏覽器開啟。"
+  },
+  "生成临时链接": {
+    "en": "Generate a temporary link",
+    "es": "Generar un enlace temporal",
+    "ja": "一時リンクを生成",
+    "ko": "임시 링크 생성",
+    "pt": "Gerar um link temporário",
+    "zh-Hant": "產生臨時連結"
+  },
+  "在浏览器打开链接，再输入下方配对码。重新获取会使旧临时链接失效；临时地址也可能在重启后变化。": {
+    "en": "Open the link in a browser, then enter the pairing code below. Generating again invalidates the old link; the address may also change after a restart.",
+    "es": "Abre el enlace en un navegador y escribe el código de emparejamiento. Generar otro invalida el anterior; la dirección también puede cambiar tras reiniciar.",
+    "ja": "リンクをブラウザで開き、下のペアリングコードを入力してください。再取得すると古いリンクは無効になります。再起動でアドレスが変わることもあります。",
+    "ko": "링크를 브라우저에서 열고 아래 페어링 코드를 입력하세요. 다시 받으면 이전 링크는 무효가 됩니다. 재시작 후 주소가 바뀔 수도 있습니다.",
+    "pt": "Abra o link no navegador e digite o código de pareamento abaixo. Gerar outro invalida o anterior; o endereço também pode mudar após reiniciar.",
+    "zh-Hant": "在瀏覽器開啟連結，再輸入下方配對碼。重新取得會使舊臨時連結失效；臨時位址也可能在重啟後變化。"
+  },
+  "配对时可选择「永久」或「24 小时」，默认永久。永久登录可随时在下方撤销；清除浏览器数据后需要重新配对。": {
+    "en": "Pairing offers 永久 or 24 hours, permanent by default. A permanent login can be revoked below at any time; clearing browser data requires pairing again.",
+    "es": "Al emparejar puedes elegir permanente o 24 horas; por defecto permanente. El acceso permanente se puede revocar abajo cuando quieras; borrar los datos del navegador obliga a emparejar de nuevo.",
+    "ja": "ペアリング時に「永久」か「24 時間」を選べます（既定は永久）。永久ログインは下からいつでも取り消せます。ブラウザのデータを消すと再ペアリングが必要です。",
+    "ko": "페어링할 때 영구 또는 24시간을 고를 수 있으며 기본은 영구입니다. 영구 로그인은 아래에서 언제든 취소할 수 있습니다. 브라우저 데이터를 지우면 다시 페어링해야 합니다.",
+    "pt": "Ao parear você escolhe permanente ou 24 horas; o padrão é permanente. O acesso permanente pode ser revogado abaixo a qualquer momento; limpar os dados do navegador exige parear de novo.",
+    "zh-Hant": "配對時可選擇「永久」或「24 小時」，預設永久。永久登入可隨時在下方撤銷；清除瀏覽器資料後需要重新配對。"
   }
 }
