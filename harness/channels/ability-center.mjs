@@ -23,6 +23,9 @@ export const abilities = [
   // 闲聊或一问一答的时候它只是噪音。关闭后 report_task_state 仍然可用（它不属于这里），
   // 所以不会出现“没法声明状态”的死角。
   { id: 'plan', title: '任务清单', description: '多步任务时把步骤拆成清单，做完一条勾一条；关闭后不再拆步骤，改为一口气做完再汇报。', match: name => name === 'update_plan' },
+  // 梦不是一个工具，是时间到了自己发生的事，所以 match 永远不命中。
+  // 但它需要一个开关：不想要的人应该能彻底关掉，而不是只能忍着。
+  { id: 'dream', title: '做梦', description: '每天你停下来之后，把这一天理一遍；第二天早上你还没开口，先把昨天放在那儿。关闭后不再生成。', match: () => false },
   { id: 'scheduler', title: '定时提醒与任务', description: '安排提醒和自动任务；关闭期间不执行，重新开启后检查到期任务。', match: name => ['current_time', 'schedule_task', 'list_tasks', 'cancel_task'].includes(name), manage: 'tasks' },
 ];
 

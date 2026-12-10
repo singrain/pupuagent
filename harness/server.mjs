@@ -27,6 +27,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ChannelGateway } from './channels/gateway.mjs';
 import { approveCommand } from './channels/approval.mjs';
 import { Skills } from './store/skills.mjs';
+import { Dreamer } from './dream.mjs';
 import { fetchSkillBundle } from './skills-registry.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
@@ -304,6 +305,54 @@ async function controlMcp(request) {
 /// 装 skill 前的预览缓存。下载过一次就不再拉一遍——
 /// 用户点了确认到真正落盘之间通常只有几秒，没必要重新下载。
 const skillPreviews = new Map();
+
+/// 做梦用的提示。
+///
+/// 不写「请总结一下」——那种指令会写出一份会议纪要。这里的约束是叙事性的：
+/// 用「我们」、只写真发生过的、写不出具体的事就说 SKIP。
+function dreamPrompt(messages) {
+  const lines = messages.slice(-80).map(item => `- ${item.text.slice(0, 200)}`).join('\n');
+  return [
+    '你在给用户写一段「昨天我们做了什么」的睡前回顾，第二天早上会放在对话最上面。',
+    '',
+    '规则：',
+    '- 用「我们」的口吻，像一起干活的伙伴，不是助理汇报。',
+    '- 三段：一句话说昨天主要在做什么；两三条具体的事；一句邀请（可以不写）。',
+    '- 总长不超过 150 字。',
+    '- 只能引用下面文字里真实出现过的事，不要推测、不要编数字、不要总结对话轮数。',
+    '- 如果下面没有值得说的具体事，只输出 SKIP 四个字母。',
+    '- 不要调用任何工具，不要读文件，不要写文件。直接输出那一段话本身，不要任何前缀或解释。',
+    '',
+    `今天用户说过的话：\n${lines || '（没有）'}`,
+  ].join('\n');
+}
+
+/// 造梦。
+///
+/// 用固定的 taskId 跑：引擎会把这一轮写进 task-session-dream.json，
+/// 而不是主会话。这段内容只是中间产物，落进对话里就成废话了。
+const dreamer = new Dreamer(root, {
+  history,
+  enabled: () => abilityCenter.enabled('dream'),
+  generate: async messages => {
+    if (!store.config || !companion.key) return 'SKIP';
+    if (!messages.length) return 'SKIP';
+    const result = await engine.run(
+      store.config, companion.key, dreamPrompt(messages), () => {}, false, { taskId: 'dream' },
+    );
+    // engine.run 主路径返回的就是一段文本，不是 { text } 对象。
+    // 写成 result?.text 会永远拿到 undefined，梦就永远变成 SKIP——不报错，只是从不出现。
+    return String(result ?? '').trim() || 'SKIP';
+  },
+});
+await dreamer.init();
+// 老用户升级当天就有作息数据，不用从零开始学。
+// **不 await**：它要扫一遍会话列表，几十个会话能拖几秒，而这只是锦上添花的数据。
+// 之前放成 await，server 启动直接被它拖住，所有等 init 的测试全超时。
+dreamer.backfill().catch(() => {});
+// 每分钟看一眼：该生成了吗，该发了吗。失败不报错——它自己会下一分钟再试。
+const dreamTimer = setInterval(() => { dreamer.tick().catch(() => {}); }, 60 * 1000);
+dreamTimer.unref?.();
 
 async function controlSkills(request) {
   const id = String(request.id || '').trim();
@@ -728,6 +777,9 @@ function handleLocalizedRequest(request) {
             ? 3
             : (Number.isInteger(request.think) && request.think > 1 ? Math.min(3, request.think) : 1);
           if (remoteSession) remoteTurn('start', askedMode.text);
+          // 记一笔「他今天来过」。做梦靠这个学作息，也靠它判断今天是不是已经聊过。
+          // 不 await：记时间不该拖慢这一轮。
+          dreamer.recordActivity().catch(() => {});
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);

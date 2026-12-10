@@ -1138,6 +1138,9 @@ export class PiEngine {
       spaces_list: 'spaces.md', spaces_import: 'spaces.md', spaces_remove: 'spaces.md',
       skill_list: 'skill.md', skill_install: 'skill.md', skill_remove: 'skill.md',
       update_plan: 'plan.md',
+      // 梦不是工具，但它有一份说明：用户问「早上那句是什么」时要能查到。
+      // 走 capability_help 的 skill 参数，不是 tool。
+      dream: 'dream.md',
     };
     const file = table[toolName];
     if (file) {

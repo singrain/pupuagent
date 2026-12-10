@@ -271,6 +271,13 @@ export class SessionHistory {
           images: [{ index: 0, mimeType: typeof e.data.mimeType === 'string' ? e.data.mimeType : '', bytes: e.data.data.length }],
           createdAt: e.timestamp }];
       }
+      if (e.type === 'custom' && e.customType === 'pupu-dream' && typeof e.data?.text === 'string') {
+        // 做梦生成的那段话。它在会话里就是一条普通的 assistant 消息——
+        // 用户能看到、能直接回它，回了就是正常对话，梦的内容也在上下文里。
+        // dream 标记只影响样式，不影响它算不算一条真消息。
+        return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp,
+          dream: true }];
+      }
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp }];
       }
@@ -417,6 +424,18 @@ export class SessionHistory {
     return { id, project: null };
   }
   // with the session. Task sessions stay read-only: their title belongs to the task.
+  /// 往一个会话里追加一条「梦」。
+  ///
+  /// 不直接改 JSONL：会话由 SessionManager 管，自己拼一行很可能拼出它读不懂的形状。
+  /// appendCustomEntry 是它自己的入口，投影那一步再把它翻译成人看的消息。
+  async appendDream(sessionId, text) {
+    const { items } = await this.inventory();
+    const item = items.find(s => s.id === sessionId);
+    if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
+    const manager = SessionManager.open(item.path, this.directory, this.root);
+    manager.appendCustomEntry('pupu-dream', { text: String(text ?? '') });
+  }
+
   async rename(id, title) {
     const clean = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!clean) throw new Error('SESSION_TITLE_REQUIRED');
