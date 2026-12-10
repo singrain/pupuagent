@@ -654,11 +654,13 @@ function handleLocalizedRequest(request) {
       // 空间：只读列表与元数据。导入/重命名/移除都是本地操作，不进模型上下文。
       else if (request.method === 'list_spaces') result = { items: await spaces.list() };
       else if (request.method === 'add_space') result = await spaces.add({ path: request.path, title: request.title });
-      else if (request.method === 'rename_space') result = await spaces.rename(request.id, request.title);
-      else if (request.method === 'remove_space') result = await spaces.remove(request.id);
-      else if (request.method === 'touch_space') result = await spaces.touch(request.id);
-      else if (request.method === 'pin_space') result = await spaces.setPinned(request.id, request.pinned === true);
-      else if (request.method === 'set_space_refresh') result = await spaces.setRefresh(request.id, request.refresh);
+      // 空间请求用 spaceId 而不是 id：envelope 里的 id 是请求序号，
+      // 叫 id 的参数会被它无声无息地覆盖掉——之前这批操作全都拿不到真正的空间。
+      else if (request.method === 'rename_space') result = await spaces.rename(request.spaceId, request.title);
+      else if (request.method === 'remove_space') result = await spaces.remove(request.spaceId);
+      else if (request.method === 'touch_space') result = await spaces.touch(request.spaceId);
+      else if (request.method === 'pin_space') result = await spaces.setPinned(request.spaceId, request.pinned === true);
+      else if (request.method === 'set_space_refresh') result = await spaces.setRefresh(request.spaceId, request.refresh);
       // 会话搜索：标题与正文一起找。正文按预算流式扫，扫不完就带着已有结果标 partial，
       // 不从队列里绕出去——它读的是同一批会话文件，不跟正在跑的一轮抢。
       // scope=body 时只扫正文：标题界面自己就有，先显示出来，正文慢慢补。
