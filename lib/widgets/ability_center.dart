@@ -529,7 +529,7 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(tr("添加外部 MCP")),
+      title: Text(tr("添加外部能力")),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
