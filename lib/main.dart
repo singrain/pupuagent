@@ -3845,11 +3845,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Widget _spaceTile(CompanionSpace space) {
     final colors = PupuColors.of(context);
     final renaming = _renamingSpace == space.id;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      // 删除和置顶藏在右键里：它们在侧栏不常用，放在行内占地方还容易误点。
-      onSecondaryTapDown: (details) =>
-          unawaited(_showSpaceMenu(space, details.globalPosition)),
+    return Listener(
+      // 用 Listener 而不是 GestureDetector(onSecondaryTapDown)：
+      // 这一行底层是 ListTile，里面有个 InkWell。InkWell 虽然不处理右键，
+      // 但它会参与手势竞技场，外层 GestureDetector 的 secondary 手势常常抢不到，
+      // 结果是右键没反应——之前在会话那边能用，是因为那边不是 ListTile。
+      // Listener 拿的是原始指针事件，不参与竞技场，鼠标右键一定能过来。
+      onPointerDown: (event) {
+        if (event.buttons == kSecondaryMouseButton) {
+          unawaited(_showSpaceMenu(space, event.position));
+        }
+      },
       child: PupuNavigationTile(
         leading: PupuIcon(PupuSymbol.grid, size: 16, color: colors.secondary),
         title: renaming
@@ -3947,8 +3953,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
     if (!mounted || choice == null) return;
     if (choice == 'pin') {
-      await _harness.setSpacePinned(space.id, !space.pinned);
-      if (mounted) await _loadSpaces();
+      // 之前没看返回值：基类默认实现是直接 return false，
+      // 一旦实际实例没 override，右键点了就什么都没发生，也没有任何提示。
+      try {
+        final ok = await _harness.setSpacePinned(space.id, !space.pinned);
+        if (!mounted) return;
+        if (!ok) {
+          _toast(tr("没置顶成功，请重试。"));
+          return;
+        }
+        await _loadSpaces();
+      } catch (_) {
+        if (mounted) _toast(tr("没置顶成功，请重试。"));
+      }
       return;
     }
     if (choice == 'remove') await _removeSpace(space);

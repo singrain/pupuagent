@@ -7110,5 +7110,13 @@
     "ko": "제거하지 못했습니다. 다시 시도해 주세요.",
     "pt": "Não foi possível remover. Tente de novo.",
     "zh-Hant": "沒移除成功，請重試。"
+  },
+  "没置顶成功，请重试。": {
+    "en": "Could not pin it. Please try again.",
+    "es": "No se pudo fijar. Inténtalo de nuevo.",
+    "ja": "ピン留めできませんでした。もう一度お試しください。",
+    "ko": "고정하지 못했습니다. 다시 시도해 주세요.",
+    "pt": "Não foi possível fixar. Tente de novo.",
+    "zh-Hant": "沒置頂成功，請重試。"
   }
 }
