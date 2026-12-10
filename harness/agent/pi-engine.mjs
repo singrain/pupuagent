@@ -8,6 +8,7 @@ import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
 import { fetchModelList } from '../model-list.mjs';
+import { fetchSkillBundle } from '../skills-registry.mjs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdir, rm, readFile } from 'node:fs/promises';
@@ -594,6 +595,69 @@ export class PiEngine {
   /// 空间的导入与查看。用户说「把之前做的网页迁到空间里」时走这里。
   ///
   /// 只注册目录，不搬文件：目录归用户管，用编辑器继续改就能生效。
+  /// 用户装的 Skill。和空间工具同一层：都是用户在对话里能碰的东西。
+  ///
+  /// 装一个 skill 会把别人的说明（有时还带脚本）落到用户机器上，
+  /// 所以第一次调用只返回文件清单，要用户看完点头才落盘。
+  skillTools() {
+    if (!this.skills) return [];
+    const previews = this._skillPreviews ??= new Map();
+    return [
+      {
+        name: 'skill_list', label: '查看已装 Skill',
+        description: '列出用户自己装的 Skill，以及每个包含哪些文件。只读。',
+        parameters: Type.Object({}),
+        execute: async () => {
+          const items = await this.skills.list();
+          const withFiles = [];
+          for (const item of items) withFiles.push({ ...item, files: await this.skills.files(item.id) });
+          return jsonToolResult({ items: withFiles });
+        },
+      },
+      {
+        name: 'skill_install', label: '安装 Skill',
+        description: '从社区索引装一个 Skill。第一次调用只下载并返回文件清单，不落盘；用户确认后带 confirmed=true 再调一次。目录里可能含脚本，执行时仍走命令授权。完整流程调 capability_help 查。',
+        parameters: Type.Object({
+          repo: Type.String({ description: '仓库，形如 owner/repo' }),
+          skillId: Type.String({ description: 'Skill 目录名' }),
+          confirmed: Type.Optional(Type.Boolean({ description: '用户看过文件清单并同意后才传 true' })),
+        }),
+        execute: async (_id, args) => {
+          const repo = String(args?.repo || '').trim();
+          const skillId = String(args?.skillId || '').trim();
+          const key = `${repo}/${skillId}`;
+          let bundle = previews.get(key);
+          if (!bundle) {
+            bundle = await fetchSkillBundle(repo, skillId);
+            previews.set(key, bundle);
+          }
+          if (!args?.confirmed) {
+            return jsonToolResult({
+              needsConfirmation: true,
+              repo, skillId,
+              listing: bundle.listing,
+              note: '把 listing 原样告诉用户，特别指出带 script 的文件。确认后再调一次并传 confirmed=true。',
+            });
+          }
+          await this.skills.install({ id: skillId, files: bundle.files });
+          previews.delete(key);
+          // 新装的默认关：装完不等于立刻把别人的说明塞进上下文。
+          await this.store.abilities?.markDisabledByDefault(`skill:${skillId}`);
+          return jsonToolResult({ installed: skillId, files: bundle.listing.length, enabled: false });
+        },
+      },
+      {
+        name: 'skill_remove', label: '移除 Skill',
+        description: '删掉用户装的一个 Skill，连同它的文件。装的时候已经确认过一次，删不再问第二遍。',
+        parameters: Type.Object({ id: Type.String({ description: 'Skill 目录名' }) }),
+        execute: async (_id, args) => {
+          await this.skills.remove(String(args?.id || ''));
+          return jsonToolResult({ removed: String(args?.id || '') });
+        },
+      },
+    ];
+  }
+
   spaceTools() {
     if (!this.spaces) return [];
     return [
@@ -629,7 +693,7 @@ export class PiEngine {
     const refresh = () => {
       const list = this.mcp?.list() ?? [];
       this.store.abilities?.registerExternal(list.map(item => ({
-        id: `mcp:${item.id}`, serverId: item.id, title: item.title,
+        id: `mcp:${item.id}`, serverId: item.id, kind: 'mcp', title: item.title,
         description: item.source.type === 'remote' ? `远程 MCP：${item.source.url}` : `本地 MCP：${item.source.command}`,
         status: item.status, error: item.error, tools: item.tools,
       })));
@@ -1017,7 +1081,7 @@ export class PiEngine {
     const desktopAllowed = foreground || scheduledAuthority(options);
     const desktop = desktopAllowed ? (context.desktopTools ?? this.desktop?.tools(config?.provider, { files, imagesSupported: this.supportsImages(config) }) ?? []) : [];
     const codex = (context.codexTools ?? this.codexTasks?.tools(sessionId) ?? []).filter(tool => foreground || tool.name !== 'codex_configure');
-    const candidates = [...codex, ...this.memoryTools(context), ...this.mcpTools(), ...this.spaceTools(), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
+    const candidates = [...codex, ...this.memoryTools(context), ...this.mcpTools(), ...this.skillTools(), ...this.spaceTools(), ...this.choiceTools(context), ...this.reactTools(context), ...this.imageTools(context), ...this.folderTools(context), ...(context.continuationTool ? [context.continuationTool] : []), ...(context.planTool ? [context.planTool] : []),
       ...this.network.tools(), ...this.search.tools(config, key), ...(files?.tools() || []),
       ...(context.commandTools ?? commands?.tools() ?? []), ...desktop, ...(context.collaborationTools || []), ...(context.projectTools || []),
       ...(this.scheduler?.tools({ sessionId, channel: options.channel }).filter(tool => !options.taskId || tool.name === 'current_time') || [])];
@@ -1072,19 +1136,30 @@ export class PiEngine {
     const table = {
       mcp_list: 'mcp.md', mcp_install: 'mcp.md', mcp_remove: 'mcp.md',
       spaces_list: 'spaces.md', spaces_import: 'spaces.md', spaces_remove: 'spaces.md',
+      skill_list: 'skill.md', skill_install: 'skill.md', skill_remove: 'skill.md',
       update_plan: 'plan.md',
     };
     const file = table[toolName];
-    if (!file) return null;
-    // 打包后的 layout 与源码不同：源码里是 harness/skills/，
-    // 产物里整个 harness 被拷成 pupu-harness/，所以相对自己位置算。
-    const here = dirname(fileURLToPath(import.meta.url));
-    for (const base of [join(here, '..', 'skills'), join(this.store.root, 'skills')]) {
-      try {
-        return await readFile(join(base, file), 'utf8');
-      } catch { /* 换个位置再试 */ }
+    if (file) {
+      // 打包后的 layout 与源码不同：源码里是 harness/skills/，
+      // 产物里整个 harness 被拷成 pupu-harness/，所以相对自己位置算。
+      const here = dirname(fileURLToPath(import.meta.url));
+      for (const base of [join(here, '..', 'skills'), join(this.store.root, 'skills')]) {
+        try {
+          return await readFile(join(base, file), 'utf8');
+        } catch { /* 换个位置再试 */ }
+      }
+      return null;
     }
-    return null;
+    // 内置的没命中，再看用户装的。**内置优先**：用户装一个同名 skill
+    // 不能把我们的说明顶掉——那会让一个功能的行为凭空变样。
+    if (!this.skills) return null;
+    try {
+      const user = await this.skills.read(toolName);
+      return user?.body || null;
+    } catch {
+      return null;
+    }
   }
 
   capabilityContext(config, options = {}) {

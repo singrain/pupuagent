@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { AbilityCenter } from './channels/ability-center.mjs';
 import { McpServers } from './mcp-servers.mjs';
 import { searchRegistry, fetchRegistryEntry } from './mcp-registry.mjs';
+import { searchAbilities } from './ability-search.mjs';
 import { RemoteBridge } from './remote/remote.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking } from './model-profiles.mjs';
@@ -25,6 +26,8 @@ import { CallbackInbox, collaborationEvent } from './channels/callbacks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ChannelGateway } from './channels/gateway.mjs';
 import { approveCommand } from './channels/approval.mjs';
+import { Skills } from './store/skills.mjs';
+import { fetchSkillBundle } from './skills-registry.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
@@ -38,6 +41,9 @@ const history = new SessionHistory(root);
 // 空间注册表：只记目录与显示信息，不动用户的文件。
 const spaces = new Spaces(root); await spaces.init();
 engine.spaces = spaces;
+// 用户装的 Skill。不建注册表：目录在就是装了，删了就是没装。
+const skills = new Skills(root); await skills.init();
+engine.skills = skills;
 // 记忆的作用域靠会话索引判断：项目会话说清自己是谁，主会话不挂项目。
 engine.history = history;
 // 派活的账本。执行体是同一个进程里的独立引擎实例：模型密钥只活在内存里，子进程拿不到。
@@ -230,16 +236,31 @@ const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
  * engine.session 只在一轮进行中存在（结束时 finally 里置空），所以空闲时不会误挡。
  */
 const working = () => agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0;
-function abilityState() {
+async function abilityState() {
   return abilityCenter.list({ pendingTasks: scheduler.tasks.filter(task => task.status === 'pending').length,
     modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop,
-    external: mcp.list().map(item => ({ ...item, id: `mcp:${item.id}`, serverId: item.id })) });
+    external: await externalAbilities() });
 }
-/// 外部 MCP 的能力清单：能力中心用这份列表展示与开关。
-/// 连接失败也照样列出来，让用户看到"装过但连不上"，而不是凭空消失。
+/// 外部能力清单：MCP 和 Skill 混在一起。
+/// 用户不需要知道区别，界面上只标一行小字。
+/// MCP 连接失败也照样列出来，让用户看到"装过但连不上"，而不是凭空消失。
+async function externalAbilities() {
+  const mcpItems = mcp.list().map(item => ({
+    id: `mcp:${item.id}`, serverId: item.id, kind: 'mcp', title: item.title,
+    description: item.source.type === 'remote' ? `远程 MCP：${item.source.url}` : `本地 MCP：${item.source.command}`,
+    status: item.status, error: item.error, tools: item.tools,
+  }));
+  const skillItems = (await skills.list()).map(item => ({
+    id: `skill:${item.id}`, kind: 'skill', title: item.title,
+    description: item.description, status: 'ready',
+  }));
+  return [...mcpItems, ...skillItems];
+}
 function syncExternalAbilities() {
+  // 同步函数里拿不到 await 的结果，所以先拿 MCP 那份（它是同步的），
+  // skill 由下面的 refreshExternalAbilities 补上。
   abilityCenter.registerExternal(mcp.list().map(item => ({
-    id: `mcp:${item.id}`, serverId: item.id, title: item.title,
+    id: `mcp:${item.id}`, serverId: item.id, kind: 'mcp', title: item.title,
     description: item.source.type === 'remote' ? `远程 MCP：${item.source.url}` : `本地 MCP：${item.source.command}`,
     status: item.status, error: item.error, tools: item.tools,
   })));
@@ -264,7 +285,10 @@ async function controlMcp(request) {
     return { servers: mcp.list() };
   }
   if (action === 'search') {
-    return { results: await searchRegistry(String(request.query || '')) };
+    // 一个搜索框，两个源。用户不需要知道哪个是 MCP 哪个是 Skill，
+    // 结果里带 kind，界面上标一行小字就够了。
+    const found = await searchAbilities(String(request.query || ''));
+    return { results: found.results, failed: found.failed };
   }
   if (action === 'resolve') {
     return { entry: await fetchRegistryEntry(String(request.name || '')) };
@@ -277,10 +301,50 @@ async function controlMcp(request) {
   throw Error('MCP_INVALID_ACTION');
 }
 
+/// 装 skill 前的预览缓存。下载过一次就不再拉一遍——
+/// 用户点了确认到真正落盘之间通常只有几秒，没必要重新下载。
+const skillPreviews = new Map();
+
+async function controlSkills(request) {
+  const id = String(request.id || '').trim();
+  if (request.action === 'list') return { skills: await skills.list() };
+  if (request.action === 'files') return { files: await skills.files(id) };
+
+  if (request.action === 'preview') {
+    const repo = String(request.repo || '').trim();
+    const skillId = String(request.skillId || '').trim();
+    const bundle = await fetchSkillBundle(repo, skillId);
+    const key = `${repo}/${skillId}`;
+    skillPreviews.set(key, bundle);
+    // 缓存只活十分钟：用户拖久了就重新拉，免得装上一个已经变了的版本。
+    setTimeout(() => skillPreviews.delete(key), 10 * 60 * 1000).unref?.();
+    return { listing: bundle.listing, files: bundle.files.length, repo, skillId };
+  }
+
+  if (request.action === 'install') {
+    const repo = String(request.repo || '').trim();
+    const skillId = String(request.skillId || '').trim();
+    const key = `${repo}/${skillId}`;
+    const bundle = skillPreviews.get(key) ?? await fetchSkillBundle(repo, skillId);
+    await skills.install({ id: skillId, files: bundle.files });
+    skillPreviews.delete(key);
+    // 新装的默认关：装完不等于立刻把别人的说明塞进模型上下文。
+    await abilityCenter.markDisabledByDefault(`skill:${skillId}`);
+    return { installed: skillId, skills: await skills.list() };
+  }
+
+  if (request.action === 'remove') {
+    await skills.remove(id);
+    return { skills: await skills.list() };
+  }
+
+  throw Error('SKILL_INVALID_ACTION');
+}
+
 async function controlAbilities(request) {
   if (request.action === 'set') await abilityCenter.set({ ...request, id: request.abilityId }, { busy: working });
   else if (request.action !== 'list') throw Error('ABILITY_INVALID');
-  return abilityState();
+  return await abilityState();
 }
 function handleRequest(request) {
   return withLocale(request.locale, () => handleLocalizedRequest(request));
@@ -331,6 +395,10 @@ function handleLocalizedRequest(request) {
   }
   if (request.method === 'mcp_control') {
     controlMcp(request).then(result => output({ id: request.id, result }))
+      .catch(error => output({ id: request.id, error: error.message })); return;
+  }
+  if (request.method === 'skill_control') {
+    controlSkills(request).then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: error.message })); return;
   }
   if (request.hostId) {

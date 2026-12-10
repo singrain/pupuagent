@@ -16,6 +16,7 @@ export const abilities = [
   { id: 'codex', title: 'Codex 协作', description: '把工作交给 Codex，并接收协作结果；关闭后暂停新协作。', match: name => name.startsWith('codex_') || name === 'notify_codex' },
   { id: 'mcp', title: 'MCP 管理', description: '在对话里查看、安装和移除第三方 MCP；安装后可以在能力中心单独开关。', match: name => ['mcp_list', 'mcp_install', 'mcp_remove'].includes(name) },
   { id: 'spaces', title: '空间', description: '导入和管理本地 H5 小应用（看板、报表、工具页）。只注册目录，不搬文件。', match: name => ['spaces_list', 'spaces_import', 'spaces_remove'].includes(name) },
+  { id: 'skills', title: 'Skill 管理', description: '查看、安装和移除你自己装的 Skill；装完在能力中心单独开关。', match: name => ['skill_list', 'skill_install', 'skill_remove'].includes(name) },
   // 清单是工作方式而不是外部能力，但用户应该能关掉它：多步任务里它确实有用，
   // 闲聊或一问一答的时候它只是噪音。关闭后 report_task_state 仍然可用（它不属于这里），
   // 所以不会出现“没法声明状态”的死角。
@@ -53,10 +54,16 @@ export class AbilityCenter {
     this.state = saved;
   }
 
-  /// 第三方 MCP 列表变化时调一次。只换内存里的清单，不动开关状态——
+  /// 第三方列表变化时调一次。只换内存里的清单，不动开关状态——
   /// 用户之前关掉的那个 MCP，重连之后仍然是关的。
+  ///
+  /// 每一项必须带 kind（'mcp' 或 'skill'）：界面上那行小字靠它区分，
+  /// 但分组不靠它——MCP 和 Skill 都归在「你安装的能力」里。
   registerExternal(list) {
-    this.external = Array.isArray(list) ? list.filter(item => item && typeof item.id === 'string') : [];
+    this.external = Array.isArray(list)
+      ? list.filter(item => item && typeof item.id === 'string')
+        .map(item => ({ ...item, kind: item.kind === 'skill' ? 'skill' : 'mcp' }))
+      : [];
   }
 
   enabled(id) { return !this.state.disabled.includes(id); }
@@ -72,7 +79,9 @@ export class AbilityCenter {
         description: item.description || '',
         enabled,
         status: !enabled ? '已关闭' : item.error ? item.error : item.status === 'ready' ? `已连接 · ${item.tools?.length ?? 0} 个工具` : '待连接',
-        source: '外部 MCP',
+        // 来源只做弱标签：用户不需要知道 MCP 和 Skill 的区别，
+        // 但装了两个东西总得能分清哪个是哪个。
+        source: item.kind === 'skill' ? 'Skill' : 'MCP',
         removable: true,
         serverId: item.serverId,
         toolCount: item.tools?.length ?? null,

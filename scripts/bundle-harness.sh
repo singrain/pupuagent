@@ -50,7 +50,7 @@ PLIST
 rm -rf "$PUPU_RESOURCES/pupu-dart"
 # A missing import directory is a dead backend, not a cosmetic gap: fail here instead of
 # shipping an app that starts and immediately dies.
-for pupu_required in server.mjs store.mjs tool-result.mjs agent/pi-engine.mjs store/history.mjs scheduler/scheduler.mjs computer/computer-use.mjs tool/commands.mjs channels/gateway.mjs remote/remote.mjs remote/remote-web/app.js skills/mcp.md skills/spaces.md skills/plan.md; do
+for pupu_required in server.mjs store.mjs tool-result.mjs agent/pi-engine.mjs store/history.mjs scheduler/scheduler.mjs computer/computer-use.mjs tool/commands.mjs channels/gateway.mjs remote/remote.mjs remote/remote-web/app.js skills/mcp.md skills/spaces.md skills/plan.md skills/skill.md ability-search.mjs skills-registry.mjs store/skills.mjs; do
   [ -f "$PUPU_RESOURCES/pupu-harness/$pupu_required" ] || { echo "Missing harness file: $pupu_required" >&2; exit 1; }
 done
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/macos/Runner/Release.entitlements" "$PUPU_APP"

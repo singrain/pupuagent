@@ -7070,5 +7070,13 @@
     "ko": "페어링할 때 영구 또는 24시간을 고를 수 있으며 기본은 영구입니다. 영구 로그인은 아래에서 언제든 취소할 수 있습니다. 브라우저 데이터를 지우면 다시 페어링해야 합니다.",
     "pt": "Ao parear você escolhe permanente ou 24 horas; o padrão é permanente. O acesso permanente pode ser revogado abaixo a qualquer momento; limpar os dados do navegador exige parear de novo.",
     "zh-Hant": "配對時可選擇「永久」或「24 小時」，預設永久。永久登入可隨時在下方撤銷；清除瀏覽器資料後需要重新配對。"
+  },
+  "Skill 暂时还不能在这里安装，先记下名字。": {
+    "en": "Skills cannot be installed here yet — note the name for now.",
+    "es": "Las habilidades aún no se pueden instalar aquí; apunta el nombre.",
+    "ja": "スキルはまだここからはインストールできません。名前を控えておいてください。",
+    "ko": "스킬은 아직 여기서 설치할 수 없습니다. 이름만 기억해 두세요.",
+    "pt": "Ainda não dá para instalar habilidades aqui — anote o nome.",
+    "zh-Hant": "Skill 暫時還不能在這裡安裝，先記下名字。"
   }
 }

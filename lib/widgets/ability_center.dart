@@ -280,6 +280,28 @@ class _AbilityCenterState extends State<AbilityCenter> {
     'codex' => tr("与 Codex 一起完成工作。"),
     _ => tr(item['description'] as String),
   };
+  /// 外部能力才显示来源标签。内置的 source 是「Pupu 内置」，返回 null 不显示。
+  String? _sourceBadgeOf(Map<String, dynamic> item) {
+    final source = item['source']?.toString() ?? '';
+    return source == 'MCP' || source == 'Skill' ? source : null;
+  }
+
+  Widget _sourceBadge(String text) {
+    final colors = PupuColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.panel,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: colors.border),
+      ),
+      child: Text(
+        text,
+        style: PupuType.caption(context).copyWith(color: colors.disabled),
+      ),
+    );
+  }
+
   Widget _row(Map<String, dynamic> item) {
     final enabled = item['enabled'] == true;
     final status = (item['status'] as String).replaceAll(
@@ -312,7 +334,23 @@ class _AbilityCenterState extends State<AbilityCenter> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(tr(item['title']), style: PupuType.section(context)),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        tr(item['title']),
+                        style: PupuType.section(context),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    // 来源只做弱标签：字号比标题小、颜色比正文淡。
+                    // 内置能力不标——它们是默认存在的，标了反而显得特殊。
+                    if (_sourceBadgeOf(item) != null) ...[
+                      const SizedBox(width: 6),
+                      _sourceBadge(_sourceBadgeOf(item)!),
+                    ],
+                  ],
+                ),
                 const SizedBox(height: 5),
                 Tooltip(
                   message: _purpose(item),
@@ -463,7 +501,39 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
   }
 
   /// 选中一条：把名称、标识和连接方式填进表单，剩下的交给用户核对。
+  /// 来源标签。和列表里那个一样，只是这里用的字更少。
+  Widget _kindBadge(String kind) {
+    final colors = PupuColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.panel,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: colors.border),
+      ),
+      child: Text(
+        kind == 'skill' ? 'Skill' : 'MCP',
+        style: PupuType.caption(context).copyWith(color: colors.disabled),
+      ),
+    );
+  }
+
+  /// MCP 有描述就用描述；Skill 的搜索接口不给描述，退而显示来源和安装量。
+  String _resultSubtitle(Map<String, dynamic> entry) {
+    final description = entry['description']?.toString() ?? '';
+    if (description.isNotEmpty) return description;
+    final repo = entry['repo']?.toString() ?? '';
+    final installs = entry['installs'];
+    if (installs is int) return '$repo · $installs';
+    return repo;
+  }
+
   void _pick(Map<String, dynamic> entry) {
+    // Skill 的安装还没做：能搜到，但点了不能装。说清楚，不要让用户以为坏了。
+    if (entry['kind'] == 'skill') {
+      setState(() => _searchError = tr("Skill 暂时还不能在这里安装，先记下名字。"));
+      return;
+    }
     final source = entry['source'];
     if (source is! Map) {
       setState(() => _searchError = tr("这条没有可用的连接方式。"));
@@ -580,14 +650,22 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                entry['title']?.toString() ?? '',
-                                style: PupuType.label(context),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      entry['title']?.toString() ?? '',
+                                      style: PupuType.label(context),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _kindBadge(entry['kind']?.toString() ?? 'mcp'),
+                                ],
                               ),
                               Text(
-                                entry['description']?.toString() ?? '',
+                                _resultSubtitle(entry),
                                 style: PupuType.caption(context),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,

@@ -91,8 +91,8 @@ export function capabilityText(info) {
 }
 export function capabilityHelp(getTools, getContext, getSkill) {
   return { name: 'capability_help', label: '查看能力与工具用法',
-    description: '只读查询本回合真正提供的工具与用法。无参数列分组/名称/用途；tool查完整说明、实际参数schema及详细步骤，query按名称/标签/描述搜索。说不能做、猜参数或不清楚新能力前先查。电脑60项子工具仍用desktop_tools继续发现。本工具不执行动作、不申请权限、不开放被隐藏工具。',
-    parameters: Type.Object({ tool: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) }, { additionalProperties: false }),
+    description: '只读查询本回合真正提供的工具与用法。无参数列分组/名称/用途；tool查完整说明、实际参数schema及详细步骤，query按名称/标签/描述搜索，skill按 id 查用户自己装的 Skill 正文。说不能做、猜参数或不清楚新能力前先查。电脑60项子工具仍用desktop_tools继续发现。本工具不执行动作、不申请权限、不开放被隐藏工具。',
+    parameters: Type.Object({ tool: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })), skill: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })) }, { additionalProperties: false }),
     execute: async (_id, args) => {
       const catalog = capabilityCatalog(getTools(), getContext());
       const base = { revision: catalog.revision, scope: catalog.scope, context: catalog.context };
@@ -109,6 +109,15 @@ export function capabilityHelp(getTools, getContext, getSkill) {
           ...(guide ? { guide } : {}),
           exampleNotice: '示例仅说明参数格式；占位符须替换为真实授权目录、ID、时间或内容，不能直接当作执行授权。',
         }) }], details: {} };
+      }
+      // 用户装的 Skill：不是工具，查不到工具目录里，得单独一条路。
+      // 正文里的脚本路径已经在读取时换成了实际目录，拿到就能用。
+      if (args.skill) {
+        const guide = typeof getSkill === 'function' ? await getSkill(args.skill) : null;
+        if (!guide) {
+          return { content: [{ type: 'text', text: JSON.stringify({ ...base, error: '没有这个 Skill。用 skill_list 看装了哪些。' }) }], isError: true, details: {} };
+        }
+        return { content: [{ type: 'text', text: JSON.stringify({ ...base, skill: args.skill, guide }) }], details: {} };
       }
       const query = args.query?.toLocaleLowerCase();
       return { content: [{ type: 'text', text: JSON.stringify({ ...base, groups: catalog.groups,

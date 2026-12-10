@@ -25,6 +25,7 @@ const EXEMPT = new Map([
   ['scheduler', '建任务、查任务、取消任务，参数即语义'],
   ['mcp', '有 skills/mcp.md'],
   ['spaces', '有 skills/spaces.md'],
+  ['skills', '有 skills/skill.md'],
   ['plan', '有 skills/plan.md'],
 ]);
 
