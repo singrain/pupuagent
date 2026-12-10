@@ -144,7 +144,7 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
   // 一张能勾的清单。Codex 的 update_plan 是同一个形状：一条一步，最多一个在做。
   const planTool = {
     name: 'update_plan', label: '任务清单',
-    description: '维护多步骤任务的清单。接到「文档里几十条都要改」这类活，第一件事就是把条目拆成清单写下来，以后每做完一条就标 completed。只要清单里还有 pending 或 in_progress，就不能停下来汇报——用户要的是全做完。确实要用户补信息（权限、后台配置、真机）的那条标 blocked。',
+    description: '维护多步骤任务的清单。接到「文档里几十条都要改」这类活，第一件事就是把条目拆成清单写下来，以后每做完一条就标 completed。只要清单里还有 pending 或 in_progress，就不能停下来汇报——用户要的是全做完。确实要用户补信息（权限、后台配置、真机）的那条标 blocked。什么时候该列、怎么拆、和 report_task_state 怎么配合，调 capability_help 查。',
     usage: {
       "when": "任务超过三步、或用户一次给了多件事时先列清单；之后每完成一步更新一次。",
       "workflow": [

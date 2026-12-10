@@ -1072,6 +1072,7 @@ export class PiEngine {
     const table = {
       mcp_list: 'mcp.md', mcp_install: 'mcp.md', mcp_remove: 'mcp.md',
       spaces_list: 'spaces.md', spaces_import: 'spaces.md', spaces_remove: 'spaces.md',
+      update_plan: 'plan.md',
     };
     const file = table[toolName];
     if (!file) return null;

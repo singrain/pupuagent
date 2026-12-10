@@ -26,6 +26,13 @@ test('简单工具没有说明，返回 null 而不是报错', async () => {
   assert.equal(await engine().skillFor('不存在的工具'), null);
 });
 
+test('清单能力也有说明', async () => {
+  const guide = await engine().skillFor('update_plan');
+  assert.ok(guide, '新能力也要有 L2 说明');
+  assert.match(guide, /blocked/);
+  assert.match(guide, /report_task_state/);
+});
+
 test('capability_help 带 tool 时把说明一并返回', async () => {
   const tools = [{ name: 'mcp_install', label: '安装 MCP', description: 'd', parameters: { type: 'object' } }];
   const help = capabilityHelp(
