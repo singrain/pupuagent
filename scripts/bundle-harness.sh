@@ -21,6 +21,10 @@ mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
 cp "$PUPU_ROOT/harness/licenses/cloudflared-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/computer-use-runtime.json" "$PUPU_RESOURCES/pupu-harness/licenses/"
+# 能力说明对不上就不打包：光靠「记得写」会在下一次新功能上失效，
+# 让构建直接报错比提醒自己可靠。
+node "$PUPU_ROOT/scripts/check-skills.mjs"
+
 # Native privacy prompts use the same product translations as Flutter and web.
 for pupu_locale_dir in "$PUPU_ROOT"/macos/Runner/Localization/*.lproj; do
   /usr/bin/rsync -a "$pupu_locale_dir" "$PUPU_RESOURCES/"
