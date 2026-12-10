@@ -714,8 +714,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted) return;
       // 每轮对话结束都会来查一次（Agent 可能在对话里装了空间），
       // 没变化就别 setState——侧栏整块重建会打断正在看的滚动位置。
-      String fingerprint(List<CompanionSpace> list) =>
-          list.map((item) => '${item.id}\u0000${item.title}').join('|');
+      //
+      // 指纹必须包含 pinned：置顶不改 id 也不改标题，只比这两样的话
+      // 置顶会被当成“没变化”直接丢掉，右键点了像没反应。
+      String fingerprint(List<CompanionSpace> list) => list
+          .map((item) => '${item.id}\u0000${item.title}\u0000${item.pinned}')
+          .join('|');
       if (fingerprint(items) == fingerprint(_spaces)) return;
       setState(() => _spaces = items);
     } catch (_) {
@@ -3861,11 +3865,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 onSubmitted: (_) => unawaited(_commitSpaceRename(space)),
                 onTapOutside: (_) => unawaited(_commitSpaceRename(space)),
               )
-            : Text(
-                space.title,
-                style: PupuType.label(context),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            : Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      space.title,
+                      style: PupuType.label(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  // 和会话一样：钉住了就一直在最前面，不留标记的话，
+                  // 用户看不出这行是钉上去的。
+                  if (space.pinned) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      tr("置顶"),
+                      style: TextStyle(fontSize: 10, color: colors.muted),
+                    ),
+                  ],
+                ],
               ),
         onTap: renaming ? null : () => _tapSpace(space),
       ),
