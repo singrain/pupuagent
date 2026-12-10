@@ -80,6 +80,7 @@ export class Spaces {
       path: dir,
       createdAt: new Date().toISOString(),
       lastOpenedAt: null,
+      pinned: false,
       refresh: '',
     };
     this.items.push(entry);
@@ -89,6 +90,8 @@ export class Spaces {
 
   async list() {
     const ordered = [...this.items].sort((a, b) => {
+      // 置顶优先；同一组里按最近打开，没打开过就按创建时间。
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       const left = a.lastOpenedAt || a.createdAt || '';
       const right = b.lastOpenedAt || b.createdAt || '';
       return right.localeCompare(left);
@@ -99,6 +102,7 @@ export class Spaces {
       const manifest = await this.manifest(item.path);
       return {
         ...item,
+        pinned: item.pinned === true,
         refresh: manifest?.refresh || item.refresh || '',
         // 页面能触发的任务白名单，来自这个空间自己的清单。
         tasks: manifest?.tasks || [],
@@ -148,6 +152,15 @@ export class Spaces {
     this.items = this.items.filter(entry => entry.id !== id);
     await this._persist();
     return { ok: true, removed: item };
+  }
+
+  /// 置顶只管位置，不改任何身份，也不影响目录。
+  async setPinned(id, pinned) {
+    const item = this.find(id);
+    if (!item) return { ok: false, error: 'NOT_FOUND' };
+    item.pinned = pinned === true;
+    await this._persist();
+    return { ok: true, item };
   }
 
   async touch(id) {

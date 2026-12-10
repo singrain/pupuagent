@@ -104,9 +104,13 @@ class CompanionSpace {
     this.lastOpenedAt = '',
     this.refresh = '',
     this.tasks = const [],
+    this.pinned = false,
   });
 
   final String id, title, path, lastOpenedAt;
+
+  /// 置顶只管位置，不改任何身份。
+  final bool pinned;
 
   /// 空间目录内的刷新脚本相对路径。空表示没配，刷新按钮禁用。
   final String refresh;
@@ -124,6 +128,7 @@ class CompanionSpace {
     tasks: (json['tasks'] as List? ?? const [])
         .whereType<String>()
         .toList(growable: false),
+    pinned: json['pinned'] == true,
   );
 }
 
@@ -892,6 +897,7 @@ abstract class CompanionHarness {
 
   Future<bool> renameSpace(String id, String title) async => false;
   Future<bool> removeSpace(String id) async => false;
+  Future<bool> setSpacePinned(String id, bool pinned) async => false;
   Future<void> touchSpace(String id) async {}
 
   /// Dock 角标用的未读总数。拿不到就是 0，不要用一个猜出来的数字冒充。

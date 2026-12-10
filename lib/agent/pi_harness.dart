@@ -956,6 +956,13 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<bool> setSpacePinned(String id, bool pinned) async {
+    await initialize();
+    final result = await _request('pin_space', {'id': id, 'pinned': pinned});
+    return result['ok'] == true;
+  }
+
+  @override
   Future<void> touchSpace(String id) async {
     await initialize();
     await _request('touch_space', {'id': id});

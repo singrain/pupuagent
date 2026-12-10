@@ -233,6 +233,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
   // single tap wait for the double-tap timeout, which delays ordinary row selection.
   ({DateTime at, String id})? _lastRowTap;
+  /// 空间行的双击改名。和会话同一套手动检测：GestureDetector(onDoubleTap)
+  /// 会让每一次单击都等一个双击超时，普通选中就变迟了。
+  ({DateTime at, String id})? _lastSpaceTap;
+  String? _renamingSpace;
+  final TextEditingController _spaceRenameController = TextEditingController();
   List<CompanionMessage> _thread = [];
   final _threadScroll = ScrollController();
   final _compactScroll = ScrollController();
@@ -2911,6 +2916,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _searchFocus.dispose();
     _harness.onThinking = null;
     _renameController.dispose();
+    _spaceRenameController.dispose();
     _moodTimer?.cancel();
     unawaited(_native('cancelSpeechInput'));
     _desktop.setMethodCallHandler(null);
@@ -3237,20 +3243,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _tapSession(CompanionSession session) {
     final now = DateTime.now();
     final previous = _lastRowTap;
-    // A rename needs the row to be the one already being viewed: the first click
-    // selects, the second click on that same selected row opens the inline editor.
-    // That keeps plain single clicks (and click-to-select) on their normal path.
-    final selected = _previewSession?.id ?? _selectedSession;
+    // 双击同一行 = 改名。
+    //
+    // 以前这里还要求「这一行已经是选中状态」，本意是不让单击选中被抢走。但那条件
+    // 把最常见的情况排除了：双击一个**没打开过**的会话，第一下才开始加载历史，
+    // 第二下 sees 选中状态还没落定，于是既不选中也不改名，看起来就是没反应。
+    // 现在只看「同一行 + 400ms 内」，误判的代价最多是快速连点两下进编辑框，取消就行。
     _lastRowTap = (at: now, id: session.id);
     if (previous != null &&
         previous.id == session.id &&
-        selected == session.id &&
         now.difference(previous.at) < const Duration(milliseconds: 400) &&
         session.kind != 'task') {
       _lastRowTap = null;
       _beginRename(session);
       return;
     }
+    final selected = _previewSession?.id ?? _selectedSession;
     // Reopening the current chat starts a history load and disables this row,
     // swallowing the second click of a real double click over a slow RPC.
     if (selected == session.id &&
@@ -3265,10 +3273,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   void _beginRename(CompanionSession session) {
     // Task rows are read-only records; their title belongs to the task itself.
-    if (_historyLoading ||
-        _busy ||
-        _harness.backgroundBusy ||
-        session.kind == 'task') {
+    //
+    // 这里故意不拦 _historyLoading：双击一个没打开的会话时，第一下就开始加载历史，
+    // 第二下必然撞上它。改名只动本地编辑状态（_renamingSession），跟历史无关；
+    // 加载完 setState 重建列表时，只要 _renamingSession 还在，那一行就还是编辑态。
+    if (_busy || _harness.backgroundBusy || session.kind == 'task') {
       return;
     }
     setState(() {
@@ -3831,16 +3840,131 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Widget _spaceTile(CompanionSpace space) {
     final colors = PupuColors.of(context);
-    return PupuNavigationTile(
-      leading: PupuIcon(PupuSymbol.grid, size: 16, color: colors.secondary),
-      title: Text(
-        space.title,
-        style: PupuType.label(context),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+    final renaming = _renamingSpace == space.id;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // 删除和置顶藏在右键里：它们在侧栏不常用，放在行内占地方还容易误点。
+      onSecondaryTapDown: (details) =>
+          unawaited(_showSpaceMenu(space, details.globalPosition)),
+      child: PupuNavigationTile(
+        leading: PupuIcon(PupuSymbol.grid, size: 16, color: colors.secondary),
+        title: renaming
+            ? TextField(
+                controller: _spaceRenameController,
+                autofocus: true,
+                style: PupuType.label(context),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                onSubmitted: (_) => unawaited(_commitSpaceRename(space)),
+                onTapOutside: (_) => unawaited(_commitSpaceRename(space)),
+              )
+            : Text(
+                space.title,
+                style: PupuType.label(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+        onTap: renaming ? null : () => _tapSpace(space),
       ),
-      onTap: () => _openSpace(space),
     );
+  }
+
+  void _tapSpace(CompanionSpace space) {
+    final now = DateTime.now();
+    final previous = _lastSpaceTap;
+    _lastSpaceTap = (at: now, id: space.id);
+    // 只看「同一行 + 400ms 内」。第一下正常打开，第二下进编辑。
+    if (previous != null &&
+        previous.id == space.id &&
+        now.difference(previous.at) < const Duration(milliseconds: 400)) {
+      _lastSpaceTap = null;
+      _beginSpaceRename(space);
+      return;
+    }
+    _openSpace(space);
+  }
+
+  void _beginSpaceRename(CompanionSpace space) {
+    setState(() {
+      _renamingSpace = space.id;
+      _spaceRenameController.text = space.title;
+      _spaceRenameController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: space.title.length,
+      );
+    });
+  }
+
+  Future<void> _commitSpaceRename(CompanionSpace space) async {
+    if (_renamingSpace != space.id) return;
+    final title = _spaceRenameController.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    setState(() => _renamingSpace = null);
+    if (title.isEmpty || title == space.title) return;
+    try {
+      await _harness.renameSpace(space.id, title);
+      if (!mounted) return;
+      await _loadSpaces();
+    } catch (_) {
+      if (!mounted) return;
+      _toast(tr("这个名字没改成，请重试。"));
+    }
+  }
+
+  Future<void> _showSpaceMenu(CompanionSpace space, Offset at) async {
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        PopupMenuItem(
+          value: 'pin',
+          child: Text(space.pinned ? tr("取消置顶") : tr("置顶")),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(value: 'remove', child: Text(tr("从空间里移除"))),
+      ],
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'pin') {
+      await _harness.setSpacePinned(space.id, !space.pinned);
+      if (mounted) await _loadSpaces();
+      return;
+    }
+    if (choice == 'remove') await _removeSpace(space);
+  }
+
+  Future<void> _removeSpace(CompanionSpace space) async {
+    // 只说“移除”，不说“删除”。我们动的是注册表，不是他的目录。
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr("把这个空间从侧栏移除？")),
+        content: Text(
+          tr("只会把它从列表里拿掉，{0} 里的文件一个都不会动。想再加回来，重新导入这个目录就行。", [space.path]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr("取消")),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr("移除")),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final ok = await _harness.removeSpace(space.id);
+    if (!mounted) return;
+    if (!ok) {
+      _toast(tr("没移除成功，请重试。"));
+      return;
+    }
+    if (_activeSpace?.id == space.id) setState(() => _activeSpace = null);
+    await _loadSpaces();
   }
 
   /// 空间页面的消息入口。

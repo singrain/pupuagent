@@ -7078,5 +7078,37 @@
     "ko": "스킬은 아직 여기서 설치할 수 없습니다. 이름만 기억해 두세요.",
     "pt": "Ainda não dá para instalar habilidades aqui — anote o nome.",
     "zh-Hant": "Skill 暫時還不能在這裡安裝，先記下名字。"
+  },
+  "从空间里移除": {
+    "en": "Remove from Spaces",
+    "es": "Quitar de Espacios",
+    "ja": "スペースから削除",
+    "ko": "공간에서 제거",
+    "pt": "Remover dos Espaços",
+    "zh-Hant": "從空間裡移除"
+  },
+  "把这个空间从侧栏移除？": {
+    "en": "Remove this space from the sidebar?",
+    "es": "¿Quitar este espacio de la barra lateral?",
+    "ja": "このスペースをサイドバーから削除しますか？",
+    "ko": "이 공간을 사이드바에서 제거할까요?",
+    "pt": "Remover este espaço da barra lateral?",
+    "zh-Hant": "把這個空間從側欄移除？"
+  },
+  "只会把它从列表里拿掉，{0} 里的文件一个都不会动。想再加回来，重新导入这个目录就行。": {
+    "en": "It will only leave the list; nothing in {0} is touched. To bring it back, import that folder again.",
+    "es": "Solo saldrá de la lista; no se toca nada en {0}. Para recuperarlo, vuelve a importar esa carpeta.",
+    "ja": "リストから外れるだけで、{0} の中のファイルは一切変更しません。戻すときはこのフォルダーをもう一度インポートしてください。",
+    "ko": "목록에서만 빠지고 {0} 안의 파일은 전혀 건드리지 않습니다. 다시 넣으려면 그 폴더를 다시 가져오면 됩니다.",
+    "pt": "Ele só sai da lista; nada em {0} é alterado. Para trazê-lo de volta, importe essa pasta de novo.",
+    "zh-Hant": "只會把它從列表裡拿掉，{0} 裡的檔案一個都不會動。想再加回來，重新匯入這個目錄就行。"
+  },
+  "没移除成功，请重试。": {
+    "en": "Could not remove it. Please try again.",
+    "es": "No se pudo quitar. Inténtalo de nuevo.",
+    "ja": "削除できませんでした。もう一度お試しください。",
+    "ko": "제거하지 못했습니다. 다시 시도해 주세요.",
+    "pt": "Não foi possível remover. Tente de novo.",
+    "zh-Hant": "沒移除成功，請重試。"
   }
 }

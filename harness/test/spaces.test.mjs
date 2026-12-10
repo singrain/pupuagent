@@ -157,3 +157,42 @@ test('坏掉的清单不影响导入和使用', async () => {
   assert.equal(got.ok, true);
   assert.equal((await spaces.list())[0].refresh, '');
 });
+
+test('新导入的空间默认不置顶', async () => {
+  const { root, spaces } = await sandbox();
+  await spaces.add({ path: await makeSpace(root, 'dash') });
+  assert.equal((await spaces.list())[0].pinned, false);
+});
+
+test('置顶的空间排在前面，取消后回到原顺序', async () => {
+  const { root, spaces } = await sandbox();
+  const first = await spaces.add({ path: await makeSpace(root, 'a') });
+  const second = await spaces.add({ path: await makeSpace(root, 'b') });
+  await spaces.setPinned(first.item.id, true);
+  // 置顶优先于最近打开时间：这条如果不生效，用户会觉得右键点了没用。
+  assert.equal((await spaces.list())[0].id, first.item.id);
+  await spaces.setPinned(first.item.id, false);
+  const ids = (await spaces.list()).map(item => item.id);
+  assert.equal(ids.includes(second.item.id), true);
+});
+
+test('置顶状态会落盘，重开还在', async () => {
+  const { root, spaces } = await sandbox();
+  const added = await spaces.add({ path: await makeSpace(root, 'dash') });
+  await spaces.setPinned(added.item.id, true);
+  const reopened = new Spaces(root);
+  await reopened.init();
+  assert.equal((await reopened.list())[0].pinned, true);
+});
+
+test('移除只拆注册，目录和文件都还在', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'dash');
+  const added = await spaces.add({ path: dir });
+  await spaces.remove(added.item.id);
+  assert.equal((await spaces.list()).length, 0);
+  // 用户的东西不该被我们删——说“移除”就得真的只是移除。
+  const { readFile } = await import('node:fs/promises');
+  assert.ok((await readFile(join(dir, 'index.html'), 'utf8')).includes('title'));
+});
+

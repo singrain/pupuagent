@@ -657,6 +657,7 @@ function handleLocalizedRequest(request) {
       else if (request.method === 'rename_space') result = await spaces.rename(request.id, request.title);
       else if (request.method === 'remove_space') result = await spaces.remove(request.id);
       else if (request.method === 'touch_space') result = await spaces.touch(request.id);
+      else if (request.method === 'pin_space') result = await spaces.setPinned(request.id, request.pinned === true);
       else if (request.method === 'set_space_refresh') result = await spaces.setRefresh(request.id, request.refresh);
       // 会话搜索：标题与正文一起找。正文按预算流式扫，扫不完就带着已有结果标 partial，
       // 不从队列里绕出去——它读的是同一批会话文件，不跟正在跑的一轮抢。
