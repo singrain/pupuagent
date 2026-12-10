@@ -7118,5 +7118,45 @@
     "ko": "고정하지 못했습니다. 다시 시도해 주세요.",
     "pt": "Não foi possível fixar. Tente de novo.",
     "zh-Hant": "沒置頂成功，請重試。"
+  },
+  "正在工作，等这一轮结束再改名。": {
+    "en": "Still working — rename after this turn ends.",
+    "es": "Aún trabajando: cambia el nombre cuando termine este turno.",
+    "ja": "実行中です。このターンが終わってから名前を変えてください。",
+    "ko": "작업 중입니다. 이번 턴이 끝난 뒤 이름을 바꿔 주세요.",
+    "pt": "Ainda trabalhando — renomeie quando este turno terminar.",
+    "zh-Hant": "正在工作，等這一輪結束再改名。"
+  },
+  "正在工作，等这一轮结束再删。": {
+    "en": "Still working — delete after this turn ends.",
+    "es": "Aún trabajando: borra cuando termine este turno.",
+    "ja": "実行中です。このターンが終わってから削除してください。",
+    "ko": "작업 중입니다. 이번 턴이 끝난 뒤 삭제해 주세요.",
+    "pt": "Ainda trabalhando — exclua quando este turno terminar.",
+    "zh-Hant": "正在工作，等這一輪結束再刪。"
+  },
+  "正在载入，稍等一下再删。": {
+    "en": "Still loading — try deleting in a moment.",
+    "es": "Aún cargando: intenta borrar en un momento.",
+    "ja": "読み込み中です。少し待ってから削除してください。",
+    "ko": "불러오는 중입니다. 잠시 후 삭제해 주세요.",
+    "pt": "Ainda carregando — tente excluir em instantes.",
+    "zh-Hant": "正在載入，稍等一下再刪。"
+  },
+  "默认会话不能删。": {
+    "en": "The default session cannot be deleted.",
+    "es": "La sesión predeterminada no se puede borrar.",
+    "ja": "既定のセッションは削除できません。",
+    "ko": "기본 세션은 삭제할 수 없습니다.",
+    "pt": "A sessão padrão não pode ser excluída.",
+    "zh-Hant": "預設會話不能刪。"
+  },
+  "还没有空间，导入一个网页即可": {
+    "en": "No spaces yet — import a page to start",
+    "es": "Aún no hay espacios; importa una página",
+    "ja": "スペースはまだありません。ページをインポートできます",
+    "ko": "아직 공간이 없습니다. 페이지를 가져오세요",
+    "pt": "Ainda sem espaços — importe uma página",
+    "zh-Hant": "還沒有空間，匯入一個網頁即可"
   }
 }

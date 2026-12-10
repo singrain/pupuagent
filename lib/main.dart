@@ -3281,9 +3281,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 这里故意不拦 _historyLoading：双击一个没打开的会话时，第一下就开始加载历史，
     // 第二下必然撞上它。改名只动本地编辑状态（_renamingSession），跟历史无关；
     // 加载完 setState 重建列表时，只要 _renamingSession 还在，那一行就还是编辑态。
-    if (_busy || _harness.backgroundBusy || session.kind == 'task') {
+    if (_busy || _harness.backgroundBusy) {
+      // 以前静默 return：双击没反应，看着像双击没识别到。
+      // 现在有一轮在跑就直接说清楚，用户不用猜是自己点错还是功能坏了。
+      _toast(tr("正在工作，等这一轮结束再改名。"));
       return;
     }
+    if (session.kind == 'task') return;
     setState(() {
       _renamingSession = session.id;
       _renameController.text = session.title;
@@ -3592,9 +3596,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 同理，历史正在装载也只拦「删当前这条」：把旁支从列表里拿掉并不读历史，
     // 没有理由让它跟着一起被静默丢掉——点了没动静最难排查。
     final deletingSelected = _selectedSession == session.id;
-    if (session.isDefault ||
-        (deletingSelected &&
-            (_historyLoading || _busy || _harness.backgroundBusy))) {
+    if (session.isDefault) {
+      // 主会话删除会影响它在列表里的位置身份，不能删；静默返回的话用户只看到没反应。
+      _toast(tr("默认会话不能删。"));
+      return;
+    }
+    if (deletingSelected && (_historyLoading || _busy || _harness.backgroundBusy)) {
+      _toast(
+        _busy || _harness.backgroundBusy
+            ? tr("正在工作，等这一轮结束再删。")
+            : tr("正在载入，稍等一下再删。"),
+      );
       return;
     }
     ++_historyRevision;
@@ -3821,10 +3833,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 0, 14, 10),
               child: Text(
-                tr("还没有空间。导入一个本地网页，就能放在这里。"),
+                tr("还没有空间，导入一个网页即可"),
                 // 它是标题下面的一句说明，不是正文：比 caption 再淡一点就够，
                 // 原来用 hint 比旁边的「空间」标题还大。
                 style: PupuType.caption(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             )
           else
