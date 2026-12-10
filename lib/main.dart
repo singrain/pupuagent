@@ -3834,6 +3834,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 constraints: const BoxConstraints(maxHeight: 240),
                 child: ListView.builder(
                   shrinkWrap: true,
+                  physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   itemCount: _spaces.length,
                   itemBuilder: (_, index) => _spaceTile(_spaces[index]),
@@ -4190,6 +4191,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       );
     }
     return ListView.builder(
+      // 和侧栏其他列表一致：到头就停，不弹。
+      physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       itemCount: hits.length + (_searchResult.partial ? 1 : 0),
       itemBuilder: (context, index) {
@@ -4586,6 +4589,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               ? _searchResultsList()
                               : ListView.builder(
                                   shrinkWrap: true,
+                                  // 侧栏是一块固定区域，列表到头就该停住。
+                                  // 默认在 macOS 上是弹性物理，能一直往上拖、把内容推离屏幕，
+                                  // 看起来像选中了某行之后列表自己跑位。
+                                  physics: const ClampingScrollPhysics(),
                                   padding: const EdgeInsets.symmetric(horizontal: 8),
                                   itemCount: ordered.isEmpty ? 1 : ordered.length,
                                   itemBuilder: (_, index) {
