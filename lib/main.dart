@@ -3815,29 +3815,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ),
         ),
         if (!_spacesCollapsed)
-          Flexible(
-            fit: FlexFit.loose,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
-              child: _spaces.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 2, 14, 10),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          tr("还没有空间。导入一个本地网页，就能放在这里。"),
-                          style: PupuType.hint(context),
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      itemCount: _spaces.length,
-                      itemBuilder: (_, index) => _spaceTile(_spaces[index]),
-                    ),
+          // 空状态不进 Flexible：进去就会拿到剩余高度，再被 Align 垂直居中，
+          // 那一行提示会飘到侧栏中间去，和标题隔一大片空白。
+          if (_spaces.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 0, 14, 10),
+              child: Text(
+                tr("还没有空间。导入一个本地网页，就能放在这里。"),
+                // 它是标题下面的一句说明，不是正文：比 caption 再淡一点就够，
+                // 原来用 hint 比旁边的「空间」标题还大。
+                style: PupuType.caption(context),
+              ),
+            )
+          else
+            Flexible(
+              fit: FlexFit.loose,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  itemCount: _spaces.length,
+                  itemBuilder: (_, index) => _spaceTile(_spaces[index]),
+                ),
+              ),
             ),
-          ),
       ],
     );
   }
