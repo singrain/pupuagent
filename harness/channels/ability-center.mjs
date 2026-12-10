@@ -14,9 +14,11 @@ export const abilities = [
   { id: 'network', title: '联网与搜索', description: '查天气、搜索信息和读取网页。', match: name => ['weather_query', 'web_read', 'web_search'].includes(name) },
   { id: 'desktop', title: '电脑与浏览器', description: '查看和操作应用、窗口与网页，用到时再申请权限。', match: name => name.startsWith('desktop_'), manage: 'permissions' },
   { id: 'codex', title: 'Codex 协作', description: '把工作交给 Codex，并接收协作结果；关闭后暂停新协作。', match: name => name.startsWith('codex_') || name === 'notify_codex' },
-  { id: 'mcp', title: 'MCP 管理', description: '在对话里查看、安装和移除第三方 MCP；安装后可以在能力中心单独开关。', match: name => ['mcp_list', 'mcp_install', 'mcp_remove'].includes(name) },
+  // 装东西的入口有一个就够了（「添加外部能力」），管理工具本身不该占一行。
+  // hidden 只影响列表展示：工具照常提供给模型，开关状态也照常生效。
+  { id: 'mcp', title: 'MCP 管理', description: '在对话里查看、安装和移除第三方 MCP；安装后可以在能力中心单独开关。', match: name => ['mcp_list', 'mcp_install', 'mcp_remove'].includes(name), hidden: true },
   { id: 'spaces', title: '空间', description: '导入和管理本地 H5 小应用（看板、报表、工具页）。只注册目录，不搬文件。', match: name => ['spaces_list', 'spaces_import', 'spaces_remove'].includes(name) },
-  { id: 'skills', title: 'Skill 管理', description: '查看、安装和移除你自己装的 Skill；装完在能力中心单独开关。', match: name => ['skill_list', 'skill_install', 'skill_remove'].includes(name) },
+  { id: 'skills', title: 'Skill 管理', description: '查看、安装和移除你自己装的 Skill；装完在能力中心单独开关。', match: name => ['skill_list', 'skill_install', 'skill_remove'].includes(name), hidden: true },
   // 清单是工作方式而不是外部能力，但用户应该能关掉它：多步任务里它确实有用，
   // 闲聊或一问一答的时候它只是噪音。关闭后 report_task_state 仍然可用（它不属于这里），
   // 所以不会出现“没法声明状态”的死角。
@@ -89,7 +91,9 @@ export class AbilityCenter {
         impact: '关闭后停止向模型提供这些工具；连接配置会保留，可以再打开。',
       };
     });
-    const builtinItems = abilities.map(({ match, ...item }) => {
+    // hidden 的组不出现在列表里：它们是「怎么装」，不是「能做什么」。
+    // 但工具本身照常给模型，否则对话里就装不了东西了。
+    const builtinItems = abilities.filter(item => !item.hidden).map(({ match, hidden, ...item }) => {
       const enabled = this.enabled(item.id);
       const status = !enabled ? '已关闭' : item.id === 'files' && !authorizedFolders ? '待授权文件夹' : item.id === 'desktop' && !desktopAvailable ? '待连接' : !modelConfigured ? '待连接模型' : '已开启 · 使用时检查权限';
       return { ...item, enabled, status, source: 'Pupu 内置', removable: false, impact: item.id === 'scheduler' ? `关闭后暂停 ${pendingTasks} 项待执行任务。重新开启后会按原调度规则检查过期任务。` : '关闭后停止提供这项能力，已有数据、配置和授权会保留。' };

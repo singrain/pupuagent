@@ -198,3 +198,29 @@ test('注册外部能力时没写 kind 的按 mcp 算', async () => {
   center.registerExternal([{ id: 'mcp:legacy', title: '旧数据' }]);
   assert.equal(center.list().items.find(item => item.id === 'mcp:legacy').source, 'MCP');
 });
+
+test('装东西的入口不在能力列表里，但工具照常归属和开关', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-ability-'));
+  const center = new AbilityCenter(root);
+  await center.init();
+  const ids = center.list().items.map(item => item.id);
+  // 它们是「怎么装」，不是「能做什么」，占一行反而让人以为这是个能力。
+  assert.equal(ids.includes('mcp'), false);
+  assert.equal(ids.includes('skills'), false);
+  // 但工具必须还能找到自己的组，否则对话里就装不了东西了。
+  assert.equal(center.abilityFor({ name: 'mcp_install' })?.id, 'mcp');
+  assert.equal(center.abilityFor({ name: 'skill_install' })?.id, 'skills');
+  // 开关也仍然有效。
+  assert.equal(center.enabled('skills'), true);
+});
+
+test('装进来的 Skill 仍然显示在列表里', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-ability-'));
+  const center = new AbilityCenter(root);
+  await center.init();
+  center.registerExternal([{ id: 'skill:demo', kind: 'skill', title: '演示' }]);
+  // 隐藏的是「Skill 管理」这个入口，不是用户装的具体 skill。
+  const item = center.list().items.find(entry => entry.id === 'skill:demo');
+  assert.ok(item);
+  assert.equal(item.source, 'Skill');
+});
