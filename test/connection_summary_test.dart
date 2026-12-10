@@ -62,7 +62,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('随身连接'), findsOneWidget);
-    expect(find.text('企业微信 · 手机'), findsOneWidget);
+    // 侧栏用「网页」而不是「手机」：同一个地址 iPad 和笔电也连得上。
+    expect(find.text('企业微信 · 网页'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
