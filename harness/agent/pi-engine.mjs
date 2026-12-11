@@ -1535,6 +1535,14 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       }
 
       if (event.type === 'compaction_end' && event.errorMessage && !event.willRetry) recoveryFailed = true;
+      // 思考内容走单独一条通道。它以前到这里就被丢掉了——服务端已经把推理返回了，
+      // 我们只播正文，用户看到「它想了一会儿」，但看不到想了什么。
+      //
+      // 绝对不能拼进 onDelta：那会把推理播成正文，用户分不清哪句是答案。
+      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_delta') {
+        const thought = event.assistantMessageEvent.delta;
+        if (thought) options.onReasoning?.(thought);
+      }
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         // Never append a retried partial answer to already visible text.
         if (!options.taskId) session.setAutoRetryEnabled(false);

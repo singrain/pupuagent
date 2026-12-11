@@ -199,8 +199,15 @@ class CompanionMessage {
     this.choice,
     this.react,
     this.mode,
+    this.reasoning,
   });
   final String role, text;
+
+  /// 模型自己吐的思考链。只有开了「显示思考过程」、而且这一轮真的有思考时才有值。
+  ///
+  /// 它不是回答的一部分：渲染成气泡上方一个可折叠的块，不拼进 text——
+  /// 拼进去以后，复制、搜索、下次发给模型的上下文都会把它当成回答。
+  final String? reasoning;
 
   /// 这句话是用什么方式问的：`plan`（只出方案）或 `think`（三思）。
   /// 普通提问为 null。它只影响气泡前面那枚标签，不影响发给模型的内容。
@@ -811,6 +818,9 @@ abstract class CompanionHarness {
 
   /// 三思跑到哪一轮了。只报轮次与耗时，不带草稿内容。
   void Function(CompanionThinkRound)? onThinking;
+  /// 模型自己吐出来的推理过程（流式增量）。跟上面的 onThinking 不是一个东西：
+  /// 那个是「三思」的轮次通知，这个是模型思考链的正文，只用来展示。
+  void Function(String)? onReasoning;
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];

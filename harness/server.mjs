@@ -790,6 +790,9 @@ function handleLocalizedRequest(request) {
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
           result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
+            // 思考过程单独一条通道。前端只在用户开了「显示思考过程」时才展示，
+            // 所以这里不判断开关：开关是展示层的事，服务端该转就转。
+            onReasoning: delta => output({ id: request.id, thinking: delta }),
             onMessage: text => { output({ id: request.id, assistantMessage: text }); remoteTurn('message', text); },
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether

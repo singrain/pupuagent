@@ -277,6 +277,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 都 setState 一次，多出来的重建没人看得见，只是把整页反复拆了重搭。这里先攒着，
   /// 每帧一次性交出去，文字不会少一个，重建次数却只跟帧率走。
   final _pendingPartial = _PartialBuffer();
+
+  /// 模型的思考链。跟正文分开：它不是回答的一部分，混在一起用户分不清哪句是答案。
+  final _pendingReasoning = _PartialBuffer();
+  String _reasoningText = '';
+  bool _reasoningOpen = false;
+  /// 设置里的开关。默认关——默认打开会凭空多出很多字，反而干扰阅读。
+  final bool _showReasoning = false;
   bool _partialFlushScheduled = false;
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
@@ -396,8 +403,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       const Duration(seconds: 3),
       (_) => unawaited(_watchForExternalWords()),
     );
+    _harness.onReasoning = (delta) {
+      if (!mounted || !_busy || !_showReasoning) return;
+      _pendingReasoning.write(delta);
+      // 跟正文一样攒到下一帧：思考时 token 更密，每个都 setState 会把整页反复重建。
+      scheduleMicrotask(() {
+        if (!mounted) return;
+        final text = _pendingReasoning.take();
+        if (text.isEmpty) return;
+        setState(() {
+          _reasoningText += text;
+          _reasoningOpen = true;
+        });
+      });
+    };
     _harness.onPartial = (delta) {
       if (mounted && _busy) {
+        // 正文开始了，思考到此为止。把它收起来：读者接下来要看的是答案。
+        if (_reasoningOpen) setState(() => _reasoningOpen = false);
         // 定稿轮开始吐字了：轮次状态行到此为止，接下来是回答本身。
         if (_think != null) {
           _thinkTicker?.cancel();
@@ -449,6 +472,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final echo = isReactionEcho(_thread, text);
         if (!echo) _turnMessages.add(text);
         _partial = '';
+        _reasoningText = '';
+        _reasoningOpen = false;
         // 这一段已经完整落地在 text 里了，窗口里残留的片段不能再带进下一段。
         _pendingPartial.take();
         if (_conversation == null && !_harness.sensitiveInput && !echo) {
@@ -1531,6 +1556,49 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// 聊天记录里那枚「这句话是用什么方式问的」标签。
   /// 不回看标签的话，计划和三思这两种轮在记录里和普通提问完全一样。
+  Widget _reasoningBlock(BuildContext context, String text) {
+    final colors = PupuColors.of(context);
+    // 收着的时候只占一行：它不该在读者面前晃得像一段回答。
+    // 用 ExpansionTile 而不是自己管开合状态：一条回复一个，历史里可能有几十个，
+    // 自己记就得再维护一张按消息 id 的表，而 Flutter 自己已经记了。
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.border),
+      ),
+      child: Theme(
+        // 去掉 ExpansionTile 默认那两条上下分割线，不然在卡片里很脏。
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+          childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          dense: true,
+          title: Text(
+            tr('思考过程'),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: colors.muted,
+            ),
+          ),
+          children: [
+            SelectableText(
+              text,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: colors.secondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _modeBadge(BuildContext context, String mode) {
     final colors = PupuColors.of(context);
     final label = mode == 'think' ? '三思' : '计划';
@@ -1785,6 +1853,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _settings = _detailFromSettings;
       _detailFromSettings = false;
       _partial = '';
+      _reasoningText = '';
+      _reasoningOpen = false;
       // 换会话时缓冲里残留的几个字不能跟着进新对话。
       _pendingPartial.take();
       _busy = false;
@@ -2253,6 +2323,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _turnStartedAt = DateTime.now();
       _showCompleted = false;
       _partial = '';
+      _reasoningText = '';
+      _reasoningOpen = false;
       _turnMessages.clear();
       // Built-in quick actions display their translated label while retaining the
       // existing action identifier on the wire. Typed and queued text stays exact.
@@ -2846,6 +2918,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _collaborationBusy = true;
         _showCompleted = false;
         _partial = '';
+        _reasoningText = '';
+        _reasoningOpen = false;
         _turnMessages.clear();
         _lastMessage = heading.isEmpty ? tr("Codex 发来一条协作消息") : heading;
         if ((_taskView || _memoryView || _abilityView) &&
@@ -2874,6 +2948,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _turnMessages.add(text);
         _partial = '';
+        _reasoningText = '';
+        _reasoningOpen = false;
         _thread = [..._thread, CompanionMessage('assistant', text)];
       });
       return;
@@ -2889,6 +2965,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _collaborationId = null;
       _collaborationBusy = false;
       _partial = '';
+      _reasoningText = '';
+      _reasoningOpen = false;
       _mood = PupuMood.idle;
       if (reply == null || reply.isEmpty) return;
       // 贴表情那一轮，reply 就是那个表情。它已经挂在上面那条消息下了（历史里是
@@ -5005,7 +5083,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         (_previewSession != null || _thread.isNotEmpty)) {
       final messages = [
         ...visibleThread,
-        if (live) CompanionMessage('assistant', current),
+        if (live)
+          CompanionMessage('assistant', current,
+              reasoning: _reasoningText.isEmpty ? null : _reasoningText),
       ];
       // 多出来的一行在最上面（倒序列表里索引最大的那一头），只在一段历史被留在后端时出现。
       final earlier = _hasEarlierMessages;
@@ -5052,6 +5132,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                     ),
                     const SizedBox(height: 5),
+                    // 思考链放在答案上面，默认收着：它是过程，不是结论。
+                    // 只在用户开了「显示思考过程」且这一轮真的有思考时才有值，
+                    // 所以这里不用再判断开关。
+                    if (!user &&
+                        message.reasoning != null &&
+                        message.reasoning!.isNotEmpty)
+                      _reasoningBlock(context, message.reasoning!),
                     // 发过的图要在对话里看得见。以前只显示文字，历史里回看时
                     // 根本不知道当时发过图——发了什么和看到了什么是两回事。
                     if (message.hasImages)

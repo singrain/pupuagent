@@ -399,6 +399,15 @@ class PiHarness extends CompanionHarness {
                   if (_pending.containsKey(event['id'])) {
                     onPartial?.call(event['delta'] as String);
                   }
+                } else if (event['thinking'] is String) {
+                  // 模型的推理过程。单独一条通道：它不是回答的一部分，
+                  // 混进正文会让用户分不清哪句是答案。
+                  //
+                  // 叫 onReasoning 不叫 onThinking：后者已经用掉了，指「三思跑到第几轮」，
+                  // 两件事不是一个东西，共用一个名字以后一定会搞混。
+                  if (_pending.containsKey(event['id'])) {
+                    onReasoning?.call(event['thinking'] as String);
+                  }
                 } else {
                   final request = _pending.remove(event['id']);
                   if (request == null) return;
