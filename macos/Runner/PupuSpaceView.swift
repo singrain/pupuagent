@@ -47,9 +47,13 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     // 而这两件事都要用 self，所以 super.init 必须排在它们前面。
     let config = WKWebViewConfiguration()
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    // 允许页面自己存状态（localStorage/IndexedDB），但按空间隔离，
-    // 不同空间之间不共享，也不跟主应用共享。
-    config.websiteDataStore = .nonPersistent()
+    // 页面得能存自己的状态（localStorage/IndexedDB）：待办、筛选项这类东西，
+    // 关掉再打开还在才算能用。
+    //
+    // 以前这里用的是 .nonPersistent()——每次重建页面都是干净状态，什么也存不住。
+    // 那条注释当时写的却是「允许页面自己存状态」，两回事：隔离靠的是下面的自定义源，
+    // 不是把存储丢掉。
+    config.websiteDataStore = .default()
     // 自定义 scheme：每个空间一个独立源，天然读不到主应用的东西。
     config.setURLSchemeHandler(self, forURLScheme: "pupu-space")
     // 桥：页面只能通过这个口子跟宿主说话，宿主收到后按 kind 白名单处理。
@@ -106,7 +110,14 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   }
 
   private func loadEntry() {
-    guard var comps = URLComponents(string: "pupu-space://space/") else { return }
+    // host 用 spaceId 而不是固定写 "space"。
+    //
+    // localStorage 按源（scheme + host + port）隔离。所有空间都用同一个 host 的话，
+    // 它们就是同一个源，两个页面用了同名 key 会互相覆盖。
+    //
+    // 文件解析只看 path，不看 host，所以换 host 不影响读文件。
+    let host = spaceId.isEmpty ? "space" : spaceId.lowercased()
+    guard var comps = URLComponents(string: "pupu-space://\(host)/") else { return }
     comps.path = "/index.html"
     guard let url = comps.url else { return }
     webView.load(URLRequest(url: url))
