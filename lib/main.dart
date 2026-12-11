@@ -4175,6 +4175,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 只认白名单里的 kind：页面能说的话很有限，宿主不会把它当指令执行。
   /// 现在的白名单只有「报一声在」和「请求刷新」，别的直接丢掉。
   Future<void> _onSpaceMessage(MethodCall call) async {
+    // 独立窗口关掉了：内嵌那一侧可以恢复自己渲染了。
+    if (call.method == 'spaceWindowClosed') {
+      final id = (call.arguments as Map?)?['spaceId'] as String? ?? '';
+      if (id.isNotEmpty && mounted) setState(() => _detachedSpaces.remove(id));
+      return;
+    }
     if (call.method != 'spaceMessage') return;
     final args = call.arguments as Map?;
     final spaceId = args?['spaceId'] as String? ?? '';
@@ -4270,6 +4276,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadSpaceSchedule(spaceId));
   }
 
+  /// 哪些空间已经在独立窗口里开着。
+  ///
+  /// 两边同时显示是不行的：两个 WKWebView 即使共用同一个 dataStore，localStorage
+  /// 也各自在内存里缓一份，写一边另一边不会跟着变。与其让用户对着两个不一致的
+  /// 界面猜哪个是对的，不如只留一个地方看。
+  final Set<String> _detachedSpaces = {};
+
   /// 把这个空间拆出去，单独一个窗口看。
   ///
   /// 数据是同一份：新窗口里也是同一个 spaceId 当源、同一个存储，所以 localStorage
@@ -4277,11 +4290,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 只是换了个地方看。
   Future<void> _openSpaceInWindow(CompanionSpace space) async {
     try {
-      await _desktop.invokeMethod<bool>('openSpaceWindow', {
+      final opened = await _desktop.invokeMethod<bool>('openSpaceWindow', {
         'spaceId': space.id,
         'path': space.path,
         'title': space.title,
       });
+      if (opened == true && mounted) {
+        setState(() => _detachedSpaces.add(space.id));
+      }
     } catch (_) {
       if (mounted) _showHint(tr("这个窗口没能打开，稍后再试。"));
     }
@@ -5063,17 +5079,46 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
         ),
         Expanded(
-          child: AppKitView(
-            // key 里带空间 id：切 tab 时必须换 key，否则 Flutter 认为还是同一个
-            // AppKitView，把旧的原生视图直接复用——页面内容永远停在第一个 tab。
-            // creationParams 只在创建时用一次，不重建就不会重新读。
-            key: ValueKey('space-${space.id}'),
-            viewType: 'pupu/space',
-            creationParams: {'spaceId': space.id, 'path': space.path},
-            creationParamsCodec: const StandardMessageCodec(),
-          ),
+          // 已经在独立窗口里开着：这里不再渲染一份。
+          // 两个 WKWebView 即使共用 dataStore，localStorage 也是各自内存一份，
+          // 两边会看到不同的内容——不如只给一行提示，把窗口唤到前面。
+          child: _detachedSpaces.contains(space.id)
+              ? _spaceDetachedNotice(space)
+              : AppKitView(
+                  // key 里带空间 id：切 tab 时必须换 key，否则 Flutter 认为还是同一个
+                  // AppKitView，把旧的原生视图直接复用——页面内容永远停在第一个 tab。
+                  // creationParams 只在创建时用一次，不重建就不会重新读。
+                  key: ValueKey('space-${space.id}'),
+                  viewType: 'pupu/space',
+                  creationParams: {'spaceId': space.id, 'path': space.path},
+                  creationParamsCodec: const StandardMessageCodec(),
+                ),
         ),
       ],
+    );
+  }
+
+  /// 空间已经拆到独立窗口里时的占位。
+  ///
+  /// 不渲染页面是故意的：两个 WKWebView 共用 dataStore 时，localStorage 各自在
+  /// 内存里缓一份，写一边另一边不会跟着变。只给一行字和一个入口，比给两份互相
+  /// 不一致的界面诚实。点一下把那个窗口唤到前面。
+  Widget _spaceDetachedNotice(CompanionSpace space) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            tr("这个空间在独立窗口里开着"),
+            style: PupuType.hint(context),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => unawaited(_openSpaceInWindow(space)),
+            child: Text(tr("把窗口唤到前面")),
+          ),
+        ],
+      ),
     );
   }
 

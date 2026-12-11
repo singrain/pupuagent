@@ -7262,5 +7262,21 @@
     "ja": "このウィンドウを開けませんでした。後でもう一度お試しください。",
     "ko": "창을 열지 못했습니다. 잠시 후 다시 시도하세요.",
     "pt": "Não foi possível abrir essa janela. Tente novamente em instantes."
+  },
+  "这个空间在独立窗口里开着": {
+    "zh-Hant": "這個空間在獨立視窗裡開著",
+    "en": "This space is open in its own window",
+    "es": "Este espacio está abierto en su propia ventana",
+    "ja": "このスペースは独立したウィンドウで開いています",
+    "ko": "이 공간은 별도 창에서 열려 있습니다",
+    "pt": "Este espaço está aberto na própria janela"
+  },
+  "把窗口唤到前面": {
+    "zh-Hant": "把視窗喚到前面",
+    "en": "Bring that window forward",
+    "es": "Traer esa ventana al frente",
+    "ja": "ウィンドウを前面に出す",
+    "ko": "창을 앞으로 가져오기",
+    "pt": "Trazer essa janela para frente"
   }
 }

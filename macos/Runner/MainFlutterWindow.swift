@@ -2806,6 +2806,13 @@ extension MainFlutterWindow: NSWindowDelegate {
     guard let closing = notification.object as? NSWindow else { return }
     for (spaceId, window) in spaceWindows where window === closing {
       spaceWindows.removeValue(forKey: spaceId)
+      // 告诉 Dart 侧：这个空间回到内嵌渲染了。
+      // 不通知的话，聊天窗口那边会一直停在「在独立窗口里开着」的提示上，
+      // 而那个窗口已经不存在了——用户怎么点也唤不回来。
+      if let messenger = flutterMessenger {
+        FlutterMethodChannel(name: "pupu/space-events", binaryMessenger: messenger)
+          .invokeMethod("spaceWindowClosed", arguments: ["spaceId": spaceId])
+      }
     }
   }
 }
