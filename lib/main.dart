@@ -283,7 +283,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _reasoningText = '';
   bool _reasoningOpen = false;
   /// 设置里的开关。默认关——默认打开会凭空多出很多字，反而干扰阅读。
-  final bool _showReasoning = false;
+  bool _showReasoning = false;
   bool _partialFlushScheduled = false;
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
@@ -593,6 +593,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 侧栏两个分组的折叠状态与空间列表：开屏就取，打开窗口就看清有哪些。
     unawaited(_loadSidebarSections());
     unawaited(_loadSpaces());
+    // 开屏就把界面偏好拉一次：思考开关默认关，但用户设过就得从第一轮开始算数。
+    unawaited(_loadUiPrefs());
     _spaceEvents.setMethodCallHandler(_onSpaceMessage);
     unawaited(_refreshUnread());
     _clock = AnimationController(vsync: this, duration: const Duration(days: 1))
@@ -728,6 +730,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       /* Widget preview：状态只活在本次运行。 */
     } catch (_) {
       // 存不进去不影响这次折叠，下次启动可能忘掉，但不阻塞用户。
+    }
+  }
+
+  /// 读一次界面偏好。读不到就保留默认：默认是关，所以失败时行为跟没设一样。
+  Future<void> _loadUiPrefs() async {
+    try {
+      final values = await _harness.uiPrefs();
+      if (!mounted) return;
+      final next = values['showReasoning'] == true;
+      if (next != _showReasoning) setState(() => _showReasoning = next);
+    } catch (_) {
+      // 读不到不影响对话。
+    }
+  }
+
+  Future<void> _setShowReasoning(bool value) async {
+    setState(() => _showReasoning = value);
+    try {
+      await _harness.setUiPref('showReasoning', value);
+    } catch (_) {
+      // 存不下就把界面改回去，否则下次开又是旧值，用户以为自己设过了。
+      if (mounted) setState(() => _showReasoning = !value);
+      _showHint(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -4996,6 +5021,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onCloseAction: _setCloseAction,
         dockIcon: _dockIcon,
         onDockIcon: _setDockIcon,
+        showReasoning: _showReasoning,
+        onShowReasoning: (value) => unawaited(_setShowReasoning(value)),
         channelStatus: _channelStatus,
         channelBusy: _channelBusy,
         channelError: _channelError,

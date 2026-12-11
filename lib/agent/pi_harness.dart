@@ -167,6 +167,14 @@ class PiHarness extends CompanionHarness {
     'confirmImpact': confirmImpact,
   });
 
+  /// 界面偏好：只影响怎么显示，不影响模型怎么回答。
+  @override
+  Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
+
+  @override
+  Future<Map<String, dynamic>> setUiPref(String key, bool value) =>
+      _request('set_ui_pref', {'key': key, 'value': value});
+
   @override
   Future<Map<String, dynamic>> mcpControl({
     String action = 'list',

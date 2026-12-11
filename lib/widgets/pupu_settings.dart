@@ -20,6 +20,8 @@ class PupuSettings extends StatelessWidget {
     required this.onDisplayMode,
     this.dockIcon = true,
     this.onDockIcon,
+    this.showReasoning = false,
+    this.onShowReasoning,
     this.closeAction = '',
     this.onCloseAction,
     required this.shortcut,
@@ -89,6 +91,10 @@ class PupuSettings extends StatelessWidget {
   final String displayMode;
   final ValueChanged<String> onDisplayMode;
   final bool dockIcon;
+
+  /// 是否显示模型的思考链。只影响显示，不影响回答本身。
+  final bool showReasoning;
+  final ValueChanged<bool>? onShowReasoning;
 
   /// Null only in widget previews and tests that build this page without the Mac shell, where the
   /// switch has nothing to talk to and is therefore shown disabled rather than faked.
@@ -203,6 +209,21 @@ class PupuSettings extends StatelessWidget {
                 ),
                 Text(
                   tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"),
+                  style: PupuType.caption(context),
+                ),
+                const SizedBox(height: 4),
+                // 思考过程：只有模型真的会思考时才有东西可显示，
+                // 所以这个开关不保证打开就有内容，文案要说清。
+                SwitchListTile(
+                  shape: PupuTheme.controlShape,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  dense: true,
+                  title: Text(tr("显示思考过程"), style: PupuType.hint(context)),
+                  value: showReasoning,
+                  onChanged: onShowReasoning,
+                ),
+                Text(
+                  tr("打开后，模型如果先想再说，答案上方会出现一段可展开的推理过程。"),
                   style: PupuType.caption(context),
                 ),
                 const SizedBox(height: 12),

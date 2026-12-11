@@ -757,6 +757,10 @@ abstract class CompanionHarness {
     bool confirmImpact = false,
   }) async => {'revision': 0, 'items': <dynamic>[]};
 
+  /// 界面偏好。真实实现在 pi_harness.dart，这里只是为了基类型能编译。
+  Future<Map<String, dynamic>> uiPrefs() async => const {};
+  Future<Map<String, dynamic>> setUiPref(String key, bool value) async => const {};
+
   /// 第三方 MCP 服务器：列出、添加、移除、重连。
   Future<Map<String, dynamic>> mcpControl({
     String action = 'list',

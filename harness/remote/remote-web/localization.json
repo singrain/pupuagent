@@ -7174,5 +7174,37 @@
     "ko": "공간 \"{0}\"을(를) 업데이트해 주세요. 폴더: {1}. 새로 고침 스크립트가 없으니 적절한 방법을 판단해 주세요.",
     "pt": "Atualize o espaço \"{0}\". Pasta: {1}. Ele não declara um script de atualização — decida a melhor forma de atualizar.",
     "zh-Hant": "幫我把「{0}」這個空間更新一下。目錄：{1}。它沒宣告刷新腳本，你看怎麼更新合適。"
+  },
+  "显示思考过程": {
+    "en": "Show reasoning",
+    "es": "Mostrar el razonamiento",
+    "ja": "思考プロセスを表示",
+    "ko": "추론 과정 표시",
+    "pt": "Mostrar o raciocínio",
+    "zh-Hant": "顯示思考過程"
+  },
+  "打开后，模型如果先想再说，答案上方会出现一段可展开的推理过程。": {
+    "en": "When on, a model that thinks before answering will show an expandable reasoning section above its reply.",
+    "es": "Si está activado, un modelo que piensa antes de responder mostrará un razonamiento desplegable sobre su respuesta.",
+    "ja": "オンにすると、答える前に考えるモデルは、回答の上に展開できる推論セクションを表示します。",
+    "ko": "켜면 답하기 전에 생각하는 모델은 답변 위에 펼칠 수 있는 추론 과정을 표시합니다.",
+    "pt": "Quando ativado, um modelo que pensa antes de responder mostra um raciocínio expansível acima da resposta.",
+    "zh-Hant": "開啟後，模型如果先想再說，答案上方會出現一段可展開的推理過程。"
+  },
+  "这个设置没能保存，请再试一次。": {
+    "en": "That setting did not save. Please try again.",
+    "es": "No se pudo guardar el ajuste. Inténtalo de nuevo.",
+    "ja": "この設定を保存できませんでした。もう一度お試しください。",
+    "ko": "이 설정을 저장하지 못했습니다. 다시 시도해 주세요.",
+    "pt": "Não foi possível salvar o ajuste. Tente novamente.",
+    "zh-Hant": "這個設定沒能儲存，請再試一次。"
+  },
+  "思考过程": {
+    "en": "Reasoning",
+    "es": "Razonamiento",
+    "ja": "思考プロセス",
+    "ko": "추론 과정",
+    "pt": "Raciocínio",
+    "zh-Hant": "思考過程"
   }
 }

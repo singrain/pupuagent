@@ -28,6 +28,7 @@ import { ChannelGateway } from './channels/gateway.mjs';
 import { approveCommand } from './channels/approval.mjs';
 import { Skills } from './store/skills.mjs';
 import { Dreamer } from './dream.mjs';
+import { UiPrefs } from './store/ui-prefs.mjs';
 import { fetchSkillBundle } from './skills-registry.mjs';
 const root = process.argv[2];
 if (!root) process.exit(1);
@@ -356,6 +357,9 @@ if (Number(process.env.PUPU_STARTUP_DELAY_MS) > 0) {
 // **不 await**：它要扫一遍会话列表，几十个会话能拖几秒，而这只是锦上添花的数据。
 // 之前放成 await，server 启动直接被它拖住，所有等 init 的测试全超时。
 dreamer.backfill().catch(() => {});
+
+const uiPrefs = new UiPrefs(root);
+await uiPrefs.init();
 // 每分钟看一眼：该生成了吗，该发了吗。失败不报错——它自己会下一分钟再试。
 const dreamTimer = setInterval(() => { dreamer.tick().catch(() => {}); }, 60 * 1000);
 dreamTimer.unref?.();
@@ -746,6 +750,9 @@ function handleLocalizedRequest(request) {
       else if (request.method === 'clear_project') result = await history.clearProject(request.sessionId);
       else if (request.method === 'set_pinned') result = await history.setPinned(request.sessionId, request.pinned === true);
       else if (request.method === 'new_session') result = await history.create();
+      // 界面偏好：读一次、改一项。不带模型、不走队列。
+      else if (request.method === 'get_ui_prefs') result = uiPrefs.get();
+      else if (request.method === 'set_ui_pref') result = await uiPrefs.set({ [request.key]: request.value });
       else if (request.method === 'remote_folder') {
         const roots = await requestHost('remoteGrantFolder', { path: request.path });
         await engine.files.setRoots(roots); result = { text: '文件夹已授权。' };
