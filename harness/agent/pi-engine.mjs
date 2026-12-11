@@ -1549,7 +1549,8 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
           options.onReasoning?.(thought);
         }
       }
-      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_end' && thinkingBuffer) {
+      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_end'
+        && thinkingBuffer && options.captureReasoning === true) {
         // 写成一条 custom entry，不是 assistant 消息：它没有回进模型上下文，
         // 也不该被当成一句回答。投影那一步再把它挂到后面那条回答上。
         try {

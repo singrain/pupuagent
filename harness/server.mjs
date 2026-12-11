@@ -800,6 +800,8 @@ function handleLocalizedRequest(request) {
             // 思考过程单独一条通道。前端只在用户开了「显示思考过程」时才展示，
             // 所以这里不判断开关：开关是展示层的事，服务端该转就转。
             onReasoning: delta => output({ id: request.id, thinking: delta }),
+            // 开关关着就不往会话里写。判断在引擎那侧，这里只负责把开关带过去。
+            captureReasoning: uiPrefs.get().showReasoning === true,
             onMessage: text => { output({ id: request.id, assistantMessage: text }); remoteTurn('message', text); },
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
