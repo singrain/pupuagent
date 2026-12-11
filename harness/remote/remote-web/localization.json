@@ -7254,5 +7254,13 @@
     "ja": "定時更新",
     "ko": "정기 업데이트",
     "pt": "Atualizações agendadas"
+  },
+  "这个窗口没能打开，稍后再试。": {
+    "zh-Hant": "這個窗口沒能打開，稍後再試。",
+    "en": "Could not open that window. Try again in a moment.",
+    "es": "No se pudo abrir esa ventana. Inténtalo de nuevo en un momento.",
+    "ja": "このウィンドウを開けませんでした。後でもう一度お試しください。",
+    "ko": "창을 열지 못했습니다. 잠시 후 다시 시도하세요.",
+    "pt": "Não foi possível abrir essa janela. Tente novamente em instantes."
   }
 }

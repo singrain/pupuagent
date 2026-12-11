@@ -4270,6 +4270,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadSpaceSchedule(spaceId));
   }
 
+  /// 把这个空间拆出去，单独一个窗口看。
+  ///
+  /// 数据是同一份：新窗口里也是同一个 spaceId 当源、同一个存储，所以 localStorage
+  /// 就是同一个。改了待办，切回聊天窗口刷新就能看到——它本来就是一个空间，
+  /// 只是换了个地方看。
+  Future<void> _openSpaceInWindow(CompanionSpace space) async {
+    try {
+      await _desktop.invokeMethod<bool>('openSpaceWindow', {
+        'spaceId': space.id,
+        'path': space.path,
+        'title': space.title,
+      });
+    } catch (_) {
+      if (mounted) _showHint(tr("这个窗口没能打开，稍后再试。"));
+    }
+  }
+
   /// 空间关联的定时任务，描成“每天 09:00”这种。
   ///
   /// 这些 id 来自空间自己的 pupu.json（`tasks` 白名单），页面上原来完全看不到——
@@ -5121,6 +5138,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
               const SizedBox(width: 2),
+              // 拆出去单独看。只给当前 tab 开这个位置：每个 tab 都挂一排图标，
+              // 整行会变成图标墙。
+              if (active && space != null)
+                InkWell(
+                  onTap: () => unawaited(_openSpaceInWindow(space)),
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(Icons.open_in_new, size: 11, color: colors.muted),
+                  ),
+                ),
               // 关按钮只在当前 tab 上出现：每个 tab 都挂一个 ×，整排看起来像一堆删除按钮。
               if (active)
                 InkWell(

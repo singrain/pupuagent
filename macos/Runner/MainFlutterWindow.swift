@@ -746,6 +746,14 @@ struct PupuRecoveryAuthority {
 class MainFlutterWindow: NSWindow {
   private var channel: FlutterMethodChannel?
   private var dataChannel: FlutterMethodChannel?
+  /// 拆出去的空间窗口，按 spaceId 记。
+  ///
+  /// 同一个空间再点一次「独立窗口」就把它拎到前面，不新开第二个——
+  /// 两个窗口写同一份 localStorage，开两个只会让人猜谁覆盖了谁。
+  private var spaceWindows: [String: NSWindow] = [:]
+  /// 主引擎的 messenger。独立空间窗口要用它建通道，而 FlutterMethodChannel
+  /// 不往回暴露 messenger，所以初始化时存一份。
+  private var flutterMessenger: FlutterBinaryMessenger?
   private let fileAccess = PupuFileAccess()
   private func pruneCommandTrust() {
     let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
@@ -1053,6 +1061,7 @@ class MainFlutterWindow: NSWindow {
     setFrame(NSRect(x: visible.maxX - 390, y: visible.minY + 20, width: 380, height: 524), display: true)
 
     let controller = FlutterViewController()
+    self.flutterMessenger = controller.engine.binaryMessenger
     controller.backgroundColor = .clear
     contentViewController = controller
     setContentSize(NSSize(width: 380, height: 524))
@@ -1895,6 +1904,56 @@ class MainFlutterWindow: NSWindow {
       //
       // 这个方法一度被写在 pupu/data 的 handler 里，而 Dart 调的是 pupu/desktop，
       // 结果就是侧栏那个 + 号永远回“这个版本不支持导入空间”。
+      // 把一个空间从聊天窗口里拆出来，单独开一个窗口。
+      //
+      // 数据是同一份，不是副本：新窗口里的 PupuSpaceView 用同样的 .default() 存储、
+      // 同样的 spaceId 当 host，所以 localStorage 就是同一个。用户在独立窗口里改了
+      // 待办，切回聊天窗口那一页看到的就是改过的——它们本来就是一个空间，
+      // 只是换了个地方看。
+      case "openSpaceWindow":
+        guard let args = call.arguments as? [String: Any],
+              let spaceId = args["spaceId"] as? String, !spaceId.isEmpty,
+              let path = args["path"] as? String, !path.isEmpty else {
+          result(FlutterError(code: "BAD_SPACE", message: "空间参数不对", details: nil)); return
+        }
+        if let existing = self.spaceWindows[spaceId] {
+          existing.makeKeyAndOrderFront(nil)
+          result(true)
+          return
+        }
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let frame = NSRect(x: visible.midX - 480, y: visible.midY - 340, width: 960, height: 680)
+        let window = NSWindow(
+          contentRect: frame,
+          styleMask: [.titled, .closable, .resizable, .miniaturizable],
+          backing: .buffered,
+          defer: false
+        )
+        window.title = args["title"] as? String ?? "空间"
+        // 关掉不销毁：再点一次时要能拿回原来那个，包括它的滚动位置和页面状态。
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        let view = PupuSpaceView(frame: NSRect(origin: .zero, size: frame.size), args: args)
+        if let messenger = self.flutterMessenger {
+          let channel = FlutterMethodChannel(
+            name: "pupu/space/window-\(spaceId)",
+            binaryMessenger: messenger
+          )
+          view.bind(channel)
+          // 页面 → Dart 走同一条出口，Dart 按 spaceId 区分是哪个空间在说话。
+          view.events = FlutterMethodChannel(name: "pupu/space-events", binaryMessenger: messenger)
+          channel.setMethodCallHandler { [weak view] call, res in
+            guard let view = view else {
+              res(FlutterError(code: "gone", message: "窗口已关闭", details: nil)); return
+            }
+            view.handle(call.method, args: call.arguments as? [String: Any] ?? [:], result: res)
+          }
+        }
+        window.contentView = view
+        self.spaceWindows[spaceId] = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        result(true)
       case "pickSpaceFolder":
         // 这个 handler 不像 pupu/data 那样先把 locale 解出来，所以在这里单独取一次。
         let locale = PupuNative.resolve((call.arguments as? [String: Any])?["_locale"] as? String ?? PupuNative.systemLocale)
@@ -2733,4 +2792,20 @@ final class PupuSpeechInput {
   }
 
   deinit { cancel() }
+}
+
+
+// MARK: - 独立空间窗口的收尾
+
+/// 拆出去的空间窗口关掉时要把它从表里忘掉。
+///
+/// 不清理的后果不是泄漏一个对象，而是「关了再点打不开」——表里还留着那个
+/// 已经关掉的窗口，`makeKeyAndOrderFront` 对一个关着的窗口什么也不做。
+extension MainFlutterWindow: NSWindowDelegate {
+  func windowWillClose(_ notification: Notification) {
+    guard let closing = notification.object as? NSWindow else { return }
+    for (spaceId, window) in spaceWindows where window === closing {
+      spaceWindows.removeValue(forKey: spaceId)
+    }
+  }
 }
