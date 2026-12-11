@@ -5160,9 +5160,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ),
                     const SizedBox(height: 5),
                     // 思考链放在答案上面，默认收着：它是过程，不是结论。
-                    // 只在用户开了「显示思考过程」且这一轮真的有思考时才有值，
-                    // 所以这里不用再判断开关。
-                    if (!user &&
+                    //
+                    // 这里一定要看开关：历史消息里的 reasoning 是落盘过的，
+                    // 关掉开关不会把已经存下的内容删掉。以前这里不判断，
+                    // 结果就是「关了还看得到」，开关形同虚设。
+                    if (_showReasoning &&
+                        !user &&
                         message.reasoning != null &&
                         message.reasoning!.isNotEmpty)
                       _reasoningBlock(context, message.reasoning!),
