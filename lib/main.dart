@@ -1628,12 +1628,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           ),
           children: [
-            SelectableText(
-              text,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: colors.secondary,
+            // 思考内容可能很长（工具调用多的时候尤其），不封顶的话
+            // 展开一次就把整个对话撑开几屏，想翻到下面的回答得滚很久。
+            // 限高 + 内部滚动：想看能看全，不想看不用为它付代价。
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  text,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: colors.secondary,
+                  ),
+                ),
               ),
             ),
           ],
