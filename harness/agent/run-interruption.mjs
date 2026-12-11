@@ -39,7 +39,7 @@ export function interruptionStatus(error, { stopped = false, timedOut = false, c
       ? '刚才的命令结果都保留着，不过模型服务的身份验证没通过。去设置里检查一下密钥，改好之后说「继续」。'
     : code === 'CONTEXT'
       ? '刚才的命令结果都保留着，不过这一轮的上下文太长了，模型吃不下。新开一个会话接着说会顺一点。'
-    : `刚才的命令结果都保留着。${reason}，我重试了几次也没接上。这轮还没做完，过一会儿你说「继续」，或者这会儿直接再说一遍都行。`;
+    : `刚才的命令结果都保留着。${reason}，我已经自动重试过几次了。这轮还没做完，过一会儿你说「继续」，或者这会儿直接再说一遍都行。`;
   return {
     code, commandCount, text,
     status: code === 'CANCELLED' ? 'cancelled' : 'interrupted',
