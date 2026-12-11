@@ -229,7 +229,6 @@ const guidanceSignature = (text, attachments) => {
 let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = setInterval(() => output({ heartbeat: true }), 5000);
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 /**
  * 「正在干活」的统一口径。
  *
@@ -876,6 +875,8 @@ remote = new RemoteBridge({
                 : null))
     : handleRequest(request),
 });
+// Do not consume stdin until every asynchronous startup dependency is ready.
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 input.on('line', line => { let request; try { request = JSON.parse(line); } catch { return; } handleRequest(request); });
 const timer = setInterval(() => {
   if (!ready) return;
