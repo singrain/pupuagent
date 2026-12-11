@@ -1153,6 +1153,7 @@ class PiHarness extends CompanionHarness {
                   Map<String, dynamic>.from(item['react'] as Map),
                 ),
           mode: item['mode'] as String?,
+          reasoning: item['reasoning'] as String?,
         ),
       )
       .toList();

@@ -242,7 +242,14 @@ export class SessionHistory {
       // 也不属于模型看到的内容，它只回答「我那句是用什么方式问的」。
       // 标记是在 prompt 之前写的，所以它后面紧跟着的就是这条用户消息。
       let pendingMode = null;
+      // 思考链写在回答之前（先想后说），投影时先存着，等后面那条回答出现再挂上去。
+      // 跟 pendingMode 同一个套路：标记本身不成一条消息，它只说“下一条该怎么看”。
+      let pendingReasoning = null;
       const project = e => {
+      if (e.type === 'custom' && e.customType === 'pupu-reasoning' && typeof e.data?.text === 'string') {
+        pendingReasoning = e.data.text;
+        return [];
+      }
       if (e.type === 'custom' && e.customType === 'pupu-turn-mode' && typeof e.data?.mode === 'string') {
         pendingMode = e.data.mode;
         return [];
@@ -308,7 +315,10 @@ export class SessionHistory {
       }));
       const turnMode = e.message.role === 'user' ? pendingMode : null;
       if (e.message.role === 'user') pendingMode = null;
-      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp, ...(turnMode ? { mode: turnMode } : {}) }];
+      // 思考属于后面那条回答，不属于上面的对话：只有 assistant 消息才领走它。
+      const reasoning = e.message.role === 'assistant' ? pendingReasoning : null;
+      if (e.message.role === 'assistant') pendingReasoning = null;
+      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp, ...(turnMode ? { mode: turnMode } : {}), ...(reasoning ? { reasoning } : {}) }];
       };
       manager.getBranch().forEach(e => { projected.push(...project(e)); });
       // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
@@ -424,6 +434,18 @@ export class SessionHistory {
     return { id, project: null };
   }
   // with the session. Task sessions stay read-only: their title belongs to the task.
+  /// 往会话里写一段模型的思考链。
+  ///
+  /// 引擎自己写（它手上有 manager），这里给测试和以后的离线工具用——
+  /// 两处必须走同一种 entry，否则投影只认得出其中一处写的。
+  async appendReasoning(sessionId, text) {
+    const { items } = await this.inventory();
+    const item = items.find(s => s.id === sessionId);
+    if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
+    const manager = SessionManager.open(item.path, this.directory, this.root);
+    manager.appendCustomEntry('pupu-reasoning', { text: String(text ?? '') });
+  }
+
   /// 往一个会话里追加一条「梦」。
   ///
   /// 不直接改 JSONL：会话由 SessionManager 管，自己拼一行很可能拼出它读不懂的形状。

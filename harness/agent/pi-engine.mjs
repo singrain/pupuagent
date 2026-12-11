@@ -1464,6 +1464,9 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     // 模型陷入重复时，同一句话会越写越像。撞线就中止这一轮，别让它刷满屏幕。
     const repetition = createRepetitionGuard();
     let repetitionStopped = false;
+    /// 这一轮累积的思考内容。流式时只用于展示，轮次结束时整段写进会话：
+    /// 不存的话，回答一出来它就没了，只能在“正在输出”的那几秒看得到。
+    let thinkingBuffer = '';
     // Filled in inside the request block once the per-item report can be built. The subscription
     // below lives in this outer scope and cannot see inside that block, so it reads this holder
     // instead of a block-scoped name (which threw ReferenceError and broke every attachment run).
@@ -1541,7 +1544,18 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       // 绝对不能拼进 onDelta：那会把推理播成正文，用户分不清哪句是答案。
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_delta') {
         const thought = event.assistantMessageEvent.delta;
-        if (thought) options.onReasoning?.(thought);
+        if (thought) {
+          thinkingBuffer += thought;
+          options.onReasoning?.(thought);
+        }
+      }
+      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_end' && thinkingBuffer) {
+        // 写成一条 custom entry，不是 assistant 消息：它没有回进模型上下文，
+        // 也不该被当成一句回答。投影那一步再把它挂到后面那条回答上。
+        try {
+          manager.appendCustomEntry('pupu-reasoning', { text: thinkingBuffer });
+        } catch { /* 写不进去不影响这一轮的回答 */ }
+        thinkingBuffer = '';
       }
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         // Never append a retried partial answer to already visible text.
