@@ -202,9 +202,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 标题不更新，点「立即更新」还会拿着已经过时的脚本路径去跑。存 id，每次从
   /// [_spaces] 里取最新那份，这类不一致就不可能发生。
   final List<String> _spaceTabs = [];
-  int _spaceTabIndex = 0;
+  int _spaceTabIndex = -1;
 
   /// 当前 tab 对应的空间。每次现取，不缓存。
+  ///
+  /// -1 表示「正在看聊天，空间视图收起来了」：tab 还在，只是不显示。
+  /// 这是「返回聊天」和「关掉 tab」的区别——前者收起视图，后者真的关。
   CompanionSpace? get _activeSpace {
     if (_spaceTabIndex < 0 || _spaceTabIndex >= _spaceTabs.length) return null;
     final id = _spaceTabs[_spaceTabIndex];
@@ -4244,13 +4247,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (spaceId == null) return;
     final index = _spaceTabs.indexOf(spaceId);
     if (index < 0) return;
+    final wasActive = index == _spaceTabIndex;
     _spaceTabs.removeAt(index);
     if (_spaceTabs.isEmpty) {
-      _spaceTabIndex = 0;
+      _spaceTabIndex = -1;
       return;
     }
     if (index < _spaceTabIndex) _spaceTabIndex -= 1;
+    // 关的就是当前那个：切到左边那个；没有左边就停在原位置（现在是右边那个）。
+    if (wasActive) _spaceTabIndex = (index - 1).clamp(0, _spaceTabs.length - 1);
     if (_spaceTabIndex >= _spaceTabs.length) _spaceTabIndex = _spaceTabs.length - 1;
+  }
+
+  /// 回到聊天：把空间视图收起来，tab 全部留着。
+  ///
+  /// 用户点「返回」是想去看对话，不是想把手上这个空间关掉——那两个动作以前
+  /// 是同一个函数，结果一按返回就丢一个 tab。
+  void _backToChat() {
+    _spaceTabIndex = -1;
   }
 
   /// 空间列表变了之后，把已经不存在的 tab 摘掉。
@@ -4258,15 +4272,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 不做这一步的话，被移除的空间会留下一个空 tab：标题取不到，页面也加载不出东西。
   void _pruneSpaceTabs() {
     final alive = _spaces.map((item) => item.id).toSet();
-    final currentId = _spaceTabIndex >= 0 && _spaceTabIndex < _spaceTabs.length
+    final wasChat = _spaceTabIndex < 0;
+    final currentId = !wasChat && _spaceTabIndex < _spaceTabs.length
         ? _spaceTabs[_spaceTabIndex]
         : null;
     _spaceTabs.removeWhere((id) => !alive.contains(id));
     if (_spaceTabs.isEmpty) {
-      _spaceTabIndex = 0;
+      _spaceTabIndex = -1;
+      return;
+    }
+    // 在看聊天就继续看聊天：刷一下列表不该把人拽回某个空间。
+    if (wasChat) {
+      _spaceTabIndex = -1;
       return;
     }
     final kept = currentId == null ? -1 : _spaceTabs.indexOf(currentId);
+    // 当前那个被移掉了：退到相邻一个，而不是莫名回到第一个。
     _spaceTabIndex = kept >= 0 ? kept : _spaceTabIndex.clamp(0, _spaceTabs.length - 1);
   }
 
@@ -4927,7 +4948,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               const SizedBox(width: 8),
               IconButton(
                 tooltip: tr("返回聊天"),
-                onPressed: () => setState(() => _closeSpaceTab(_activeSpace?.id)),
+                onPressed: () => setState(_backToChat),
                 icon: const PupuIcon(PupuSymbol.back, size: 16),
               ),
               const SizedBox(width: 4),
@@ -4958,6 +4979,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
         Expanded(
           child: AppKitView(
+            // key 里带空间 id：切 tab 时必须换 key，否则 Flutter 认为还是同一个
+            // AppKitView，把旧的原生视图直接复用——页面内容永远停在第一个 tab。
+            // creationParams 只在创建时用一次，不重建就不会重新读。
+            key: ValueKey('space-${space.id}'),
             viewType: 'pupu/space',
             creationParams: {'spaceId': space.id, 'path': space.path},
             creationParamsCodec: const StandardMessageCodec(),
@@ -5050,9 +5075,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 也不要在宿主侧重载页面充数：重新加载一遍同一个文件不是「更新」，
     // 用户要的是数字变了，不是页面闪了一下。
     final script = space.refresh;
-    // 只关掉当前这个 tab，不关其他：用户可能同时开着两个空间，
-    // 另一个跟这次刷新没关系。
-    setState(() => _closeSpaceTab(space.id));
+    // 收起视图去聊天，但 tab 留着：刷新完用户还得回来看结果，
+    // 把 tab 关掉等于每次刷新都丢一个工作位置。
+    setState(_backToChat);
     unawaited(
       _send(
         script.isEmpty
