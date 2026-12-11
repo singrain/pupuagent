@@ -4822,17 +4822,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _reloadActiveSpace() {
     final space = _activeSpace;
     if (space == null) return;
-    // 先让页面真的重新加载一遍：如果刷新脚本只是产出了一份新的 data.json，
-    // 这一下就能看到。
-    //
-    // 以前这里是空 setState，它不会重建 AppKitView——点了以后页面根本不动，
-    // 只在有脚本的时候发一句话出去。“立即更新”名不副实。
-    // 换 key 才能把那一层整个拆掉重挂。
-    setState(() => _spaceReloadTick++);
     if (space.refresh.isEmpty) {
+      // 没脚本：没有东西要跑，能做的只有重载页面，让用户原地看到最新内容。
+      setState(() => _spaceReloadTick++);
       _showHint(tr("这个空间没有声明刷新脚本，只重新加载了页面。"));
       return;
     }
+    // 有脚本：交给模型跑。命令授权、沙箱、sandbox/host 选择都已在那边，
+    // 绕过去就会变成两条不一致的执行路径。
+    // 跑脚本要回对话里进行，所以这里先把空间视图收起来。
     final script = space.refresh;
     setState(() => _activeSpace = null);
     unawaited(
