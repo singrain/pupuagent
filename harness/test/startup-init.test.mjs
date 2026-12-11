@@ -18,7 +18,9 @@ test('a request written before startup finishes still gets answered', { timeout:
   const root = await mkdtemp(join(tmpdir(), 'pupu-startup-init-'));
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), root], {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, PUPU_REMOTE_PORT: '0' },
+    // 把启动拉长到能看见窗口的程度。空数据目录几毫秒就绪，
+    // 不拉长的话这条测试对时序回归永远无感（测过了，是假绿）。
+    env: { ...process.env, PUPU_REMOTE_PORT: '0', PUPU_STARTUP_DELAY_MS: '800' },
   });
   t.after(async () => {
     child.kill();

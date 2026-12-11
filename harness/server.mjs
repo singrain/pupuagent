@@ -345,6 +345,13 @@ const dreamer = new Dreamer(root, {
   },
 });
 await dreamer.init();
+// 测试钩子：把「启动还没完成」这个窗口拉长到能看见。
+//
+// 空数据目录几毫秒就就绪，那个窗口本来不存在，于是下面那条
+// 「早期请求不能被吞」的回归测试会一直假绿。只在设了环境变量时生效。
+if (Number(process.env.PUPU_STARTUP_DELAY_MS) > 0) {
+  await new Promise(resolve => setTimeout(resolve, Number(process.env.PUPU_STARTUP_DELAY_MS)));
+}
 // 老用户升级当天就有作息数据，不用从零开始学。
 // **不 await**：它要扫一遍会话列表，几十个会话能拖几秒，而这只是锦上添花的数据。
 // 之前放成 await，server 启动直接被它拖住，所有等 init 的测试全超时。
