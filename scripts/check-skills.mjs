@@ -28,6 +28,7 @@ const EXEMPT = new Map([
   ['skills', '有 skills/skill.md'],
   ['plan', '有 skills/plan.md'],
   ['dream', '有 skills/dream.md'],
+  ['judge', '有 skills/judge.md'],
 ]);
 
 const source = await readFile(join(root, 'harness/channels/ability-center.mjs'), 'utf8');

@@ -1141,6 +1141,8 @@ export class PiEngine {
       // 梦不是工具，但它有一份说明：用户问「早上那句是什么」时要能查到。
       // 走 capability_help 的 skill 参数，不是 tool。
       dream: 'dream.md',
+      // 同理：完成判断也不是工具，用户问「你怎么知道做完了」时能查到。
+      judge: 'judge.md',
     };
     const file = table[toolName];
     if (file) {
@@ -1234,7 +1236,7 @@ export class PiEngine {
       commands = this.commands ? new CommandAccess(files, this.commands.host) : undefined;
     }
     const sessions = join(root, 'sessions');
-    const continuation = !probe ? createTaskContinuation({ originalIntent: message, onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null }) : null;
+    const continuation = !probe ? createTaskContinuation({ originalIntent: message, onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null, toolLog: Array.isArray(options.toolLog) ? options.toolLog : null }) : null;
     await mkdir(sessions, { recursive: true });
     const activePath = join(root, options.taskId ? `task-session-${options.taskId}.json` : 'active-session.json');
     const targeted = options.existingSession;
@@ -1528,6 +1530,20 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (assistantEndedWithOutput || streamedText || event.type === 'tool_execution_start') confirmDelivery?.();
       if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
       if (event.type === 'tool_execution_end') continuation?.recordTool(event);
+      // 工具的真实输出。判断者要的是“跑了什么、出来什么”，不是我事后转述。
+      // 写进外部传进来的一个数组，而不是我拼进 prompt——拼的时候可以挑、可以改。
+      if (event.type === 'tool_execution_end' && Array.isArray(options.toolLog)) {
+        const text = (event.result?.content || [])
+          .filter(block => block.type === 'text')
+          .map(block => block.text)
+          .join('\n');
+        options.toolLog.push({
+          tool: String(event.toolName || ''),
+          ok: !event.isError,
+          // 单条上限：测试输出动辄几千行，全塞进去判断者只会被淹。
+          output: text.length > 3000 ? `${text.slice(0, 3000)}\n…（已截断）` : text,
+        });
+      }
       // Adoption proof for steering: this is the SDK's own user message event, which is
       // also what its session persistence records. Nothing is appended by hand here.
       if (event.type === 'message_end' && event.message.role === 'user') {
