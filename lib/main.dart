@@ -6423,15 +6423,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               child: PupuQuickAction(
                                 label: tr(text),
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
-                                onPressed:
-                                    _working &&
-                                        text != '我的能力' &&
-                                        text != '计划' &&
-                                        text != '三思'
-                                    ? null
-                                    : _notice != null
+                                onPressed: _notice != null
+                                    // 关掉一条通知只是收起界面，不动正在跑的任何事。
+                                    // 之前它被 `_working` 一并禁掉，于是任务跑到一半时
+                                    // 弹出提醒，用户只能找右上角那个 ×——两个按钮做同一件事，
+                                    // 却只有一个能用，这是没道理的。
                                     ? _dismissNotice
-                                    : () => _activateChip(text),
+                                    : (_working &&
+                                              text != '我的能力' &&
+                                              text != '计划' &&
+                                              text != '三思'
+                                          ? null
+                                          : () => _activateChip(text)),
                               ),
                             ),
                           )
