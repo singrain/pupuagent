@@ -196,7 +196,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _sessionsCollapsed = false;
   bool _spacesCollapsed = false;
   // 当前打开的空间。非空时右侧主区域换成空间视图，聊天让位。
-  CompanionSpace? _activeSpace;
+  /// 打开着的空间 tab，存的是 id 不是对象。
+  ///
+  /// 存对象的话，空间改名、改刷新脚本、或者被移除之后，tab 里还抱着一份旧副本：
+  /// 标题不更新，点「立即更新」还会拿着已经过时的脚本路径去跑。存 id，每次从
+  /// [_spaces] 里取最新那份，这类不一致就不可能发生。
+  final List<String> _spaceTabs = [];
+  int _spaceTabIndex = 0;
+
+  /// 当前 tab 对应的空间。每次现取，不缓存。
+  CompanionSpace? get _activeSpace {
+    if (_spaceTabIndex < 0 || _spaceTabIndex >= _spaceTabs.length) return null;
+    final id = _spaceTabs[_spaceTabIndex];
+    return _spaces.where((item) => item.id == id).firstOrNull;
+  }
   // 空间页面发来的消息：页面用 window.webkit.messageHandlers.pupu 发，
   // 原生转到一个全局通道，这里按 kind 白名单处理。
   final _spaceEvents = MethodChannel('pupu/space-events');
@@ -772,6 +785,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           .join('|');
       if (fingerprint(items) == fingerprint(_spaces)) return;
       setState(() => _spaces = items);
+      // 列表变了就把已经不在里面的 tab 摘掉，否则会留一个点开是空白的 tab。
+      setState(_pruneSpaceTabs);
     } catch (_) {
       // 空间列表读不到时保持现状，不用一个错误条占掉侧栏。
     } finally {
@@ -4119,7 +4134,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _toast(tr("没移除成功，请重试。"));
       return;
     }
-    if (_activeSpace?.id == space.id) setState(() => _activeSpace = null);
+    setState(() => _closeSpaceTab(space.id));
     await _loadSpaces();
   }
 
@@ -4208,8 +4223,55 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// 打开一个空间：已经开着就切过去，不重复开。
+  ///
+  /// 同一个空间开两个 tab 没有意义：它们共享同一份 localStorage 和同一批文件，
+  /// 改动会互相看到，但用户以为它们是两个页面。
+  void _openSpaceTab(String spaceId) {
+    final existing = _spaceTabs.indexOf(spaceId);
+    if (existing >= 0) {
+      _spaceTabIndex = existing;
+      return;
+    }
+    _spaceTabs.add(spaceId);
+    _spaceTabIndex = _spaceTabs.length - 1;
+  }
+
+  /// 关掉一个 tab，并把当前选中挪到相邻那个。
+  ///
+  /// 关的不是当前 tab 时，只要索引在它后面就左移一位，否则当前选中的会悄悄变成隔壁。
+  void _closeSpaceTab(String? spaceId) {
+    if (spaceId == null) return;
+    final index = _spaceTabs.indexOf(spaceId);
+    if (index < 0) return;
+    _spaceTabs.removeAt(index);
+    if (_spaceTabs.isEmpty) {
+      _spaceTabIndex = 0;
+      return;
+    }
+    if (index < _spaceTabIndex) _spaceTabIndex -= 1;
+    if (_spaceTabIndex >= _spaceTabs.length) _spaceTabIndex = _spaceTabs.length - 1;
+  }
+
+  /// 空间列表变了之后，把已经不存在的 tab 摘掉。
+  ///
+  /// 不做这一步的话，被移除的空间会留下一个空 tab：标题取不到，页面也加载不出东西。
+  void _pruneSpaceTabs() {
+    final alive = _spaces.map((item) => item.id).toSet();
+    final currentId = _spaceTabIndex >= 0 && _spaceTabIndex < _spaceTabs.length
+        ? _spaceTabs[_spaceTabIndex]
+        : null;
+    _spaceTabs.removeWhere((id) => !alive.contains(id));
+    if (_spaceTabs.isEmpty) {
+      _spaceTabIndex = 0;
+      return;
+    }
+    final kept = currentId == null ? -1 : _spaceTabs.indexOf(currentId);
+    _spaceTabIndex = kept >= 0 ? kept : _spaceTabIndex.clamp(0, _spaceTabs.length - 1);
+  }
+
   void _openSpace(CompanionSpace space) {
-    setState(() => _activeSpace = space);
+    setState(() => _openSpaceTab(space.id));
     unawaited(_harness.touchSpace(space.id));
     // 打开时重读一次清单：用户可能刚改过 pupu.json（改了刷新脚本或加了 tasks），
     // 列表里那份是旧的。拿回来再换掉 _activeSpace，页面本身不受影响。
@@ -4221,7 +4283,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _loadSpaces();
       if (!mounted || _activeSpace?.id != spaceId) return;
       final fresh = _spaces.where((item) => item.id == spaceId).firstOrNull;
-      if (fresh != null) setState(() => _activeSpace = fresh);
+      if (fresh != null) setState(() {});
     } catch (_) {
       // 读不到就沿用旧的那份，不影响打开。
     }
@@ -4865,17 +4927,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               const SizedBox(width: 8),
               IconButton(
                 tooltip: tr("返回聊天"),
-                onPressed: () => setState(() => _activeSpace = null),
+                onPressed: () => setState(() => _closeSpaceTab(_activeSpace?.id)),
                 icon: const PupuIcon(PupuSymbol.back, size: 16),
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: Text(
-                  space.title,
-                  style: PupuType.label(context),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: _spaceTabStrip(context),
               ),
               // 只有图标认不出来：用户对着右上角一个旋风不知道它是干什么的。
               // 带文字、带状态，才知道现在能不能点。
@@ -4910,6 +4967,72 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
+  /// 空间 tab 条。
+  ///
+  /// 每个 tab 一个空间；点就切，中键或 × 关。只有一个 tab 时也显示，
+  /// 不然用户不知道还能再开：一个突然多出 tab 条的界面比一直有更奇怪。
+  Widget _spaceTabStrip(BuildContext context) {
+    final colors = PupuColors.of(context);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      // 不换成 ClampingScrollPhysics：这里是横条，回弹只在能滑的时候出现，
+      // 而能滑的时候用户本来就预期能拖动。
+      child: Row(
+        children: [
+          for (var i = 0; i < _spaceTabs.length; i += 1)
+            _spaceTab(context, i, colors),
+        ],
+      ),
+    );
+  }
+
+  Widget _spaceTab(BuildContext context, int index, PupuColors colors) {
+    final id = _spaceTabs[index];
+    final space = _spaces.where((item) => item.id == id).firstOrNull;
+    final active = index == _spaceTabIndex;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: InkWell(
+        onTap: () => setState(() => _spaceTabIndex = index),
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 180),
+          padding: const EdgeInsets.only(left: 10, right: 4, top: 5, bottom: 5),
+          decoration: BoxDecoration(
+            color: active ? colors.selected : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  space?.title ?? tr("空间"),
+                  style: PupuType.label(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 2),
+              // 关按钮只在当前 tab 上出现：每个 tab 都挂一个 ×，整排看起来像一堆删除按钮。
+              if (active)
+                InkWell(
+                  onTap: () => setState(() => _closeSpaceTab(id)),
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(Icons.close, size: 12, color: colors.muted),
+                  ),
+                )
+              else
+                const SizedBox(width: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 工具栏的「刷新」：先重载页面，再把自己交回聊天。
   ///
   /// 不在这里直接开子进程跑脚本：命令授权、沙箱、sandbox/host 选择这些
@@ -4927,7 +5050,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 也不要在宿主侧重载页面充数：重新加载一遍同一个文件不是「更新」，
     // 用户要的是数字变了，不是页面闪了一下。
     final script = space.refresh;
-    setState(() => _activeSpace = null);
+    // 只关掉当前这个 tab，不关其他：用户可能同时开着两个空间，
+    // 另一个跟这次刷新没关系。
+    setState(() => _closeSpaceTab(space.id));
     unawaited(
       _send(
         script.isEmpty
