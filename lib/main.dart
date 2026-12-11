@@ -237,8 +237,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 会让每一次单击都等一个双击超时，普通选中就变迟了。
   ({DateTime at, String id})? _lastSpaceTap;
   String? _renamingSpace;
-  /// 点一次「立即更新」加一，用来换 AppKitView 的 key 强制重建。
-  int _spaceReloadTick = 0;
   final TextEditingController _spaceRenameController = TextEditingController();
   List<CompanionMessage> _thread = [];
   final _threadScroll = ScrollController();
@@ -4799,15 +4797,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
         ),
         Expanded(
-          // key 里带一个计数器：点「立即更新」时换 key，这一层连同 WKWebView
-          // 整个重新创建，页面才会真的重载一次。
-          child: KeyedSubtree(
-            key: ValueKey('space-${space.id}-$_spaceReloadTick'),
-            child: AppKitView(
-              viewType: 'pupu/space',
-              creationParams: {'spaceId': space.id, 'path': space.path},
-              creationParamsCodec: const StandardMessageCodec(),
-            ),
+          child: AppKitView(
+            viewType: 'pupu/space',
+            creationParams: {'spaceId': space.id, 'path': space.path},
+            creationParamsCodec: const StandardMessageCodec(),
           ),
         ),
       ],
@@ -4822,24 +4815,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _reloadActiveSpace() {
     final space = _activeSpace;
     if (space == null) return;
-    if (space.refresh.isEmpty) {
-      // 没脚本：没有东西要跑，能做的只有重载页面，让用户原地看到最新内容。
-      setState(() => _spaceReloadTick++);
-      _showHint(tr("这个空间没有声明刷新脚本，只重新加载了页面。"));
-      return;
-    }
-    // 有脚本：交给模型跑。命令授权、沙箱、sandbox/host 选择都已在那边，
-    // 绕过去就会变成两条不一致的执行路径。
-    // 跑脚本要回对话里进行，所以这里先把空间视图收起来。
+    // 不管有没有刷新脚本，都把这件事交给对话：
+    // - 有脚本：知道该跑什么，走命令授权。
+    // - 没脚本：模型自己判断——看看这个页面怎么来的、数据从哪取，
+    //   能补个脚本就补，不需要（纯静态页）就说不需要。
+    // 宿主不做这个判断：它只能看到「refresh 字段是空的」，看不到页面里到底有什么。
+    //
+    // 也不要在宿主侧重载页面充数：重新加载一遍同一个文件不是「更新」，
+    // 用户要的是数字变了，不是页面闪了一下。
     final script = space.refresh;
     setState(() => _activeSpace = null);
     unawaited(
       _send(
-        tr('跑一下「{0}」的刷新脚本 {1}。目录：{2}', [
-          space.title,
-          script,
-          space.path,
-        ]),
+        script.isEmpty
+            ? tr('帮我把「{0}」这个空间更新一下。目录：{1}。它没声明刷新脚本，你看怎么更新合适。', [
+                space.title,
+                space.path,
+              ])
+            : tr('跑一下「{0}」的刷新脚本 {1}。目录：{2}', [
+                space.title,
+                script,
+                space.path,
+              ]),
       ),
     );
   }

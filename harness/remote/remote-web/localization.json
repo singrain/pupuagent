@@ -7166,5 +7166,13 @@
     "ko": "이 공간은 새로 고침 스크립트를 선언하지 않았습니다. 페이지만 다시 불러왔습니다.",
     "pt": "Este espaço não declara um script de atualização. A página foi recarregada.",
     "zh-Hant": "這個空間沒有宣告刷新腳本，只重新載入了頁面。"
+  },
+  "帮我把「{0}」这个空间更新一下。目录：{1}。它没声明刷新脚本，你看怎么更新合适。": {
+    "en": "Update the space \"{0}\". Folder: {1}. It does not declare a refresh script — work out the right way to update it.",
+    "es": "Actualiza el espacio «{0}». Carpeta: {1}. No declara un script de actualización; decide tú cómo actualizarlo.",
+    "ja": "スペース「{0}」を更新してください。フォルダー: {1}。更新スクリプトが宣言されていないので、適切な方法を判断してください。",
+    "ko": "공간 \"{0}\"을(를) 업데이트해 주세요. 폴더: {1}. 새로 고침 스크립트가 없으니 적절한 방법을 판단해 주세요.",
+    "pt": "Atualize o espaço \"{0}\". Pasta: {1}. Ele não declara um script de atualização — decida a melhor forma de atualizar.",
+    "zh-Hant": "幫我把「{0}」這個空間更新一下。目錄：{1}。它沒宣告刷新腳本，你看怎麼更新合適。"
   }
 }
