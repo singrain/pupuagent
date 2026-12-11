@@ -90,3 +90,28 @@ test('prompt 里带上了原始要求、清单和证据', () => {
   assert.match(prompt, /找出还没完成的地方/);
   assert.match(prompt, /拿不准就判未达成/);
 });
+
+test('判据不绑定任务类型：换一件完全不相干的活，规则照样成立', () => {
+  const prompt = reviewPrompt({
+    request: '把这三张图的背景换成白色，然后整理成一个文件夹',
+    plan: null,
+    claim: '做完了',
+    evidence: '✔ file_write\n只写了一张',
+  });
+  // 四条通用判据都在，而且没有哪条只对写代码生效。
+  assert.match(prompt, /有对应吗/);
+  assert.match(prompt, /数得上吗/);
+  assert.match(prompt, /都碰到了吗/);
+  assert.match(prompt, /结果是真的吗/);
+  // 不许写死成某一类活的专用判据。
+  assert.doesNotMatch(prompt, /测试通过/);
+  assert.doesNotMatch(prompt, /npm test/);
+});
+
+test('prompt 不列举具体场景清单，避免把判据框死', () => {
+  const prompt = reviewPrompt({ request: 'x', claim: 'y', evidence: 'z' });
+  // 可以举例说明"可能是什么"，但不能变成一份"只覆盖这些"的清单。
+  assert.match(prompt, /码、一篇文章、一张图、一份表|代码、一篇文章、一张图/);
+  // 关键：明确说了判据与类型无关。
+  assert.match(prompt, /判据与任务类型无关/);
+});

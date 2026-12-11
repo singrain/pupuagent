@@ -1540,7 +1540,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         options.toolLog.push({
           tool: String(event.toolName || ''),
           ok: !event.isError,
-          // 单条上限：测试输出动辄几千行，全塞进去判断者只会被淹。
+          // 单条上限：一次命令的输出动辄几千行，全塞进去判断者只会被淹。
           output: text.length > 3000 ? `${text.slice(0, 3000)}\n…（已截断）` : text,
         });
       }
