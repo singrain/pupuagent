@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'agent/choice_lifecycle.dart';
 import 'agent/companion_harness.dart';
 import 'agent/notice_queue.dart';
+import 'agent/space_schedule.dart';
 import 'agent/emoji_only.dart';
 import 'agent/react_fold.dart';
 import 'agent/session_order.dart';
@@ -4266,6 +4267,45 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     _spaceTabs.add(spaceId);
     _spaceTabIndex = _spaceTabs.length - 1;
+    unawaited(_loadSpaceSchedule(spaceId));
+  }
+
+  /// 空间关联的定时任务，描成“每天 09:00”这种。
+  ///
+  /// 这些 id 来自空间自己的 pupu.json（`tasks` 白名单），页面上原来完全看不到——
+  /// 用户只能猜它到底什么时候会自己更新。拿不到就算了，界面不空着也不报错。
+  final Map<String, String> _spaceSchedules = {};
+  final Set<String> _spaceScheduleLoading = {};
+
+  Future<void> _loadSpaceSchedule(String spaceId) async {
+    if (!_spaceScheduleLoading.add(spaceId)) return;
+    try {
+      final space = _spaces.where((item) => item.id == spaceId).firstOrNull;
+      if (space == null || space.tasks.isEmpty) {
+        if (mounted) setState(() => _spaceSchedules.remove(spaceId));
+        return;
+      }
+      final page = await _harness.listTasks(offset: 0, limit: 200);
+      if (!mounted) return;
+      final labels = <String>[];
+      for (final id in space.tasks) {
+        final task = page.tasks.where((item) => item.id == id).firstOrNull;
+        // 白名单里的 id 可能已经不存在了（任务被删）。跳过，不报错。
+        if (task == null) continue;
+        labels.add(repeatScheduleLabel(task.repeatMinutes, task.dueAt));
+      }
+      setState(() {
+        if (labels.isEmpty) {
+          _spaceSchedules.remove(spaceId);
+        } else {
+          _spaceSchedules[spaceId] = labels.join(' · ');
+        }
+      });
+    } catch (_) {
+      // 拉不到就不显示。它是附加信息，不能因为拿不到就打扰用户。
+    } finally {
+      _spaceScheduleLoading.remove(spaceId);
+    }
   }
 
   /// 关掉一个 tab，并把当前选中挪到相邻那个。
@@ -5049,7 +5089,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onTap: () => setState(() => _spaceTabIndex = index),
         borderRadius: BorderRadius.circular(7),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 180),
+          constraints: const BoxConstraints(maxWidth: 200),
           padding: const EdgeInsets.only(left: 10, right: 4, top: 5, bottom: 5),
           decoration: BoxDecoration(
             color: active ? colors.selected : Colors.transparent,
@@ -5059,11 +5099,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: Text(
-                  space?.title ?? tr("空间"),
-                  style: PupuType.label(context),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      space?.title ?? tr("空间"),
+                      style: PupuType.label(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    // 它什么时候会自己更新。没配定时任务的空间不占这一行。
+                    if (_spaceSchedules[id] != null)
+                      Text(
+                        _spaceSchedules[id]!,
+                        style: PupuType.hint(context),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(width: 2),

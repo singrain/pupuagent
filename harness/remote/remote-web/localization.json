@@ -7214,5 +7214,45 @@
     "ja": "{0} 件の古いリマインダーはタスク一覧にあります",
     "ko": "이전 알림 {0}개는 작업 목록에 있습니다",
     "pt": "{0} lembrete(s) anterior(es) estão na lista de tarefas"
+  },
+  "每天 {0}": {
+    "zh-Hant": "每天 {0}",
+    "en": "Every day at {0}",
+    "es": "Todos los días a las {0}",
+    "ja": "毎日 {0}",
+    "ko": "매일 {0}",
+    "pt": "Todos os dias às {0}"
+  },
+  "每周{0} {1}": {
+    "zh-Hant": "每週{0} {1}",
+    "en": "Every {0} at {1}",
+    "es": "Todos los {0} a las {1}",
+    "ja": "毎週{0}曜 {1}",
+    "ko": "매주 {0}요일 {1}",
+    "pt": "Toda {0} às {1}"
+  },
+  "每 {0} 小时": {
+    "zh-Hant": "每 {0} 小時",
+    "en": "Every {0} hours",
+    "es": "Cada {0} horas",
+    "ja": "{0} 時間ごと",
+    "ko": "{0}시간마다",
+    "pt": "A cada {0} horas"
+  },
+  "{0} 执行一次": {
+    "zh-Hant": "{0} 執行一次",
+    "en": "Runs once on {0}",
+    "es": "Se ejecuta una vez el {0}",
+    "ja": "{0} に1回実行",
+    "ko": "{0}에 한 번 실행",
+    "pt": "Executa uma vez em {0}"
+  },
+  "定时更新": {
+    "zh-Hant": "定時更新",
+    "en": "Scheduled updates",
+    "es": "Actualizaciones programadas",
+    "ja": "定時更新",
+    "ko": "정기 업데이트",
+    "pt": "Atualizações agendadas"
   }
 }
