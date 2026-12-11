@@ -247,7 +247,10 @@ export class SessionHistory {
       let pendingReasoning = null;
       const project = e => {
       if (e.type === 'custom' && e.customType === 'pupu-reasoning' && typeof e.data?.text === 'string') {
-        pendingReasoning = e.data.text;
+        // 拼接而不是覆盖：模型常常是「想 → 调工具 → 再想 → 回答」，
+        // 直接赋值会把前面那段抹掉，回看时只剩最后一段。
+        const piece = e.data.text;
+        pendingReasoning = pendingReasoning ? `${pendingReasoning}\n\n${piece}` : piece;
         return [];
       }
       if (e.type === 'custom' && e.customType === 'pupu-turn-mode' && typeof e.data?.mode === 'string') {

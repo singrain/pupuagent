@@ -51,6 +51,31 @@ test('一段思考只挂一条回答，不会重复挂到后面的每一条', as
   assert.equal(answers[1].reasoning, undefined);
 });
 
+test('工具调用前后的两段思考都留着，不互相覆盖', async () => {
+  const { history, session, manager } = await seed();
+  manager.appendCustomEntry('pupu-reasoning', { text: '先看看文件在哪' });
+  manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: '我找一下' }] });
+  manager.appendCustomEntry('pupu-reasoning', { text: '找到了，改这一行' });
+  manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: '改好了' }] });
+
+  const opened = await history.open(session.id);
+  const answers = opened.messages.filter(m => m.role === 'assistant');
+  assert.equal(answers[0].reasoning, '先看看文件在哪');
+  assert.equal(answers[1].reasoning, '找到了，改这一行');
+});
+
+test('连续两段思考都挂在同一条回答上时，两段都在', async () => {
+  const { history, session, manager } = await seed();
+  manager.appendCustomEntry('pupu-reasoning', { text: '第一段' });
+  manager.appendCustomEntry('pupu-reasoning', { text: '第二段' });
+  manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: '答案' }] });
+
+  const opened = await history.open(session.id);
+  const answer = opened.messages.find(m => m.role === 'assistant');
+  assert.match(answer.reasoning, /第一段/);
+  assert.match(answer.reasoning, /第二段/);
+});
+
 test('用户消息不会领走思考内容', async () => {
   const { history, session, manager } = await seed();
   manager.appendCustomEntry('pupu-reasoning', { text: '想一次' });

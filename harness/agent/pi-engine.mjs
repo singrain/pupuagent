@@ -1549,13 +1549,21 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
           options.onReasoning?.(thought);
         }
       }
-      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_end'
-        && thinkingBuffer && options.captureReasoning === true) {
-        // 写成一条 custom entry，不是 assistant 消息：它没有回进模型上下文，
-        // 也不该被当成一句回答。投影那一步再把它挂到后面那条回答上。
-        try {
-          manager.appendCustomEntry('pupu-reasoning', { text: thinkingBuffer });
-        } catch { /* 写不进去不影响这一轮的回答 */ }
+      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_end') {
+        // 写入看开关，清空无条件。
+        //
+        // 以前把清空也塞在同一个条件里，关着的时候就不清：这一轮里如果有第二段思考
+        // （工具调用前一段、之后又一段），它会带着第一段一起累积；开关中途打开，
+        // 还会把之前那段一起写进去。
+        if (thinkingBuffer && options.captureReasoning === true) {
+          // 写成一条 custom entry，不是 assistant 消息：它没有回进模型上下文，
+          // 也不该被当成一句回答。投影那一步再把它挂到后面那条回答上。
+          //
+          // 开关关着就不写。关掉应该是「不要这个功能」，不是「偷偷记下来但不给我看」。
+          try {
+            manager.appendCustomEntry('pupu-reasoning', { text: thinkingBuffer });
+          } catch { /* 写不进去不影响这一轮的回答 */ }
+        }
         thinkingBuffer = '';
       }
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
