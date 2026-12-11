@@ -749,15 +749,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 读一次界面偏好。读不到就保留默认：默认是关，所以失败时行为跟没设一样。
+  /// 读一次界面偏好。
+  ///
+  /// 不能开屏就直接发请求：harness 进程那时可能还没起来，`_request` 会直接抛
+  /// `harness unavailable`，而这里又只能默默退回默认值——表现就是「明明开着，
+  /// 重启后自己关了」。所以先等会话就绪，再不行就重试几次。
   Future<void> _loadUiPrefs() async {
-    try {
-      final values = await _harness.uiPrefs();
-      if (!mounted) return;
-      final next = values['showReasoning'] == true;
-      if (next != _showReasoning) setState(() => _showReasoning = next);
-    } catch (_) {
-      // 读不到不影响对话。
+    try { await _ensureActiveSession(); } catch (_) { /* 拿不到身份也不影响读偏好 */ }
+    for (var attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        final values = await _harness.uiPrefs();
+        if (!mounted) return;
+        final next = values['showReasoning'] == true;
+        if (next != _showReasoning) setState(() => _showReasoning = next);
+        return;
+      } catch (_) {
+        // 读不到就过一会儿再试：进程刚起来的头几百毫秒会失败。
+        await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+      }
     }
   }
 
@@ -1634,12 +1643,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 320),
               child: SingleChildScrollView(
-                child: SelectableText(
-                  text,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.5,
-                    color: colors.secondary,
+                // 宽度要撑满：横向滚动容器里的子元素默认按内容宽度排，
+                // 文字少的时候就会缩成一列停在左边（或居中），右边留一大片空。
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SelectableText(
+                    text,
+                    textAlign: TextAlign.left,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: colors.secondary,
+                    ),
                   ),
                 ),
               ),
