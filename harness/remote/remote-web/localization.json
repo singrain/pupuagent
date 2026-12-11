@@ -7206,5 +7206,13 @@
     "ko": "추론 과정",
     "pt": "Raciocínio",
     "zh-Hant": "思考過程"
+  },
+  "还有 {0} 条更早的提醒，在任务列表里可以看": {
+    "zh-Hant": "還有 {0} 條更早的提醒，在任務列表裡可以看",
+    "en": "{0} earlier reminder(s) are in the task list",
+    "es": "Hay {0} recordatorio(s) anteriores en la lista de tareas",
+    "ja": "{0} 件の古いリマインダーはタスク一覧にあります",
+    "ko": "이전 알림 {0}개는 작업 목록에 있습니다",
+    "pt": "{0} lembrete(s) anterior(es) estão na lista de tarefas"
   }
 }

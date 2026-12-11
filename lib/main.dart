@@ -10,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'agent/choice_lifecycle.dart';
 import 'agent/companion_harness.dart';
+import 'agent/notice_queue.dart';
 import 'agent/emoji_only.dart';
 import 'agent/react_fold.dart';
 import 'agent/session_order.dart';
@@ -400,8 +401,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _detailTitle;
   int _viewRevision = 0;
   int _replyEpoch = 0;
-  final _notices = <CompanionNotice>[];
-  CompanionNotice? get _notice => _notices.isEmpty ? null : _notices.first;
+  final _notices = NoticeQueue();
+  CompanionNotice? get _notice => _notices.first;
+  /// 排队的上限与挤掉计数都在 NoticeQueue 里。它是个单独的类，因为这段规则
+  /// 值得被真的测到——写在 State 里就只能靠点界面验，抄一份到测试里测的是抄件。
   Timer? _moodTimer;
 
   @override
@@ -592,8 +595,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
     _harness.onNotice = (notice) {
-      if (!mounted || _notices.any((item) => item.id == notice.id)) return;
-      setState(() => _notices.add(notice));
+      if (!mounted) return;
+      // 重复的由队列自己挡掉；挤掉最旧的与计数也在那里。
+      if (!_notices.add(notice)) return;
+      setState(() {});
       if (notice.completed) _completed();
       // 后台跑完、或者需要人过目的事：重算一次未读数。
       unawaited(_refreshUnread());
@@ -1438,7 +1443,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _dismissNotice() {
     final notice = _notice;
     if (notice == null) return;
-    setState(() => _notices.removeAt(0));
+    setState(() => _notices.removeFirst());
     unawaited(_harness.acknowledgeNotice(notice.id));
   }
 
@@ -5421,9 +5426,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (_notice != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                _notice!.title,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _notice!.title,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  // 排在后面的被挤掉时要说一声：不说的话，用户只会发现“之前那条
+                  // 怎么没了”，以为丢了。它没丢，只是到任务列表里去了。
+                  if (_notices.overflowed > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        tr("还有 {0} 条更早的提醒，在任务列表里可以看", [
+                          '${_notices.overflowed}',
+                        ]),
+                        style: PupuType.hint(context),
+                      ),
+                    ),
+                ],
               ),
             ),
           if (_notice == null && _lastMessage != null)
