@@ -237,6 +237,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 会让每一次单击都等一个双击超时，普通选中就变迟了。
   ({DateTime at, String id})? _lastSpaceTap;
   String? _renamingSpace;
+  /// 点一次「立即更新」加一，用来换 AppKitView 的 key 强制重建。
+  int _spaceReloadTick = 0;
   final TextEditingController _spaceRenameController = TextEditingController();
   List<CompanionMessage> _thread = [];
   final _threadScroll = ScrollController();
@@ -4776,8 +4778,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               ),
               // 只有图标认不出来：用户对着右上角一个旋风不知道它是干什么的。
               // 带文字、带状态，才知道现在能不能点。
+              // 不因为「没配刷新脚本」就置灰。灰按钮什么都不说，用户只能猜自己是不是点错了；
+              // 能点、点了明确告诉他「这个空间没声明刷新脚本」，才知道下一步该干嘛。
+              // （函数内部已经把这种情况兜住了，置灰反而让那段提示永远看不到。）
               TextButton.icon(
-                onPressed: space.refresh.isEmpty ? null : _reloadActiveSpace,
+                onPressed: _reloadActiveSpace,
                 style: TextButton.styleFrom(
                   foregroundColor: colors.secondary,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -4794,10 +4799,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
         ),
         Expanded(
-          child: AppKitView(
-            viewType: 'pupu/space',
-            creationParams: {'spaceId': space.id, 'path': space.path},
-            creationParamsCodec: const StandardMessageCodec(),
+          // key 里带一个计数器：点「立即更新」时换 key，这一层连同 WKWebView
+          // 整个重新创建，页面才会真的重载一次。
+          child: KeyedSubtree(
+            key: ValueKey('space-${space.id}-$_spaceReloadTick'),
+            child: AppKitView(
+              viewType: 'pupu/space',
+              creationParams: {'spaceId': space.id, 'path': space.path},
+              creationParamsCodec: const StandardMessageCodec(),
+            ),
           ),
         ),
       ],
@@ -4812,11 +4822,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _reloadActiveSpace() {
     final space = _activeSpace;
     if (space == null) return;
-    // 先让页面重新加载一遍：如果刷新脚本只是产出了一份新的 data.json，
+    // 先让页面真的重新加载一遍：如果刷新脚本只是产出了一份新的 data.json，
     // 这一下就能看到。
-    setState(() {});
+    //
+    // 以前这里是空 setState，它不会重建 AppKitView——点了以后页面根本不动，
+    // 只在有脚本的时候发一句话出去。“立即更新”名不副实。
+    // 换 key 才能把那一层整个拆掉重挂。
+    setState(() => _spaceReloadTick++);
     if (space.refresh.isEmpty) {
-      _showHint(tr("这个空间没有声明刷新脚本。"));
+      _showHint(tr("这个空间没有声明刷新脚本，只重新加载了页面。"));
       return;
     }
     final script = space.refresh;

@@ -7158,5 +7158,13 @@
     "ko": "아직 공간이 없습니다. 페이지를 가져오세요",
     "pt": "Ainda sem espaços — importe uma página",
     "zh-Hant": "還沒有空間，匯入一個網頁即可"
+  },
+  "这个空间没有声明刷新脚本，只重新加载了页面。": {
+    "en": "This space does not declare a refresh script. The page was reloaded.",
+    "es": "Este espacio no declara un script de actualización. La página se recargó.",
+    "ja": "このスペースは更新スクリプトを宣言していません。ページを再読み込みしました。",
+    "ko": "이 공간은 새로 고침 스크립트를 선언하지 않았습니다. 페이지만 다시 불러왔습니다.",
+    "pt": "Este espaço não declara um script de atualização. A página foi recarregada.",
+    "zh-Hant": "這個空間沒有宣告刷新腳本，只重新載入了頁面。"
   }
 }
