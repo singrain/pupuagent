@@ -1970,6 +1970,47 @@ class MainFlutterWindow: NSWindow {
           guard response == .OK, let url = panel.urls.first else { result(nil); return }
           result(url.path)
         }
+      // 在访达里打开空间所在的目录。
+      //
+      // 只接受绝对路径，且必须真是一个目录：这里是用户自己的文件，弹到错地方
+      // 或者把文件当目录打开都没意义。
+      case "openSpaceFolder":
+        guard let args = call.arguments as? [String: Any],
+              let path = args["path"] as? String,
+              path.hasPrefix("/") else {
+          result(FlutterError(code: "BAD_PATH", message: PupuNative.text("路径不对。"), details: nil)); return
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+          result(FlutterError(code: "NOT_DIR", message: PupuNative.text("这个目录不在了。"), details: nil)); return
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+        result(nil)
+      // 把空间目录整个丢进废纸篓。
+      //
+      // 用 recycle 而不是 removeItem：用户能在废纸篓里找回来。删自己的文件是
+      // 不可撤销的动作，即使界面已经二次确认过，也留一道后悔的余地。
+      case "trashSpaceFolder":
+        guard let args = call.arguments as? [String: Any],
+              let path = args["path"] as? String,
+              path.hasPrefix("/"),
+              path.count > 1 else {
+          result(FlutterError(code: "BAD_PATH", message: PupuNative.text("路径不对。"), details: nil)); return
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+          result(FlutterError(code: "NOT_DIR", message: PupuNative.text("这个目录已经不在了。"), details: nil)); return
+        }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        NSWorkspace.shared.recycle([url]) { _, error in
+          DispatchQueue.main.async {
+            if let error = error {
+              result(FlutterError(code: "TRASH_FAILED", message: PupuNative.text("没能移到废纸篓：{0}", [error.localizedDescription]), details: nil))
+            } else {
+              result(true)
+            }
+          }
+        }
       // 侧栏两个分组的折叠状态。默认都展开，用户动过就记住——这是「用户动过才算数」，
       // 所以缺省返回 false，不返回一个猜出来的偏好。
       case "getSidebarSections":

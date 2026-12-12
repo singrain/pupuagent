@@ -2044,6 +2044,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// 置顶只改侧栏顺序，拉一次列表就够，不必重读消息。
   Future<void> _togglePinned(CompanionSession session) async {
+    // 工作的时候置顶用不了：后端那条队列被这一轮占着，请求会排到它后面，
+    // 界面上看起来就是点了没反应。先直说，不要让人猜。
+    // 跟删除的交互保持一致：能做的就做，做不了就告诉原因。
+    if (_working) {
+      _toast(tr("正在工作，等这一轮结束再改置顶。"));
+      return;
+    }
     try {
       await _harness.setPinned(session.id, !session.pinned);
       await _loadHistory(loadMessages: false);
@@ -4167,6 +4174,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (choice == 'pin') {
+      // 工作的时候用不了：后端那条队列被当前这一轮占着，
+      // 请求会排到它后面，界面上就是点了没反应。先直说。
+      if (_working) {
+        _toast(tr("正在工作，等这一轮结束再改置顶。"));
+        return;
+      }
       // 之前没看返回值：基类默认实现是直接 return false，
       // 一旦实际实例没 override，右键点了就什么都没发生，也没有任何提示。
       try {
@@ -4262,28 +4275,48 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// 在访达里打开这个空间所在的目录。
+  ///
+  /// 目录已经不在了不弹系统的原始报错：直接说人话，用户还能重新导入或自己建。
+  Future<void> _openSpaceFolder(CompanionSpace space) async {
+    try {
+      await _desktop.invokeMethod<void>('openSpaceFolder', {'path': space.path});
+    } on MissingPluginException {
+      _toast(tr("这个版本不支持打开文件夹。"));
+    } catch (_) {
+      if (mounted) _toast(tr("没能打开这个目录，可能在访达里被移走了。"));
+    }
+  }
+
   Future<void> _removeSpace(CompanionSpace space) async {
-    // 只说“移除”，不说“删除”。我们动的是注册表，不是他的目录。
-    final confirmed = await showDialog<bool>(
+    // 三个选择：取消 / 只从侧栏移除 / 连本地文件一起删。
+    //
+    // 以前只有一个“移除”（不动目录），是对的默认值，但用户想清掉整个看板时
+    // 还得自己去访达找那个目录。两个动作都提供，默认不碰他的文件。
+    final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr("把这个空间从侧栏移除？")),
         content: Text(
-          tr("只会把它从列表里拿掉，{0} 里的文件一个都不会动。想再加回来，重新导入这个目录就行。", [space.path]),
+          tr("目录：{0}\n\n只移除不会动里面的文件；也可以连目录一起移到废纸篓（能从废纸篓找回来）。", [space.path]),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(context, 'cancel'),
             child: Text(tr("取消")),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr("移除")),
+            onPressed: () => Navigator.pop(context, 'unregister'),
+            child: Text(tr("只移除")),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'trash'),
+            child: Text(tr("连本地文件一起删")),
           ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (choice == null || choice == 'cancel') return;
     final ok = await _harness.removeSpace(space.id);
     if (!mounted) return;
     if (!ok) {
@@ -4292,6 +4325,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     setState(() => _closeSpaceTab(space.id));
     await _loadSpaces();
+    if (choice != 'trash') return;
+    // 注册已经解除，再删目录。目录删失败不回退注册——它已经不在了，
+    // 没必要为一个删不掉的目录把一个用户不需要的空间塞回侧栏。
+    try {
+      final trashed = await _desktop.invokeMethod<bool>('trashSpaceFolder', {'path': space.path});
+      if (!mounted) return;
+      if (trashed == true) {
+        _toast(tr("已经从侧栏移除，目录也放进废纸篓了。"));
+      } else {
+        _toast(tr("已经从侧栏移除，但没能把目录移到废纸篓。"));
+      }
+    } catch (error) {
+      if (mounted) _toast(tr("已经从侧栏移除，但目录没删掉：{0}", [error]));
+    }
   }
 
   /// 空间页面的消息入口。
@@ -5200,6 +5247,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
                 icon: const PupuIcon(PupuSymbol.refresh, size: 15),
                 label: Text(tr("立即更新"), style: PupuType.label(context)),
+              ),
+              const SizedBox(width: 4),
+              // 看板是用户自己的文件，就在他电脑上。给一个直接过去的口子，
+              // 否则改一行 HTML 还得自己去找那个目录。
+              IconButton(
+                tooltip: tr("打开所在文件夹"),
+                onPressed: () => _openSpaceFolder(space),
+                icon: const PupuIcon(PupuSymbol.folder, size: 16),
               ),
               const SizedBox(width: 12),
             ],

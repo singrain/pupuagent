@@ -7318,5 +7318,117 @@
     "ja": "この会話はもう収まりません。圧縮も失敗しました。新しい会話を作成するか（長期記憶は残ります）、より大きなウィンドウのモデルに切り替えてください。",
     "ko": "이 대화는 더 이상 들어가지 않고 압축도 실패했습니다. 새 대화를 만들거나(장기 기억은 유지됩니다) 더 큰 창을 가진 모델로 바꿔 주세요.",
     "pt": "Esta conversa não cabe mais e a compactação falhou. Crie uma nova conversa (a memória de longo prazo é mantida) ou use um modelo com janela maior."
+  },
+  "正在工作，等这一轮结束再改置顶。": {
+    "zh-Hant": "正在工作，等這一輪結束再改置頂。",
+    "en": "Busy right now — try pinning again once this turn finishes.",
+    "es": "Ocupado ahora mismo; vuelve a intentar el anclaje cuando termine este turno.",
+    "ja": "実行中です。このターンが終わってからピン留めを変更してください。",
+    "ko": "작업 중입니다. 이번 턴이 끝난 뒤에 고정을 변경해 주세요.",
+    "pt": "Ocupado agora — tente fixar novamente quando este turno terminar."
+  },
+  "打开所在文件夹": {
+    "zh-Hant": "開啟所在資料夾",
+    "en": "Open containing folder",
+    "es": "Abrir carpeta contenedora",
+    "ja": "フォルダを開く",
+    "ko": "폴더 열기",
+    "pt": "Abrir pasta"
+  },
+  "这个版本不支持打开文件夹。": {
+    "zh-Hant": "這個版本不支援開啟資料夾。",
+    "en": "This version cannot open folders.",
+    "es": "Esta versión no puede abrir carpetas.",
+    "ja": "このバージョンではフォルダを開けません。",
+    "ko": "이 버전에서는 폴더를 열 수 없습니다.",
+    "pt": "Esta versão não consegue abrir pastas."
+  },
+  "没能打开这个目录，可能在访达里被移走了。": {
+    "zh-Hant": "沒能開啟這個目錄，可能在 Finder 裡被移走了。",
+    "en": "Could not open that folder — it may have been moved in Finder.",
+    "es": "No se pudo abrir esa carpeta; puede que se haya movido en el Finder.",
+    "ja": "このフォルダを開けませんでした。Finder で移動された可能性があります。",
+    "ko": "폴더를 열지 못했습니다. Finder에서 이동되었을 수 있습니다.",
+    "pt": "Não foi possível abrir essa pasta — talvez tenha sido movida no Finder."
+  },
+  "目录：{0}\n\n只移除不会动里面的文件；也可以连目录一起移到废纸篓（能从废纸篓找回来）。": {
+    "zh-Hant": "目錄：{0}\n\n只移除不會動裡面的檔案；也可以連目錄一起移到垃圾桶（能從垃圾桶找回來）。",
+    "en": "Folder: {0}\n\nRemoving only leaves the files untouched. You can also move the folder to the Trash (recoverable from there).",
+    "es": "Carpeta: {0}\n\nQuitar solo no toca los archivos. También puedes mover la carpeta a la Papelera (se puede recuperar).",
+    "ja": "フォルダ：{0}\n\n外すだけなら中のファイルはそのままです。フォルダごとゴミ箱に移すこともできます（ゴミ箱から戻せます）。",
+    "ko": "폴더: {0}\n\n제거만 하면 안의 파일은 그대로 둡니다. 폴더를 휴지통으로 옮길 수도 있습니다(휴지통에서 복구 가능).",
+    "pt": "Pasta: {0}\n\nRemover apenas não mexe nos arquivos. Você também pode mover a pasta para a Lixeira (dá para recuperar)."
+  },
+  "只移除": {
+    "zh-Hant": "只移除",
+    "en": "Remove only",
+    "es": "Solo quitar",
+    "ja": "外すだけ",
+    "ko": "제거만",
+    "pt": "Apenas remover"
+  },
+  "连本地文件一起删": {
+    "zh-Hant": "連本地檔一起刪",
+    "en": "Delete local files too",
+    "es": "Borrar también los archivos",
+    "ja": "ローカルファイルも削除",
+    "ko": "로컬 파일도 삭제",
+    "pt": "Excluir também os arquivos"
+  },
+  "已经从侧栏移除，目录也放进废纸篓了。": {
+    "zh-Hant": "已從側欄移除，目錄也放進垃圾桶了。",
+    "en": "Removed from the sidebar, and the folder is now in the Trash.",
+    "es": "Quitado de la barra lateral y la carpeta está ahora en la Papelera.",
+    "ja": "サイドバーから外し、フォルダもゴミ箱に移しました。",
+    "ko": "사이드바에서 제거했고, 폴더도 휴지통으로 옮겼습니다.",
+    "pt": "Removido da barra lateral, e a pasta está agora na Lixeira."
+  },
+  "已经从侧栏移除，但没能把目录移到废纸篓。": {
+    "zh-Hant": "已從側欄移除，但沒能把目錄移到垃圾桶。",
+    "en": "Removed from the sidebar, but the folder could not be moved to the Trash.",
+    "es": "Quitado de la barra lateral, pero no se pudo mover la carpeta a la Papelera.",
+    "ja": "サイドバーから外しましたが、フォルダをゴミ箱に移せませんでした。",
+    "ko": "사이드바에서 제거했지만 폴더를 휴지통으로 옮기지 못했습니다.",
+    "pt": "Removido da barra lateral, mas não foi possível mover a pasta para a Lixeira."
+  },
+  "已经从侧栏移除，但目录没删掉：{0}": {
+    "zh-Hant": "已從側欄移除，但目錄沒刪掉：{0}",
+    "en": "Removed from the sidebar, but the folder was not deleted: {0}",
+    "es": "Quitado de la barra lateral, pero la carpeta no se borró: {0}",
+    "ja": "サイドバーから外しましたが、フォルダは削除されていません：{0}",
+    "ko": "사이드바에서 제거했지만 폴더는 삭제되지 않았습니다: {0}",
+    "pt": "Removido da barra lateral, mas a pasta não foi excluída: {0}"
+  },
+  "路径不对。": {
+    "zh-Hant": "路徑不對。",
+    "en": "That path is not valid.",
+    "es": "Esa ruta no es válida.",
+    "ja": "パスが正しくありません。",
+    "ko": "경로가 올바르지 않습니다.",
+    "pt": "Esse caminho não é válido."
+  },
+  "这个目录不在了。": {
+    "zh-Hant": "這個目錄不在了。",
+    "en": "That folder is gone.",
+    "es": "Esa carpeta ya no existe.",
+    "ja": "このフォルダはもうありません。",
+    "ko": "해당 폴더가 없습니다.",
+    "pt": "Essa pasta não existe mais."
+  },
+  "这个目录已经不在了。": {
+    "zh-Hant": "這個目錄已經不在了。",
+    "en": "That folder is already gone.",
+    "es": "Esa carpeta ya no existe.",
+    "ja": "このフォルダはすでにありません。",
+    "ko": "해당 폴더가 이미 없습니다.",
+    "pt": "Essa pasta já não existe."
+  },
+  "没能移到废纸篓：{0}": {
+    "zh-Hant": "沒能移到垃圾桶：{0}",
+    "en": "Could not move it to the Trash: {0}",
+    "es": "No se pudo mover a la Papelera: {0}",
+    "ja": "ゴミ箱に移せませんでした：{0}",
+    "ko": "휴지통으로 옮기지 못했습니다: {0}",
+    "pt": "Não foi possível mover para a Lixeira: {0}"
   }
 }
