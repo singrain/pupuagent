@@ -7302,5 +7302,21 @@
     "ja": "アイコンを変更できませんでした。もう一度お試しください。",
     "ko": "아이콘을 바꾸지 못했습니다. 다시 시도하세요.",
     "pt": "Não foi possível mudar o ícone. Tente novamente."
+  },
+  "这次回答写一半被截断了，不是对话太长。重试一次就行；如果一直这样，把任务拆小一点再给我。": {
+    "zh-Hant": "這次回答寫一半被截斷了，不是對話太長。重試一次就行；如果一直這樣，把任務拆小一點再給我。",
+    "en": "The reply was cut off partway — the conversation is not too long. Just retry; if it keeps happening, split the task into smaller pieces.",
+    "es": "La respuesta se cortó a medias; no es que la conversación sea demasiado larga. Reinténtalo; si sigue pasando, divide la tarea en partes más pequeñas.",
+    "ja": "回答が途中で切れました。会話が長すぎるわけではありません。もう一度実行してください。続く場合はタスクを小さく分けてください。",
+    "ko": "답변이 중간에 잘렸습니다. 대화가 너무 긴 것이 아닙니다. 다시 시도하면 됩니다. 계속 그렇다면 작업을 더 작게 나눠 주세요.",
+    "pt": "A resposta foi cortada no meio — a conversa não está longa demais. Basta tentar de novo; se continuar, divida a tarefa em partes menores."
+  },
+  "这个对话已经装不下了，压缩也没能成功。可以新建对话（长期记忆仍会保留），或换个窗口更大的模型。": {
+    "zh-Hant": "這個對話已經裝不下了，壓縮也沒能成功。可以新建對話（長期記憶仍會保留），或換個視窗更大的模型。",
+    "en": "This conversation no longer fits, and compacting it failed. Start a new conversation (long-term memory is kept) or switch to a model with a larger window.",
+    "es": "Esta conversación ya no cabe y la compactación falló. Crea una conversación nueva (la memoria a largo plazo se conserva) o cambia a un modelo con una ventana mayor.",
+    "ja": "この会話はもう収まりません。圧縮も失敗しました。新しい会話を作成するか（長期記憶は残ります）、より大きなウィンドウのモデルに切り替えてください。",
+    "ko": "이 대화는 더 이상 들어가지 않고 압축도 실패했습니다. 새 대화를 만들거나(장기 기억은 유지됩니다) 더 큰 창을 가진 모델로 바꿔 주세요.",
+    "pt": "Esta conversa não cabe mais e a compactação falhou. Crie uma nova conversa (a memória de longo prazo é mantida) ou use um modelo com janela maior."
   }
 }

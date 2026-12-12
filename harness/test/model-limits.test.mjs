@@ -40,11 +40,13 @@ test('an unknown model on an unknown endpoint falls back to a generous window', 
   for (const model of ['custom-model', 'deepseek-v4.1', undefined]) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
     assert.equal(limits.contextWindow, 1000000);
-    assert.equal(limits.maxTokens, 4096);
+    // 输出上限也要够：写代码、写页面、写长文档，四千 token 一撞就断。
+    // 窗口大而输出小，就会出现“读得进、写不下”——用户看到的报错还归错到长对话上。
+    assert.equal(limits.maxTokens, 16384);
     assert.equal(limits.source, 'conservative-fallback');
   }
   // 预算跟着窗口走：1M 的窗口能装下比 32K 多得多的历史。
-  const generous = compactionBudget({ contextWindow: 1000000, maxTokens: 4096 });
+  const generous = compactionBudget({ contextWindow: 1000000, maxTokens: 16384 });
   const tight = compactionBudget({ contextWindow: 32000, maxTokens: 4096 });
   assert.ok(generous.reserveTokens > tight.reserveTokens,
     '窗口大了，留给历史的预算也该跟着大');

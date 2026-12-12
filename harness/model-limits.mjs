@@ -46,7 +46,18 @@ const KNOWN_MODELS = {
 // 1m tokens」。两边都往大估，因为「聊不了」比「晚一点压缩」难处理得多。
 //
 // 真正的窗口比这个小很多时，用户可以在模型配置里自己写；那条路径优先。
-const CONSERVATIVE_LIMITS = { contextWindow: 1000000, maxTokens: 4096 };
+// 不认识的模型按这个算。
+//
+// 两个数字得一起看。以前 contextWindow 是 32000、maxTokens 是 4096：窗口小，聊长了
+// 就装不下；输出上限也只有四千，写个稍长的文件就能把一轮回答撞断。两件事不一样，
+// 但报给用户的是同一句话，所以看上去像是“对话太长”，实际上后半句才是主因。
+//
+// 现在都往大估，理由和 Claude Code 一样：估小会让本来能干的活直接被拒，估大
+// 最坏是压缩晚一点。maxTokens 跟 contextWindow 走同一个逻辑——写代码、写页面、
+// 写长文档，四千个 token 根本不够用。
+//
+// 真窗口比这个小得多时，用户可以在模型配置里自己写；那条路径优先。
+const CONSERVATIVE_LIMITS = { contextWindow: 1000000, maxTokens: 16384 };
 
 // 同一个模型换一种写法就不该换一套容量。用户填的是一个自由文本框，实际见到的
 // 写法有 `deepseek/deepseek-v4.1-flash`（带服务商前缀）、`DeepSeek-V4.1-Flash`

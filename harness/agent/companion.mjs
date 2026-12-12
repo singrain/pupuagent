@@ -31,7 +31,15 @@ export function friendlyError(error) {
   const status = Number(error?.status) || 0;
   if (/MODEL_RESPONSE_TIMEOUT/.test(message)) return tr("等待模型响应超时了，这次请求已停止；这不代表网络断开。已完成的操作会保留，重试时请只继续剩余步骤。");
   if (/REQUEST_ABORTED|Request aborted/i.test(message)) return tr("这次请求已停止。已完成的操作会保留。");
-  if (/RESPONSE_TRUNCATED|CONTEXT_RECOVERY_FAILED/.test(message)) return tr("这次对话太长，模型没能完整回答。请重试；也可以新建对话，长期记忆仍会保留。");
+  // 这两条失败原因不一样，不能共用一句话：
+  //
+  // RESPONSE_TRUNCATED 是输出被截断（stopReason === 'length'），回答写一半就断了，
+  //   输入根本没超。用户该做的是重试或者拆小，不是新建对话。
+  // CONTEXT_RECOVERY_FAILED 才是真的装不下——压缩试过了也没成。
+  //
+  // 以前两句话合一，写成“对话太长”，把偶发的截断说成会话太大，害得人白白新建对话。
+  if (/RESPONSE_TRUNCATED/.test(message)) return tr("这次回答写一半被截断了，不是对话太长。重试一次就行；如果一直这样，把任务拆小一点再给我。");
+  if (/CONTEXT_RECOVERY_FAILED/.test(message)) return tr("这个对话已经装不下了，压缩也没能成功。可以新建对话（长期记忆仍会保留），或换个窗口更大的模型。");
   if (/EMPTY_RESPONSE/.test(message)) return tr("这次模型没有返回有效内容，请重试。");
   // 两条入口撞在一起（前台正在跑，企微/手机又发来一条）：不是网络问题，是这边还没说完。
   if (/ENGINE_BUSY/.test(message)) return tr("我这边上一件事还没说完，等它收尾再说这条。");
