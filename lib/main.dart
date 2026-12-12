@@ -487,6 +487,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _threadScroll.hasClients && _threadScroll.offset < 80;
       final followCompact = _nearCompactBottom();
       setState(() {
+        // 空串只表示「这一段洗完了，什么也没剩」：它唯一的用处是把屏幕上
+        // 已经流式显示出来的脏内容抹掉，不能当成一条空回复加到对话里。
+        if (text.trim().isEmpty) {
+          _partial = '';
+          _pendingPartial.take();
+          return;
+        }
         // 贴表情那一轮：这段话就是那个表情。它已经挂在你说的话下面了，不能再拿它
         // 铺一条正文（小窗读的是 _turnMessages，两边得同时处理）。
         final echo = isReactionEcho(_thread, text);
@@ -2540,6 +2547,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // 三思跑完了（无论成不成）：轮次状态行不能留在屏幕上装得还在想。
       _think = null;
       _thinkTicker?.cancel();
+      // 这一轮结束了，窗口里残留的流式片段就不再属于任何东西。
+      // 整段被洗成空的那种情况不会发 onMessage，只能在这里收。
+      _partial = '';
       _reply = response.text;
       _mood = response.mood;
       // 回复已经完整回来了，排队还没出去的片段就不必再发了：

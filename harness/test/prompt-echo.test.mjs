@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stripEchoedPrompt, resolveTurnText } from '../agent/pi-engine.mjs';
+import { stripEchoedPrompt, resolveTurnText, sanitizeAssistantText } from '../agent/pi-engine.mjs';
 
 /// 模型偶尔会把注入的 system 提示当成正文复述出来。
 ///
@@ -59,4 +59,50 @@ test('剥完为空时 resolveTurnText 会退到下一个来源', () => {
     lastSettledText: '上一段能用的回答',
   });
   assert.equal(text, '上一段能用的回答');
+});
+
+// ---- 特殊 token ----
+//
+// DeepSeek 的 tokenizer 标记漏进过正文：`<|begin_of_sentence|>` 就那样开在
+// 一句回答前面。它不是词，是编码痕迹，留着没有任何意义。
+
+test('特殊 token 被删掉', () => {
+  const text = '<|begin_of_sentence|>这轮改好了。';
+  assert.equal(sanitizeAssistantText(text), '这轮改好了。');
+});
+
+test('句子中间的特殊 token 也删', () => {
+  const text = '前半句<|end_of_sentence|>后半句';
+  assert.equal(sanitizeAssistantText(text), '前半句后半句');
+});
+
+test('只有 token 没有正文时返回空，不硬留一个空壳', () => {
+  assert.equal(sanitizeAssistantText('<|begin_of_sentence|>').trim(), '');
+});
+
+test('token 和 system 回显一起出现时都清掉', () => {
+  const text = '<|begin_of_sentence|><system>回显的指令</system>真正的回答。';
+  assert.equal(sanitizeAssistantText(text), '真正的回答。');
+});
+
+test('正常文本里的尖括号不动——代码和引用里常有', () => {
+  const text = '用 `a < b` 判断大小，泛型写 `List<int>`。';
+  assert.equal(sanitizeAssistantText(text), text);
+});
+
+test('单个竖线不误伤', () => {
+  const text = 'a | b | c';
+  assert.equal(sanitizeAssistantText(text), text);
+});
+
+test('空输入不炸', () => {
+  assert.equal(sanitizeAssistantText(''), '');
+  assert.equal(sanitizeAssistantText(null), null);
+});
+
+test('resolveTurnText 也走同一套清洗', () => {
+  const text = resolveTurnText({
+    finalText: '<|begin_of_sentence|><system>x</system>回答。',
+  });
+  assert.equal(text, '回答。');
 });

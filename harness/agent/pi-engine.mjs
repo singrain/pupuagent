@@ -473,10 +473,25 @@ export function retryPolicy(probe = false) {
  * 最后一条 assistant 消息的 text 就是空的；以前只看最后一条消息的 text，结果把
  * 乖乖只贴表情的一轮当成了 EMPTY_RESPONSE（「这次模型没有返回有效内容」）。
  */
+/// 模型偶尔会把不该给用户看的东西写进正文。两种情况都实测碰到过：
+///
+/// 1. 把注入的 system 提示当成要回答的内容原样复述（三千多字的自查指令）
+/// 2. tokenizer 的特殊标记漏进正文（`<|begin_of_sentence|>` 这种）
+///
+/// 两样都不是回答，用户看到只会一头雾水。
+///
+/// 特殊标记直接删：它不是一个词，是一段编码痕迹，留着没有任何意义。
+/// `<system>` 回显只删开头的，理由见 stripEchoedPrompt。
+export function sanitizeAssistantText(text) {
+  if (!text) return text;
+  const withoutTokens = String(text).replace(/<\|[a-zA-Z_]+\|>/g, '');
+  return stripEchoedPrompt(withoutTokens);
+}
+
 export function resolveTurnText({ finalText = '', lastSettledText = '', reactedEmoji = '' } = {}) {
-  const direct = stripEchoedPrompt(String(finalText || ''));
+  const direct = sanitizeAssistantText(String(finalText || ''));
   if (direct.trim()) return direct;
-  const settled = stripEchoedPrompt(String(lastSettledText || ''));
+  const settled = sanitizeAssistantText(String(lastSettledText || ''));
   if (settled.trim()) return settled;
   const emoji = String(reactedEmoji || '').trim();
   if (emoji) return emoji;
@@ -1528,7 +1543,13 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (event.type === 'message_end' && event.message.role === 'assistant') {
         lastAttempt = event.message;
         if (!probe && !['error', 'aborted', 'length'].includes(event.message.stopReason)) {
-          const text = event.message.content.filter(b => b.type === 'text').map(b => b.text).join('');
+          // 在出口就洗干净：onMessage 是界面直接显示的，lastSettledText 是
+          // 回退用的，两者都不能带提示回显和特殊 token。
+          const text = sanitizeAssistantText(
+            event.message.content.filter(b => b.type === 'text').map(b => b.text).join(''),
+          );
+          // 只有洗出东西才发：纯工具轮次也会走到这里，发空串会在对话里
+          // 凭空多一条空回复。屏幕上残留的流式内容由收尾那一轮清。
           if (text.trim()) {
             if (event.message.stopReason === 'stop') lastSettledText = text;
             options.onMessage?.(text);
@@ -1607,7 +1628,12 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         // Never append a retried partial answer to already visible text.
         if (!options.taskId) session.setAutoRetryEnabled(false);
         const delta = event.assistantMessageEvent.delta;
-        onDelta(delta);
+        // 流式增量也要过一遍：特殊 token 可能整段落在一个 delta 里，
+        // 不在这里删，它就会先闪在屏幕上，后面再被整段覆盖也来不及了。
+        //
+        // 这里只能删 token，删不了 system 回显：回显可能跨好几个 delta，
+        // 逐段判断会把“半截标签”当成正文放过去。那一层交给 message_end。
+        onDelta(sanitizeAssistantText(delta));
         if (!repetitionStopped && repetition.push(delta)) {
           // 解码退化：停掉这一轮，不要重试（重试只会再刷一遍），也不让清单把它拉回来。
           repetitionStopped = true;
