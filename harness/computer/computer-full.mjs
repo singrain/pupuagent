@@ -342,9 +342,12 @@ export class FullComputerUse extends DesktopControl {
       const raw = await driver.call(name, recoveringRead && name === 'get_window_state' ? { ...boundArgs, include_screenshot: false } : boundArgs, signal);
       requestReturned = true;
       // 没有辅助功能权限时，驱动不会报错：它返回一个空窗口树，只在结构化字段里说明原因。
-      // 不把这一句翻译成“去授权”，用户看到的就是“没读到任何东西”，不知道下一步该做什么。
+      // 但窗口在另一个桌面也会有同样的空树，所以再问一次权限本身，
+      // 确认真的没给再弹——否则用户会被一个无关的授权框打断。
       if (needsAccessibilityPermission(raw)) {
-        await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
+        const permissions = await driver.call('check_permissions', {}, signal).catch(() => null);
+        const denied = String((permissions?.content || []).filter(item => item?.type === 'text').map(item => item?.text || '').join('\n')).includes('NOT granted');
+        if (denied) await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
       }
       await this.validateRecovery();
       if (!scheduledContext.getStore() && raw.isError) this.catalogLastOutcome = batchFailure(name, boundArgs, raw);

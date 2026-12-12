@@ -86,10 +86,12 @@ test('读不到窗口时，整条链路真的会发出授权请求', async () =>
   const fake = {
     start: async () => {},
     close: async () => {},
-    call: async name => name === 'get_window_state'
-      ? { content: [{ type: 'text', text: 'window_id=51 pid=739 elements=0\n\n' }],
-          structuredContent: { background_input: { exact_window: { status: 'ax_unresolved' } } } }
-      : { content: [{ type: 'text', text: '[]' }] },
+    call: async name => {
+      if (name === 'check_permissions') return { content: [{ type: 'text', text: '❌ Accessibility: NOT granted.' }] };
+      if (name === 'get_window_state') return { content: [{ type: 'text', text: 'window_id=51 pid=739 elements=0\n\n' }],
+        structuredContent: { background_input: { exact_window: { status: 'ax_unresolved' } } } };
+      return { content: [{ type: 'text', text: '[]' }] };
+    },
   };
   const root = await mkdtemp(join(tmpdir(), 'pupu-e2e-'));
   const desk = new FullComputerUse(root, host, () => fake);
@@ -112,10 +114,12 @@ test('正常读到窗口时不会弹授权框', async () => {
   const fake = {
     start: async () => {},
     close: async () => {},
-    call: async name => name === 'get_window_state'
-      ? { content: [{ type: 'text', text: 'window_id=51 elements=22\n\n- [0] AXWindow "Safari"' }],
-          structuredContent: { background_input: { exact_window: { status: 'ok' } } } }
-      : { content: [{ type: 'text', text: '[]' }] },
+    call: async name => {
+      if (name === 'check_permissions') return { content: [{ type: 'text', text: '✅ Accessibility: granted.' }] };
+      if (name === 'get_window_state') return { content: [{ type: 'text', text: 'window_id=51 elements=22\n\n- [0] AXWindow "Safari"' }],
+        structuredContent: { background_input: { exact_window: { status: 'ok' } } } };
+      return { content: [{ type: 'text', text: '[]' }] };
+    },
   };
   const root = await mkdtemp(join(tmpdir(), 'pupu-e2e-ok-'));
   const desk = new FullComputerUse(root, host, () => fake);
@@ -134,11 +138,61 @@ test('权限说明框不会给自己留一个“始终允许”', async () => {
   assert.match(swift, /if key != nil && !isNotice \{ alert\.addButton/);
 });
 
-test('“去授权”先清掉与当前构建对不上的旧记录', async () => {
+test('“去授权”只叫系统框，不抢着开设置、不动已有记录', async () => {
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
   const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
-  // ad-hoc 签名下每次构建都换身份，列表里留着同名的旧条目会让系统以为“已授权”而不弹框。
-  assert.match(block, /AXIsProcessTrusted\(\)/);
-  assert.match(block, /tccutil/);
-  assert.match(block, /"reset", "Accessibility"/);
+  // 系统框自己会把 pupu 放进列表并引导勾选。我们再清记录或开设置，
+  // 只会把它从列表里抹掉、两处都往设置跳——实测踩过。
+  assert.ok(!block.includes('tccutil'), '又在清授权记录');
+  assert.ok(!block.includes('NSWorkspace.shared.open'), '又在抢着开设置页');
+  assert.match(block, /AXIsProcessTrustedWithOptions/);
+});
+
+test('权限说明框不会给自己留一个“始终允许”', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  // 记下来只会让下次不再提醒，权限却一点没给——这次就是这么被绕过去的。
+  assert.match(block, /args\["_notice"\]\s*=\s*true/);
+  // 通知类弹窗不读已有信任，否则被缓存过一次就再也不弹。
+  assert.match(swift, /let savedGrant: \[String: Any\]\? = isNotice \? nil : saved/);
+  assert.match(swift, /if key != nil && !isNotice \{ alert\.addButton/);
+});
+
+test('系统授权提示必须在主线程发起', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  // 弹窗回调不在主线程。不在主线程发起的话，系统提示框不发也不报错：
+  // 设置页开了，pupu 还是关的，用户只能自己找。
+  const promptAt = block.indexOf('AXIsProcessTrustedWithOptions');
+  const mainAt = block.indexOf('DispatchQueue.main.async');
+  assert.ok(mainAt >= 0, '没有切到主线程');
+  assert.ok(promptAt > mainAt, '系统提示不在主线程里');
+});
+
+test('窗口在别的桌面时，空树不会误报成缺权限', async () => {
+  const { FullComputerUse } = await import('../computer/computer-full.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const calls = [];
+  const host = async method => {
+    calls.push(method);
+    if (method === 'desktopConfirmTool') return { approved: true, targets: [{ pid: 739 }] };
+    return {};
+  };
+  // 同样的空树 + ax_unresolved，但权限是有的——那就是窗口不在这里，别去打扰用户。
+  const fake = {
+    start: async () => {},
+    close: async () => {},
+    call: async name => {
+      if (name === 'check_permissions') return { content: [{ type: 'text', text: '✅ Accessibility: granted.' }] };
+      return { content: [{ type: 'text', text: 'window_id=51 pid=739 elements=0\n\n' }],
+        structuredContent: { background_input: { exact_window: { status: 'ax_unresolved' } } } };
+    },
+  };
+  const root = await mkdtemp(join(tmpdir(), 'pupu-e2e-space-'));
+  const desk = new FullComputerUse(root, host, () => fake);
+  await desk.catalogExecute({ name: 'get_window_state', arguments: { pid: 739, window_id: 51 }, goal: '看窗口' },
+    { provider: 'test', files: { roots: [], check: () => true }, imagesSupported: false });
+  assert.ok(!calls.includes('desktopPermissionHelp'), '窗口在别处时不该弹权限框');
 });

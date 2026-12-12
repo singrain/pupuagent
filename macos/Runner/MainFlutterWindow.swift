@@ -1129,25 +1129,15 @@ class MainFlutterWindow: NSWindow {
         alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
         self.showDesktopAlert(alert, args: args) { response in
         if response == .alertSecondButtonReturn {
-          // 先确认当前构建到底有没有权限。没有的话，系统设置里可能还留着
-          // 多次构建累积的旧记录（同名的开关看着是开的，却对不上这个二进制）——
-          // 那些记录不清掉，系统会以为“已经授权过”而不弹框。
-          if !AXIsProcessTrusted() {
-            if let bundleId = Bundle.main.bundleIdentifier {
-              let reset = Process()
-              reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-              reset.arguments = ["reset", "Accessibility", bundleId]
-              try? reset.run()
-              reset.waitUntilExit()
-            }
-          }
-          // 让 macOS 自己把授权框弹出来。把用户丢进设置列表里自己找应用，
-          // 才是那个“开了开关但没生效”的坑——列表里可能已经堆了好几条旧记录。
-          let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-          _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-          if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
-          if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+          // 弹窗回调不在主线程，而系统授权提示必须在主线程发起，
+          // 否则它不发也不报错：用户点了“去授权”，什么都没发生。
+          DispatchQueue.main.async {
+            // 只叫系统自己的授权框，不碰已有记录、也不自己开设置页。
+            // 系统框会主动把 pupu 加进列表并引导用户去勾选；
+            // 我们清掉记录或抢着开设置，反而会把应用从列表里抹掉、两处都往设置跳。
+            let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
+            if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
           }
         }
         result(true)
