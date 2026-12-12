@@ -528,7 +528,10 @@ class PupuPanel extends StatelessWidget {
     child: Material(
       color: PupuColors.of(context).surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        // 12 而不是 14：docs/ui-system.md 里面板和输入区就是 10 和 12，
+        // 14 既不在规范里，又和里面 10 的控件贴不匀——两个半径相差太少，
+        // 嵌在一起时四个角的缝隙看着就是“没对齐”。
+        borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: PupuColors.of(context).border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -727,16 +730,21 @@ class PupuNavigationTile extends StatelessWidget {
     this.selected = false,
     this.enabled = true,
     this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12),
   });
   final Widget title, leading;
   final Widget? subtitle, trailing;
   final bool selected, enabled;
   final VoidCallback? onTap;
+
+  /// 行内水平留白。默认 12 是给“面板内再缩一层”的场合；
+  /// 设置页里行直接嵌在组面板里，用 16 才和同组的其他行对齐。
+  final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => ListTile(
     dense: true,
     visualDensity: const VisualDensity(vertical: -1),
-    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    contentPadding: padding,
     minLeadingWidth: 16,
     horizontalTitleGap: 10,
     shape: PupuTheme.controlShape,

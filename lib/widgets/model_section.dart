@@ -197,16 +197,25 @@ class _ModelSectionState extends State<ModelSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_loading) const LinearProgressIndicator(),
-        if (_error != null) ...[
-          Text(_error!, style: PupuType.hint(context).copyWith(color: colors.error)),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _load, child: Text(tr("重试"))),
+        if (_error != null)
+          Padding(
+            // 这个组件现在直接嵌在零内边距的面板里，每一段要自己带左右留白，
+            // 否则文字会贴着面板边缘。
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_error!, style: PupuType.hint(context).copyWith(color: colors.error)),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(onPressed: _load, child: Text(tr("重试"))),
+                ),
+              ],
+            ),
           ),
-        ],
         if (!_loading && _profiles.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Text(
               tr("还没有设置过模型。点下面的「连接新模型」连好一个，之后就会一直留在这里。"),
               style: PupuType.hint(context),
@@ -214,20 +223,35 @@ class _ModelSectionState extends State<ModelSection> {
           ),
         for (final profile in _profiles)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _row(context, profile),
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _row(context, profile),
+                // 行和行之间一条线，而不是每行各套一个圆角框：
+                // 外面已经有一层面板了，再套一层就是框里套框。
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 16,
+                  endIndent: 16,
+                  color: colors.border,
+                ),
+              ],
+            ),
           ),
         // 新建接在列表后面，而不是另占一个入口：模型就这一个地方，
         // 已有哪些、怎么再加一个，一眼能看完。
         if (widget.onAdd != null)
           PupuNavigationTile(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             leading: const PupuIcon(PupuSymbol.plus, size: 17),
             title: Text(tr("连接新模型"), style: PupuType.label(context)),
             onTap: widget.onAdd,
           ),
         if (_profiles.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
             child: Text(
               tr("密钥按服务分别保存在系统钥匙串里；这里只记录你选过什么。"),
               style: PupuType.hint(context),
@@ -245,17 +269,13 @@ class _ModelSectionState extends State<ModelSection> {
     final removing = _removing == id;
     final model = (profile['model'] as String?) ?? '';
     return Material(
-      color: current ? colors.selected : colors.panel,
-      borderRadius: BorderRadius.circular(12),
+      // 当前那条用一层的选中色标出来，不用再画一个边框：
+      // 边框留给面板，行只靠底色和文字区分。
+      color: current ? colors.selected : Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
         onTap: current || _switching != null ? null : () => _switch(profile),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.border),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
               Expanded(

@@ -7558,5 +7558,37 @@
     "ja": "まだモデルが設定されていません。下の「新しいモデルに接続」で設定すると、ここに残ります。",
     "ko": "아직 설정한 모델이 없습니다. 아래의 “새 모델 연결”로 하나 연결하면 여기에 남습니다.",
     "pt": "Ainda não há modelo configurado. Use “Conectar um novo modelo” abaixo e ele ficará aqui."
+  },
+  "语音识别权限": {
+    "zh-Hant": "語音辨識權限",
+    "en": "Speech recognition access",
+    "es": "Acceso al reconocimiento de voz",
+    "ja": "音声認識の権限",
+    "ko": "음성 인식 권한",
+    "pt": "Acesso ao reconhecimento de fala"
+  },
+  "打开设置": {
+    "zh-Hant": "開啟設定",
+    "en": "Open settings",
+    "es": "Abrir ajustes",
+    "ja": "設定を開く",
+    "ko": "설정 열기",
+    "pt": "Abrir ajustes"
+  },
+  "首次使用需要在系统里允许 pupu 使用语音识别。": {
+    "zh-Hant": "首次使用需要在系統裡允許 pupu 使用語音辨識。",
+    "en": "On first use, allow pupu to use speech recognition in system settings.",
+    "es": "La primera vez hay que permitir que pupu use el reconocimiento de voz en el sistema.",
+    "ja": "初回はシステム設定で pupu の音声認識を許可してください。",
+    "ko": "처음 사용할 때 시스템에서 pupu의 음성 인식을 허용해야 합니다.",
+    "pt": "No primeiro uso, permita que o pupu use o reconhecimento de fala no sistema."
+  },
+  "能力": {
+    "zh-Hant": "能力",
+    "en": "Capabilities",
+    "es": "Capacidades",
+    "ja": "機能",
+    "ko": "기능",
+    "pt": "Capacidades"
   }
 }

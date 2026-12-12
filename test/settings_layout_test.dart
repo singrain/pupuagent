@@ -158,7 +158,8 @@ void main() {
       '外观与显示',
       '语音输入',
       '模型',
-      '能力与连接',
+      '能力',
+      '连接',
       '推送渠道',
       '权限与数据',
     ];
@@ -173,8 +174,91 @@ void main() {
     // 老的两个分组名不能回来：拆开它们就是这次重排本身。
     expect(find.text('陪伴方式'), findsNothing);
     expect(find.text('随身连接'), findsNothing);
-    // 连接与能力并成一组了，旧名字不该还留着。
+    // 能力已经单独成组，不能再和连接合在一个标题下。
+    expect(find.text('能力与连接'), findsNothing);
     expect(find.text('连接与能力'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('组标题和组内文字在同一条竖线上', (tester) async {
+    // 之前组标题缩在 2，面板内容在 4+12=16，左边缘差 14，
+    // 标题看起来是“悬”在框外面的。
+    tester.view.physicalSize = const Size(920, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: PupuSettings(
+              displayMode: 'desktop',
+              onDisplayMode: (_) {},
+              shortcut: 'control',
+              longPress: true,
+              onShortcut: (_) {},
+              onLongPress: (_) {},
+              onAction: (_) {},
+              onKeyboardSettings: () {},
+              folders: const [],
+              foldersBusy: false,
+              foldersError: null,
+              onReloadFolders: () {},
+              onAddFolders: () {},
+              onRemoveFolder: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final labelX = tester.getTopLeft(find.text('外观与显示')).dx;
+    final rowX = tester.getTopLeft(find.text('显示模式')).dx;
+    expect((labelX - rowX).abs(), lessThan(1.0));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('设置项是标签左、控件右，而不是上下两行', (tester) async {
+    // 上下两行会把每一项的高度翻倍，一屏只看得到四五项。
+    tester.view.physicalSize = const Size(920, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: PupuSettings(
+              displayMode: 'desktop',
+              onDisplayMode: (_) {},
+              shortcut: 'control',
+              longPress: true,
+              onShortcut: (_) {},
+              onLongPress: (_) {},
+              onAction: (_) {},
+              onKeyboardSettings: () {},
+              folders: const [],
+              foldersBusy: false,
+              foldersError: null,
+              onReloadFolders: () {},
+              onAddFolders: () {},
+              onRemoveFolder: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final label = tester.getCenter(find.text('显示模式'));
+    final control = tester.getCenter(find.byType(SegmentedButton<String>));
+    // 同一行意味着纵向位置接近；上下排会差出半个行高。
+    expect((label.dy - control.dy).abs(), lessThan(12));
+    // 而且控件应该在标签右边——否则两个挤在一行也没意义。
+    expect(control.dx, greaterThan(label.dx));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

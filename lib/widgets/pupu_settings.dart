@@ -190,151 +190,138 @@ class PupuSettings extends StatelessWidget {
               // 留在顶部：用户是来找“我这是不是最新”的，把它沉到底部
               // 等于让他先滚过整页设置。
               _section([const UpdateRow()], compact: true),
-              PupuSectionLabel(tr("外观与显示")),
-              _section([
-                Text(tr("显示模式"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                SegmentedButton<String>(
-                  segments: [
-                    ButtonSegment(value: 'desktop', label: Text(tr("桌面宠物"))),
-                    ButtonSegment(value: 'island', label: Text(tr("灵动岛"))),
-                  ],
-                  selected: {displayMode},
-                  showSelectedIcon: false,
-                  style: ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    textStyle: WidgetStatePropertyAll(PupuType.hint(context)),
+              _GroupLabel(tr("外观与显示")),
+              _SettingsGroup([
+                _SettingRow(
+                  label: tr("显示模式"),
+                  control: SegmentedButton<String>(
+                    segments: [
+                      ButtonSegment(
+                        value: 'desktop',
+                        label: Text(tr("桌面宠物")),
+                      ),
+                      ButtonSegment(
+                        value: 'island',
+                        label: Text(tr("灵动岛")),
+                      ),
+                    ],
+                    selected: {displayMode},
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: WidgetStatePropertyAll(PupuType.hint(context)),
+                    ),
+                    onSelectionChanged: (value) => onDisplayMode(value.first),
                   ),
-                  onSelectionChanged: (value) => onDisplayMode(value.first),
+                  detail: tr("灵动岛常驻屏幕顶部，点击展开聊天。"),
                 ),
-                const SizedBox(height: 8),
-                Text(tr("灵动岛常驻屏幕顶部，点击展开聊天。"), style: PupuType.hint(context)),
-                const SizedBox(height: 12),
-                // 外观：dark / light / 跟随系统。放这里而不是另开一页——
-                // 它和其他显示项一样是“看着怎么舒服”的选择。
-                Text(tr("外观"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                PupuSelect<String>(
-                  icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
-                  value: themeMode,
-                  items: [
-                    DropdownMenuItem(value: 'system', child: Text(tr("跟随系统"))),
-                    DropdownMenuItem(value: 'light', child: Text(tr("浅色"))),
-                    DropdownMenuItem(value: 'dark', child: Text(tr("深色"))),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) onThemeMode?.call(value);
-                  },
+                _SettingRow(
+                  label: tr("外观"),
+                  control: PupuSelect<String>(
+                    icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                    value: themeMode,
+                    items: [
+                      DropdownMenuItem(
+                        value: 'system',
+                        child: Text(tr("跟随系统")),
+                      ),
+                      DropdownMenuItem(
+                        value: 'light',
+                        child: Text(tr("浅色")),
+                      ),
+                      DropdownMenuItem(value: 'dark', child: Text(tr("深色"))),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) onThemeMode?.call(value);
+                    },
+                  ),
+                  detail: tr("跟随系统时，pupu 会跟着 macOS 的外观自动切换。"),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  tr("跟随系统时，pupu 会跟着 macOS 的外观自动切换。"),
-                  style: PupuType.caption(context),
-                ),
-                const SizedBox(height: 4),
-                SwitchListTile(
-                  shape: PupuTheme.controlShape,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  dense: true,
-                  title: Text(tr("显示 Dock 图标"), style: PupuType.hint(context)),
+                _SettingToggle(
+                  label: tr("显示 Dock 图标"),
                   value: dockIcon,
                   onChanged: onDockIcon,
+                  detail: tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"),
                 ),
-                Text(
-                  tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"),
-                  style: PupuType.caption(context),
-                ),
-                const SizedBox(height: 4),
                 // 思考过程：只有模型真的会思考时才有东西可显示，
                 // 所以这个开关不保证打开就有内容，文案要说清。
-                SwitchListTile(
-                  shape: PupuTheme.controlShape,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  dense: true,
-                  title: Text(tr("显示思考过程"), style: PupuType.hint(context)),
+                _SettingToggle(
+                  label: tr("显示思考过程"),
                   value: showReasoning,
                   onChanged: onShowReasoning,
+                  detail: tr("打开后，模型如果先想再说，答案上方会出现一段可展开的推理过程。"),
                 ),
-                Text(
-                  tr("打开后，模型如果先想再说，答案上方会出现一段可展开的推理过程。"),
-                  style: PupuType.caption(context),
-                ),
-                const SizedBox(height: 12),
-                Text(tr("关闭按钮"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
-                PupuSelect<String>(
-                  icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
-                  value: closeAction,
-                  items: [
-                    DropdownMenuItem(value: '', child: Text(tr("每次询问"))),
-                    DropdownMenuItem(value: 'collapse', child: Text(tr("收起"))),
-                    DropdownMenuItem(value: 'close', child: Text(tr("关闭"))),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) onCloseAction?.call(value);
-                  },
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  tr("收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。"),
-                  style: PupuType.caption(context),
+                _SettingRow(
+                  label: tr("关闭按钮"),
+                  control: PupuSelect<String>(
+                    icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                    value: closeAction,
+                    items: [
+                      DropdownMenuItem(value: '', child: Text(tr("每次询问"))),
+                      DropdownMenuItem(
+                        value: 'collapse',
+                        child: Text(tr("收起")),
+                      ),
+                      DropdownMenuItem(value: 'close', child: Text(tr("关闭"))),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) onCloseAction?.call(value);
+                    },
+                  ),
+                  detail: tr("收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。"),
                 ),
               ]),
               // 语音从“陪伴方式”里拆出来：它一年改一次，而上面那些是
               // 常用的显示选项，混在一组里会把常用的推到很远。
-              PupuSectionLabel(tr("语音输入")),
-              _section([
-                Text(
-                  tr("按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。"),
-                  style: PupuType.hint(context),
-                ),
-                const SizedBox(height: 10),
-                Text(tr("长按快捷键"), style: PupuType.hint(context)),
-                PupuSelect<String>(
-                  icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
-                  value: shortcut,
-                  items: shortcuts.entries
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(tr(e.value)),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value != null) onShortcut(value);
-                  },
-                ),
-                SwitchListTile(
-                  shape: PupuTheme.controlShape,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                  dense: true,
-                  title: Text(
-                    tr("长按 Pupu 使用语音输入"),
-                    style: PupuType.hint(context),
+              _GroupLabel(tr("语音输入")),
+              _SettingsGroup([
+                _SettingRow(
+                  label: tr("长按快捷键"),
+                  control: PupuSelect<String>(
+                    icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                    value: shortcut,
+                    items: shortcuts.entries
+                        .map(
+                          (e) => DropdownMenuItem(
+                            value: e.key,
+                            child: Text(tr(e.value)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) onShortcut(value);
+                    },
                   ),
+                  detail: tr("按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。"),
+                ),
+                _SettingToggle(
+                  label: tr("长按 Pupu 使用语音输入"),
                   value: longPress,
                   onChanged: onLongPress,
                 ),
-                TextButton(
-                  onPressed: onKeyboardSettings,
-                  child: Text(
-                    tr("打开 Mac 语音识别权限"),
-                    style: PupuType.hint(context),
+                _SettingRow(
+                  label: tr("语音识别权限"),
+                  control: TextButton(
+                    onPressed: onKeyboardSettings,
+                    child: Text(tr("打开设置")),
                   ),
+                  detail: tr("首次使用需要在系统里允许 pupu 使用语音识别。"),
                 ),
               ]),
               // 模型只有这一个入口：已有的列表，末尾接“连接新模型”。
               // 以前上面还有一个“设置模型”导航行，两处都叫模型，
               // 用户得先分清“哪个是新的、哪个是已有的”才能点对。
-              PupuSectionLabel(tr("模型")),
+              _GroupLabel(tr("模型")),
               if (harness != null)
-                _section([
-                  ModelSection(
+                PupuPanel(
+                  // 零内边距：每一行自己带 16，面板只负责背景和那条外框。
+                  padding: EdgeInsets.zero,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  child: ModelSection(
                     harness: harness!,
                     onAdd: () => onAction('设置模型'),
                   ),
-                ], compact: true)
+                )
               else
                 _section([
                   PupuNavigationTile(
@@ -344,16 +331,14 @@ class PupuSettings extends StatelessWidget {
                     onTap: () => onAction('设置模型'),
                   ),
                 ], compact: true),
-              KeyedSubtree(
-                key: connectionSectionKey,
-                child: PupuSectionLabel(tr("能力与连接")),
-              ),
-              // 能力中心、网页连接、总控原来是三块分散的：能力中心在上面
-              // “连接与能力”里，后两个在“随身连接”里。它们都是“让 pupu 连到
-              // 别处”的事，并成一组，侧的导航也少一条。
+              // 能力单独一块，不和连接混在一起：
+              // 「pupu 能做什么」和「还能从哪里找到 pupu」是两个问题，
+              // 放在同一个标题下，用户找能力时得先读一遍连接。
+              _GroupLabel(tr("能力")),
               if (harness != null)
-                _section([
+                _SettingsGroup([
                   PupuNavigationTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     leading: const PupuIcon(PupuSymbol.grid, size: 17),
                     title: Text(tr("能力中心"), style: PupuType.label(context)),
                     subtitle: Text(
@@ -363,7 +348,26 @@ class PupuSettings extends StatelessWidget {
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: () => onAction('能力中心'),
                   ),
+                ])
+              else
+                _SettingsGroup([
                   PupuNavigationTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    leading: const PupuIcon(PupuSymbol.grid, size: 17),
+                    title: Text(tr("能力中心"), style: PupuType.label(context)),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => onAction('能力中心'),
+                  ),
+                ]),
+              KeyedSubtree(
+                key: connectionSectionKey,
+                child: _GroupLabel(tr("连接")),
+              ),
+              // 从别处打开 pupu 的几条路：网页（手机/平板/别的电脑）和总控页。
+              if (harness != null)
+                _SettingsGroup([
+                  PupuNavigationTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     leading: const PupuIcon(PupuSymbol.phone, size: 17),
                     title: Text(
                       tr("用网页继续聊天"),
@@ -377,6 +381,7 @@ class PupuSettings extends StatelessWidget {
                     onTap: () => _openRemote(context),
                   ),
                   PupuNavigationTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     leading: const PupuIcon(PupuSymbol.globe, size: 17),
                     title: Text(
                       tr("Pupu 总控"),
@@ -389,25 +394,20 @@ class PupuSettings extends StatelessWidget {
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: _openHub,
                   ),
-                ], compact: true)
+                ])
               else
-                _section([
+                _SettingsGroup([
                   PupuNavigationTile(
-                    leading: const PupuIcon(PupuSymbol.grid, size: 17),
-                    title: Text(tr("能力中心"), style: PupuType.label(context)),
-                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                    onTap: () => onAction('能力中心'),
-                  ),
-                  PupuNavigationTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     leading: const PupuIcon(PupuSymbol.phone, size: 17),
                     title: Text(tr("网页连接"), style: PupuType.label(context)),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: () => onAction('手机远程连接'),
                   ),
-                ], compact: true),
+                ]),
               // 企业微信以前裸挂在“随身连接”下面，看着像一种连接方式。
               // 它其实是推送渠道：提醒、结果往哪里发，是另一个问题。
-              PupuSectionLabel(tr("推送渠道")),
+              _GroupLabel(tr("推送渠道")),
               _section([
                 WecomBinding(
                   status: channelStatus,
@@ -731,12 +731,146 @@ class PupuSettings extends StatelessWidget {
       PupuPanel(
         key: anchor,
         padding: EdgeInsets.all(compact ? 4 : 16),
-        margin: const EdgeInsets.only(bottom: 12),
+        // 16 而不是 12：和 _SettingsGroup 的组间距对齐。
+        // 两种间距混用，页面上的留白就会时紧时松。
+        margin: const EdgeInsets.only(bottom: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: children,
         ),
       );
+}
+
+/// 一个设置组：一个面板装下整组，行与行之间一条细线，不再每行一个框。
+///
+/// 以前每项各自一个描边圆角面板，里面再套圆角的开关和下拉，一屏十几个
+/// 圆角矩形互相嵌套。组内分线之后，圆角只出现在两个层级：组和控件。
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup(this.children);
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PupuColors.of(context);
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        // 分隔线缩进 16，和文字左边缘对齐；不然线比字还靠左，像多了一条边。
+        rows.add(
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 16,
+            endIndent: 16,
+            color: colors.border,
+          ),
+        );
+      }
+      rows.add(children[i]);
+    }
+    return PupuPanel(
+      padding: EdgeInsets.zero,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: rows,
+      ),
+    );
+  }
+}
+
+/// 一行设置：标签在左、控件在右，一行一件事。
+///
+/// 以前是“标签一行 + 控件一行”，高度翻倍，一屏只能放四五项。
+class _SettingRow extends StatelessWidget {
+  const _SettingRow({
+    required this.label,
+    required this.control,
+    this.detail,
+  });
+
+  final String label;
+  final Widget control;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: PupuType.label(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 12),
+              // 控件按内容取宽，但不要宽到把标签挤没：
+              // 下拉是 isExpanded 的，不卡宽度会直接撑满整行。
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: control,
+              ),
+            ],
+          ),
+          if (detail != null) ...[
+            const SizedBox(height: 2),
+            Text(detail!, style: PupuType.caption(context)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 一个开关小行：整行可点，不只能点那个小拔杆。
+class _SettingToggle extends StatelessWidget {
+  const _SettingToggle({
+    required this.label,
+    required this.value,
+    this.onChanged,
+    this.detail,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    // 点标签和点拔杆都算数。拔杆自己也会消费手势，两边不会双触发。
+    onTap: onChanged == null ? null : () => onChanged!(!value),
+    child: _SettingRow(
+      label: label,
+      control: Switch(value: value, onChanged: onChanged),
+      detail: detail,
+    ),
+  );
+}
+
+/// 组标题。和面板内容同一条左边线（16），而不是缩在 2。
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, top: 8, bottom: 8),
+    child: Text(
+      text,
+      style: PupuType.caption(context).copyWith(
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.3,
+      ),
+    ),
+  );
 }
 
 class _OperationGrants extends StatefulWidget {
