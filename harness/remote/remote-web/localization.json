@@ -7510,5 +7510,53 @@
     "ja": "削除できませんでした。もう一度お試しください。",
     "ko": "삭제하지 못했습니다. 다시 시도해 주세요.",
     "pt": "Não foi possível excluir. Tente de novo."
+  },
+  "外观与显示": {
+    "zh-Hant": "外觀與顯示",
+    "en": "Appearance & display",
+    "es": "Apariencia y pantalla",
+    "ja": "外観と表示",
+    "ko": "모양 및 화면",
+    "pt": "Aparência e tela"
+  },
+  "能力与连接": {
+    "zh-Hant": "能力與連線",
+    "en": "Capabilities & connections",
+    "es": "Capacidades y conexiones",
+    "ja": "機能と接続",
+    "ko": "기능 및 연결",
+    "pt": "Capacidades e conexões"
+  },
+  "推送渠道": {
+    "zh-Hant": "推送頻道",
+    "en": "Delivery channels",
+    "es": "Canales de entrega",
+    "ja": "通知先",
+    "ko": "알림 채널",
+    "pt": "Canais de entrega"
+  },
+  "连接新模型": {
+    "zh-Hant": "連接新模型",
+    "en": "Connect a new model",
+    "es": "Conectar un modelo nuevo",
+    "ja": "新しいモデルに接続",
+    "ko": "새 모델 연결",
+    "pt": "Conectar um novo modelo"
+  },
+  "第三方工具、技能、插件都从这里开关。": {
+    "zh-Hant": "第三方工具、技能、外掛都從這裡開關。",
+    "en": "Turn third-party tools, skills and plugins on or off here.",
+    "es": "Activa o desactiva aquí herramientas, skills y plugins de terceros.",
+    "ja": "サードパーティのツール、スキル、プラグインはここで切り替えます。",
+    "ko": "서드파티 도구, 스킬, 플러그인을 여기서 켜고 끕니다.",
+    "pt": "Ative ou desative ferramentas, skills e plugins de terceiros aqui."
+  },
+  "还没有设置过模型。点下面的「连接新模型」连好一个，之后就会一直留在这里。": {
+    "zh-Hant": "還沒有設定過模型。點下面的「連接新模型」連好一個，之後就會一直留在這裡。",
+    "en": "No model set up yet. Use “Connect a new model” below and it will stay here afterwards.",
+    "es": "Aún no hay ningún modelo configurado. Usa «Conectar un modelo nuevo» abajo y quedará aquí.",
+    "ja": "まだモデルが設定されていません。下の「新しいモデルに接続」で設定すると、ここに残ります。",
+    "ko": "아직 설정한 모델이 없습니다. 아래의 “새 모델 연결”로 하나 연결하면 여기에 남습니다.",
+    "pt": "Ainda não há modelo configurado. Use “Conectar um novo modelo” abaixo e ele ficará aqui."
   }
 }

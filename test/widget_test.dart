@@ -178,8 +178,9 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
     expect(find.text('原来的聊天回复'), findsOneWidget);
-    for (final entry in ['查看记忆', '查看任务', '设置模型']) {
-      if (entry == '设置模型') {
+    // 设置页里的模型入口已经并成「连接新模型」，点下去走的仍是同一条设置流程。
+    for (final entry in ['查看记忆', '查看任务', '连接新模型']) {
+      if (entry == '连接新模型') {
         await tester.tap(find.byTooltip('设置'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
@@ -191,7 +192,7 @@ void main() {
       expect(find.byTooltip('返回聊天'), findsOneWidget);
       await tester.tap(find.byTooltip('返回聊天'));
       await tester.pump();
-      if (entry == '设置模型') {
+      if (entry == '连接新模型') {
         await tester.tap(find.byTooltip('返回聊天'));
         await tester.pump();
       }
@@ -364,8 +365,12 @@ void main() {
       await tester.tap(find.byTooltip('设置'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.ensureVisible(find.text('设置模型'));
-      await tester.tap(find.text('设置模型'));
+      // 模型现在只有一个入口：列表末尾的「连接新模型」。
+      // 上面那个「设置模型」导航行已经并进去了——两个入口都叫模型，
+      // 用户分不清哪个是新建、哪个是已有。这条顺便守着它别回来。
+      expect(find.text('设置模型'), findsNothing);
+      await tester.ensureVisible(find.text('连接新模型'));
+      await tester.tap(find.text('连接新模型'));
       await tester.pump();
       expect(harness.last, '设置模型');
       expect(tester.takeException(), isNull);

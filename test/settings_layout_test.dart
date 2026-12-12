@@ -120,4 +120,62 @@ void main() {
       }
     },
   );
+
+  testWidgets('设置页按使用频率分组，而且从上到下的顺序是稳定的', (tester) async {
+    // 分组本身是这次重排要守的东西：它决定了用户要滚多久才找到自己要改的那项。
+    // 只断言存在还不够——顺序变了同样是回归，所以比 y 坐标。
+    tester.view.physicalSize = const Size(920, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: PupuSettings(
+              displayMode: 'desktop',
+              onDisplayMode: (_) {},
+              shortcut: 'control',
+              longPress: true,
+              onShortcut: (_) {},
+              onLongPress: (_) {},
+              onAction: (_) {},
+              onKeyboardSettings: () {},
+              folders: const [],
+              foldersBusy: false,
+              foldersError: null,
+              onReloadFolders: () {},
+              onAddFolders: () {},
+              onRemoveFolder: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    const labels = [
+      '外观与显示',
+      '语音输入',
+      '模型',
+      '能力与连接',
+      '推送渠道',
+      '权限与数据',
+    ];
+    var previous = double.negativeInfinity;
+    for (final label in labels) {
+      final finder = find.text(label);
+      expect(finder, findsOneWidget, reason: '缺少分组：$label');
+      final y = tester.getTopLeft(finder).dy;
+      expect(y, greaterThan(previous), reason: '$label 不在应在的位置');
+      previous = y;
+    }
+    // 老的两个分组名不能回来：拆开它们就是这次重排本身。
+    expect(find.text('陪伴方式'), findsNothing);
+    expect(find.text('随身连接'), findsNothing);
+    // 连接与能力并成一组了，旧名字不该还留着。
+    expect(find.text('连接与能力'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

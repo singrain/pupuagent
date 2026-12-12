@@ -187,8 +187,10 @@ class PupuSettings extends StatelessWidget {
                 subtitle: tr("把 Pupu 调整成你习惯的样子。"),
               ),
               // 手动检查更新：和下面那些行同一个样子，不另造控件。
+              // 留在顶部：用户是来找“我这是不是最新”的，把它沉到底部
+              // 等于让他先滚过整页设置。
               _section([const UpdateRow()], compact: true),
-              PupuSectionLabel(tr("陪伴方式")),
+              PupuSectionLabel(tr("外观与显示")),
               _section([
                 Text(tr("显示模式"), style: PupuType.section(context)),
                 const SizedBox(height: 8),
@@ -278,9 +280,10 @@ class PupuSettings extends StatelessWidget {
                   style: PupuType.caption(context),
                 ),
               ]),
+              // 语音从“陪伴方式”里拆出来：它一年改一次，而上面那些是
+              // 常用的显示选项，混在一组里会把常用的推到很远。
+              PupuSectionLabel(tr("语音输入")),
               _section([
-                Text(tr("语音输入"), style: PupuType.section(context)),
-                const SizedBox(height: 8),
                 Text(
                   tr("按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。"),
                   style: PupuType.hint(context),
@@ -321,33 +324,45 @@ class PupuSettings extends StatelessWidget {
                   ),
                 ),
               ]),
-              PupuSectionLabel(tr("连接与能力")),
-              _section([
-                PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.settings, size: 17),
-                  title: Text(tr("设置模型"), style: PupuType.label(context)),
-                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                  onTap: () => onAction('设置模型'),
-                ),
-                PupuNavigationTile(
-                  leading: const PupuIcon(PupuSymbol.grid, size: 17),
-                  title: Text(tr("能力中心"), style: PupuType.label(context)),
-                  trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                  onTap: () => onAction('能力中心'),
-                ),
-              ], compact: true),
-              if (harness != null) ...[
-                PupuSectionLabel(tr("模型")),
-                _section([ModelSection(harness: harness!)], compact: true),
-              ],
-              KeyedSubtree(
-                key: connectionSectionKey,
-                child: PupuSectionLabel(tr("随身连接")),
-              ),
-              // 和能力中心原来那块一模一样：同样的面板、同样的折叠标题、
-              // 同样的展开内容。只是不再需要跳过去才能看到。
+              // 模型只有这一个入口：已有的列表，末尾接“连接新模型”。
+              // 以前上面还有一个“设置模型”导航行，两处都叫模型，
+              // 用户得先分清“哪个是新的、哪个是已有的”才能点对。
+              PupuSectionLabel(tr("模型")),
               if (harness != null)
                 _section([
+                  ModelSection(
+                    harness: harness!,
+                    onAdd: () => onAction('设置模型'),
+                  ),
+                ], compact: true)
+              else
+                _section([
+                  PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.settings, size: 17),
+                    title: Text(tr("设置模型"), style: PupuType.label(context)),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => onAction('设置模型'),
+                  ),
+                ], compact: true),
+              KeyedSubtree(
+                key: connectionSectionKey,
+                child: PupuSectionLabel(tr("能力与连接")),
+              ),
+              // 能力中心、网页连接、总控原来是三块分散的：能力中心在上面
+              // “连接与能力”里，后两个在“随身连接”里。它们都是“让 pupu 连到
+              // 别处”的事，并成一组，侧的导航也少一条。
+              if (harness != null)
+                _section([
+                  PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.grid, size: 17),
+                    title: Text(tr("能力中心"), style: PupuType.label(context)),
+                    subtitle: Text(
+                      tr("第三方工具、技能、插件都从这里开关。"),
+                      style: PupuType.caption(context),
+                    ),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => onAction('能力中心'),
+                  ),
                   PupuNavigationTile(
                     leading: const PupuIcon(PupuSymbol.phone, size: 17),
                     title: Text(
@@ -378,12 +393,21 @@ class PupuSettings extends StatelessWidget {
               else
                 _section([
                   PupuNavigationTile(
+                    leading: const PupuIcon(PupuSymbol.grid, size: 17),
+                    title: Text(tr("能力中心"), style: PupuType.label(context)),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => onAction('能力中心'),
+                  ),
+                  PupuNavigationTile(
                     leading: const PupuIcon(PupuSymbol.phone, size: 17),
                     title: Text(tr("网页连接"), style: PupuType.label(context)),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: () => onAction('手机远程连接'),
                   ),
                 ], compact: true),
+              // 企业微信以前裸挂在“随身连接”下面，看着像一种连接方式。
+              // 它其实是推送渠道：提醒、结果往哪里发，是另一个问题。
+              PupuSectionLabel(tr("推送渠道")),
               _section([
                 WecomBinding(
                   status: channelStatus,

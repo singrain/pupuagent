@@ -18,8 +18,16 @@ import 'pupu_icon.dart';
 /// The key is read from the system keychain at tap time and never kept here. A setup that was
 /// remembered but whose key is gone says so, instead of failing later against the service.
 class ModelSection extends StatefulWidget {
-  const ModelSection({super.key, required this.harness});
+  const ModelSection({super.key, required this.harness, this.onAdd});
   final CompanionHarness harness;
+
+  /// 列表末尾的「＋ 连接新模型」。
+  ///
+  /// 模型以前有两个入口：上面一个导航行“设置模型”，下面一份列表，
+  /// 两处都叫模型，用户分不清哪个是哪个。现在只剩列表，
+  /// 新建就接在列表尾部——同一个东西的两个状态放在一起。
+  final VoidCallback? onAdd;
+
   @override
   State<ModelSection> createState() => _ModelSectionState();
 }
@@ -200,7 +208,7 @@ class _ModelSectionState extends State<ModelSection> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Text(
-              tr("还没有设置过模型。用上面的「设置模型」连好一个，之后就会一直留在这里。"),
+              tr("还没有设置过模型。点下面的「连接新模型」连好一个，之后就会一直留在这里。"),
               style: PupuType.hint(context),
             ),
           ),
@@ -208,6 +216,14 @@ class _ModelSectionState extends State<ModelSection> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _row(context, profile),
+          ),
+        // 新建接在列表后面，而不是另占一个入口：模型就这一个地方，
+        // 已有哪些、怎么再加一个，一眼能看完。
+        if (widget.onAdd != null)
+          PupuNavigationTile(
+            leading: const PupuIcon(PupuSymbol.plus, size: 17),
+            title: Text(tr("连接新模型"), style: PupuType.label(context)),
+            onTap: widget.onAdd,
           ),
         if (_profiles.isNotEmpty)
           Padding(
