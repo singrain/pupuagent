@@ -145,11 +145,16 @@ void main() {
 
   test('应用本身跟随系统，而不是钉死在某一种外观上', () {
     // 这条用源码断言是有意的：PupuApp 要拖起整个 harness 才能挂起来，
-    // 而这里要防的是一个非常具体的回归——有人把 themeMode 改回 light。
-    // 别的测试都碰不到那行配置，所以只能直接看它。
+    // 而这里要防的是一个非常具体的回归。
+    //
+    // 契约已经变成“默认跟随系统，但用户可以在设置页改”。要防的
+    // 不再是一行常量，而是两个方向：默认值被改成钉死浅色/深色，
+    // 或者 themeMode 又写回常量、让设置页那个选择成了摆设。
     final source = File('lib/main.dart').readAsStringSync();
     expect(source, contains('darkTheme: PupuTheme.dark()'));
-    expect(source, contains('themeMode: ThemeMode.system'));
+    expect(source, contains('ThemeMode _themeMode = ThemeMode.system;'));
+    expect(source, contains('themeMode: _themeMode,'));
+    expect(source, isNot(contains('themeMode: ThemeMode.system')));
   });
 
   test('两种外观的字体样式只差颜色，字号和行高不变', () {

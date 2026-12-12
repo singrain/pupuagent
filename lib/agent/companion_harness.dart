@@ -783,7 +783,7 @@ abstract class CompanionHarness {
 
   /// 界面偏好。真实实现在 pi_harness.dart，这里只是为了基类型能编译。
   Future<Map<String, dynamic>> uiPrefs() async => const {};
-  Future<Map<String, dynamic>> setUiPref(String key, bool value) async => const {};
+  Future<Map<String, dynamic>> setUiPref(String key, Object value) async => const {};
 
   /// 第三方 MCP 服务器：列出、添加、移除、重连。
   Future<Map<String, dynamic>> mcpControl({
@@ -808,6 +808,11 @@ abstract class CompanionHarness {
     String action = 'list',
     String? id,
   }) async => {'current': null, 'profiles': <dynamic>[]};
+
+  /// 忘掉一个记下的模型设置。
+  ///
+  /// 只删这条记录，不动系统钥匙串里的密钥：那个按服务存，可能还被别的设置用着。
+  Future<Map<String, dynamic>?> forgetModelProfile(String id) async => null;
 
   /// Switches to a remembered setup. The key has to come from the caller because only the app
   /// process can read the system keychain; returns null when the service rejects it.

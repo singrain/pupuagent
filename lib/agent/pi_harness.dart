@@ -172,7 +172,7 @@ class PiHarness extends CompanionHarness {
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
 
   @override
-  Future<Map<String, dynamic>> setUiPref(String key, bool value) =>
+  Future<Map<String, dynamic>> setUiPref(String key, Object value) =>
       _request('set_ui_pref', {'key': key, 'value': value});
 
   @override
@@ -208,6 +208,10 @@ class PiHarness extends CompanionHarness {
     String action = 'list',
     String? id,
   }) => _request('model_profiles', {'action': action, 'profileId': id});
+
+  @override
+  Future<Map<String, dynamic>?> forgetModelProfile(String id) =>
+      _request('model_profiles', {'action': 'forget', 'profileId': id});
 
   @override
   Future<Map<String, dynamic>?> switchModel(String id, String key) async {

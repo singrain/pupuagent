@@ -7430,5 +7430,85 @@
     "ja": "ゴミ箱に移せませんでした：{0}",
     "ko": "휴지통으로 옮기지 못했습니다: {0}",
     "pt": "Não foi possível mover para a Lixeira: {0}"
+  },
+  "外观": {
+    "zh-Hant": "外觀",
+    "en": "Appearance",
+    "es": "Apariencia",
+    "ja": "外観",
+    "ko": "모양",
+    "pt": "Aparência"
+  },
+  "跟随系统": {
+    "zh-Hant": "跟隨系統",
+    "en": "Follow system",
+    "es": "Seguir el sistema",
+    "ja": "システムに合わせる",
+    "ko": "시스템 설정 따르기",
+    "pt": "Seguir o sistema"
+  },
+  "浅色": {
+    "zh-Hant": "淺色",
+    "en": "Light",
+    "es": "Claro",
+    "ja": "ライト",
+    "ko": "라이트",
+    "pt": "Claro"
+  },
+  "深色": {
+    "zh-Hant": "深色",
+    "en": "Dark",
+    "es": "Oscuro",
+    "ja": "ダーク",
+    "ko": "다크",
+    "pt": "Escuro"
+  },
+  "跟随系统时，pupu 会跟着 macOS 的外观自动切换。": {
+    "zh-Hant": "跟隨系統時，pupu 會跟著 macOS 的外觀自動切換。",
+    "en": "When following the system, pupu switches along with macOS appearance.",
+    "es": "Al seguir el sistema, pupu cambia junto con la apariencia de macOS.",
+    "ja": "システムに合わせると、pupu は macOS の外観に合わせて切り替わります。",
+    "ko": "시스템 설정을 따르면 pupu가 macOS 모양에 맞춰 전환됩니다.",
+    "pt": "Ao seguir o sistema, o pupu muda junto com a aparência do macOS."
+  },
+  "正在用的这个不能删。先切到另一个，再来删它。": {
+    "zh-Hant": "正在用的這個不能刪。先切到另一個，再來刪它。",
+    "en": "This one is in use. Switch to another setup first, then delete it.",
+    "es": "Este está en uso. Cambia a otra configuración y luego bórralo.",
+    "ja": "使用中のものは削除できません。先に別の設定に切り替えてから削除してください。",
+    "ko": "사용 중인 항목은 삭제할 수 없습니다. 다른 설정으로 전환한 뒤 삭제하세요.",
+    "pt": "Este está em uso. Mude para outra configuração e depois exclua."
+  },
+  "删掉这个模型设置？": {
+    "zh-Hant": "刪掉這個模型設定？",
+    "en": "Delete this model setup?",
+    "es": "¿Borrar esta configuración de modelo?",
+    "ja": "このモデル設定を削除しますか？",
+    "ko": "이 모델 설정을 삭제할까요?",
+    "pt": "Excluir esta configuração de modelo?"
+  },
+  "只会从列表里拿掉“{0}”，系统钥匙串里的密钥不动。下次要用得重新填一遍。": {
+    "zh-Hant": "只會從列表裡拿掉「{0}」，系統鑰匙圈裡的密鑰不動。下次要用得重新填一遍。",
+    "en": "This only removes “{0}” from the list; the key in the system keychain stays. You will need to fill it in again next time.",
+    "es": "Solo quita «{0}» de la lista; la clave del llavero del sistema se queda. Tendrás que rellenarla de nuevo la próxima vez.",
+    "ja": "「{0}」をリストから外すだけで、システムキーチェーンのキーは残ります。次に使うときはもう一度入力が必要です。",
+    "ko": "목록에서 “{0}”만 제거하며 시스템 키체인의 키는 그대로 둡니다. 다음에 쓰려면 다시 입력해야 합니다.",
+    "pt": "Isso só remove “{0}” da lista; a chave no Keychain do sistema continua. Será preciso preencher de novo na próxima vez."
+  },
+  "删掉": {
+    "zh-Hant": "刪掉",
+    "en": "Delete",
+    "es": "Borrar",
+    "ja": "削除",
+    "ko": "삭제",
+    "pt": "Excluir"
+  },
+  "没删成功，请重试。": {
+    "zh-Hant": "沒刪成功，請重試。",
+    "en": "Could not delete it. Please try again.",
+    "es": "No se pudo borrar. Inténtalo de nuevo.",
+    "ja": "削除できませんでした。もう一度お試しください。",
+    "ko": "삭제하지 못했습니다. 다시 시도해 주세요.",
+    "pt": "Não foi possível excluir. Tente de novo."
   }
 }

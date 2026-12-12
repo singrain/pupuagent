@@ -421,6 +421,11 @@ function handleRequest(request) {
 async function controlModelProfiles(request) {
   if (request.action === 'list') return store.modelProfiles;
   if (request.action === 'forget') {
+    // 两条拒绝理由分开报：找不到和「正在用」不是一回事，
+    // 都报成 NOT_FOUND 的话，界面只能猜它为什么没反应。
+    const target = store.findModelProfile(request.profileId);
+    if (!target) throw new Error('MODEL_PROFILE_NOT_FOUND');
+    if (target.current) throw new Error('MODEL_PROFILE_IN_USE');
     if (!(await store.forgetModelProfile(request.profileId))) throw new Error('MODEL_PROFILE_NOT_FOUND');
     return store.modelProfiles;
   }

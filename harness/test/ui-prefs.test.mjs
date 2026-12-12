@@ -40,5 +40,40 @@ test('文件里没有的键拿到默认值，不会被整体丢掉', async () =>
   const { root } = await fresh();
   await new UiPrefs(root).set({ showReasoning: true });
   const reopened = await new UiPrefs(root).init();
-  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning']);
+  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode']);
+});
+
+test('外观默认跟随系统', async () => {
+  const { prefs } = await fresh();
+  assert.equal(prefs.get().themeMode, 'system');
+});
+
+test('外观改完能读回来', async () => {
+  const { root, prefs } = await fresh();
+  await prefs.set({ themeMode: 'dark' });
+  const reopened = await new UiPrefs(root).init();
+  assert.equal(reopened.get().themeMode, 'dark');
+});
+
+test('不认识的外观值不存', async () => {
+  // 存进去就会变成一个谁也认不出的值，界面回退到默认，而用户以为他设过了。
+  const { prefs } = await fresh();
+  await prefs.set({ themeMode: 'dark' });
+  await prefs.set({ themeMode: 'purple' });
+  assert.equal(prefs.get().themeMode, 'dark');
+});
+
+test('文件里的脏外观值不会把界面锁死', async () => {
+  const { root } = await fresh();
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(root, 'ui-prefs.json'), JSON.stringify({ themeMode: 'nostalgia' }));
+  const reopened = await new UiPrefs(root).init();
+  assert.equal(reopened.get().themeMode, 'system');
+});
+
+test('外观是布尔值时也不接受', async () => {
+  const { prefs } = await fresh();
+  await prefs.set({ themeMode: 'light' });
+  await prefs.set({ themeMode: true });
+  assert.equal(prefs.get().themeMode, 'light');
 });

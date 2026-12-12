@@ -22,6 +22,8 @@ class PupuSettings extends StatelessWidget {
     this.onDockIcon,
     this.showReasoning = false,
     this.onShowReasoning,
+    this.themeMode = 'system',
+    this.onThemeMode,
     this.closeAction = '',
     this.onCloseAction,
     required this.shortcut,
@@ -94,6 +96,13 @@ class PupuSettings extends StatelessWidget {
 
   /// 是否显示模型的思考链。只影响显示，不影响回答本身。
   final bool showReasoning;
+
+  /// 外观：'system' 跟随系统 / 'light' 浅色 / 'dark' 深色。
+  ///
+  /// 用字符串而不是 ThemeMode：这个值要原样存进 ui-prefs.json，
+  /// 中间转一道枚举再转回来，只会多一处可以写错的地方。
+  final String themeMode;
+  final ValueChanged<String>? onThemeMode;
   final ValueChanged<bool>? onShowReasoning;
 
   /// Null only in widget previews and tests that build this page without the Mac shell, where the
@@ -198,6 +207,28 @@ class PupuSettings extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(tr("灵动岛常驻屏幕顶部，点击展开聊天。"), style: PupuType.hint(context)),
+                const SizedBox(height: 12),
+                // 外观：dark / light / 跟随系统。放这里而不是另开一页——
+                // 它和其他显示项一样是“看着怎么舒服”的选择。
+                Text(tr("外观"), style: PupuType.section(context)),
+                const SizedBox(height: 8),
+                PupuSelect<String>(
+                  icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                  value: themeMode,
+                  items: [
+                    DropdownMenuItem(value: 'system', child: Text(tr("跟随系统"))),
+                    DropdownMenuItem(value: 'light', child: Text(tr("浅色"))),
+                    DropdownMenuItem(value: 'dark', child: Text(tr("深色"))),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) onThemeMode?.call(value);
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr("跟随系统时，pupu 会跟着 macOS 的外观自动切换。"),
+                  style: PupuType.caption(context),
+                ),
                 const SizedBox(height: 4),
                 SwitchListTile(
                   shape: PupuTheme.controlShape,

@@ -46,6 +46,17 @@ class PupuApp extends StatefulWidget {
 }
 
 class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
+  /// 外观：跟随系统 / 浅色 / 深色。
+  ///
+  /// 存在这里而不是设置页里：themeMode 是 MaterialApp 的参数，只有根组件能改它。
+  /// 设置页通过 PupuThemeScope 把这个 setter 拿过去，改完立即生效，再异步存下来。
+  ThemeMode _themeMode = ThemeMode.system;
+
+  void _applyThemeMode(ThemeMode mode) {
+    if (mode == _themeMode) return;
+    setState(() => _themeMode = mode);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,8 +80,8 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
     title: 'pupu',
     theme: PupuTheme.light(),
     darkTheme: PupuTheme.dark(),
-    // 跟随系统：不提供开关，系统改了外观就跟着改。
-    themeMode: ThemeMode.system,
+    // 用户选的，读不到就跟随系统。
+    themeMode: _themeMode,
     locale: switch (PupuL10n.locale) {
       'zh-Hans' => const Locale.fromSubtags(
         languageCode: 'zh',
@@ -92,8 +103,35 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
       Locale('ko'),
     ],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    home: CompanionDesktop(harness: widget.harness),
+    home: PupuThemeScope(
+      mode: _themeMode,
+      onMode: _applyThemeMode,
+      child: CompanionDesktop(harness: widget.harness),
+    ),
   );
+}
+
+/// 把当前外观和它的 setter 往下传。
+///
+/// 单独一个 InheritedWidget 而不是塞进某个已有的：主题只在设置页用一次，
+/// 而它会重建整棵树——挂在通用的 context 上会把无关的部件也一起重建。
+class PupuThemeScope extends InheritedWidget {
+  const PupuThemeScope({
+    super.key,
+    required this.mode,
+    required this.onMode,
+    required super.child,
+  });
+
+  final ThemeMode mode;
+  final ValueChanged<ThemeMode> onMode;
+
+  static PupuThemeScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PupuThemeScope>();
+
+  @override
+  bool updateShouldNotify(PupuThemeScope oldWidget) =>
+      oldWidget.mode != mode;
 }
 
 class CompanionDesktop extends StatefulWidget {
@@ -775,6 +813,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         if (!mounted) return;
         final next = values['showReasoning'] == true;
         if (next != _showReasoning) setState(() => _showReasoning = next);
+        // 外观跟着一起读：存在同一个文件里，分两次请求只是多走一趟。
+        // 认不出的值当跟随系统，不让一个脏字段把界面锁死在某个模式。
+        final mode = switch (values['themeMode']) {
+          'light' => ThemeMode.light,
+          'dark' => ThemeMode.dark,
+          _ => ThemeMode.system,
+        };
+        PupuThemeScope.maybeOf(context)?.onMode(mode);
         return;
       } catch (_) {
         // 读不到就过一会儿再试：进程刚起来的头几百毫秒会失败。
@@ -791,6 +837,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // 存不下就把界面改回去，否则下次开又是旧值，用户以为自己设过了。
       if (mounted) setState(() => _showReasoning = !value);
       _showHint(tr('这个设置没能保存，请再试一次。'));
+    }
+  }
+
+  /// 当前外观，转成存盘用的字符串。
+  String get _themeModeValue =>
+      switch (PupuThemeScope.maybeOf(context)?.mode ?? ThemeMode.system) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      };
+
+  Future<void> _changeThemeMode(String value) async {
+    final mode = switch (value) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    // 先改界面：选完就应该立刻看到效果，不等存盘往返。
+    PupuThemeScope.maybeOf(context)?.onMode(mode);
+    try {
+      await _harness.setUiPref('themeMode', value);
+    } catch (_) {
+      // 存不下不回滚：外观是看着舒服的选择，当场回弹反而更迷惑。告知即可，
+      // 下次启动会回到上一次真正存下来的值。
+      if (mounted) _showHint(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -5505,6 +5576,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         expandAdvanced: _settingsSection != null,
         displayMode: _displayMode,
         onDisplayMode: _changeDisplayMode,
+        themeMode: _themeModeValue,
+        onThemeMode: _changeThemeMode,
         closeAction: _closeAction,
         onCloseAction: _setCloseAction,
         dockIcon: _dockIcon,

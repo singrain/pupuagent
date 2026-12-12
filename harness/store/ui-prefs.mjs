@@ -12,7 +12,16 @@ const DEFAULTS = {
   /// 显示模型的思考过程。默认关：默认打开会让每条回复凭空多出一大段字，
   /// 而大多数人大多数时候只想要答案。
   showReasoning: false,
+
+  /// 外观：system 跟随系统 / light 浅色 / dark 深色。
+  ///
+  /// 默认跟随系统——用户没选过的时候，跟着 macOS 走是他已经表达过的偏好。
+  themeMode: 'system',
 };
+
+/// themeMode 允许的取值。列表外的东西一律不存：一个拼错的值会让界面
+/// 回退到默认，而用户以为他设过了，下次又莫名其妙变回去。
+const THEME_MODES = ['system', 'light', 'dark'];
 
 export class UiPrefs {
   constructor(root) {
@@ -26,7 +35,13 @@ export class UiPrefs {
     // 逐项覆盖而不是整体替换：以后加新偏好时，老文件里没有那一项也能拿到默认值。
     this.values = { ...DEFAULTS };
     for (const key of Object.keys(DEFAULTS)) {
-      if (typeof clean[key] === 'boolean') this.values[key] = clean[key];
+      // 布尔项和枚举项的校验分开写：混在一个 typeof 里会把字符串当成
+      // “类型不对”默默丢掉，存了跟没存一样。
+      if (typeof DEFAULTS[key] === 'boolean') {
+        if (typeof clean[key] === 'boolean') this.values[key] = clean[key];
+      } else if (key === 'themeMode') {
+        if (THEME_MODES.includes(clean[key])) this.values[key] = clean[key];
+      }
     }
     return this;
   }
@@ -42,7 +57,11 @@ export class UiPrefs {
   async set(patch) {
     if (!patch || typeof patch !== 'object') return this.get();
     for (const key of Object.keys(DEFAULTS)) {
-      if (typeof patch[key] === 'boolean') this.values[key] = patch[key];
+      if (typeof DEFAULTS[key] === 'boolean') {
+        if (typeof patch[key] === 'boolean') this.values[key] = patch[key];
+      } else if (key === 'themeMode') {
+        if (THEME_MODES.includes(patch[key])) this.values[key] = patch[key];
+      }
     }
     await writeJson(this.path, this.values);
     return this.get();

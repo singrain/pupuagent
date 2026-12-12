@@ -28,6 +28,7 @@ class _ModelSectionState extends State<ModelSection> {
   List<Map<String, dynamic>> _profiles = [];
   String? _error;
   String? _switching;
+  String? _removing;
   bool _loading = true;
   bool _loaded = false;
   int _generation = 0;
@@ -113,6 +114,63 @@ class _ModelSectionState extends State<ModelSection> {
     }
   }
 
+  /// 忘掉一条设置。
+  ///
+  /// 二次确认：这条记录一没，下次就得重新填地址、型号和密钥。
+  /// 正在用的那条不能删：删完就没有“当前模型”了，对话会直接停住。
+  /// 想换掉它，先切到另一条，再删旧的。
+  Future<void> _remove(Map<String, dynamic> profile) async {
+    if (_switching != null || _removing != null) return;
+    final id = profile['id'] as String?;
+    if (id == null || id.isEmpty) return;
+    if (profile['current'] == true) {
+      setState(() => _error = tr("正在用的这个不能删。先切到另一个，再来删它。"));
+      return;
+    }
+    final model = (profile['model'] as String?) ?? '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr("删掉这个模型设置？")),
+        content: Text(
+          tr("只会从列表里拿掉“{0}”，系统钥匙串里的密钥不动。下次要用得重新填一遍。", [model.isEmpty ? tr("未命名模型") : model]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr("取消")),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr("删掉")),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _removing = id;
+      _error = null;
+    });
+    try {
+      await widget.harness.forgetModelProfile(id);
+      if (!mounted) return;
+      setState(() => _removing = null);
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      // 后端也拦了“删当前这条”，界面提前拦一次是为了不让请求白白发出去；
+      // 两边都拦是因为后端状态可能比界面新（比如在另一个窗口里切换过）。
+      final inUse = error.toString().contains('MODEL_PROFILE_IN_USE');
+      setState(() {
+        _removing = null;
+        _error = inUse
+            ? tr("正在用的这个不能删。先切到另一个，再来删它。")
+            : tr("没删成功，请重试。");
+      });
+    }
+  }
+
   /// The service, not the model: two setups sharing an endpoint share a key, and showing the
   /// host is what tells them apart when the model names are similar.
   String _service(Map<String, dynamic> profile) {
@@ -168,6 +226,7 @@ class _ModelSectionState extends State<ModelSection> {
     final id = profile['id'] as String? ?? '';
     final current = profile['current'] == true;
     final busy = _switching == id;
+    final removing = _removing == id;
     final model = (profile['model'] as String?) ?? '';
     return Material(
       color: current ? colors.selected : colors.panel,
@@ -204,19 +263,33 @@ class _ModelSectionState extends State<ModelSection> {
                 ),
               ),
               const SizedBox(width: 10),
-              if (busy)
+              if (busy || removing)
                 const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              else if (current)
-                Text(
-                  tr("使用中"),
-                  style: PupuType.hint(context).copyWith(color: colors.text),
-                )
-              else
-                PupuIcon(PupuSymbol.chevronRight, size: 16, color: colors.muted),
+              else ...[
+                // 行本身就是“点击切换”，所以删除只能是另一个独立的钮，
+                // 不能也挂在整行点击上——两个动作塞进一个手势，一定会误触。
+                IconButton(
+                  tooltip: tr("删掉"),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _switching != null ? null : () => _remove(profile),
+                  icon: PupuIcon(PupuSymbol.trash, size: 15, color: colors.muted),
+                ),
+                if (current)
+                  Text(
+                    tr("使用中"),
+                    style: PupuType.hint(context).copyWith(color: colors.text),
+                  )
+                else
+                  PupuIcon(
+                    PupuSymbol.chevronRight,
+                    size: 16,
+                    color: colors.muted,
+                  ),
+              ],
             ],
           ),
         ),
