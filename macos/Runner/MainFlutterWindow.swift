@@ -5,6 +5,8 @@ import PDFKit
 import Security
 import Speech
 import AVFoundation
+// 屏幕权限的请求 API 在 ApplicationServices 里。
+import ApplicationServices
 
 enum PupuDesktopGeometry {
   static func bodyRect(origin: NSPoint, windowHeight: CGFloat, pet: NSRect) -> NSRect {
@@ -1111,19 +1113,20 @@ class MainFlutterWindow: NSWindow {
       case "desktopPermissionHelp":
         let args = call.arguments as? [String: Any] ?? [:]
         let alert = NSAlert()
-        alert.messageText = PupuNative.text("还需要你允许 Cua Driver 读取界面文字", locale: uiLocale)
-        alert.informativeText = PupuNative.text("请在系统设置 → 隐私与安全性 → 辅助功能中添加并允许 Cua Driver。只读版本不需要屏幕录制。下面可以同时打开设置并在 Finder 中选中随 Pupu 提供的驱动，方便你把它添加进去。授权完成后再发一次查看请求；本次不会自动重试。", locale: uiLocale)
-        alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("打开设置并显示驱动", locale: uiLocale))
+        // 权限现在记在 pupu 自己名下（驱动以 embedded 方式跑在宿主体内），
+        // 所以这里说的是 pupu，不再是把用户引到一个他们从没安装过的第三方应用。
+        alert.messageText = PupuNative.text("pupu 需要辅助功能权限", locale: uiLocale)
+        alert.informativeText = PupuNative.text("读屏幕上的按钮和文字、替你点按，都要经过这个权限。只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框；同意后再发一次请求就行。", locale: uiLocale)
+        alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
         self.showDesktopAlert(alert, args: args) { response in
         if response == .alertSecondButtonReturn {
+          // 让 macOS 自己把授权框弹出来。把用户丢进设置列表里自己找应用，
+          // 才是那个“开了开关但没生效”的坑——列表里可能已经堆了好几条旧记录。
+          let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+          _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
+          if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
-          }
-          if let resources = Bundle.main.resourceURL {
-            let helper = resources.appendingPathComponent("pupu-harness/node_modules/@amaster.ai/pi-computer-use-cua-driver-darwin-universal/bin/CuaDriver.app")
-            if FileManager.default.fileExists(atPath: helper.path) {
-              NSWorkspace.shared.activateFileViewerSelecting([helper])
-            }
           }
         }
         result(true)
@@ -1188,7 +1191,7 @@ class MainFlutterWindow: NSWindow {
         let control = args["control"] as? Bool == true
         let alert = NSAlert()
         alert.messageText = control ? PupuNative.text("选择让 Pupu 操作的窗口", locale: uiLocale) : PupuNative.text("允许 Pupu 查看「{0}」的窗口列表？", [String(describing: app.localizedName ?? bundle)], locale: uiLocale)
-        alert.informativeText = PupuNative.text("先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。", [String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
+        alert.informativeText = PupuNative.text("先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。", [String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
         if control { alert.informativeText = PupuNative.text("任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 {2} 并保存在本机对话中。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
         alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("选择窗口", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: provider, path: app.bundleURL)) { response in

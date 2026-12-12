@@ -88,7 +88,11 @@ export class DesktopControl extends DesktopAccess {
           driver = this.factory(this.root, target.pid);
           await driver.start(signal);
           const permissions = await driver.call('check_permissions', {}, signal);
-          if (permissions.structuredContent?.accessibility !== true) throw new Error('请先在系统设置中允许 Cua Driver 辅助功能；本次不会自动重试。');
+          if (permissions.structuredContent?.accessibility !== true) {
+            // 控制路径和只读路径一样：先把授权框弹出来，再报错。
+            await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
+            throw new Error('请先在系统设置中允许 pupu 辅助功能；本次不会自动重试。');
+          }
           const listed = await driver.call('list_windows', { pid: target.pid }, signal);
           if (listed.isError) boundedText(listed);
           const records = windowCandidates(listed.structuredContent, target.pid);

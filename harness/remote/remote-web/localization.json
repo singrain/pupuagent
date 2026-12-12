@@ -935,14 +935,6 @@
     "pt": "Espere a tarefa terminar antes de trocar de conversa no celular.",
     "zh-Hant": "先等待當前任務完成，再切換手機上的對話。"
   },
-  "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少 Cua Driver 辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。": {
-    "en": "Read window titles first so you can choose. Only read the chosen window’s body after confirmation. Text is stored in local chat records and sent to your model provider ({0}). No screenshots, clicks, typing or launching other apps. Do not approve windows containing private information you do not want to share. Missing Cua Driver Accessibility permission causes an explicit failure; enable it yourself in System Settings. Screen Recording will not be requested.",
-    "es": "Primero se leen títulos para elegir. Solo se lee el contenido tras confirmarlo. Se guarda en el historial local y se envía al proveedor ({0}). Sin capturas, clics, escritura ni abrir otras apps. No autorices datos privados que no quieras compartir. Si falta Accesibilidad de Cua Driver, fallará; actívala en Ajustes. No se pide grabación de pantalla.",
-    "ja": "まずタイトルを取得して選択できるようにし、確認後に選んだ本文だけを読みます。本文はローカルの会話に保存し、モデル提供元（{0}）へ送信します。撮影・クリック・入力・他アプリの起動は行いません。共有したくない個人情報のある画面は許可しないでください。Cua Driver のアクセシビリティ権限がなければ失敗し、システム設定での許可が必要です。画面収録は求めません。",
-    "ko": "먼저 창 제목을 읽어 선택할 수 있게 하고, 확인한 창의 본문만 읽어요. 본문은 로컬 대화에 저장되고 모델 제공자({0})에게 전송돼요. 스크린샷, 클릭, 입력, 다른 앱 실행은 하지 않아요. 공유하고 싶지 않은 개인정보가 있는 창은 허용하지 마세요. Cua Driver 손쉬운 사용 권한이 없으면 명확히 실패하며 시스템 설정에서 직접 허용해야 해요. 화면 기록은 요청하지 않아요.",
-    "pt": "Primeiro lê os títulos para você escolher. O conteúdo da janela só é lido após confirmação, salvo no histórico local e enviado ao provedor ({0}). Sem capturas, cliques, digitação ou abrir outros apps. Não autorize informações privadas que não queira compartilhar. Sem Acessibilidade do Cua Driver, haverá falha explícita; ative nos Ajustes. Não pede gravação da tela.",
-    "zh-Hant": "先獲取該應用窗口標題供你在本機選擇；選定並再次確認後才讀取窗口正文。正文會隨對話保存在本機，併發送給你配置的模型服務提供者（{0}）。不截圖、不點擊、不輸入，也不會自動啓動其他應用。請勿批准含密碼或其他不想發送的私密內容的窗口。若缺少 Cua Driver 輔助功能授權，本次會明確失敗，由你本人在系統設定中授權；不會請求屏幕錄制。"
-  },
   "全局": {
     "en": "Global",
     "es": "Global",
@@ -7750,5 +7742,69 @@
     "ja": "こんにちは、Pupu です。これからここで一緒に暮らします。まず頭脳をつなげましょう。どのモデルサービスを使いますか？ DeepSeek、OpenAI、またはカスタムサービスです。\n\n[フォームに直接入力](pupu://model-setup) することもできます。",
     "ko": "안녕하세요, Pupu예요. 이제 여기에서 함께 지낼게요. 먼저 두뇌를 연결해요. 어떤 모델 서비스를 쓸까요? DeepSeek, OpenAI, 또는 사용자 지정 서비스입니다.\n\n[양식에 바로 입력](pupu://model-setup)할 수도 있습니다.",
     "pt": "Oi, eu sou o Pupu e vou morar aqui com você. Primeiro me dê um cérebro: qual serviço de modelos você quer? DeepSeek, OpenAI, ou um serviço próprio.\n\nVocê também pode [preencher o formulário](pupu://model-setup)."
+  },
+  "屏幕操作": {
+    "zh-Hant": "螢幕操作",
+    "en": "Screen access",
+    "es": "Acceso a la pantalla",
+    "ja": "画面操作",
+    "ko": "화면 조작",
+    "pt": "Acesso à tela"
+  },
+  "去授权": {
+    "zh-Hant": "去授權",
+    "en": "Grant access",
+    "es": "Conceder acceso",
+    "ja": "許可する",
+    "ko": "권한 허용",
+    "pt": "Conceder acesso"
+  },
+  "读屏幕上的按钮和文字、替你点按，需要系统的辅助功能权限。只在你要它操作电脑时才会用到；授权与否、什么时候收回，都由你在系统设置里决定。": {
+    "zh-Hant": "讀螢幕上的按鈕和文字、替你點按，需要系統的輔助功能權限。只在你要它操作電腦時才會用到；授權與否、什麼時候收回，都由你在系統設定裡決定。",
+    "en": "Reading the buttons and text on screen and clicking for you needs the system accessibility permission. It is only used when you ask it to operate the computer; whether to grant it, and when to take it back, is yours to decide in System Settings.",
+    "es": "Leer los botones y el texto de la pantalla y hacer clic por ti requiere el permiso de accesibilidad del sistema. Solo se usa cuando le pides que opere el ordenador; concederlo o retirarlo lo decides tú en Ajustes del Sistema.",
+    "ja": "画面のボタンや文字を読み取り、代わりにクリックするには、システムのアクセシビリティ権限が必要です。あなたが操作を頼んだときにだけ使われます。許可するかどうか、いつ取り消すかはシステム設定で決められます。",
+    "ko": "화면의 버튼과 글자를 읽고 대신 클릭하려면 시스템 손쉬운 사용 권한이 필요합니다. 컴퓨터 조작을 요청했을 때만 사용되며, 허용 여부와 회수 시점은 시스템 설정에서 직접 정할 수 있습니다.",
+    "pt": "Ler os botões e o texto da tela e clicar por você exige a permissão de acessibilidade do sistema. Só é usada quando você pede que ele opere o computador; conceder ou retirar fica a seu critério nos Ajustes do Sistema."
+  },
+  "pupu 需要辅助功能权限": {
+    "zh-Hant": "pupu 需要輔助功能權限",
+    "en": "pupu needs accessibility access",
+    "es": "pupu necesita acceso de accesibilidad",
+    "ja": "pupu にアクセシビリティ権限が必要です",
+    "ko": "pupu에 손쉬운 사용 권한이 필요합니다",
+    "pt": "O pupu precisa de acesso de acessibilidade"
+  },
+  "读屏幕上的按钮和文字、替你点按，都要经过这个权限。只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框；同意后再发一次请求就行。": {
+    "zh-Hant": "讀螢幕上的按鈕和文字、替你點按，都要經過這個權限。只在你讓它操作電腦時才會用到，隨時可以在系統設定裡關掉。點「去授權」會跳出系統授權框；同意後再發一次請求就行。",
+    "en": "Reading the buttons and text on screen, and clicking for you, both go through this permission. It is only used when you ask it to operate the computer, and you can turn it off in System Settings at any time. Grant access opens the system prompt; accept it and send the request again.",
+    "es": "Leer los botones y el texto de la pantalla y hacer clic por ti pasan por este permiso. Solo se usa cuando le pides que opere el ordenador, y puedes desactivarlo en Ajustes del Sistema en cualquier momento. Conceder acceso abre el aviso del sistema; acéptalo y vuelve a enviar la solicitud.",
+    "ja": "画面のボタンや文字の読み取りと、代わりのクリックは、この権限を通ります。操作を頼んだときにだけ使われ、システム設定でいつでもオフにできます。「許可する」を押すとシステムの確認が出ます。許可してからもう一度リクエストしてください。",
+    "ko": "화면의 버튼과 글자를 읽고 대신 클릭하는 일은 모두 이 권한을 거칩니다. 컴퓨터 조작을 요청했을 때만 사용되고, 시스템 설정에서 언제든 끌 수 있습니다. 권한 허용을 누르면 시스템 확인 창이 뜨고, 허용한 뒤 다시 요청하면 됩니다.",
+    "pt": "Ler os botões e o texto da tela e clicar por você passam por esta permissão. Ela só é usada quando você pede que ele opere o computador, e pode ser desligada nos Ajustes do Sistema a qualquer momento. Conceder acesso abre o aviso do sistema; aceite e envie a solicitação de novo."
+  },
+  "请先在系统设置中允许 pupu 辅助功能；本次不会自动重试。": {
+    "zh-Hant": "請先在系統設定中允許 pupu 輔助功能；本次不會自動重試。",
+    "en": "Allow pupu in Accessibility settings first; this attempt will not retry on its own.",
+    "es": "Permite pupu en Accesibilidad antes de continuar; este intento no se repetirá solo.",
+    "ja": "先にシステム設定で pupu のアクセシビリティを許可してください。今回の操作は自動で再試行されません。",
+    "ko": "먼저 시스템 설정에서 pupu의 손쉬운 사용을 허용하세요. 이번 시도는 자동으로 재시도되지 않습니다.",
+    "pt": "Permita o pupu em Acessibilidade primeiro; esta tentativa não será repetida sozinha."
+  },
+  "需要你在系统设置的辅助功能中允许 pupu。授权完成后重新发起本次查看，不会自动重试。": {
+    "zh-Hant": "需要你在系統設定的輔助功能中允許 pupu。授權完成後重新發起本次查看，不會自動重試。",
+    "en": "Allow pupu in Accessibility settings. Once granted, start the view again; it will not retry on its own.",
+    "es": "Permite pupu en Accesibilidad. Cuando lo hayas concedido, vuelve a iniciar la vista; no se repetirá solo.",
+    "ja": "システム設定のアクセシビリティで pupu を許可してください。許可後にこの表示をもう一度実行してください。自動では再試行しません。",
+    "ko": "시스템 설정의 손쉬운 사용에서 pupu를 허용하세요. 허용한 뒤 이 보기를 다시 실행하세요. 자동으로 재시도하지 않습니다.",
+    "pt": "Permita o pupu em Acessibilidade. Depois de concedido, inicie a visualização de novo; ela não será repetida sozinha."
+  },
+  "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。": {
+    "en": "Read window titles first so you can choose. Only read the chosen window’s body after confirmation. Text is stored in local chat records and sent to your model provider ({0}). No screenshots, clicks, typing or launching other apps. Do not approve windows containing private information you do not want to share. Missing Cua Driver Accessibility permission causes an explicit failure; enable it yourself in System Settings. Screen Recording will not be requested.",
+    "es": "Primero se leen títulos para elegir. Solo se lee el contenido tras confirmarlo. Se guarda en el historial local y se envía al proveedor ({0}). Sin capturas, clics, escritura ni abrir otras apps. No autorices datos privados que no quieras compartir. Si falta Accesibilidad de Cua Driver, fallará; actívala en Ajustes. No se pide grabación de pantalla.",
+    "ja": "まずタイトルを取得して選択できるようにし、確認後に選んだ本文だけを読みます。本文はローカルの会話に保存し、モデル提供元（{0}）へ送信します。撮影・クリック・入力・他アプリの起動は行いません。共有したくない個人情報のある画面は許可しないでください。Cua Driver のアクセシビリティ権限がなければ失敗し、システム設定での許可が必要です。画面収録は求めません。",
+    "ko": "먼저 창 제목을 읽어 선택할 수 있게 하고, 확인한 창의 본문만 읽어요. 본문은 로컬 대화에 저장되고 모델 제공자({0})에게 전송돼요. 스크린샷, 클릭, 입력, 다른 앱 실행은 하지 않아요. 공유하고 싶지 않은 개인정보가 있는 창은 허용하지 마세요. Cua Driver 손쉬운 사용 권한이 없으면 명확히 실패하며 시스템 설정에서 직접 허용해야 해요. 화면 기록은 요청하지 않아요.",
+    "pt": "Primeiro lê os títulos para você escolher. O conteúdo da janela só é lido após confirmação, salvo no histórico local e enviado ao provedor ({0}). Sem capturas, cliques, digitação ou abrir outros apps. Não autorize informações privadas que não queira compartilhar. Sem Acessibilidade do Cua Driver, haverá falha explícita; ative nos Ajustes. Não pede gravação da tela.",
+    "zh-Hant": "先獲取該應用窗口標題供你在本機選擇；選定並再次確認後才讀取窗口正文。正文會隨對話保存在本機，併發送給你配置的模型服務提供者（{0}）。不截圖、不點擊、不輸入，也不會自動啓動其他應用。請勿批准含密碼或其他不想發送的私密內容的窗口。若缺少 Cua Driver 輔助功能授權，本次會明確失敗，由你本人在系統設定中授權；不會請求屏幕錄制。"
   }
 }

@@ -65,6 +65,9 @@ class PupuSettings extends StatelessWidget {
     this.onChannelConnect,
     this.onChannelDisconnect,
     this.onChannelRefresh,
+    // 屏幕操作权限：macOS 的辅助功能不在应用里管，
+    // 但我们至少能替用户把系统授权框弹出来，而不是让他去列表里翻。
+    this.onRequestScreenPermission,
     // The model list is optional so the layout tests can build this page without a backend.
     this.harness,
   });
@@ -75,6 +78,7 @@ class PupuSettings extends StatelessWidget {
   final Future<void> Function(String botId, String secret)? onChannelConnect;
   final ValueChanged<bool>? onChannelDisconnect;
   final VoidCallback? onChannelRefresh;
+  final VoidCallback? onRequestScreenPermission;
   final List<Map<String, dynamic>> trustedOperations;
   final ValueChanged<String>? onRevokeOperationTrust;
   final Key? scrollStorageKey;
@@ -423,6 +427,28 @@ class PupuSettings extends StatelessWidget {
                 summary: tr("文件夹、命令权限、项目、附件"),
                 initiallyOpen: expandAdvanced,
                 children: [
+                  _section([
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            tr("屏幕操作"),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: onRequestScreenPermission,
+                          child: Text(tr("去授权"), style: PupuType.hint(context)),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      // 说清楚“为什么”和“什么时候用”：用户拒绝的往往不是权限，
+                      // 而是不知道它拿来干什么。
+                      tr("读屏幕上的按钮和文字、替你点按，需要系统的辅助功能权限。只在你要它操作电脑时才会用到；授权与否、什么时候收回，都由你在系统设置里决定。"),
+                      style: PupuType.hint(context),
+                    ),
+                  ]),
                   _section([
                     Row(
                       children: [

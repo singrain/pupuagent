@@ -5616,6 +5616,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onChannelConnect: _connectChannel,
         onChannelDisconnect: _disconnectChannel,
         onChannelRefresh: () => unawaited(_loadChannels()),
+        // 宿主会先弹一个说清楚用途的对话框，点「去授权」才叫系统授权框。
+        // 直接叫系统框的话，用户只看到一个陌生的应用名和一句“想要控制此电脑”。
+        onRequestScreenPermission: () => unawaited(_native('desktopPermissionHelp', {
+          'requestId': 'settings-permission-${DateTime.now().microsecondsSinceEpoch}',
+        })),
         shortcut: _voiceShortcut,
         longPress: _longPressVoice,
         onShortcut: (value) => _saveVoiceSettings(shortcut: value),

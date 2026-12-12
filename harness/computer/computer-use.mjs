@@ -307,7 +307,7 @@ export class DesktopAccess {
           signal?.throwIfAborted();
           if (/accessibility|not trusted|辅助功能/i.test(error.message || '')) {
             await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
-            throw new Error('需要你在系统设置的辅助功能中允许 Cua Driver。只读版本不需要屏幕录制权限；授权完成后重新发起本次查看，不会自动重试。');
+            throw new Error('需要你在系统设置的辅助功能中允许 pupu。授权完成后重新发起本次查看，不会自动重试。');
           }
           throw desktopError(error);
         } finally {
