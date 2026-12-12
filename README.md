@@ -5,12 +5,13 @@
 <h1 align="center">Pupu</h1>
 
 <p align="center">
-  <b>A quiet little companion who lives on your desktop.</b><br>
-  Conversation, memory, reminders and tools behind one small character — with a model provider you can swap out.
+  <b>An open-source personal AI agent that lives on your macOS desktop.</b><br>
+  A desktop pet with long-term memory, scheduled tasks, computer use and MCP plugins —
+  running on whichever model you choose.
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.9-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.10-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -22,9 +23,11 @@
 
 <p align="center">
   <a href="#screenshots">Screenshots</a> ·
+  <a href="#what-makes-pupu-different">Why Pupu</a> ·
   <a href="#three-modes">Modes</a> ·
   <a href="#many-machines-one-hub">Hub</a> ·
   <a href="#features">Features</a> ·
+  <a href="#spaces--apps-that-maintain-themselves">Spaces</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#development">Build</a> ·
   <a href="#data-and-permissions">Permissions</a> ·
@@ -40,6 +43,21 @@
   <img src="docs/screenshots/desktop-compact-en.png" width="46%" alt="The compact card on the desktop">
   <img src="docs/screenshots/desktop-expanded-en.png" width="46%" alt="The expanded conversation with the task checklist">
 </p>
+
+## What makes Pupu different
+
+Most AI assistants are a tab you visit. Pupu is a **local-first AI companion** that sits on your desktop in the shape of a small character, and keeps the parts that usually get thrown away:
+
+- **Desktop pet, not a chat window.** A draggable character that peeks over window edges, animates while it works, and opens into a conversation only when you click it.
+- **Long-term memory that survives restarts.** Local SQLite with source references, project scopes and replacement history. Inspect, edit, pin or forget any fact.
+- **Scheduled work, not just scheduled reminders.** Let it run a task every morning, keep approvals and checkpoints across the wait, and recover conservatively when a step fails.
+- **Real computer use.** Authorized folders, sandboxed commands with per-command approval, desktop and browser control, web search and weather.
+- **Plugins through MCP.** Bring third-party tools and skills in through an Ability Center, and turn each one off without uninstalling anything.
+- **Any model you want.** Set up a provider conversationally; keys live in the macOS Keychain, separate from chat history.
+- **Reachable from your phone.** The same Mac harness serves a mobile web chat — same sessions, same memory, same grants.
+- **Spaces: apps that maintain themselves.** See [below](#spaces--apps-that-maintain-themselves).
+
+Everything runs on your machine. There is no account, no hosted backend, and no telemetry.
 
 ## Three modes
 
@@ -83,6 +101,20 @@ The page listens on loopback only and asks for no account. It can reach nothing 
 This is a macOS demo. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
 
 The current pilot release supports **Apple Silicon Macs running macOS 15 or later**. Intel Macs are not supported by the bundled runtimes. The pilot uses ad-hoc signing and is not notarized; see [pilot installation and limitations](docs/PILOT-GUIDE.md). Building a bundle successfully is not a substitute for testing on a clean target Mac.
+
+## Spaces — apps that maintain themselves
+
+A **Space** is a local folder with an `index.html` that Pupu registers as a small app. Dashboards, reports and tool pages live there, and Pupu opens them in their own window.
+
+The part that is different: a Space can carry a **refresh script**. Declare it in the folder's `pupu.json`, attach a scheduled task, and the app keeps itself current — fetch the data, rebuild the page, and a dot appears in the sidebar only when the content actually changed.
+
+```json
+{ "refresh": "refresh.mjs", "tasks": ["<scheduled-task-id>"] }
+```
+
+So you can ask for "a dashboard of today's weather and tech news, refreshed every morning" and end up with a real, editable local app rather than a one-off answer: your files, your editor, your git. Pupu registers the folder; it never copies or owns your files, and removing a Space does not delete the directory unless you explicitly ask it to.
+
+Pages get a `window.pupuSpace` bridge to trigger their own refresh, report what the user is looking at, or run a declared task.
 
 ## Development
 

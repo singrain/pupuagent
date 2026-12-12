@@ -5,12 +5,13 @@
 <h1 align="center">Pupu</h1>
 
 <p align="center">
-  <b>Un pequeño compañero tranquilo que vive en tu escritorio.</b><br>
-  Conversación, memoria, recordatorios y herramientas detrás de un personaje diminuto, con un proveedor de modelo que puedes cambiar.
+  <b>Un agente de IA personal y de código abierto que vive en tu escritorio de macOS.</b><br>
+  Mascota de escritorio con memoria a largo plazo, tareas programadas, control del ordenador y plugins MCP,
+  con el modelo que tú elijas.
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.9-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.10-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -22,9 +23,11 @@
 
 <p align="center">
   <a href="#capturas">Capturas</a> ·
+  <a href="#en-que-se-diferencia-pupu">Diferencias</a> ·
   <a href="#tres-formas">Formas</a> ·
   <a href="#muchas-maquinas-un-panel">Panel</a> ·
   <a href="#funciones">Funciones</a> ·
+  <a href="#espacios--aplicaciones-que-se-mantienen-solas">Espacios</a> ·
   <a href="#arquitectura">Arquitectura</a> ·
   <a href="#desarrollo">Compilar</a> ·
   <a href="#datos-y-permisos">Permisos</a> ·
@@ -40,6 +43,21 @@
   <img src="docs/screenshots/desktop-compact-en.png" width="46%" alt="La tarjeta compacta en el escritorio">
   <img src="docs/screenshots/desktop-expanded-en.png" width="46%" alt="La conversación expandida con la lista de tareas">
 </p>
+
+## En qué se diferencia Pupu
+
+Casi todos los asistentes de IA son una pestaña que abres. Pupu es un **compañero de IA local primero** que se queda en tu escritorio con forma de personaje pequeño, y conserva justo lo que las demás herramientas tiran:
+
+- **Es una mascota de escritorio, no una ventana de chat.** Un personaje que puedes arrastrar, que asoma por el borde de las ventanas, se anima mientras trabaja y solo abre la conversación cuando haces clic.
+- **Memoria a largo plazo que sobrevive a los reinicios.** SQLite local con referencias de origen, ámbitos por proyecto e historial de reemplazos. Puedes inspeccionar, editar, fijar u olvidar cualquier dato.
+- **Tareas programadas de verdad, no solo recordatorios.** Déjale ejecutar algo cada mañana, conserva aprobaciones y puntos de control durante la espera y se recupera con cautela si un paso falla.
+- **Control real del ordenador.** Carpetas autorizadas, comandos en sandbox con aprobación por comando, control del escritorio y del navegador, búsqueda web y clima.
+- **Plugins mediante MCP.** Añade herramientas y skills de terceros desde el Centro de capacidades y desactiva cualquiera sin desinstalar nada.
+- **El modelo que quieras.** Se configura conversando; las claves viven en el Llavero de macOS, separadas del historial.
+- **También desde el móvil.** El mismo harness del Mac sirve un chat web móvil: mismas sesiones, misma memoria, mismos permisos.
+- **Espacios: aplicaciones que se mantienen solas.** Ver [más abajo](#espacios--aplicaciones-que-se-mantienen-solas).
+
+Todo se ejecuta en tu máquina. Sin cuenta, sin backend alojado y sin telemetría.
 
 ## Tres formas
 
@@ -83,6 +101,20 @@ La página solo escucha en loopback y no pide cuenta. No puede alcanzar nada sal
 Esta es la versión para macOS. La móvil está en planes; el tiempo de ejecución nativo del escritorio no se puede trasladar tal cual al teléfono.
 
 La versión de prueba actual es para **Apple Silicon, macOS 15 o posterior**. Los equipos Intel no ejecutan el tiempo de ejecución incluido. La versión de prueba tiene firma temporal y no está notarizada: la instalación y sus límites están en la [guía de la versión de prueba](docs/PILOT-GUIDE.md). Que compile no significa que se haya probado en una máquina limpia.
+
+## Espacios — aplicaciones que se mantienen solas
+
+Un **Espacio** es una carpeta local con un `index.html` que Pupu registra como pequeña aplicación. Ahí viven paneles, informes y páginas de herramientas, y Pupu las abre en su propia ventana.
+
+Lo distinto viene ahora: un Espacio puede llevar un **script de actualización**. Decláralo en el `pupu.json` de la carpeta, engánchale una tarea programada, y la aplicación se mantiene al día sola: busca los datos, reconstruye la página, y el punto en la barra lateral solo aparece cuando el contenido cambió de verdad.
+
+```json
+{ "refresh": "refresh.mjs", "tasks": ["<id de la tarea programada>"] }
+```
+
+Así que puedes pedir «un panel con el clima y las noticias tecnológicas de hoy, actualizado cada mañana» y acabar con una aplicación local real y editable, no con una respuesta de usar y tirar: tus archivos, tu editor, tu git. Pupu registra la carpeta; nunca copia ni se adueña de tus archivos, y quitar un Espacio no borra el directorio salvo que se lo pidas explícitamente.
+
+Las páginas reciben un puente `window.pupuSpace` para lanzar su propia actualización, informar qué está mirando el usuario o ejecutar una tarea declarada.
 
 ## Desarrollo
 

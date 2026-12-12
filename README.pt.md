@@ -5,12 +5,13 @@
 <h1 align="center">Pupu</h1>
 
 <p align="center">
-  <b>Um companheiro discreto que vive na sua área de trabalho.</b><br>
-  Conversa, memória, lembretes e ferramentas atrás de um personagem pequeno, com um provedor de modelo que você pode trocar.
+  <b>Um agente de IA pessoal e de código aberto que vive na sua área de trabalho do macOS.</b><br>
+  Mascote de desktop com memória de longo prazo, tarefas agendadas, controle do computador e plugins MCP,
+  rodando no modelo que você escolher.
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.9-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.10-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -22,9 +23,11 @@
 
 <p align="center">
   <a href="#capturas">Capturas</a> ·
+  <a href="#no-que-o-pupu-e-diferente">Diferenças</a> ·
   <a href="#três-formas">Formas</a> ·
   <a href="#vários-computadores-um-painel">Painel</a> ·
   <a href="#recursos">Recursos</a> ·
+  <a href="#espaços--aplicativos-que-se-mantêm-sozinhos">Espaços</a> ·
   <a href="#arquitetura">Arquitetura</a> ·
   <a href="#desenvolvimento">Compilar</a> ·
   <a href="#dados-e-permissões">Permissões</a> ·
@@ -40,6 +43,21 @@
   <img src="docs/screenshots/desktop-compact-en.png" width="46%" alt="O cartão compacto na área de trabalho">
   <img src="docs/screenshots/desktop-expanded-en.png" width="46%" alt="A conversa expandida com a lista de tarefas">
 </p>
+
+## No que o Pupu é diferente
+
+Quase todo assistente de IA é uma aba que você abre. O Pupu é um **companheiro de IA com foco local** que fica na área de trabalho em forma de personagem pequeno, e guarda justamente o que as outras ferramentas jogam fora:
+
+- **É um mascote de desktop, não uma janela de chat.** Um personagem arrastável, que espia pela borda das janelas, se anima enquanto trabalha e só abre a conversa quando você clica.
+- **Memória de longo prazo que sobrevive a reinícios.** SQLite local com referência de origem, escopos por projeto e histórico de substituição. Dá para inspecionar, editar, fixar ou esquecer qualquer fato.
+- **Tarefas agendadas de verdade, não só lembretes.** Deixe rodar algo toda manhã, mantendo aprovações e checkpoints durante a espera, e recuperando com cautela quando um passo falha.
+- **Controle real do computador.** Pastas autorizadas, comandos em sandbox com aprovação por comando, controle do desktop e do navegador, busca na web e clima.
+- **Plugins via MCP.** Traga ferramentas e skills de terceiros pela Central de capacidades e desligue qualquer uma sem desinstalar nada.
+- **O modelo que você quiser.** A configuração é conversada; as chaves ficam no Keychain do macOS, separadas do histórico.
+- **Também pelo celular.** O mesmo harness do Mac serve um chat web móvel: mesmas sessões, mesma memória, mesmas permissões.
+- **Espaços: aplicativos que se mantêm sozinhos.** Veja [abaixo](#espaços--aplicativos-que-se-mantêm-sozinhos).
+
+Tudo roda na sua máquina. Sem conta, sem backend hospedado e sem telemetria.
 
 ## Três formas
 
@@ -83,6 +101,20 @@ A página escuta apenas no loopback e não pede conta. Ela não alcança nada al
 Esta é a versão para macOS. A móvel está no plano; o tempo de execução nativo do desktop não pode ser levado como está para o celular.
 
 A versão de teste atual é para **Apple Silicon, macOS 15 ou superior**. Máquinas Intel não executam o tempo de execução incluído. A versão de teste tem assinatura temporária e não é notarizada: instalação e limites estão no [guia da versão de teste](docs/PILOT-GUIDE.md). Compilar não significa ter testado numa máquina limpa.
+
+## Espaços — aplicativos que se mantêm sozinhos
+
+Um **Espaço** é uma pasta local com um `index.html` que o Pupu registra como pequeno aplicativo. Painéis, relatórios e páginas de ferramentas moram ali, e o Pupu as abre em janela própria.
+
+O diferente vem agora: um Espaço pode carregar um **script de atualização**. Declare no `pupu.json` da pasta, ligue uma tarefa agendada, e o aplicativo se mantém em dia sozinho: busca os dados, reconstrói a página, e o ponto na barra lateral só aparece quando o conteúdo realmente mudou.
+
+```json
+{ "refresh": "refresh.mjs", "tasks": ["<id da tarefa agendada>"] }
+```
+
+Então você pede «um painel com o clima e as notícias de tecnologia de hoje, atualizado toda manhã» e fica com um aplicativo local real e editável, não com uma resposta descartável: seus arquivos, seu editor, seu git. O Pupu registra a pasta; nunca copia nem toma posse dos seus arquivos, e remover um Espaço não apaga o diretório a menos que você peça isso explicitamente.
+
+As páginas recebem uma ponte `window.pupuSpace` para disparar a própria atualização, informar o que o usuário está vendo ou executar uma tarefa declarada.
 
 ## Desenvolvimento
 
