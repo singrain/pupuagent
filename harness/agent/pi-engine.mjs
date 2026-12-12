@@ -473,13 +473,33 @@ export function retryPolicy(probe = false) {
  * 乖乖只贴表情的一轮当成了 EMPTY_RESPONSE（「这次模型没有返回有效内容」）。
  */
 export function resolveTurnText({ finalText = '', lastSettledText = '', reactedEmoji = '' } = {}) {
-  const direct = String(finalText || '');
+  const direct = stripEchoedPrompt(String(finalText || ''));
   if (direct.trim()) return direct;
-  const settled = String(lastSettledText || '');
+  const settled = stripEchoedPrompt(String(lastSettledText || ''));
   if (settled.trim()) return settled;
   const emoji = String(reactedEmoji || '').trim();
   if (emoji) return emoji;
   return '';
+}
+
+/// 把「模型把提示词当正文复述」那一段去掉。
+///
+/// 实测过三次：注入一段 system 提示让它自查，它把整段 `<system>...` 原样
+/// 当成要回答的内容写回来。那几千字不是给用户看的，是给它的指令。
+///
+/// 只删开头的：正常讨论里出现的 `<system>` 是句子的一部分，删了就把话说断了；
+/// 而一条回复**以** `<system>` 开头，几乎只能是回显——真要说这件事，前面总有个
+/// “这个标签”之类的引子。
+///
+/// 删完什么都不剩就不返回空串让人对着空气猜：这是生成失败，走原来的空回答路径。
+export function stripEchoedPrompt(text) {
+  if (!text) return text;
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith('<system>')) return text;
+  const end = trimmed.indexOf('</system>');
+  // 没有闭合标签就不动：那可能是一段没写完的正常文字，删了反而丢东西。
+  if (end < 0) return text;
+  return trimmed.slice(end + '</system>'.length).trimStart();
 }
 
 /// 发图的上限。整张图会以 base64 写进会话文件，再大的东西不适合往对话里塞。
