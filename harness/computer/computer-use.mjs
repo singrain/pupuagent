@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Type } from '@earendil-works/pi-ai';
 import { windowCandidates } from './window-candidates.mjs';
-import { ensureInstalledDriver } from './driver-install.mjs';
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -90,14 +89,20 @@ export class ReadOnlyDriver {
   async start(signal) {
     signal?.throwIfAborted();
     const { resolveDriverLayout } = await import('@amaster.ai/pi-computer-use');
-    this.layout = resolveDriverLayout({ mode: 'bundled' });
-    // Capture needs the helper at its own stable path; see ensureInstalledDriver. The installed copy
-    // is byte-identical, so the same manifest verifies whichever one we end up starting.
-    const installed = await ensureInstalledDriver(this.layout.appPath, signal);
-    if (installed) this.layout = { ...this.layout, appPath: installed, binaryPath: join(installed, 'Contents/MacOS/cua-driver') };
-    const lock = await verifyDriver(this.layout.appPath);
-    await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', this.layout.appPath], { signal, timeout: 10000 });
-    const signature = await exec('/usr/bin/codesign', ['-dvv', this.layout.appPath], { signal, timeout: 10000 });
+    const bundled = resolveDriverLayout({ mode: 'bundled' });
+    // 跑 embedded 而不是启动她自己的 .app。
+    //
+    // bundled 模式用 `/usr/bin/open` 拉起 CuaDriver.app，那个 App 有自己的签名和
+    // bundle id（com.trycua.driver），macOS 就把辅助功能和屏幕录制记在它名下。
+    // 用户在系统设置里看到的是一串从没装过的名字，当然不知道为什么该开。
+    //
+    // embedded 模式直接 spawn 二进制、带上 `--embedded`，它就是本进程的子进程，
+    // TCC 的责任链归到宿主，也就是 pupu。代价是重新构建后 cdhash 变、要重新授权。
+    this.layout = resolveDriverLayout({ mode: 'path', binaryPath: bundled.binaryPath });
+    const lock = await verifyDriver(bundled.appPath);
+    // 验二进制本身，不再验那个 .app：这里不启动它，它是否可签已无关紧要。
+    await exec('/usr/bin/codesign', ['--verify', '--strict', this.layout.binaryPath], { signal, timeout: 10000 });
+    const signature = await exec('/usr/bin/codesign', ['-dvv', this.layout.binaryPath], { signal, timeout: 10000 });
     if (!signature.stderr.includes(`TeamIdentifier=${lock.teamId}`)) throw new Error('DESKTOP_RUNTIME_SIGNATURE');
     // Never ask a desktop helper for Removable Volumes access just to read its own temporary
     // policy. No build/cache artifacts live here; this private, short directory is per read.
@@ -114,13 +119,19 @@ export class ReadOnlyDriver {
     this.lease.on('error', () => {});
     this.lease.stdin.on('error', () => {});
     this.lease.unref(); this.lease.stdin.unref?.();
-    const envArgs = Object.entries(this.env).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
     // Skip the upstream *setup dialog*, not TCC. Missing AX authorization must remain a refusal;
     // this stage never requests Screen Recording, launches a target, or displays an overlay.
-    await exec('/usr/bin/open', ['-n', '-g', ...envArgs, this.layout.appPath, '--args', 'serve',
-      '--socket', this.socket, ...(!this.catalogMode ? ['--no-overlay'] : []), '--no-permissions-gate', '--permission-mode', this.catalogMode ? 'standard' : 'bounded',
+    // 直接 spawn 二进制，不再经 `/usr/bin/open` 拉起那个 .app。
+    // `--embedded` 是 CuaDriver 自己的开关：告诉它“你在宿主体内跑，别把自己当独立应用”。
+    const args = ['serve', '--embedded',
+      '--socket', this.socket, ...(!this.catalogMode ? ['--no-overlay'] : []), '--no-permissions-gate',
+      '--permission-mode', this.catalogMode ? 'standard' : 'bounded',
       ...(!this.catalogMode ? ['--capability-manifest', manifest, '--approve-capability-manifest'] : []),
-      ...(this.catalogMode && this.existingProfile ? ['--grant', 'existing-profile'] : [])], { signal, timeout: 10000 });
+      ...(this.catalogMode && this.existingProfile ? ['--grant', 'existing-profile'] : [])];
+    const daemon = spawn(this.layout.binaryPath, args, { env: this.env, stdio: ['ignore', 'ignore', 'pipe'] });
+    this.daemon = daemon;
+    daemon.stderr?.on('data', () => {});
+    daemon.once('error', error => { this.daemonError = error; });
     const until = Date.now() + 10000;
     for (;;) {
       signal?.throwIfAborted();
@@ -165,6 +176,10 @@ export class ReadOnlyDriver {
       // An EOF keeps the lease's retry alive if the first stop failed. Keep the private socket
       // directory in that case; unlinking it would strand the process we are trying to stop.
       this.lease?.stdin.end(stopped ? '\n' : undefined);
+      // 这个 daemon 是我们自己 spawn 的，不再由 LaunchServices 托管：
+      // socket 上的 stop 没生效时直接结束它，否则它会活过本进程变成孤儿。
+      if (!stopped) { try { this.daemon?.kill(); } catch { /* Already gone. */ } }
+      this.daemon = null;
       if (this.dir && stopped) await rm(this.dir, { recursive: true, force: true });
       this.client = null;
     }
