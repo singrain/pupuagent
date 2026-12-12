@@ -40,6 +40,9 @@ const engine = new PiEngine(store); await engine.init();
 engine.mcp = mcp;
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
+// 引擎写清单要落到会话历史里，而它手上那个 store 是 AppStore（放任务、空间、
+// 偏好那些），不是会话库。两个都给它，各管各的。
+engine.history = history;
 // 空间注册表：只记目录与显示信息，不动用户的文件。
 const spaces = new Spaces(root); await spaces.init();
 engine.spaces = spaces;

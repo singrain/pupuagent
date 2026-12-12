@@ -111,3 +111,30 @@ test('改一个状态 digest 就变——这是「变了才写」的依据', () 
   });
   assert.notEqual(before, after);
 });
+
+// 这一条守的是「写到对的地方」。
+//
+// 引擎手上那个 store 是 AppStore（任务、空间、偏好），会话库是另一个对象。
+// 第一版就是调错了：this.store.appendPlan 根本不存在，报错被 catch 吞掉，
+// 界面看着一切正常，实际一条都没存下来。这类错光看行为测不出来，
+// 只能盯着接线本身。
+test('引擎拿到的是会话库，不是 AppStore', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(
+    server,
+    /engine\.history = history/,
+    'server.mjs 必须把会话库交给引擎，否则清单写到不存在的对象上，静默失败',
+  );
+});
+
+test('引擎写的是 history.appendPlan，不是 store.appendPlan', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const engine = await readFile(new URL('../agent/pi-engine.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(
+    engine,
+    /this\.store\.appendPlan/,
+    'AppStore 没有 appendPlan，调它只会静默失败',
+  );
+  assert.match(engine, /this\.history\?\.appendPlan/, '应该走会话库');
+});

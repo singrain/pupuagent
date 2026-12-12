@@ -1825,7 +1825,11 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         if (digest !== this._lastWrittenPlanDigest) {
           this._lastWrittenPlanDigest = digest;
           // 写失败不能影响这一轮：它是附加动作，跟完成判断的诊断一样吞掉。
-          void this.store.appendPlan(sessionId, items).catch(() => {});
+          //
+          // 但它落在会话库里，不在 this.store（那是 AppStore，放任务、空间、
+          // 偏好）。两边不是同一个东西，写错地方只会静默失败——所以上面那个
+          // catch 必须留着，但得确认调的是真存在的那个。
+          void this.history?.appendPlan(sessionId, items).catch(() => {});
         }
       }
       unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null; this._memoryUserMessages = null;
