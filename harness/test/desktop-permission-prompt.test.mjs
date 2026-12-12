@@ -35,3 +35,10 @@ test('设置页留了一个手动入口', async () => {
   assert.match(settings, /onRequestScreenPermission/);
   assert.match(settings, /屏幕操作/);
 });
+
+test('desktop_call 读到空窗口树时也要给出授权入口', async () => {
+  const full = await read('harness/computer/computer-full.mjs');
+  // 这条路径不报错，只返回 degraded_reason；不识别它，用户就只看得到“没元素”。
+  assert.match(full, /ax_window_unresolved/);
+  assert.match(full, /ask\('desktopPermissionHelp'/);
+});

@@ -324,6 +324,12 @@ export class FullComputerUse extends DesktopControl {
       dispatched = true; this.catalogDispatched = true;
       const raw = await driver.call(name, recoveringRead && name === 'get_window_state' ? { ...boundArgs, include_screenshot: false } : boundArgs, signal);
       requestReturned = true;
+      // 没有辅助功能权限时，驱动不会报错：它返回一个空窗口树，只在文本里说明原因。
+      // 不把这一句翻译成“去授权”，用户看到的就是“没读到任何东西”，不知道下一步该做什么。
+      const rawText = (raw?.content || []).filter(item => item?.type === 'text').map(item => item.text).join('\n');
+      if (/ax_window_unresolved|Accessibility:\s*NOT granted|accessibility.*not granted/i.test(rawText)) {
+        await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
+      }
       await this.validateRecovery();
       if (!scheduledContext.getStore() && raw.isError) this.catalogLastOutcome = batchFailure(name, boundArgs, raw);
       if (!raw.isError) {
