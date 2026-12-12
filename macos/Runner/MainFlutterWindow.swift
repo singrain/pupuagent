@@ -822,6 +822,10 @@ class MainFlutterWindow: NSWindow {
     let key = trust?.key ?? exactKey
     // Exact v1 grants still work for the exact same invocation. They never become a v2 grant.
     let saved = trust.flatMap { PupuPersistentGrant.saved($0, in: operationTrust) } ?? exactKey.flatMap { operationTrust[$0] } ?? legacyKey.flatMap { operationTrust[$0] }
+    // 纯告知类的框（比如缺系统权限时的那一个）不参与“始终允许”：
+    // 记住了只会让下次不再提醒，而权限仍然没给。
+    let isNotice = args["_notice"] as? Bool == true
+    let savedGrant: [String: Any]? = isNotice ? nil : saved
     if args["_scheduledTask"] is [String: Any] {
       let decision = args["_taskDecision"] as? [String: Any]
       if decision?["scopeKey"] as? String != exactKey || decision?["approved"] as? Bool != true || (decision?["basis"] as? String == "trusted" && !scheduledTrusted && saved == nil) {
@@ -842,7 +846,7 @@ class MainFlutterWindow: NSWindow {
         taskDeferredReplies[id] = payload; completion(.cancel); return
       }
     }
-    if let saved = saved {
+    if let saved = savedGrant {
       if let choice = choice {
         let windows = choice.remoteOptions()
         let selected = saved["windowId"] as? Int
@@ -858,7 +862,8 @@ class MainFlutterWindow: NSWindow {
       ?? alert.informativeText
     let savedScope = trust?.detail ?? String(summary.prefix(2000))
     alert.informativeText += "\n\n" + trustScope
-    if key != nil { alert.addButton(withTitle: trustLabel) }
+    // 告知框不加“始终允许”：它没有可信任的操作，只有一个待你去系统里完成的动作。
+    if key != nil && !isNotice { alert.addButton(withTitle: trustLabel) }
     let finish: (NSApplication.ModalResponse) -> Void = { response in
       guard self.desktopCancelled.remove(id) == nil else { completion(.cancel); return }
       if response == .alertThirdButtonReturn, let key = key {
@@ -1111,7 +1116,11 @@ class MainFlutterWindow: NSWindow {
         }
         result(true)
       case "desktopPermissionHelp":
-        let args = call.arguments as? [String: Any] ?? [:]
+        var args = call.arguments as? [String: Any] ?? [:]
+        // 这不是一个“要不要允许某次操作”的请求，而是“去系统里把权限给我”。
+        // 所以它不能有“始终允许”按钮，也不该被缓存：
+        // 缓存它等于关掉提醒，权限却一点没给。
+        args["_notice"] = true
         let alert = NSAlert()
         // 权限现在记在 pupu 自己名下（驱动以 embedded 方式跑在宿主体内），
         // 所以这里说的是 pupu，不再是把用户引到一个他们从没安装过的第三方应用。
@@ -1120,6 +1129,18 @@ class MainFlutterWindow: NSWindow {
         alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
         self.showDesktopAlert(alert, args: args) { response in
         if response == .alertSecondButtonReturn {
+          // 先确认当前构建到底有没有权限。没有的话，系统设置里可能还留着
+          // 多次构建累积的旧记录（同名的开关看着是开的，却对不上这个二进制）——
+          // 那些记录不清掉，系统会以为“已经授权过”而不弹框。
+          if !AXIsProcessTrusted() {
+            if let bundleId = Bundle.main.bundleIdentifier {
+              let reset = Process()
+              reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+              reset.arguments = ["reset", "Accessibility", bundleId]
+              try? reset.run()
+              reset.waitUntilExit()
+            }
+          }
           // 让 macOS 自己把授权框弹出来。把用户丢进设置列表里自己找应用，
           // 才是那个“开了开关但没生效”的坑——列表里可能已经堆了好几条旧记录。
           let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String

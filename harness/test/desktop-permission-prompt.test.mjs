@@ -123,3 +123,22 @@ test('正常读到窗口时不会弹授权框', async () => {
     { provider: 'test', files: { roots: [], check: () => true }, imagesSupported: false });
   assert.ok(!calls.includes('desktopPermissionHelp'), '正常读取不该弹授权框');
 });
+
+test('权限说明框不会给自己留一个“始终允许”', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  // 记下来只会让下次不再提醒，权限却一点没给——这次就是这么被绕过去的。
+  assert.match(block, /args\["_notice"\]\s*=\s*true/);
+  // 通知类弹窗不读已有信任，否则被缓存过一次就再也不弹。
+  assert.match(swift, /let savedGrant: \[String: Any\]\? = isNotice \? nil : saved/);
+  assert.match(swift, /if key != nil && !isNotice \{ alert\.addButton/);
+});
+
+test('“去授权”先清掉与当前构建对不上的旧记录', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  // ad-hoc 签名下每次构建都换身份，列表里留着同名的旧条目会让系统以为“已授权”而不弹框。
+  assert.match(block, /AXIsProcessTrusted\(\)/);
+  assert.match(block, /tccutil/);
+  assert.match(block, /"reset", "Accessibility"/);
+});
