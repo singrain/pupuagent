@@ -104,6 +104,10 @@ The current pilot release supports **Apple Silicon Macs running macOS 15 or late
 
 ## Spaces — apps that maintain themselves
 
+<p align="center">
+  <img src="docs/screenshots/space-dashboard-en.png" width="86%" alt="Pupu with a Space open: a local weather and tech-news dashboard">
+</p>
+
 A **Space** is a local folder with an `index.html` that Pupu registers as a small app. Dashboards, reports and tool pages live there, and Pupu opens them in their own window.
 
 The part that is different: a Space can carry a **refresh script**. Declare it in the folder's `pupu.json`, attach a scheduled task, and the app keeps itself current — fetch the data, rebuild the page, and a dot appears in the sidebar only when the content actually changed.

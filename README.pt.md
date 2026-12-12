@@ -104,6 +104,10 @@ A versão de teste atual é para **Apple Silicon, macOS 15 ou superior**. Máqui
 
 ## Espaços — aplicativos que se mantêm sozinhos
 
+<p align="center">
+  <img src="docs/screenshots/space-dashboard-en.png" width="86%" alt="Um Espaço aberto no Pupu: um painel local com clima e notícias de tecnologia">
+</p>
+
 Um **Espaço** é uma pasta local com um `index.html` que o Pupu registra como pequeno aplicativo. Painéis, relatórios e páginas de ferramentas moram ali, e o Pupu as abre em janela própria.
 
 O diferente vem agora: um Espaço pode carregar um **script de atualização**. Declare no `pupu.json` da pasta, ligue uma tarefa agendada, e o aplicativo se mantém em dia sozinho: busca os dados, reconstrói a página, e o ponto na barra lateral só aparece quando o conteúdo realmente mudou.

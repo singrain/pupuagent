@@ -104,6 +104,10 @@ La versión de prueba actual es para **Apple Silicon, macOS 15 o posterior**. Lo
 
 ## Espacios — aplicaciones que se mantienen solas
 
+<p align="center">
+  <img src="docs/screenshots/space-dashboard-en.png" width="86%" alt="Un Espacio abierto en Pupu: un panel local con el clima y noticias tecnológicas">
+</p>
+
 Un **Espacio** es una carpeta local con un `index.html` que Pupu registra como pequeña aplicación. Ahí viven paneles, informes y páginas de herramientas, y Pupu las abre en su propia ventana.
 
 Lo distinto viene ahora: un Espacio puede llevar un **script de actualización**. Decláralo en el `pupu.json` de la carpeta, engánchale una tarea programada, y la aplicación se mantiene al día sola: busca los datos, reconstruye la página, y el punto en la barra lateral solo aparece cuando el contenido cambió de verdad.
