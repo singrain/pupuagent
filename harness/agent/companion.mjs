@@ -68,12 +68,12 @@ export class Companion {
         this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['计划', '三思', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
       sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
   }
-  startSetup() { this.stage = 'provider'; this.pending = {}; return this.view(tr("我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。")); }
+  startSetup() { this.stage = 'provider'; this.pending = {}; return this.view(tr("我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。\n\n不想一句句答？[用表单一次填完](pupu://model-setup)"), { stage: 'provider' }); }
   async init(key) {
     this.key = key || '';
     if (this.store.config && this.key) return this.view(tr("我回来啦。大脑已连接，你想先聊什么？"));
     if (this.store.config) { this.pending = { ...this.store.config }; this.stage = 'key'; return this.view(tr("我还记得你选的模型。把它的 API 密钥交给我，就可以继续啦。密钥会安全保存，不会留在聊天记录里。")); }
-    return this.view(tr("嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。"), { stage: 'provider' });
+    return this.view(tr("嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。\n\n也可以直接[用表单一次填完](pupu://model-setup)。"), { stage: 'provider' });
   }
   async send(message, onDelta = () => {}, options = {}) {
     const trimmed = canonicalAction(message.trim());

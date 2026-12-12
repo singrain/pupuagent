@@ -814,6 +814,18 @@ abstract class CompanionHarness {
   /// 只删这条记录，不动系统钥匙串里的密钥：那个按服务存，可能还被别的设置用着。
   Future<Map<String, dynamic>?> forgetModelProfile(String id) async => null;
 
+  /// 表单式设置：一次提交全部字段，探测通过后直接切为当前模型。
+  ///
+  /// 返回的 map 里有 `keyAccount`，调用方要拿它把密钥写进该服务自己的槽位；
+  /// 否则下次切回来又要重填。
+  Future<Map<String, dynamic>?> createModelProfile({
+    required String provider,
+    required String model,
+    required String key,
+    String? baseUrl,
+    String? api,
+  }) async => null;
+
   /// Switches to a remembered setup. The key has to come from the caller because only the app
   /// process can read the system keychain; returns null when the service rejects it.
   Future<Map<String, dynamic>?> switchModel(String id, String key) async =>

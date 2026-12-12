@@ -7,7 +7,7 @@ import { searchRegistry, fetchRegistryEntry } from './mcp-registry.mjs';
 import { searchAbilities } from './ability-search.mjs';
 import { RemoteBridge } from './remote/remote.mjs';
 import { AppStore } from './store.mjs';
-import { refuseWhileWorking } from './model-profiles.mjs';
+import { refuseWhileWorking, serviceAccount, createCandidate } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { PiEngine, parseTurnMode } from './agent/pi-engine.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './agent/turn-context.mjs';
@@ -420,6 +420,29 @@ function handleRequest(request) {
  */
 async function controlModelProfiles(request) {
   if (request.action === 'list') return store.modelProfiles;
+
+  // 表单式设置：一次性提交全部字段，存好就直接用上。
+  //
+  // 走这条路的人和对话式的人是同一个目的——「能用就行」。所以它和 switch 一样
+  // 必须在探测通过后才写配置：填错的地址或失效的密钥不能安静地变成当前模型，
+  // 否则用户要到下一次对话才发现，而且不知道是自己填错了。
+  if (request.action === 'create') {
+    refuseWhileWorking(working());
+    const { key, config: candidate } = createCandidate(request);
+    await engine.run(candidate, key, 'OK', () => {}, true);
+    await store.saveConfig(candidate);
+    // 和 switch 一样收尾：半途而废的设置对话不能活过这次配置变更。
+    companion.key = key;
+    companion.stage = null;
+    companion.pending = null;
+    return {
+      ...store.modelProfiles,
+      switched: true,
+      account: serviceAccount(candidate),
+      keyAccount: serviceAccount(candidate),
+    };
+  }
+
   if (request.action === 'forget') {
     // 两条拒绝理由分开报：找不到和「正在用」不是一回事，
     // 都报成 NOT_FOUND 的话，界面只能猜它为什么没反应。

@@ -214,6 +214,36 @@ class PiHarness extends CompanionHarness {
       _request('model_profiles', {'action': 'forget', 'profileId': id});
 
   @override
+  Future<Map<String, dynamic>?> createModelProfile({
+    required String provider,
+    required String model,
+    required String key,
+    String? baseUrl,
+    String? api,
+  }) async {
+    final result = await _request('model_profiles', {
+      'action': 'create',
+      'provider': provider,
+      'model': model,
+      'key': key,
+      if (baseUrl != null && baseUrl.isNotEmpty) 'baseUrl': baseUrl,
+      if (api != null && api.isNotEmpty) 'api': api,
+    });
+    if (result['switched'] != true) return result;
+    // 和 switch 一样写两个槽：活动槽供下次启动读，服务槽供以后切回来用。
+    // 只写活动槽的话，这个服务在列表里就在、密钥却已经丢了。
+    await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
+    final account = result['keyAccount'] as String?;
+    if (account != null && account.isNotEmpty) {
+      await _data.invokeMethod<void>('saveKey', {
+        'key': key.trim(),
+        'account': account,
+      });
+    }
+    return result;
+  }
+
+  @override
   Future<Map<String, dynamic>?> switchModel(String id, String key) async {
     final result = await _request('model_profiles', {
       'action': 'switch',

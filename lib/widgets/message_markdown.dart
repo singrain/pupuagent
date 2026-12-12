@@ -108,6 +108,12 @@ class _CodeBlockBuilder extends MarkdownElementBuilder {
 }
 
 /// Content never loads model-supplied local files or remote images automatically.
+/// 这个链接是不是应用自己的动作（`pupu://`）。
+///
+/// 单独抽出来是为了让“哪种链接归谁管”只有一个判据：外部链接给浏览器，
+/// 应用内动作给宿主。两处各写一份的话，新加一种链接时总会漏掉一边。
+bool isInAppLink(String url) => Uri.tryParse(url)?.scheme == 'pupu';
+
 class MessageMarkdown extends StatefulWidget {
   const MessageMarkdown({
     super.key,
@@ -251,8 +257,14 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
                   Text(alt ?? title ?? tr("图片"), style: body),
               onTapLink: (text, href, title) {
                 final uri = Uri.tryParse(href ?? '');
-                if (uri != null &&
-                    ['https', 'http'].contains(uri.scheme) &&
+                if (uri == null) return;
+                // 应用自己的入口：设置模型表单这类「点了就在客户端里做事」的动作。
+                // 它和外部链接走不同通道：打不开浏览器，也不该打——
+                // 交给宿主自己处理，处理不了就什么都不发生。
+                if (uri.scheme == 'pupu') {
+                  widget.onOpenLink?.call(uri.toString());
+                  return;
+                }                if (['https', 'http'].contains(uri.scheme) &&
                     uri.host.isNotEmpty &&
                     uri.userInfo.isEmpty) {
                   widget.onOpenLink?.call(uri.toString());

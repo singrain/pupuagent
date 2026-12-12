@@ -22,6 +22,7 @@ import 'pupu/pupu_character.dart';
 import 'pupu/pupu_painter.dart';
 import 'pupu/pupu_wordmark.dart';
 import 'widgets/message_markdown.dart';
+import 'widgets/model_setup_dialog.dart';
 import 'widgets/companion_image.dart';
 import 'widgets/choice_card.dart';
 import 'widgets/memory_page.dart';
@@ -1179,6 +1180,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
       ),
     );
+  }
+
+  /// 消息里的链接：外部的走浏览器，`pupu://` 的交给我们自己。
+  ///
+  /// 应用内动作走链接而不是另造一种消息类型，是因为 Markdown 链接本来就存在、
+  /// 本来就可点。多一种消息结构就多一处渲染和一处历史兼容。
+  Future<void> _openPupuLink(String url) async {
+    if (isInAppLink(url)) {
+      final uri = Uri.parse(url);
+      if (uri.host == 'model-setup') await _openModelSetupForm();
+      return;
+    }
+    await _native('openExternalLink', url);
+  }
+
+  Future<void> _openModelSetupForm() async {
+    // 和切换模型同一条规矩：干活的时候不能换大脑。
+    if (_working) {
+      _toast(tr("正在工作，等这一轮结束再换模型。"));
+      return;
+    }
+    final connected = await ModelSetupDialog.show(context, _harness);
+    if (!mounted || connected != true) return;
+    _showHint(tr("已经连上并切换到新的模型了。"));
+    await _loadHistory(loadMessages: false);
   }
 
   void _toast(String text) {
@@ -5778,7 +5804,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     else
                       MessageMarkdown(
                         data: message.text,
-                        onOpenLink: (url) => _native('openExternalLink', url),
+                        onOpenLink: _openPupuLink,
                         onQuote: _addQuote,
                       ),
                     // 表情挂在用户消息下方：不占一条消息、不配文字，就一个 emoji。
@@ -5864,7 +5890,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           else
             MessageMarkdown(
               data: current,
-              onOpenLink: (url) => _native('openExternalLink', url),
+              onOpenLink: _openPupuLink,
               onQuote: _addQuote,
             ),
         ],

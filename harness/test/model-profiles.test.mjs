@@ -1,9 +1,46 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { profileIdentity, profilesWithCurrent, refuseWhileWorking, rememberProfile, serviceAccount } from '../model-profiles.mjs';
+import { profileIdentity, profilesWithCurrent, refuseWhileWorking, rememberProfile, serviceAccount, createCandidate } from '../model-profiles.mjs';
 
 const deepseek = { provider: 'pupu-custom', model: 'deepseek-v4.1-flash', baseUrl: 'https://opencode.ai/zen/go/v1', api: 'openai-completions' };
 const official = { provider: 'deepseek', model: 'deepseek-flash' };
+
+test('a key belongs to the service, so the trailing slash does not split it in two', () => {
+  assert.equal(
+    serviceAccount({ provider: 'pupu-custom', baseUrl: 'https://opencode.ai/zen/go/v1' }),
+    serviceAccount({ provider: 'pupu-custom', baseUrl: 'https://opencode.ai/zen/go/v1/' }),
+  );
+});
+
+test('表单提交的空白字段在探测之前就被拦下', () => {
+  // 探测一次就会真的发请求。字段不全时不该发出，也不该把错归到“连不上”。
+  assert.throws(() => createCandidate({ model: 'x', key: '   ' }), /MODEL_KEY_MISSING/);
+  assert.throws(() => createCandidate({ model: '  ', key: 'sk-1' }), /MODEL_NAME_MISSING/);
+});
+
+test('表单不选服务商时归到自定义，而不是留一个空 provider', () => {
+  const { config } = createCandidate({ model: 'm', key: 'sk-1' });
+  assert.equal(config.provider, 'pupu-custom');
+});
+
+test('表单里的地址去尾斜杠，免得同一个服务存成两次', () => {
+  const a = createCandidate({ provider: 'pupu-custom', model: 'm', key: 'k', baseUrl: 'https://x/v1/' });
+  const b = createCandidate({ provider: 'pupu-custom', model: 'm', key: 'k', baseUrl: 'https://x/v1' });
+  assert.equal(a.config.baseUrl, 'https://x/v1');
+  assert.equal(profileIdentity(a.config), profileIdentity(b.config));
+});
+
+test('表单不把空地址和空接口风格存进去', () => {
+  // 存了空字符串，引擎会当成“明确指定空地址”，而不是“用默认”。
+  const { config } = createCandidate({ provider: 'deepseek', model: 'm', key: 'k' });
+  assert.equal('baseUrl' in config, false);
+  assert.equal('api' in config, false);
+});
+
+test('表单交上来的密钥会去掉首尾空白', () => {
+  const { key } = createCandidate({ model: 'm', key: '  sk-abc  ' });
+  assert.equal(key, 'sk-abc');
+});
 
 test('a key belongs to the service, so the trailing slash does not split it in two', () => {
   assert.equal(

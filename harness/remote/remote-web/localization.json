@@ -1439,14 +1439,6 @@
     "pt": "Oi, sou o Pupu. Só um instante para me preparar.",
     "zh-Hant": "嗨，我是 Pupu。稍等，我正在準備好和你聊天。"
   },
-  "嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。": {
-    "en": "Hi, I’m Pupu, your little companion. Let’s connect a model first. Which service would you like—DeepSeek, OpenAI, or a custom service?",
-    "es": "Hola, soy Pupu, tu pequeño compañero. Primero conectemos un modelo. ¿Qué servicio prefieres: DeepSeek, OpenAI o uno personalizado?",
-    "ja": "こんにちは、Pupu だよ。ここでいつも一緒にいるね。まずモデルにつなごう。DeepSeek、OpenAI、カスタムサービスのどれを使いたい？",
-    "ko": "안녕, 저는 곁에 머무는 작은 친구 Pupu예요. 먼저 모델을 연결해 볼까요? DeepSeek, OpenAI 또는 사용자 지정 서비스 중 무엇을 쓸까요?",
-    "pt": "Oi, sou o Pupu, seu pequeno companheiro. Vamos conectar um modelo primeiro. Qual serviço prefere: DeepSeek, OpenAI ou um personalizado?",
-    "zh-Hant": "嗨，我是 Pupu，會一直住在這裡陪你。先給我連接一個大腦吧——你想用哪家模型服務？例如 DeepSeek、OpenAI，或自定義服務。"
-  },
   "嗨，我是 pupu。点点我，或者跟我说句话。": {
     "en": "Hi, I’m pupu. Tap me or say something.",
     "es": "Hola, soy pupu. Tócame o dime algo.",
@@ -2278,14 +2270,6 @@
     "ko": "어떤 모델을 사용할까요? 정확한 이름을 보내 주세요. {0}‘사용 가능한 모델’이라고 말해도 돼요.",
     "pt": "Qual modelo você quer? Envie o nome exato. {0}Você também pode dizer “Modelos disponíveis”.",
     "zh-Hant": "想用哪個模型？請發它的模型名稱。{0}也可以說「有哪些模型」。"
-  },
-  "我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。": {
-    "en": "Let’s connect a model. Which service would you like? DeepSeek, OpenAI, Claude, Gemini, OpenRouter, or “Custom service”.",
-    "es": "Conectemos un modelo. ¿Qué servicio prefieres: DeepSeek, OpenAI, Claude, Gemini, OpenRouter o «Servicio personalizado»?",
-    "ja": "モデルに接続しよう。DeepSeek、OpenAI、Claude、Gemini、OpenRouter、「カスタムサービス」のどれを使いたい？",
-    "ko": "모델을 연결해 볼까요? DeepSeek, OpenAI, Claude, Gemini, OpenRouter 또는 ‘사용자 지정 서비스’ 중 선택해 주세요.",
-    "pt": "Vamos conectar um modelo. Qual serviço prefere: DeepSeek, OpenAI, Claude, Gemini, OpenRouter ou “Serviço personalizado”?",
-    "zh-Hant": "我們來連接一個大腦吧。你想用哪家服務？可以說 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定義服務」。"
   },
   "我回来啦。大脑已连接，你想先聊什么？": {
     "en": "I’m back, and my model is connected. What shall we do first?",
@@ -7590,5 +7574,181 @@
     "ja": "機能",
     "ko": "기능",
     "pt": "Capacidades"
+  },
+  "正在工作，等这一轮结束再换模型。": {
+    "zh-Hant": "正在工作，等這一輪結束再換模型。",
+    "en": "Working right now — switch the model once this turn finishes.",
+    "es": "Ocupado ahora mismo; cambia el modelo cuando termine este turno.",
+    "ja": "実行中です。このターンが終わってからモデルを切り替えてください。",
+    "ko": "작업 중입니다. 이번 턴이 끝난 뒤 모델을 바꿔 주세요.",
+    "pt": "Ocupado agora — troque o modelo quando este turno terminar."
+  },
+  "API 密钥": {
+    "zh-Hant": "API 密鑰",
+    "en": "API key",
+    "es": "Clave de API",
+    "ja": "API キー",
+    "ko": "API 키",
+    "pt": "Chave de API"
+  },
+  "pupu 正在干活，等这一轮结束再换。": {
+    "zh-Hant": "pupu 正在干活，等這一輪結束再換。",
+    "en": "pupu is busy — switch again once this turn finishes.",
+    "es": "pupu está ocupado; cambia cuando termine este turno.",
+    "ja": "pupu は実行中です。このターンが終わってから切り替えてください。",
+    "ko": "pupu가 작업 중입니다. 이번 턴이 끝난 뒤 바꿔 주세요.",
+    "pt": "O pupu está ocupado — troque quando este turno terminar."
+  },
+  "先填 API 密钥。": {
+    "zh-Hant": "先填 API 密鑰。",
+    "en": "Enter the API key first.",
+    "es": "Primero escribe la clave de API.",
+    "ja": "先に API キーを入力してください。",
+    "ko": "먼저 API 키를 입력하세요.",
+    "pt": "Preencha a chave de API primeiro."
+  },
+  "先填模型名。": {
+    "zh-Hant": "先填模型名。",
+    "en": "Enter the model name first.",
+    "es": "Primero escribe el nombre del modelo.",
+    "ja": "先にモデル名を入力してください。",
+    "ko": "먼저 모델 이름을 입력하세요.",
+    "pt": "Preencha o nome do modelo primeiro."
+  },
+  "填好这四项就能用。密钥只存在系统钥匙串里，不进聊天记录。": {
+    "zh-Hant": "填好這四項就能用。密鑰只存在系統鑰匙圈裡，不進聊天記錄。",
+    "en": "Four fields and you are set. The key stays in the system keychain and never enters the chat history.",
+    "es": "Con estos cuatro campos basta. La clave se queda en el Llavero del sistema y nunca entra en el historial.",
+    "ja": "この4項目を埋めれば使えます。キーはシステムキーチェーンにだけ保存され、チャット履歴には残りません。",
+    "ko": "이 네 항목만 채우면 됩니다. 키는 시스템 키체인에만 저장되고 채팅 기록에는 남지 않습니다.",
+    "pt": "Quatro campos e pronto. A chave fica no Keychain do sistema e nunca entra no histórico."
+  },
+  "已经连上并切换到新的模型了。": {
+    "zh-Hant": "已經連上並切換到新的模型了。",
+    "en": "Connected and switched to the new model.",
+    "es": "Conectado y cambiado al nuevo modelo.",
+    "ja": "接続して新しいモデルに切り替えました。",
+    "ko": "연결하고 새 모델로 전환했습니다.",
+    "pt": "Conectado e já no novo modelo."
+  },
+  "接口地址（可留空）": {
+    "zh-Hant": "介面位址（可留空）",
+    "en": "Endpoint (optional)",
+    "es": "Dirección del endpoint (opcional)",
+    "ja": "エンドポイント（任意）",
+    "ko": "엔드포인트 (선택)",
+    "pt": "Endpoint (opcional)"
+  },
+  "接口地址（必填）": {
+    "zh-Hant": "介面位址（必填）",
+    "en": "Endpoint (required)",
+    "es": "Dirección del endpoint (obligatoria)",
+    "ja": "エンドポイント（必須）",
+    "ko": "엔드포인트 (필수)",
+    "pt": "Endpoint (obrigatório)"
+  },
+  "服务商": {
+    "zh-Hant": "服務商",
+    "en": "Provider",
+    "es": "Proveedor",
+    "ja": "プロバイダー",
+    "ko": "제공자",
+    "pt": "Provedor"
+  },
+  "服务说密钥不对。检查一下有没有复制完整。": {
+    "zh-Hant": "服務說密鑰不對。檢查一下有沒有複製完整。",
+    "en": "The service rejected the key. Check that it was copied in full.",
+    "es": "El servicio rechazó la clave. Comprueba que la copiaste completa.",
+    "ja": "サービスがキーを拒否しました。最後までコピーできているか確認してください。",
+    "ko": "서비스가 키를 거부했습니다. 끝까지 복사했는지 확인하세요.",
+    "pt": "O serviço recusou a chave. Verifique se copiou por inteiro."
+  },
+  "模型名": {
+    "zh-Hant": "模型名",
+    "en": "Model name",
+    "es": "Nombre del modelo",
+    "ja": "モデル名",
+    "ko": "모델 이름",
+    "pt": "Nome do modelo"
+  },
+  "没有连接成功，请检查填的内容。": {
+    "zh-Hant": "沒有連接成功，請檢查填的內容。",
+    "en": "Could not connect. Check what you entered.",
+    "es": "No se pudo conectar. Revisa lo que escribiste.",
+    "ja": "接続できませんでした。入力内容を確認してください。",
+    "ko": "연결하지 못했습니다. 입력한 내용을 확인하세요.",
+    "pt": "Não foi possível conectar. Confira o que preencheu."
+  },
+  "没有连接成功：{0}": {
+    "zh-Hant": "沒有連接成功：{0}",
+    "en": "Could not connect: {0}",
+    "es": "No se pudo conectar: {0}",
+    "ja": "接続できませんでした：{0}",
+    "ko": "연결하지 못했습니다: {0}",
+    "pt": "Não foi possível conectar: {0}"
+  },
+  "测试并保存": {
+    "zh-Hant": "測試並儲存",
+    "en": "Test and save",
+    "es": "Probar y guardar",
+    "ja": "テストして保存",
+    "ko": "테스트 후 저장",
+    "pt": "Testar e salvar"
+  },
+  "留空就用官方地址": {
+    "zh-Hant": "留空就用官方位址",
+    "en": "Leave empty to use the official address",
+    "es": "Déjalo vacío para usar la dirección oficial",
+    "ja": "空欄なら公式アドレスを使います",
+    "ko": "비워 두면 공식 주소를 사용합니다",
+    "pt": "Deixe vazio para usar o endereço oficial"
+  },
+  "自定义服务要填接口地址。": {
+    "zh-Hant": "自訂服務要填介面位址。",
+    "en": "A custom service needs an endpoint.",
+    "es": "Un servicio personalizado necesita una dirección.",
+    "ja": "カスタムサービスにはエンドポイントが必要です。",
+    "ko": "사용자 지정 서비스는 엔드포인트가 필요합니다.",
+    "pt": "Um serviço personalizado precisa de um endpoint."
+  },
+  "这个模型名在服务上找不到，核对一下拼写。": {
+    "zh-Hant": "這個模型名在服務上找不到，核對一下拼寫。",
+    "en": "That model name was not found on the service. Check the spelling.",
+    "es": "Ese nombre de modelo no existe en el servicio. Revisa la ortografía.",
+    "ja": "そのモデル名はサービスに見つかりません。綴りを確認してください。",
+    "ko": "해당 모델 이름을 서비스에서 찾지 못했습니다. 철자를 확인하세요.",
+    "pt": "Esse nome de modelo não existe no serviço. Confira a grafia."
+  },
+  "连不上这个地址，检查网络或接口地址。": {
+    "zh-Hant": "連不上這個位址，檢查網路或介面位址。",
+    "en": "Cannot reach that address. Check the network or the endpoint.",
+    "es": "No se puede llegar a esa dirección. Revisa la red o el endpoint.",
+    "ja": "そのアドレスに接続できません。ネットワークかエンドポイントを確認してください。",
+    "ko": "해당 주소에 연결할 수 없습니다. 네트워크나 엔드포인트를 확인하세요.",
+    "pt": "Não foi possível alcançar esse endereço. Verifique a rede ou o endpoint."
+  },
+  "连接一个模型": {
+    "zh-Hant": "連接一個模型",
+    "en": "Connect a model",
+    "es": "Conectar un modelo",
+    "ja": "モデルに接続",
+    "ko": "모델 연결",
+    "pt": "Conectar um modelo"
+  },
+  "我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。\n\n不想一句句答？[用表单一次填完](pupu://model-setup)": {
+    "zh-Hant": "我們來連接一個大腦吧。你想用哪家服務？可以說 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自訂服務」。\n\n不想一句句答？[用表單一次填完](pupu://model-setup)",
+    "en": "Let's connect a brain. Which service would you like to use? DeepSeek, OpenAI, Claude, Gemini, OpenRouter, or a custom endpoint.\n\nRather not answer one question at a time? [Fill in the form instead](pupu://model-setup)",
+    "es": "Vamos a conectar un cerebro. ¿Qué servicio quieres usar? DeepSeek, OpenAI, Claude, Gemini, OpenRouter, o un servicio propio.\n\n¿Prefieres no ir pregunta por pregunta? [Rellena el formulario](pupu://model-setup)",
+    "ja": "頭脳をつなげましょう。どのサービスを使いますか？ DeepSeek、OpenAI、Claude、Gemini、OpenRouter、またはカスタムサービスです。\n\nひとつずつ答えるより、[フォームでまとめて入力](pupu://model-setup) することもできます。",
+    "ko": "두뇌를 연결해 봅시다. 어떤 서비스를 쓸까요? DeepSeek, OpenAI, Claude, Gemini, OpenRouter, 또는 사용자 지정 서비스입니다.\n\n하나씩 답하는 대신 [양식으로 한 번에 입력](pupu://model-setup)할 수도 있습니다.",
+    "pt": "Vamos conectar um cérebro. Qual serviço você quer usar? DeepSeek, OpenAI, Claude, Gemini, OpenRouter, ou um serviço próprio.\n\nPrefere não responder uma por uma? [Preencha o formulário](pupu://model-setup)"
+  },
+  "嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。\n\n也可以直接[用表单一次填完](pupu://model-setup)。": {
+    "zh-Hant": "嗨，我是 Pupu，會一直住在這裡陪你。先給我連接一個大腦吧——你想用哪家模型服務？例如 DeepSeek、OpenAI，或自訂服務。\n\n也可以直接[用表單一次填完](pupu://model-setup)。",
+    "en": "Hi, I'm Pupu — I'll be living here with you. First, let's give me a brain: which model service would you like? DeepSeek, OpenAI, or a custom endpoint.\n\nYou can also [fill in the form](pupu://model-setup) directly.",
+    "es": "Hola, soy Pupu y voy a vivir aquí contigo. Primero dame un cerebro: ¿qué servicio de modelos quieres? DeepSeek, OpenAI, o uno propio.\n\nTambién puedes [rellenar el formulario](pupu://model-setup) directamente.",
+    "ja": "こんにちは、Pupu です。これからここで一緒に暮らします。まず頭脳をつなげましょう。どのモデルサービスを使いますか？ DeepSeek、OpenAI、またはカスタムサービスです。\n\n[フォームに直接入力](pupu://model-setup) することもできます。",
+    "ko": "안녕하세요, Pupu예요. 이제 여기에서 함께 지낼게요. 먼저 두뇌를 연결해요. 어떤 모델 서비스를 쓸까요? DeepSeek, OpenAI, 또는 사용자 지정 서비스입니다.\n\n[양식에 바로 입력](pupu://model-setup)할 수도 있습니다.",
+    "pt": "Oi, eu sou o Pupu e vou morar aqui com você. Primeiro me dê um cérebro: qual serviço de modelos você quer? DeepSeek, OpenAI, ou um serviço próprio.\n\nVocê também pode [preencher o formulário](pupu://model-setup)."
   }
 }

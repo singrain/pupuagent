@@ -20,6 +20,32 @@ export function profileIdentity(config) {
 }
 
 /**
+ * Turns a submitted setup form into a key and a config, or refuses it.
+ *
+ * Kept out of the request handler so the field rules can be tested without a live engine.
+ * Every refusal names the field that is actually wrong — a form that answers "invalid" for
+ * an empty model name tells the user nothing they can act on.
+ */
+export function createCandidate(request) {
+  const key = typeof request?.key === 'string' ? request.key.trim() : '';
+  if (!key) throw new Error('MODEL_KEY_MISSING');
+  const model = String(request?.model || '').trim();
+  if (!model) throw new Error('MODEL_NAME_MISSING');
+  const provider = String(request?.provider || '').trim() || 'pupu-custom';
+  const baseUrl = String(request?.baseUrl || '').trim().replace(/\/+$/, '');
+  const api = String(request?.api || '').trim();
+  return {
+    key,
+    config: {
+      provider,
+      model,
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(api ? { api } : {}),
+    },
+  };
+}
+
+/**
  * What a remembered setup keeps. Only non-secret connection metadata — the key lives in the
  * system keychain and is addressed by `account`, never copied here.
  */
