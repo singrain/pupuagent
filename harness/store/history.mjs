@@ -230,7 +230,7 @@ export class SessionHistory {
     // The marker must precede *opening* the session, not merely reading its branch: PI's
     // SessionManager loads the whole file into memory in its constructor, so opening first would
     // hand an already-loaded snapshot a newer marker and hide a reply that arrived in between.
-    const { value: messages, revision } = await boundSnapshot(item.path, async () => {
+    const { value, revision } = await boundSnapshot(item.path, async () => {
       const manager = SessionManager.open(item.path, this.directory, this.root);
       // A reaction is not a message of its own: it belongs to the user message it followed, which
       // is what the person sees — a face under their own line, not a Pupu bubble holding an emoji.
@@ -238,6 +238,8 @@ export class SessionHistory {
       // already emitted. appendCustomEntry parents itself to the current leaf, so the entry always
       // comes after that message: "last user message so far" is exactly the right target.
       const projected = [];
+      // 最后一条清单。它是会话状态，不是消息：投影完挂到返回对象上，不进 messages。
+      let latestPlan = null;
       // 这一轮是「计划」还是「三思」，记在紧挨着的那条用户消息上：标签不属于回答，
       // 也不属于模型看到的内容，它只回答「我那句是用什么方式问的」。
       // 标记是在 prompt 之前写的，所以它后面紧跟着的就是这条用户消息。
@@ -323,7 +325,14 @@ export class SessionHistory {
       if (e.message.role === 'assistant') pendingReasoning = null;
       return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp, ...(turnMode ? { mode: turnMode } : {}), ...(reasoning ? { reasoning } : {}) }];
       };
-      manager.getBranch().forEach(e => { projected.push(...project(e)); });
+      manager.getBranch().forEach(e => {
+        // 清单不进消息流：它是给界面看的状态，不是对话内容。
+        // 这里只记下最后一条，投影完挂到返回对象上。
+        if (e.type === 'custom' && e.customType === 'pupu-plan' && Array.isArray(e.data?.items)) {
+          latestPlan = { items: e.data.items, updatedAt: e.data.updatedAt || '' };
+        }
+        projected.push(...project(e));
+      });
       // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
       // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。表情不单独成条，只跟着用户消息走。
       const visible = projected.filter(m => m.text.trim() || m.images.length || m.choice || m.react);
@@ -342,13 +351,15 @@ export class SessionHistory {
           visible.splice(i + 1, 1);
         }
       }
-      return visible;
+      return { messages: visible, plan: latestPlan };
     });
     // 一次只搬一窗。二十年式长的会话整份投影后有 78MB，越进程边界要序列化、要在 UI 线程
     // 反序列化，打开一个会话就卡住几百毫秒。窗口从最新一端算起：offset 0 是最近的那段，
     // 往上翻再要 offset 更大的一段。不传窗口就还是老行为。
+    const messages = value.messages;
+    const plan = value.plan;
     const total = messages.length;
-    if (!window) return { id: item.id, title: item.title, kind: item.kind, messages, total, revision };
+    if (!window) return { id: item.id, title: item.title, kind: item.kind, messages, total, revision, plan };
     // 两种指定方式：从最新一端数的 offset（Mac 窗口往上翻），或者一个绝对位置 before
     // （手机那条链路一直这么算）。两者最终都落到同一段 [start, end)。
     const limit = Math.max(0, window.limit || total);
@@ -356,7 +367,7 @@ export class SessionHistory {
       ? Math.max(0, total - Math.max(0, window.offset || 0))
       : Math.min(Math.max(0, window.before), total);
     const start = Math.max(0, end - limit);
-    return { id: item.id, title: item.title, kind: item.kind, messages: messages.slice(start, end), total, revision };
+    return { id: item.id, title: item.title, kind: item.kind, messages: messages.slice(start, end), total, revision, plan };
   }
   /// 单块的图片数据按需取，不进消息列表。
   ///
@@ -437,6 +448,33 @@ export class SessionHistory {
     return { id, project: null };
   }
   // with the session. Task sessions stay read-only: their title belongs to the task.
+  /// 往会话里写一份任务清单。
+  ///
+  /// 清单属于会话，不属于进程：切走、重启、看别的会话都不该把它弄丢。
+  /// 存成 custom entry 而不是消息，是为了让它进不了模型上下文——它是给界面
+  /// 看的状态，不是对话内容，每轮让模型重读一遍纯属烧 token。
+  ///
+  /// 引擎每轮结束时调一次，且只在清单真的变了时调；这里不做去重判断，
+  /// 因为判断要知道“上一次存的是什么”，那属于调用方的上下文。
+  async appendPlan(sessionId, items) {
+    // 空清单不写：它只说明「这一轮没列清单」，存一条空记录反而会让下次读
+    // 把上一份真的清单盖掉。不写就是不动，读取还是原来那份。
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return;
+    const { items: sessions } = await this.inventory();
+    const item = sessions.find(s => s.id === sessionId);
+    if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
+    const manager = SessionManager.open(item.path, this.directory, this.root);
+    manager.appendCustomEntry('pupu-plan', {
+      items: list.map(entry => ({
+        step: String(entry?.step ?? ''),
+        status: String(entry?.status ?? 'pending'),
+        ...(entry?.note ? { note: String(entry.note) } : {}),
+      })),
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
   /// 往会话里写一段模型的思考链。
   ///
   /// 引擎自己写（它手上有 manager），这里给测试和以后的离线工具用——

@@ -3539,7 +3539,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             if (!_deletedSessions.contains(each.id)) each,
         ];
         // 清单只属于它自己那个会话：切走之后不要拿旧的冒充新的。
-        final plan = catalog.plan;
+        //
+        // 优先用历史里存的那份：它是这个会话的持久状态，重启、切走、别的
+        // 会话在跑，都不影响它。catalog.plan 是进程内活的那份，只在刚跑完
+        // 一轮、历史还没落盘时更准，所以两个都在时先看活的那份。
+        final live = catalog.plan;
+        final stored = page?.plan;
+        final plan = live != null && (live.sessionId == null || live.sessionId == id)
+            ? live
+            : stored;
         _plan = plan != null && (plan.sessionId == null || plan.sessionId == id)
             ? plan
             : null;

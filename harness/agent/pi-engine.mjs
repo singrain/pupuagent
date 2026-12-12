@@ -1,3 +1,4 @@
+import { planDigest } from './task-plan.mjs';
 import { scheduledAuthority } from '../scheduler/scheduled-execution.mjs';
 import { languageInstruction } from '../localization.mjs';
 import { jsonToolResult } from '../tool-result.mjs';
@@ -1812,7 +1813,20 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       // 清单在 continuation 里，随这一轮结束一起销毁。先把最后一次快照留下：
       // 界面靠它显示「3/12」，以及「卡在哪一条」。
       if (continuation?.plan?.items?.length) {
-        this.lastPlan = { sessionId: manager.getSessionId(), items: continuation.plan.items };
+        const sessionId = manager.getSessionId();
+        const items = continuation.plan.items;
+        this.lastPlan = { sessionId, items };
+        // 同时写进会话历史：内存里的快照活不过重启，也活不过下一个会话开跑
+        // （它一开就把 lastPlan 清空）。清单属于会话，得跟消息一样存下来。
+        //
+        // 清单没变就不写：「继续做第 3 步」这种轮次内容一样，再存一份只会把历史
+        // 塞满没有区别的副本。比对用 digest，跟界面判断是不是同一份是同一套。
+        const digest = planDigest({ items });
+        if (digest !== this._lastWrittenPlanDigest) {
+          this._lastWrittenPlanDigest = digest;
+          // 写失败不能影响这一轮：它是附加动作，跟完成判断的诊断一样吞掉。
+          void this.store.appendPlan(sessionId, items).catch(() => {});
+        }
       }
       unsubscribe(); continuation?.dispose(); session.dispose(); this.session = null; this.continuation = null; this._memoryUserMessages = null;
       // Release the lifecycle hooks with the run: a later wake must not re-arm a finished

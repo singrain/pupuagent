@@ -1132,7 +1132,14 @@ class PiHarness extends CompanionHarness {
     final total = result['total'] is int
         ? result['total'] as int
         : offset + messages.length;
-    return CompanionHistoryPage(messages: messages, total: total);
+    return CompanionHistoryPage(
+      messages: messages,
+      total: total,
+      // 清单跟历史一起来：它是这个会话的状态，不是全局的。
+      plan: result['plan'] is Map
+          ? CompanionPlan.fromJson(Map<String, dynamic>.from(result['plan'] as Map))
+          : null,
+    );
   }
 
   List<CompanionMessage> _parseMessages(List raw) => raw

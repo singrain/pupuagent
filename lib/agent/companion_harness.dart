@@ -366,12 +366,22 @@ class CompanionReact {
 /// 很长的会话不像这样整份搬：一份投影后的消息列表能到 78MB，跨进程传一次、在 UI 线程反序列化
 /// 一次，打开会话就卡住一阵子。窗口从最新一端算起，往上翻再要更早的一段。
 class CompanionHistoryPage {
-  const CompanionHistoryPage({required this.messages, required this.total});
+  const CompanionHistoryPage({
+    required this.messages,
+    required this.total,
+    this.plan,
+  });
 
   final List<CompanionMessage> messages;
 
   /// 会话里一共有多少条，不包含前面剩下的那一大段。
   final int total;
+
+  /// 这个会话最后一次留下的清单。没有就是 null——老会话没存过，不伪造。
+  ///
+  /// 它跟着历史一起来，而不是另外问一次：清单属于会话，打开会话时就该知道
+  /// 它做到哪了，否则要等下一轮跑完才看得到。
+  final CompanionPlan? plan;
 
   /// 屏幕上能看到更早的内容，只是还没取。
   bool get hasEarlier => messages.length < total;
