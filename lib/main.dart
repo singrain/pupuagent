@@ -799,7 +799,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // 指纹必须包含 pinned：置顶不改 id 也不改标题，只比这两样的话
       // 置顶会被当成“没变化”直接丢掉，右键点了像没反应。
       String fingerprint(List<CompanionSpace> list) => list
-          .map((item) => '${item.id}\u0000${item.title}\u0000${item.pinned}')
+          .map((item) => '${item.id}\u0000${item.title}\u0000${item.pinned}\u0000${item.icon}\u0000${item.updated}')
           .join('|');
       if (fingerprint(items) == fingerprint(_spaces)) return;
       setState(() => _spaces = items);

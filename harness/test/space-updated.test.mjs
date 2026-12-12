@@ -111,3 +111,33 @@ test('指纹是稳定的：同一个目录连算两次结果一样', async t => 
   assert.equal(first, second);
   assert.ok(first.length > 0);
 });
+
+test('换图标：写进去了，下次 list 能读回来', async t => {
+  const dir = await makeSpace(t);
+  const spaces = new Spaces(await mkdtemp(join(tmpdir(), 'pupu-space-store-')));
+  await spaces.init();
+  const added = await spaces.add({ path: dir, title: '看板' });
+  assert.equal(added.item.icon, '');
+
+  const ok = await spaces.setIcon(added.item.id, 'chart');
+  assert.equal(ok.ok, true);
+  assert.equal((await spaces.list())[0].icon, 'chart');
+});
+
+test('换图标：拿空串就是恢复默认', async t => {
+  const dir = await makeSpace(t);
+  const spaces = new Spaces(await mkdtemp(join(tmpdir(), 'pupu-space-store-')));
+  await spaces.init();
+  const added = await spaces.add({ path: dir, title: '看板' });
+  await spaces.setIcon(added.item.id, 'brush');
+  await spaces.setIcon(added.item.id, '');
+  assert.equal((await spaces.list())[0].icon, '');
+});
+
+test('换图标：给一个不存在的空间不会崩，如实报找不到', async t => {
+  const spaces = new Spaces(await mkdtemp(join(tmpdir(), 'pupu-space-store-')));
+  await spaces.init();
+  const result = await spaces.setIcon('00000000-0000-0000-0000-000000000000', 'chart');
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'NOT_FOUND');
+});
