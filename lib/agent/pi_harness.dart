@@ -980,6 +980,13 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<bool> setSpaceIcon(String id, String icon) async {
+    await initialize();
+    final result = await _request('icon_space', {'spaceId': id, 'icon': icon});
+    return result['ok'] == true;
+  }
+
+  @override
   Future<void> touchSpace(String id) async {
     await initialize();
     await _request('touch_space', {'spaceId': id});

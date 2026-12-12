@@ -105,6 +105,7 @@ class CompanionSpace {
     this.refresh = '',
     this.tasks = const [],
     this.pinned = false,
+    this.icon = '',
   });
 
   final String id, title, path, lastOpenedAt;
@@ -119,6 +120,10 @@ class CompanionSpace {
   /// 不在这里的 id 直接丢掉。
   final List<String> tasks;
 
+  /// 侧栏上的小图标。空表示没选过，显示默认那个。
+  /// 存的是 id 不是图形：不认识的值前端会落回默认，老数据不会因此报错。
+  final String icon;
+
   factory CompanionSpace.fromJson(Map<String, dynamic> json) => CompanionSpace(
     id: json['id'] as String? ?? '',
     title: json['title'] as String? ?? '',
@@ -129,6 +134,7 @@ class CompanionSpace {
         .whereType<String>()
         .toList(growable: false),
     pinned: json['pinned'] == true,
+    icon: json['icon'] as String? ?? '',
   );
 }
 
@@ -912,6 +918,9 @@ abstract class CompanionHarness {
   Future<bool> renameSpace(String id, String title) async => false;
   Future<bool> removeSpace(String id) async => false;
   Future<bool> setSpacePinned(String id, bool pinned) async => false;
+
+  /// 改空间在侧栏上的小图标。传空串就是恢复默认。
+  Future<bool> setSpaceIcon(String id, String icon) async => false;
   Future<void> touchSpace(String id) async {}
 
   /// Dock 角标用的未读总数。拿不到就是 0，不要用一个猜出来的数字冒充。

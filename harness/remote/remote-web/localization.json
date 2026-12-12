@@ -7278,5 +7278,29 @@
     "ja": "ウィンドウを前面に出す",
     "ko": "창을 앞으로 가져오기",
     "pt": "Trazer essa janela para frente"
+  },
+  "重命名": {
+    "zh-Hant": "重新命名",
+    "en": "Rename",
+    "es": "Renombrar",
+    "ja": "名前を変更",
+    "ko": "이름 바꾸기",
+    "pt": "Renomear"
+  },
+  "换图标": {
+    "zh-Hant": "換圖示",
+    "en": "Change icon",
+    "es": "Cambiar icono",
+    "ja": "アイコンを変更",
+    "ko": "아이콘 변경",
+    "pt": "Mudar ícone"
+  },
+  "图标没换成，请重试。": {
+    "zh-Hant": "圖示沒換成，請重試。",
+    "en": "Could not change the icon. Try again.",
+    "es": "No se pudo cambiar el icono. Inténtalo de nuevo.",
+    "ja": "アイコンを変更できませんでした。もう一度お試しください。",
+    "ko": "아이콘을 바꾸지 못했습니다. 다시 시도하세요.",
+    "pt": "Não foi possível mudar o ícone. Tente novamente."
   }
 }

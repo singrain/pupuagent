@@ -82,6 +82,8 @@ export class Spaces {
       lastOpenedAt: null,
       pinned: false,
       refresh: '',
+      // 侧栏上那个小图标。空着就用默认的网格，不必先选一次才能用。
+      icon: '',
     };
     this.items.push(entry);
     await this._persist();
@@ -152,6 +154,16 @@ export class Spaces {
     this.items = this.items.filter(entry => entry.id !== id);
     await this._persist();
     return { ok: true, removed: item };
+  }
+
+  /// 改侧栏图标。只存一个 id，不认识的值由前端落回默认，
+  /// 这样以后增删图标不会把老数据卡成“存了个不存在的东西”。
+  async setIcon(id, value) {
+    const item = this.find(id);
+    if (!item) return { ok: false, error: 'NOT_FOUND' };
+    item.icon = String(value || '').trim().slice(0, 40);
+    await this._persist();
+    return { ok: true, item };
   }
 
   /// 置顶只管位置，不改任何身份，也不影响目录。

@@ -4024,7 +4024,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       },
       child: PupuNavigationTile(
-        leading: PupuIcon(PupuSymbol.grid, size: 16, color: colors.secondary),
+        leading: PupuIcon(
+          space.icon.isEmpty ? PupuSymbol.grid : projectSymbol(space.icon),
+          size: 16,
+          color: colors.secondary,
+        ),
         title: renaming
             ? TextField(
                 controller: _spaceRenameController,
@@ -4115,10 +4119,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           child: Text(space.pinned ? tr("取消置顶") : tr("置顶")),
         ),
         const PopupMenuDivider(),
+        // 改名和换图标都在这里：跟项目一致，不用先打开它再去别处找。
+        PopupMenuItem(value: 'rename', child: Text(tr("重命名"))),
+        PopupMenuItem(value: 'icon', child: Text(tr("换图标"))),
+        const PopupMenuDivider(),
         PopupMenuItem(value: 'remove', child: Text(tr("从空间里移除"))),
       ],
     );
     if (!mounted || choice == null) return;
+    if (choice == 'rename') {
+      _beginSpaceRename(space);
+      return;
+    }
+    if (choice == 'icon') {
+      await _pickSpaceIcon(space);
+      return;
+    }
     if (choice == 'pin') {
       // 之前没看返回值：基类默认实现是直接 return false，
       // 一旦实际实例没 override，右键点了就什么都没发生，也没有任何提示。
@@ -4136,6 +4152,83 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (choice == 'remove') await _removeSpace(space);
+  }
+
+  /// 选一个侧栏图标。和项目的选择器同一套 id、同一种选中表现，
+  /// 两个地方看到的可选范围应该是一样的。
+  Future<void> _pickSpaceIcon(CompanionSpace space) async {
+    final current = space.icon.isEmpty ? defaultProjectIcon : space.icon;
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        var selected = current;
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final colors = PupuColors.of(dialogContext);
+            return AlertDialog(
+              title: Text(tr("换图标"), style: PupuType.label(dialogContext)),
+              content: SizedBox(
+                width: 300,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final id in projectIconIds)
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () => setDialogState(() => selected = id),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: selected == id
+                                  ? colors.selected
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Center(
+                              child: PupuIcon(
+                                projectSymbol(id),
+                                size: 18,
+                                color: selected == id
+                                    ? colors.text
+                                    : colors.secondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: Text(tr("取消")),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(selected),
+                  child: Text(tr("保存")),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (picked == null || picked == current) return;
+    try {
+      final ok = await _harness.setSpaceIcon(space.id, picked);
+      if (!mounted) return;
+      if (!ok) {
+        _toast(tr("图标没换成，请重试。"));
+        return;
+      }
+      await _loadSpaces();
+    } catch (_) {
+      if (mounted) _toast(tr("图标没换成，请重试。"));
+    }
   }
 
   Future<void> _removeSpace(CompanionSpace space) async {
