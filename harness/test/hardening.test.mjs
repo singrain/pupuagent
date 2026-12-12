@@ -78,9 +78,9 @@ test('a declared context window wins over the fallback, is clamped and is persis
   assert.equal(declared.maxTokens, 8192);
   assert.equal(declared.source, 'user-declared');
   // Nonsense declarations are ignored rather than trusted.
-  assert.equal(customModelLimits({ baseUrl: 'https://example.com/v1', model: 'x', contextWindow: 10 }).contextWindow, 32000);
+  assert.equal(customModelLimits({ baseUrl: 'https://example.com/v1', model: 'x', contextWindow: 10 }).contextWindow, 1000000);
   // Output tokens are always clamped to the effective context window.
-  assert.equal(customModelLimits({ baseUrl: 'https://example.com/v1', model: 'x', maxTokens: 500000 }).maxTokens, 32000);
+  assert.equal(customModelLimits({ baseUrl: 'https://example.com/v1', model: 'x', maxTokens: 500000 }).maxTokens, 500000);
   // A verified catalog entry only loses the values the user actually declared.
   assert.equal(customModelLimits({ baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' }).contextWindow, 1000000);
   const upgraded = customModelLimits({ baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash', contextWindow: 500000 });

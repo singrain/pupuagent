@@ -35,7 +35,18 @@ const KNOWN_MODELS = {
   // 出封顶 65,536。认不出就是 32K，长会话一进去就超窗。
   'gemini-4-argon': { contextWindow: 1_048_576, maxTokens: 65536, modelMaxOutput: 65536 },
 };
-const CONSERVATIVE_LIMITS = { contextWindow: 32000, maxTokens: 4096 };
+// 不认识的模型按这个算。
+//
+// 以前是 32000，很保守。但保守的方向错了：估小了，一个明明能聊的会话会被判定
+// 装不下，压缩也装不下，直接报「对话太长」——用户完全不知道是模型窗口的问题，
+// 只看到聊不了。估大了，最坏是压缩晚一点、到真超限时报错，那还能换模型或者
+// 手动改窗口。
+//
+// Claude Code 也是这么做的：不认识的模型 ID 它直接警告「context assumed to be
+// 1m tokens」。两边都往大估，因为「聊不了」比「晚一点压缩」难处理得多。
+//
+// 真正的窗口比这个小很多时，用户可以在模型配置里自己写；那条路径优先。
+const CONSERVATIVE_LIMITS = { contextWindow: 1000000, maxTokens: 4096 };
 
 // 同一个模型换一种写法就不该换一套容量。用户填的是一个自由文本框，实际见到的
 // 写法有 `deepseek/deepseek-v4.1-flash`（带服务商前缀）、`DeepSeek-V4.1-Flash`

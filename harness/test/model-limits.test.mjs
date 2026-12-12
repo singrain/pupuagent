@@ -31,16 +31,23 @@ test('a known model keeps its capacity behind any relay hostname', () => {
   }
 });
 
-test('an unknown model on an unknown endpoint still falls back conservatively', () => {
+// 不认识的模型往大估，不是往小估。
+//
+// 估小：明明能聊的会话被判装不下，压缩也装不下，直接报「对话太长」，用户
+// 根本不知道是窗口的问题。估大：最坏是压缩晚一点，到真超限时报错，还能换
+// 模型或手动写窗口。Claude Code 对不认识的 ID 也是按 1M 假设。
+test('an unknown model on an unknown endpoint falls back to a generous window', () => {
   for (const model of ['custom-model', 'deepseek-v4.1', undefined]) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
-    assert.equal(limits.contextWindow, 32000);
+    assert.equal(limits.contextWindow, 1000000);
     assert.equal(limits.maxTokens, 4096);
     assert.equal(limits.source, 'conservative-fallback');
   }
-  const budget = compactionBudget({ contextWindow: 32000, maxTokens: 4096 });
-  assert.equal(budget.reserveTokens, 8000);
-  assert.equal(budget.keepRecentTokens, 6400);
+  // 预算跟着窗口走：1M 的窗口能装下比 32K 多得多的历史。
+  const generous = compactionBudget({ contextWindow: 1000000, maxTokens: 4096 });
+  const tight = compactionBudget({ contextWindow: 32000, maxTokens: 4096 });
+  assert.ok(generous.reserveTokens > tight.reserveTokens,
+    '窗口大了，留给历史的预算也该跟着大');
 });
 
 test('a known model is recognised however its name is spelled', () => {
@@ -70,8 +77,10 @@ test('normalising the name does not make unknown models look known', () => {
     'claude/deepseek-v4.1-flash-32k',
   ]) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
-    assert.equal(limits.contextWindow, 32000, model);
+    // 这条测的是「别认错模型」，不是「退到多大的窗口」——所以断言 source
+    // 和「不是 flash 那套数」，窗口具体多大交给上一条管。
     assert.equal(limits.source, 'conservative-fallback', model);
+    assert.notEqual(limits.contextWindow, 1048576, model);
   }
 });
 
@@ -148,9 +157,9 @@ test('a declared capacity still outranks the catalog', () => {
   assert.equal(limits.contextWindow, 256000);
 });
 
-test('a model nobody knows is still not given a made-up window', () => {
+test('a model nobody knows gets the generous default, not a tiny one', () => {
   const limits = customModelLimits({
     baseUrl: 'https://relay.example/v1', model: 'glm-9.9-mystery' });
-  assert.equal(limits.contextWindow, 32000);
+  assert.equal(limits.contextWindow, 1000000);
   assert.equal(limits.source, 'conservative-fallback');
 });

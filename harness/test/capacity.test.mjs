@@ -34,7 +34,7 @@ test('capacity can be viewed, declared and cleared from chat', async t => {
 
   const initial = await companion.send('查看容量');
   assert.match(initial.text, /保守回退/, 'nothing declared yet falls back conservatively');
-  assert.match(initial.text, /32000/);
+  assert.match(initial.text, /1000000/);
 
   const set = await companion.send('设置容量 200000 8192');
   assert.match(set.text, /上下文 200000/);

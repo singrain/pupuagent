@@ -380,7 +380,7 @@ test('long default chat compacts within a small model budget and keeps full visi
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const config = { provider: 'pupu-custom', model: 'pupu-test', baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+  const config = { provider: 'pupu-custom', model: 'pupu-test', contextWindow: 32000, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
   assert.equal(await engine.run(config, 'test-secret', 'LATEST_QUESTION'), 'LATEST_ANSWER');
   assert.ok(requests.length >= 2, 'summary request precedes current turn');
   const final = requests.at(-1);
