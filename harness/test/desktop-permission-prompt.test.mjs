@@ -42,3 +42,84 @@ test('desktop_call 读到空窗口树时也要给出授权入口', async () => {
   assert.match(full, /ax_window_unresolved/);
   assert.match(full, /ask\('desktopPermissionHelp'/);
 });
+
+test('权限缺失时，驱动给的是空树加结构化原因，不是文字', async () => {
+  const { needsAccessibilityPermission } = await import('../computer/computer-full.mjs');
+  // 这组数据是实测抓下来的：content 里只有 elements=0，
+  // 那句 degraded_reason 是外层渲染补的，驱动自己没写过。
+  const real = {
+    content: [{ type: 'text', text: 'window_id=51 pid=739 elements=0\n\n' }],
+    structuredContent: {
+      app_name: 'Safari浏览器',
+      background_input: { exact_window: { pid: 739, status: 'ax_unresolved', window_id: 51 } },
+    },
+  };
+  assert.equal(needsAccessibilityPermission(real), true);
+});
+
+test('正常读到的窗口不会被误判成缺权限', async () => {
+  const { needsAccessibilityPermission } = await import('../computer/computer-full.mjs');
+  const ok = {
+    content: [{ type: 'text', text: 'window_id=51 elements=22\n\n- [0] AXWindow "Safari"' }],
+    structuredContent: { background_input: { exact_window: { status: 'ok' } } },
+  };
+  assert.equal(needsAccessibilityPermission(ok), false);
+});
+
+test('驱动直接报 NOT granted 也认得出来', async () => {
+  const { needsAccessibilityPermission } = await import('../computer/computer-full.mjs');
+  assert.equal(needsAccessibilityPermission({ content: [{ type: 'text', text: '❌ Accessibility: NOT granted.' }] }), true);
+});
+
+test('读不到窗口时，整条链路真的会发出授权请求', async () => {
+  const { FullComputerUse } = await import('../computer/computer-full.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const calls = [];
+  const host = async method => {
+    calls.push(method);
+    if (method === 'desktopConfirmTool') return { approved: true, targets: [{ pid: 739 }] };
+    return {};
+  };
+  // 驱动在缺权限时不会报错，只回一个空树加结构化原因——照实模拟。
+  const fake = {
+    start: async () => {},
+    close: async () => {},
+    call: async name => name === 'get_window_state'
+      ? { content: [{ type: 'text', text: 'window_id=51 pid=739 elements=0\n\n' }],
+          structuredContent: { background_input: { exact_window: { status: 'ax_unresolved' } } } }
+      : { content: [{ type: 'text', text: '[]' }] },
+  };
+  const root = await mkdtemp(join(tmpdir(), 'pupu-e2e-'));
+  const desk = new FullComputerUse(root, host, () => fake);
+  await desk.catalogExecute({ name: 'get_window_state', arguments: { pid: 739, window_id: 51 }, goal: '看窗口' },
+    { provider: 'test', files: { roots: [], check: () => true }, imagesSupported: false });
+  assert.ok(calls.includes('desktopPermissionHelp'), '没有发出授权请求');
+});
+
+test('正常读到窗口时不会弹授权框', async () => {
+  const { FullComputerUse } = await import('../computer/computer-full.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const calls = [];
+  const host = async method => {
+    calls.push(method);
+    if (method === 'desktopConfirmTool') return { approved: true, targets: [{ pid: 739 }] };
+    return {};
+  };
+  const fake = {
+    start: async () => {},
+    close: async () => {},
+    call: async name => name === 'get_window_state'
+      ? { content: [{ type: 'text', text: 'window_id=51 elements=22\n\n- [0] AXWindow "Safari"' }],
+          structuredContent: { background_input: { exact_window: { status: 'ok' } } } }
+      : { content: [{ type: 'text', text: '[]' }] },
+  };
+  const root = await mkdtemp(join(tmpdir(), 'pupu-e2e-ok-'));
+  const desk = new FullComputerUse(root, host, () => fake);
+  await desk.catalogExecute({ name: 'get_window_state', arguments: { pid: 739, window_id: 51 }, goal: '看窗口' },
+    { provider: 'test', files: { roots: [], check: () => true }, imagesSupported: false });
+  assert.ok(!calls.includes('desktopPermissionHelp'), '正常读取不该弹授权框');
+});

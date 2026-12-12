@@ -11,6 +11,23 @@ import { DesktopControl } from './desktop-control.mjs';
 import { ReadOnlyDriver } from './computer-use.mjs';
 import { catalog, catalogReadOnly, catalogArguments, discover, toPiToolResult, browserTools, SanitizingJsonSchemaValidator } from './computer-catalog.mjs';
 
+/// 这个结果是不是因为缺少辅助功能权限才空着的。
+///
+/// 驱动不会为此报错：它返回一个零元素的窗口树，把原因放在 structuredContent 里。
+/// 只看 content 文本会漏——那段文字只有“elements=0”，上面那句 degraded_reason 是
+/// 外层渲染时补的，驱动自己从来没写过它。
+export function needsAccessibilityPermission(raw) {
+  const text = (raw?.content || []).filter(item => item?.type === 'text').map(item => item?.text || '').join('\n');
+  const structured = raw?.structuredContent || {};
+  const status = structured?.background_input?.exact_window?.status
+    || structured?.degraded_reason
+    || structured?.status
+    || '';
+  const haystack = `${text}\n${String(status)}`;
+  if (/ax_unresolved|ax_window_unresolved/i.test(haystack)) return true;
+  return /Accessibility:\s*NOT granted|accessibility authorization is missing/i.test(haystack);
+}
+
 export class CatalogDriver extends ReadOnlyDriver {
   constructor(root, { existingProfile = false } = {}) { super(root, null); this.catalogMode = true; this.existingProfile = existingProfile; this.runtimeHome = join(root, 'computer-use', 'runtime'); this.jsonSchemaValidator = new SanitizingJsonSchemaValidator(); }
   async start(signal) {
@@ -324,10 +341,9 @@ export class FullComputerUse extends DesktopControl {
       dispatched = true; this.catalogDispatched = true;
       const raw = await driver.call(name, recoveringRead && name === 'get_window_state' ? { ...boundArgs, include_screenshot: false } : boundArgs, signal);
       requestReturned = true;
-      // 没有辅助功能权限时，驱动不会报错：它返回一个空窗口树，只在文本里说明原因。
+      // 没有辅助功能权限时，驱动不会报错：它返回一个空窗口树，只在结构化字段里说明原因。
       // 不把这一句翻译成“去授权”，用户看到的就是“没读到任何东西”，不知道下一步该做什么。
-      const rawText = (raw?.content || []).filter(item => item?.type === 'text').map(item => item.text).join('\n');
-      if (/ax_window_unresolved|Accessibility:\s*NOT granted|accessibility.*not granted/i.test(rawText)) {
+      if (needsAccessibilityPermission(raw)) {
         await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
       }
       await this.validateRecovery();
