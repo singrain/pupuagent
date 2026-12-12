@@ -106,6 +106,7 @@ class CompanionSpace {
     this.tasks = const [],
     this.pinned = false,
     this.icon = '',
+    this.updated = false,
   });
 
   final String id, title, path, lastOpenedAt;
@@ -124,6 +125,12 @@ class CompanionSpace {
   /// 存的是 id 不是图形：不认识的值前端会落回默认，老数据不会因此报错。
   final String icon;
 
+  /// 打开过的空间，内容跟上次看到的不一样。
+  ///
+  /// 判据是目录指纹（路径 + 大小 + 修改时间），不是“定时任务跑过了”——
+  /// 任务跑完但什么也没改，不该打扰用户。
+  final bool updated;
+
   factory CompanionSpace.fromJson(Map<String, dynamic> json) => CompanionSpace(
     id: json['id'] as String? ?? '',
     title: json['title'] as String? ?? '',
@@ -135,6 +142,7 @@ class CompanionSpace {
         .toList(growable: false),
     pinned: json['pinned'] == true,
     icon: json['icon'] as String? ?? '',
+    updated: json['updated'] == true,
   );
 }
 

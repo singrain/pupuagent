@@ -4061,6 +4061,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       style: TextStyle(fontSize: 10, color: colors.muted),
                     ),
                   ],
+                  // 内容变过了。点开这个空间就熄灭——不是点一下这行，
+                  // 是真的进去看过了才算，否则只是“知道了有变化”而已。
+                  if (space.updated && !renaming) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: colors.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
                 ],
               ),
         onTap: renaming ? null : () => _tapSpace(space),
@@ -4487,7 +4500,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   void _openSpace(CompanionSpace space) {
     setState(() => _openSpaceTab(space.id));
-    unawaited(_harness.touchSpace(space.id));
+    // touchSpace 会把此刻的内容指纹记下来，下次列表对比从此开始——
+    // 它同时负责熄灭红点，所以这里紧接着重读一次列表。
+    unawaited(_harness.touchSpace(space.id).then((_) {
+      if (mounted) unawaited(_loadSpaces());
+    }));
     // 打开时重读一次清单：用户可能刚改过 pupu.json（改了刷新脚本或加了 tasks），
     // 列表里那份是旧的。拿回来再换掉 _activeSpace，页面本身不受影响。
     unawaited(_refreshActiveSpace(space.id));

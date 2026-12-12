@@ -1,6 +1,6 @@
 import { readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
 import { join, basename, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 /// 空间（Spaces）注册表。
 ///
@@ -84,10 +84,50 @@ export class Spaces {
       refresh: '',
       // 侧栏上那个小图标。空着就用默认的网格，不必先选一次才能用。
       icon: '',
+      // 用户上次看到时的内容指纹。空表示还没打开过，那就不算“有更新”。
+      seenFingerprint: '',
     };
     this.items.push(entry);
     await this._persist();
     return { ok: true, item: entry };
+  }
+
+  /// 算一个目录的内容指纹。
+  ///
+  /// 用路径 + 大小 + 修改时间，不读文件内容：空间里的东西可能是几百 MB 的图，
+  /// 每次列一遍都读进内存只为了看它变没变，代价太重。这三个字段一变，内容
+  /// 几乎一定变了；要改内容却让大小和 mtime 同时保持不变，得刻意去做。
+  ///
+  /// 跳过隐藏文件：编辑器存盘时会先写 `.index.html.swp` 这类临时文件，
+  /// 把它们算进去会让一次保存亮两次红点。
+  async fingerprint(dir) {
+    const parts = [];
+    const walk = async (current, prefix) => {
+      let entries;
+      try {
+        entries = await readdir(current, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      // 按名字排序：readdir 的顺序不保证稳定，不排的话同一个目录两次算出两个值。
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const full = join(current, entry.name);
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          await walk(full, rel);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        const info = await stat(full).catch(() => null);
+        if (!info) continue;
+        parts.push(`${rel}:${info.size}:${info.mtimeMs}`);
+      }
+    };
+    await walk(dir, '');
+    if (!parts.length) return '';
+    return createHash('sha1').update(parts.join('\n')).digest('hex').slice(0, 16);
   }
 
   async list() {
@@ -102,12 +142,17 @@ export class Spaces {
     // 用户改配置文件应该立刻生效，而不是等我们重启一次。
     return Promise.all(ordered.map(async item => {
       const manifest = await this.manifest(item.path);
+      // “内容真的变了”才亮红点：拿现在的指纹跟用户上次看过的比。
+      // 没看过（seenFingerprint 为空）不亮——刚导入的空间不该先扣一个红点。
+      const current = await this.fingerprint(item.path);
+      const updated = Boolean(item.seenFingerprint) && current !== item.seenFingerprint;
       return {
         ...item,
         pinned: item.pinned === true,
         refresh: manifest?.refresh || item.refresh || '',
         // 页面能触发的任务白名单，来自这个空间自己的清单。
         tasks: manifest?.tasks || [],
+        updated,
       };
     }));
   }
@@ -179,6 +224,8 @@ export class Spaces {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };
     item.lastOpenedAt = new Date().toISOString();
+    // 打开就算看过了：把此刻的指纹记下来，下次对比从此开始。
+    item.seenFingerprint = await this.fingerprint(item.path);
     await this._persist();
     return { ok: true, item };
   }
