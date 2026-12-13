@@ -833,10 +833,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
                               withCompletionHandler completionHandler: @escaping () -> Void) {
     let sessionId = response.notification.request.content.userInfo["sessionId"] as? String ?? ""
     DispatchQueue.main.async {
-      // 应用在后台时先把窗口叫回来，否则点完通知什么反应都没有。
-      NSApp.activate(ignoringOtherApps: true)
-      self.makeKeyAndOrderFront(nil)
-      self.dataChannel?.invokeMethod("notificationClicked", arguments: sessionId)
+      if response.actionIdentifier != UNNotificationDismissActionIdentifier {
+        do { try PupuSingleInstance.shared?.lock.enqueue(sessionID: sessionId) }
+        catch { NSLog("[pupu] notification handoff failed: %@", error.localizedDescription) }
+      }
       completionHandler()
     }
   }
@@ -1097,6 +1097,14 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
 
   override func awakeFromNib() {
     super.awakeFromNib()
+    NSLog("[pupu] primary MainFlutterWindow.awakeFromNib, pid=%d", getpid())
+    PupuSingleInstance.shared?.receive = { [weak self] sessionID in
+      guard let self = self else { return }
+      NSApp.activate(ignoringOtherApps: true)
+      self.restoreCompanion()
+      self.makeKeyAndOrderFront(nil)
+      if !sessionID.isEmpty { self.channel?.invokeMethod("notificationClicked", arguments: sessionID) }
+    }
     title = "pupu"
     styleMask = [.borderless]
     isOpaque = false
@@ -1958,6 +1966,9 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     channel?.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { result(nil); return }
       switch call.method {
+      case "notificationHandlerReady":
+        PupuSingleInstance.shared?.readyForSessions = true
+        result(nil)
       case "getDisplaySettings":
         result(self.displaySettings())
       case "setUiLocale":

@@ -1519,6 +1519,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _initializeHarness() async {
     await _harness.initialize();
+    if (mounted) await _native('notificationHandlerReady');
     // harness 就绪后补一次完整加载：开局那次只拿列表不拿消息（见 initState），
     // 所以恢复出来的大窗要在这里才能拿到历史。
     if (mounted && _expanded) {
