@@ -221,9 +221,16 @@ await scheduler.init(); engine.scheduler = scheduler;
 // 分身可以换一个更便宜的模型：分词、找文件这类活不需要最强的那个。
 // 只换模型名、不换服务商——换服务商要另一套密钥，那是另一件事。
 engine.helperModelOverride = () => {
-  const wanted = String(uiPrefs.get().helperModel || '').trim();
-  if (!wanted || !store.config || wanted === store.config.model) return null;
-  return { ...store.config, model: wanted };
+  const wanted = String(uiPrefs.get().helperProfileId || '').trim();
+  if (!wanted || !store.config) return null;
+  const profile = store.findModelProfile(wanted);
+  if (!profile) return null;
+  // 只认同一个服务下的另一个模型。换服务商要另一套密钥，而分身这一路只带着
+  // 主对话那把钥匙：拿错钥匙的结果不是报错，是分身用不了、或者静悄悄用错家。
+  if (profile.account !== serviceAccount(store.config)) return null;
+  if (profile.model === store.config.model) return null;
+  return { provider: profile.provider, model: profile.model,
+    ...(profile.baseUrl ? { baseUrl: profile.baseUrl } : {}), ...(profile.api ? { api: profile.api } : {}) };
 };
 let queue = Promise.resolve(), ready = false, tickQueued = false;
 // Steering: the foreground user run that guidance may target, cleared in finally so a

@@ -40,7 +40,7 @@ test('文件里没有的键拿到默认值，不会被整体丢掉', async () =>
   const { root } = await fresh();
   await new UiPrefs(root).set({ showReasoning: true });
   const reopened = await new UiPrefs(root).init();
-  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode', 'notifications', 'locale', 'helperModel']);
+  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode', 'notifications', 'locale', 'helperProfileId']);
 });
 
 test('外观默认跟随系统', async () => {

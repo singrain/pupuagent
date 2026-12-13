@@ -20,6 +20,10 @@ test('交待任务时把边界和禁区说清楚', () => {
   assert.match(text, /文件与行号/);
   assert.match(text, /不能改文件/);
   assert.match(text, /没找到就说没找到/);
+  // 实测教训：第一版只说「控制在 N 字」，三个分身全都交回几百字的报告，
+  // 我要的是一行。光给上限不够，得说清楚「不要过程」和「别重复」。
+  assert.match(text, /最多 \d+ 字/);
+  assert.match(text, /不是过程/);
   // 不写「你是某方面专家」：那种话不增加任何能力。
   assert.equal(/你是.{0,6}专家/.test(text), false);
 });
@@ -99,5 +103,17 @@ test('没说要做什么就不派', async () => {
 test('定时任务和派活的执行体不再派生分身', () => {
   for (const options of [{ taskId: 't1' }, { delegated: true }, { notification: true }, { repairWorkspace: '/tmp' }]) {
     assert.equal(build(engineWith(), options).length, 0, `${JSON.stringify(options)} 不该有分身`);
+  }
+});
+
+test('一轮里反复派会被拦住', async () => {
+  // 单个上限只能拦住「一次派十个」，拦不住「隔一会儿又派一个」——那才是真花钱的地方。
+  const engine = engineWith();
+  const tools = build(engine);
+  for (let round = 0; round < 3; round += 1) {
+    const result = await tools[0].execute('call', { tasks: [{ task: '查点东西' }] }, undefined);
+    const payload = JSON.parse(result.content[0].text);
+    if (round < 2) assert.equal(payload.ok, true, );
+    else assert.match(payload.error, /HELPER_LIMIT/, '第三次该拦住');
   }
 });

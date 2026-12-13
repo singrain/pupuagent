@@ -40,8 +40,8 @@ class _ModelSectionState extends State<ModelSection> {
   bool _loading = true;
   bool _loaded = false;
   int _generation = 0;
-  /// 分身用的模型名。空就是跟主对话一样。
-  String _helperModel = '';
+  /// 分身用的模型（已连接模型的 id）。空就是跟主对话一样。
+  String _helperProfileId = '';
 
   @override
   void initState() {
@@ -83,8 +83,8 @@ class _ModelSectionState extends State<ModelSection> {
     try {
       final prefs = await widget.harness.uiPrefs();
       if (!mounted) return;
-      final value = (prefs['helperModel'] as String?)?.trim() ?? '';
-      if (value != _helperModel) setState(() => _helperModel = value);
+      final value = (prefs['helperProfileId'] as String?)?.trim() ?? '';
+      if (value != _helperProfileId) setState(() => _helperProfileId = value);
     } catch (_) {
       /* 读不到就按跟随处理，不报错 */
     }
@@ -274,10 +274,10 @@ class _ModelSectionState extends State<ModelSection> {
           leading: const PupuIcon(PupuSymbol.spark, size: 17),
           title: Text(tr("分身用的模型"), style: PupuType.label(context)),
           subtitle: Text(
-            _helperModel.isEmpty ? tr("跟主对话一样") : _helperModel,
+            _helperModelLabel,
             style: PupuType.hint(context),
           ),
-          onTap: _editHelperModel,
+          onTap: _pickHelperModel,
         ),
         if (_profiles.isNotEmpty)
           Padding(
@@ -291,38 +291,57 @@ class _ModelSectionState extends State<ModelSection> {
     );
   }
 
-  /// 改分身用的模型。留空就是跟随主对话。
+  /// 选分身用的模型：从已经连好的里面选，不让人手输。
   ///
-  /// 只能填同一个服务下的模型名：换服务商要另一套密钥，那是「设置模型」那一步的事，
-  /// 这里混进来只会让人以为一个输入框能连新家。
-  Future<void> _editHelperModel() async {
-    final controller = TextEditingController(text: _helperModel);
-    final value = await showDialog<String>(
+  /// 手输的问题是输错了不报错：模型名写错一个字，分身就跟主对话一样跑，
+  /// 用户以为自己配过了。只列同一个服务下的模型，因为分身这一路只带主对话那把钥匙——
+  /// 换服务商要另一套密钥，选过去只会拿错钥匙。
+  Future<void> _pickHelperModel() async {
+    final currentAccount = _profiles
+        .where((item) => item['current'] == true)
+        .map((item) => item['account'] as String? ?? '')
+        .firstOrNull;
+    final sameService = [
+      for (final item in _profiles)
+        if (currentAccount == null || (item['account'] as String? ?? '') == currentAccount) item,
+    ];
+    final chosen = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => SimpleDialog(
         title: Text(tr("分身用的模型")),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(hintText: tr("留空就跟主对话一样")),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(tr("取消"))),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: Text(tr("保存")),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: Text(tr("跟主对话一样")),
           ),
+          for (final item in sameService)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, item['id'] as String? ?? ''),
+              child: Text(
+                '${item['model'] ?? ''}'
+                '${item['current'] == true ? ' · ${tr("当前")}' : ''}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
         ],
       ),
     );
-    controller.dispose();
-    if (value == null || !mounted) return;
+    if (chosen == null || !mounted) return;
     try {
-      await widget.harness.setUiPref('helperModel', value);
-      if (mounted) setState(() => _helperModel = value);
+      await widget.harness.setUiPref('helperProfileId', chosen);
+      if (mounted) setState(() => _helperProfileId = chosen);
     } catch (_) {
       if (mounted) setState(() => _error = tr("模型列表暂时没读到，请重试。"));
     }
+  }
+
+  /// 分身现在用的是哪个模型名。空或找不到就是跟随。
+  String get _helperModelLabel {
+    if (_helperProfileId.isEmpty) return tr("跟主对话一样");
+    for (final item in _profiles) {
+      if ((item['id'] as String? ?? '') == _helperProfileId) return '${item['model'] ?? ''}';
+    }
+    return tr("跟主对话一样");
   }
 
   Widget _row(BuildContext context, Map<String, dynamic> profile) {    final colors = PupuColors.of(context);

@@ -5,7 +5,7 @@ import { jsonToolResult } from '../tool-result.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from '../tool/capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
-import { helperPrompt, helperDiagnosis, HELPER_TOOLS, MAX_HELPERS, HELPER_TIMEOUT_MS } from './helper.mjs';
+import { helperPrompt, helperDiagnosis, HELPER_TOOLS, MAX_HELPERS, MAX_HELPER_ROUNDS, HELPER_TIMEOUT_MS } from './helper.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
@@ -1189,6 +1189,15 @@ export class PiEngine {
         }), { minItems: 1, maxItems: MAX_HELPERS }),
       }, { additionalProperties: false }),
       execute: async (_callId, args, signal) => {
+        // 一轮里反复派，等于把每件小事都拆出去：更慢、更贵，用户看到的也变成
+        // 一串「分身正在…」而不是一个连贯的回答。超过就说明这活本来不该拆。
+        this._helperRounds = (this._helperRounds || 0) + 1;
+        if (this._helperRounds > MAX_HELPER_ROUNDS) {
+          return jsonToolResult({
+            ok: false,
+            error: `HELPER_LIMIT: 这一轮已经派过 ${MAX_HELPER_ROUNDS} 次，剩下的自己在主对话里做`,
+          }, true);
+        }
         const asked = Array.isArray(args?.tasks) ? args.tasks : [];
         const list = asked
           .map(item => ({ task: String(item?.task ?? '').trim(), expect: String(item?.expect ?? '').trim() }))
