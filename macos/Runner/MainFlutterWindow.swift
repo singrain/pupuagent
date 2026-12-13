@@ -1132,12 +1132,24 @@ class MainFlutterWindow: NSWindow {
           // 弹窗回调不在主线程，而系统授权提示必须在主线程发起，
           // 否则它不发也不报错：用户点了“去授权”，什么都没发生。
           DispatchQueue.main.async {
-            // 只叫系统自己的授权框，不碰已有记录、也不自己开设置页。
-            // 系统框会主动把 pupu 加进列表并引导用户去勾选；
-            // 我们清掉记录或抢着开设置，反而会把应用从列表里抹掉、两处都往设置跳。
+            // 先把这条旧授权清掉。ad-hoc 签名下每次构建都是一个新身份：
+            // 旧记录留着的话，系统认为“已经授权过”而不弹框，设置里那个开关
+            // 看着是开的却对不上这个二进制。清掉后它会变成关闭状态，
+            // 用户到列表里点一下就是针对当前这个构建的授权。
+            if !AXIsProcessTrusted(), let bundleId = Bundle.main.bundleIdentifier {
+              let reset = Process()
+              reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+              reset.arguments = ["reset", "Accessibility", bundleId]
+              try? reset.run()
+              reset.waitUntilExit()
+            }
             let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
             if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
+            // 系统框不一定每次都带你去，自己开一次设置页更稳。
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+              NSWorkspace.shared.open(url)
+            }
           }
         }
         result(true)

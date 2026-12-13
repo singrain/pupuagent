@@ -346,7 +346,12 @@ export class FullComputerUse extends DesktopControl {
       // 确认真的没给再弹——否则用户会被一个无关的授权框打断。
       if (needsAccessibilityPermission(raw)) {
         const permissions = await driver.call('check_permissions', {}, signal).catch(() => null);
-        const denied = String((permissions?.content || []).filter(item => item?.type === 'text').map(item => item?.text || '').join('\n')).includes('NOT granted');
+        const text = String((permissions?.content || []).filter(item => item?.type === 'text').map(item => item?.text || '').join('\n'));
+        // 结构里的布尔值最可靠（实测有 accessibility:false）；文本判断作为兼容。
+        // 连权限查询本身都拿不到时也当作缺失——空树加上问不出权限，已经够明确了。
+        const denied = !permissions
+          || permissions.structuredContent?.accessibility === false
+          || text.includes('NOT granted');
         if (denied) await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
       }
       await this.validateRecovery();
