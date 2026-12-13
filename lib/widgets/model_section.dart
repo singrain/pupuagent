@@ -302,27 +302,26 @@ class _ModelSectionState extends State<ModelSection> {
       builder: (dialogContext) => SimpleDialog(
         title: Text(tr("分身用的模型")),
         children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialogContext, ''),
-            child: Text(tr("跟主对话一样")),
+          _helperChoice(
+            dialogContext,
+            value: '',
+            label: tr("跟主对话一样"),
+            selected: _helperProfileId.isEmpty,
           ),
           // 所有连接过的都能选。以前只列同一个端点的，因为那时分身只带着主对话
           // 那把钥匙；现在选中时会把那个模型自己的钥匙取出来一起交给后端。
           for (final item in _profiles)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, item['id'] as String? ?? ''),
-              child: Text(
-                '${item['model'] ?? ''}'
-                '${item['current'] == true ? ' · ${tr("当前")}' : ''}',
-                overflow: TextOverflow.ellipsis,
-              ),
+            _helperChoice(
+              dialogContext,
+              value: item['id'] as String? ?? '',
+              label: '${item['model'] ?? ''}${item['current'] == true ? ' · ${tr("当前")}' : ''}',
+              selected: (item['id'] as String? ?? '') == _helperProfileId,
             ),
         ],
       ),
     );
     if (chosen == null || !mounted) return;
     try {
-      await widget.harness.setUiPref('helperProfileId', chosen);
       // 换端点就得拿那一家的钥匙：只带主对话那把的话，请求会安静地打到别人家。
       String? key;
       if (chosen.isNotEmpty) {
@@ -332,12 +331,47 @@ class _ModelSectionState extends State<ModelSection> {
           if (account != null && account.isNotEmpty) key = await widget.harness.keyFor(account);
           break;
         }
+        // 拿不到钥匙就别存：存下去只会变成「界面写着默认、实际还是主模型」——
+        // 后端拿不到那一把就会退回主模型，用户看到的是设置生效了，其实没有。
+        if (key == null || key.isEmpty) {
+          if (mounted) setState(() => _error = tr("这个模型的密钥没取到，分身用不了它"));
+          return;
+        }
       }
+      await widget.harness.setUiPref('helperProfileId', chosen);
       await widget.harness.setHelperProfile(profileId: chosen, key: key);
-      if (mounted) setState(() => _helperProfileId = chosen);
+      if (mounted) {
+        setState(() {
+          _helperProfileId = chosen;
+          _error = null;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = tr("模型列表暂时没读到，请重试。"));
     }
+  }
+
+  /// 弹窗里的一项。选中那个要有标记——否则用户不知道分身现在到底用哪个，
+  /// 只能靠外面那行去猜。
+  Widget _helperChoice(
+    BuildContext dialogContext, {
+    required String value,
+    required String label,
+    required bool selected,
+  }) {
+    final colors = PupuColors.of(context);
+    return SimpleDialogOption(
+      onPressed: () => Navigator.pop(dialogContext, value),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 18,
+            child: selected ? PupuIcon(PupuSymbol.check, size: 14, color: colors.accent) : null,
+          ),
+          Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    );
   }
 
   /// 分身现在用的是哪个模型名。空或找不到就是跟随。
