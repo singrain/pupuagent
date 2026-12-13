@@ -31,3 +31,10 @@ test('设置页有通知开关', async () => {
   assert.match(settings, /tr\("新消息提醒"\)/);
   assert.match(settings, /onNotifications/);
 });
+
+test('开关开着就要确保系统授权，不能只显示开着', async () => {
+  const main = await read('lib/main.dart');
+  const block = main.slice(main.indexOf('通知开关：没存过就是开'), main.indexOf('return;', main.indexOf('通知开关：没存过就是开')));
+  // 默认 true + 从不请求授权 = 通知静默发不出去，用户以为自己开了。
+  assert.match(block, /if \(_notificationsEnabled\) unawaited\(_native\('requestNotificationAuth'\)\)/);
+});

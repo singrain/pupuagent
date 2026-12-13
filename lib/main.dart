@@ -868,6 +868,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         if (values['notifications'] is bool && values['notifications'] != _notificationsEnabled) {
           setState(() => _notificationsEnabled = values['notifications'] as bool);
         }
+        // 开关是开的时候要真的拥有系统授权，否则通知会静静地发不出去，
+        // 而设置里显示着“已开启”。重复调用是安全的：系统已经问过就不再弹。
+        if (_notificationsEnabled) unawaited(_native('requestNotificationAuth'));
         return;
       } catch (_) {
         // 读不到就过一会儿再试：进程刚起来的头几百毫秒会失败。
