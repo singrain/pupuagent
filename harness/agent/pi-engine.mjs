@@ -1254,11 +1254,12 @@ export class PiEngine {
   /// 一个选错的模型名字导致分身完全用不了。
   async helperModel(config, key) {
     const wanted = this.helperModelOverride?.();
-    if (wanted && (wanted.model !== config.model || wanted.baseUrl !== config.baseUrl)) {
+    if (wanted?.config) {
       try {
-        return await this.model(wanted, key);
+        // 换了端点就用那个端点自己的钥匙；同一个端点沿用手上这把。
+        return await this.model(wanted.config, wanted.key || key);
       } catch {
-        /* 指定的模型用不了就用主对话的 */
+        /* 指定的模型用不了就退回主对话的，不能让分身整个跑不起来 */
       }
     }
     return this.model(config, key);

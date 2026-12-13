@@ -220,17 +220,24 @@ const scheduler = new Scheduler(root, {
 await scheduler.init(); engine.scheduler = scheduler;
 // 分身可以换一个更便宜的模型：分词、找文件这类活不需要最强的那个。
 // 只换模型名、不换服务商——换服务商要另一套密钥，那是另一件事。
+// 分身用的那一套。值是 { config, key }：界面在选中时就把那个模型自己的钥匙
+// 取出来放在这里，所以换端点、换服务商都能用——只带主对话那把钥匙的话，
+// 选到别家不会报错，只会拿错钥匙。
+let helperProfileChoice = null;
 engine.helperModelOverride = () => {
   const wanted = String(uiPrefs.get().helperProfileId || '').trim();
   if (!wanted || !store.config) return null;
   const profile = store.findModelProfile(wanted);
   if (!profile) return null;
-  // 只认同一个服务下的另一个模型。换服务商要另一套密钥，而分身这一路只带着
-  // 主对话那把钥匙：拿错钥匙的结果不是报错，是分身用不了、或者静悄悄用错家。
-  if (profile.account !== serviceAccount(store.config)) return null;
-  if (profile.model === store.config.model) return null;
-  return { provider: profile.provider, model: profile.model,
+  if (profile.model === store.config.model && profile.account === serviceAccount(store.config)) return null;
+  const config = { provider: profile.provider, model: profile.model,
     ...(profile.baseUrl ? { baseUrl: profile.baseUrl } : {}), ...(profile.api ? { api: profile.api } : {}) };
+  // 同端点直接沿用手上那把；换了端点就用界面交上来的那一把。没给就退回主模型——
+  // 宁可跑得贵一点，也不能拿错钥匙去请求别人家。
+  const sameService = profile.account === serviceAccount(store.config);
+  if (sameService) return { config, key: null };
+  if (!helperProfileChoice || helperProfileChoice.profileId !== wanted) return null;
+  return { config, key: helperProfileChoice.key };
 };
 let queue = Promise.resolve(), ready = false, tickQueued = false;
 // Steering: the foreground user run that guidance may target, cleared in finally so a
@@ -799,6 +806,13 @@ function handleLocalizedRequest(request) {
       // 界面偏好：读一次、改一项。不带模型、不走队列。
       else if (request.method === 'get_ui_prefs') result = uiPrefs.get();
       else if (request.method === 'set_ui_pref') result = await uiPrefs.set({ [request.key]: request.value });
+      else if (request.method === 'set_helper_profile') {
+        const profileId = String(request.profileId || '').trim();
+        const key = typeof request.key === 'string' ? request.key.trim() : '';
+        // 空 id 就是「跟主对话一样」，把这把钥匙一起放掉。
+        helperProfileChoice = profileId && key ? { profileId, key } : null;
+        result = { ok: true };
+      }
       else if (request.method === 'remote_folder') {
         const roots = await requestHost('remoteGrantFolder', { path: request.path });
         await engine.files.setRoots(roots); result = { text: '文件夹已授权。' };

@@ -811,6 +811,15 @@ abstract class CompanionHarness {
 
   /// 界面偏好。真实实现在 pi_harness.dart，这里只是为了基类型能编译。
   Future<Map<String, dynamic>> uiPrefs() async => const {};
+
+  /// 把分身选中的模型和它那把钥匙交给后端。
+  ///
+  /// 钥匙从钥匙串取，不经这里存盘：后端只放在内存，重启就没了，
+  /// 下次选的时候再取一次。
+  Future<void> setHelperProfile({
+    required String profileId,
+    String? key,
+  }) async {}
   Future<Map<String, dynamic>> setUiPref(String key, Object value) async => const {};
 
   /// 第三方 MCP 服务器：列出、添加、移除、重连。

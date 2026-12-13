@@ -297,14 +297,6 @@ class _ModelSectionState extends State<ModelSection> {
   /// 用户以为自己配过了。只列同一个服务下的模型，因为分身这一路只带主对话那把钥匙——
   /// 换服务商要另一套密钥，选过去只会拿错钥匙。
   Future<void> _pickHelperModel() async {
-    final currentAccount = _profiles
-        .where((item) => item['current'] == true)
-        .map((item) => item['account'] as String? ?? '')
-        .firstOrNull;
-    final sameService = [
-      for (final item in _profiles)
-        if (currentAccount == null || (item['account'] as String? ?? '') == currentAccount) item,
-    ];
     final chosen = await showDialog<String>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
@@ -314,7 +306,9 @@ class _ModelSectionState extends State<ModelSection> {
             onPressed: () => Navigator.pop(dialogContext, ''),
             child: Text(tr("跟主对话一样")),
           ),
-          for (final item in sameService)
+          // 所有连接过的都能选。以前只列同一个端点的，因为那时分身只带着主对话
+          // 那把钥匙；现在选中时会把那个模型自己的钥匙取出来一起交给后端。
+          for (final item in _profiles)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(dialogContext, item['id'] as String? ?? ''),
               child: Text(
@@ -329,6 +323,17 @@ class _ModelSectionState extends State<ModelSection> {
     if (chosen == null || !mounted) return;
     try {
       await widget.harness.setUiPref('helperProfileId', chosen);
+      // 换端点就得拿那一家的钥匙：只带主对话那把的话，请求会安静地打到别人家。
+      String? key;
+      if (chosen.isNotEmpty) {
+        for (final item in _profiles) {
+          if ((item['id'] as String? ?? '') != chosen) continue;
+          final account = item['account'] as String?;
+          if (account != null && account.isNotEmpty) key = await widget.harness.keyFor(account);
+          break;
+        }
+      }
+      await widget.harness.setHelperProfile(profileId: chosen, key: key);
       if (mounted) setState(() => _helperProfileId = chosen);
     } catch (_) {
       if (mounted) setState(() => _error = tr("模型列表暂时没读到，请重试。"));

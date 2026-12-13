@@ -172,6 +172,11 @@ class PiHarness extends CompanionHarness {
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
 
   @override
+  Future<void> setHelperProfile({required String profileId, String? key}) async {
+    await _request('set_helper_profile', {'profileId': profileId, 'key': key ?? ''});
+  }
+
+  @override
   Future<Map<String, dynamic>> setUiPref(String key, Object value) =>
       _request('set_ui_pref', {'key': key, 'value': value});
 
