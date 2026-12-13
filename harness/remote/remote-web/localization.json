@@ -7894,5 +7894,21 @@
     "ko": "비워 두면 주 대화와 같습니다",
     "pt": "Deixe vazio para seguir a conversa principal",
     "zh-Hant": "留空就跟主對話一樣"
+  },
+  "主对话在用": {
+    "en": "Used by main chat",
+    "es": "En uso por el chat principal",
+    "ja": "メイン会話で使用中",
+    "ko": "주 대화에서 사용 중",
+    "pt": "Em uso pelo chat principal",
+    "zh-Hant": "主對話在用"
+  },
+  "这个模型的密钥没取到，分身用不了它": {
+    "en": "Could not read the key for this model, so helpers cannot use it",
+    "es": "No se pudo leer la clave de este modelo, los ayudantes no pueden usarlo",
+    "ja": "このモデルのキーを読み取れないため、分身は使えません",
+    "ko": "이 모델의 키를 읽지 못해 분신이 사용할 수 없습니다",
+    "pt": "Não foi possível ler a chave deste modelo, os ajudantes não podem usá-lo",
+    "zh-Hant": "這個模型的密鑰沒取到，分身用不了它"
   }
 }

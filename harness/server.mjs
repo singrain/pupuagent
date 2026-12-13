@@ -440,7 +440,10 @@ function handleRequest(request) {
  * models.json, which holds connection metadata only.
  */
 async function controlModelProfiles(request) {
-  if (request.action === 'list') return store.modelProfiles;
+  // 分身用哪个模型跟着模型列表一起回：两件事本来就一起展示，拆成两个请求只是
+  // 多一次失败的机会。第二个请求挂了，界面就退回默认，而文件里其实是有值的。
+  const withHelper = result => ({ ...result, helperProfileId: String(uiPrefs.get().helperProfileId || '') });
+  if (request.action === 'list') return withHelper(store.modelProfiles);
 
   // 表单式设置：一次性提交全部字段，存好就直接用上。
   //
@@ -456,12 +459,12 @@ async function controlModelProfiles(request) {
     companion.key = key;
     companion.stage = null;
     companion.pending = null;
-    return {
+    return withHelper({
       ...store.modelProfiles,
       switched: true,
       account: serviceAccount(candidate),
       keyAccount: serviceAccount(candidate),
-    };
+    });
   }
 
   if (request.action === 'forget') {
@@ -471,12 +474,12 @@ async function controlModelProfiles(request) {
     if (!target) throw new Error('MODEL_PROFILE_NOT_FOUND');
     if (target.current) throw new Error('MODEL_PROFILE_IN_USE');
     if (!(await store.forgetModelProfile(request.profileId))) throw new Error('MODEL_PROFILE_NOT_FOUND');
-    return store.modelProfiles;
+    return withHelper(store.modelProfiles);
   }
   if (request.action !== 'switch') throw new Error('MODEL_PROFILE_INVALID');
   const profile = store.findModelProfile(request.profileId);
   if (!profile) throw new Error('MODEL_PROFILE_NOT_FOUND');
-  if (profile.current) return { ...store.modelProfiles, switched: false };
+  if (profile.current) return withHelper({ ...store.modelProfiles, switched: false });
   // Refused before the key is even read and before the probe: switching under a running turn is
   // the thing that must not happen, so the check sits ahead of everything with a side effect.
   refuseWhileWorking(working());
@@ -493,7 +496,7 @@ async function controlModelProfiles(request) {
   companion.key = key;
   companion.stage = null;
   companion.pending = null;
-  return { ...store.modelProfiles, switched: true, account: profile.account };
+  return withHelper({ ...store.modelProfiles, switched: true, account: profile.account });
 }
 function handleLocalizedRequest(request) {
   if (request.method === 'model_profiles') {

@@ -55,13 +55,15 @@ class _ModelSectionState extends State<ModelSection> {
       _loading = !_loaded;
       _error = null;
     });
-    // 分身用的模型是另一件事，不需要、也不应该拦着模型列表：
-    // 两个请求串在一起时，后一个慢就会把整个面板卡在「加载中」。
-    unawaited(_loadHelperModel());
+    // 分身用的模型跟模型列表一起回来，不再单独发一个请求：
+    // 第二个请求一旦失败或晚到，界面就只能退回「跟主对话一样」，
+    // 而文件里其实是对的——用户看到的是「设了又变回去」。
     try {
       final state = await widget.harness.modelProfiles();
       if (!mounted || generation != _generation) return;
+      final helperId = (state['helperProfileId'] as String?)?.trim() ?? '';
       setState(() {
+        _helperProfileId = helperId;
         _profiles = [
           for (final item in (state['profiles'] as List? ?? const []))
             if (item is Map) Map<String, dynamic>.from(item),
@@ -75,18 +77,6 @@ class _ModelSectionState extends State<ModelSection> {
         _loading = false;
         _error = tr("模型列表暂时没读到，请重试。");
       });
-    }
-  }
-
-  /// 读「分身用的模型」。读不到就当跟随，不影响面板能不能用。
-  Future<void> _loadHelperModel() async {
-    try {
-      final prefs = await widget.harness.uiPrefs();
-      if (!mounted) return;
-      final value = (prefs['helperProfileId'] as String?)?.trim() ?? '';
-      if (value != _helperProfileId) setState(() => _helperProfileId = value);
-    } catch (_) {
-      /* 读不到就按跟随处理，不报错 */
     }
   }
 
@@ -314,7 +304,7 @@ class _ModelSectionState extends State<ModelSection> {
             _helperChoice(
               dialogContext,
               value: item['id'] as String? ?? '',
-              label: '${item['model'] ?? ''}${item['current'] == true ? ' · ${tr("当前")}' : ''}',
+              label: '${item['model'] ?? ''}${item['current'] == true ? ' · ${tr("主对话在用")}' : ''}',
               selected: (item['id'] as String? ?? '') == _helperProfileId,
             ),
         ],
