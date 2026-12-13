@@ -2442,6 +2442,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A stale shortcut callback must not open a detail page or replace a live
     // collaboration/background turn. Typed messages retain their queue path.
     if (preset != null && !fromQueue && _working) return;
+    // 新一轮开始了，上一轮的清单到此为止。
+    if (!fromQueue && _plan != null) setState(() => _plan = null);
     if (['我的能力', '你的能力', '能力中心'].contains((preset ?? _input.text).trim()) &&
         !_harness.sensitiveInput) {
       if (preset == null) _clearComposer();
@@ -3796,21 +3798,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           for (final each in catalog.sessions)
             if (!_deletedSessions.contains(each.id)) each,
         ];
-        // 清单只属于它自己那个会话：切走之后不要拿旧的冒充新的。
+        // 清单只说「这一轮在做什么」。
         //
-        // 优先用历史里存的那份：它是这个会话的持久状态，重启、切走、别的
-        // 会话在跑，都不影响它。catalog.plan 是进程内活的那份，只在刚跑完
-        // 一轮、历史还没落盘时更准，所以两个都在时先看活的那份。
+        // 只认后端进程里活着的那份：它代表真的在跑的任务。历史里那份
+        // （page.plan）不读——那是上一轮结束时的快照，读回来会让早就做完的
+        // 清单永久占着顶部，还停在当时的进度。
         final live = catalog.plan;
-        final stored = page?.plan;
-        final plan = live != null && (live.sessionId == null || live.sessionId == id)
+        final resolved = live != null && (live.sessionId == null || live.sessionId == id)
             ? live
-            : stored;
-        final resolved = plan != null && (plan.sessionId == null || plan.sessionId == id)
-            ? plan
             : null;
-        // 历史里还没有清单时，别把刚推过来的那份清掉：它比历史新。
-        // 只有真的换到别的会话，才把上一会话的清单收走。
         if (resolved != null) {
           _plan = resolved;
         } else if (_plan != null && _plan!.sessionId != null && _plan!.sessionId != id) {
