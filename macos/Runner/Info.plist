@@ -32,6 +32,11 @@
 	<string>MainMenu</string>
 	<key>LSUIElement</key>
 	<false/>
+	<!-- 一个用户只应该有一个 pupu：两份实例会抢同一个数据目录和 39431 端口。
+	     点通知时系统想“启动”应用，没有这个键就会再开一个全新的 pupu，
+	     而不是把已有的窗口叫到前面来。 -->
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>CFBundleLocalizations</key>
