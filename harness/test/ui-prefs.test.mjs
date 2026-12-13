@@ -105,3 +105,15 @@ test('通知默认开，关掉后能记住', async () => {
   const reopened = await new UiPrefs(root).init();
   assert.equal(reopened.get().notifications, false);
 });
+
+test('分身用哪个模型能存下来', async () => {
+  // 这条以前是坏的：默认值是空字符串，既不是布尔也不在枚举表里，
+  // acceptable 一律判 false，于是选了也存不进去，重启后永远退回跟随。
+  const { root, prefs } = await fresh();
+  await prefs.set({ helperProfileId: 'svc-abc:glm-5.3' });
+  assert.equal(prefs.get().helperProfileId, 'svc-abc:glm-5.3');
+  const reopened = await new UiPrefs(root).init();
+  assert.equal(reopened.get().helperProfileId, 'svc-abc:glm-5.3', '重启后还在');
+  await prefs.set({ helperProfileId: '' });
+  assert.equal(prefs.get().helperProfileId, '', '清空也要能存');
+});

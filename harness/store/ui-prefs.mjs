@@ -45,11 +45,16 @@ const ENUMS = {
 
 /// 这一项的值可不可以存。
 ///
-/// 布尔项和枚举项分开判：混在一个 typeof 里会把字符串当成“类型不对”默默丢掉，
-/// 存了跟没存一样。
-const acceptable = (key, value) => typeof DEFAULTS[key] === 'boolean'
-  ? typeof value === 'boolean'
-  : (ENUMS[key]?.includes(value) ?? false);
+/// 布尔项、枚举项、自由文本分开判：混在一个 typeof 里会把字符串当成“类型不对”
+/// 默默丢掉，存了跟没存一样。之前分身用的模型就踩了这个：默认值是空字符串，
+/// 既不是布尔也不在枚举表里，于是选了也存不进去，重启后永远是「跟主对话一样」。
+const acceptable = (key, value) => {
+  const fallback = DEFAULTS[key];
+  if (typeof fallback === 'boolean') return typeof value === 'boolean';
+  if (ENUMS[key]) return ENUMS[key].includes(value);
+  // 其余是自由文本（比如分身用哪个模型）：只要是字符串就收，长度给个上限。
+  return typeof fallback === 'string' && typeof value === 'string' && value.length <= 200;
+};
 
 export class UiPrefs {
   constructor(root) {
