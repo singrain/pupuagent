@@ -40,7 +40,7 @@ test('文件里没有的键拿到默认值，不会被整体丢掉', async () =>
   const { root } = await fresh();
   await new UiPrefs(root).set({ showReasoning: true });
   const reopened = await new UiPrefs(root).init();
-  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode', 'locale']);
+  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode', 'notifications', 'locale']);
 });
 
 test('外观默认跟随系统', async () => {
@@ -96,4 +96,12 @@ test('不认识的语言值不存，免得界面回退成默认却让人以为�
   assert.equal(prefs.get().locale, 'system');
   await prefs.set({ locale: 'zh-Hans' });
   assert.equal(prefs.get().locale, 'zh-Hans');
+});
+
+test('通知默认开，关掉后能记住', async () => {
+  const { root, prefs } = await fresh();
+  assert.equal(prefs.get().notifications, true);
+  await prefs.set({ notifications: false });
+  const reopened = await new UiPrefs(root).init();
+  assert.equal(reopened.get().notifications, false);
 });

@@ -7822,5 +7822,37 @@
     "ja": "画面の表示言語です。モデルが返答する言語には影響しません。",
     "ko": "인터페이스에 사용할 언어입니다. 모델이 답하는 언어에는 영향을 주지 않습니다.",
     "pt": "Em que idioma a interface aparece. Não muda o idioma em que o modelo responde."
+  },
+  "有新回复": {
+    "zh-Hant": "有新回覆",
+    "en": "You have a new reply",
+    "es": "Tienes una respuesta nueva",
+    "ja": "新しい返信があります",
+    "ko": "새 답장이 있습니다",
+    "pt": "Você tem uma nova resposta"
+  },
+  "通知": {
+    "zh-Hant": "通知",
+    "en": "Notifications",
+    "es": "Notificaciones",
+    "ja": "通知",
+    "ko": "알림",
+    "pt": "Notificações"
+  },
+  "新消息提醒": {
+    "zh-Hant": "新訊息提醒",
+    "en": "New message alerts",
+    "es": "Avisos de mensajes nuevos",
+    "ja": "新着メッセージの通知",
+    "ko": "새 메시지 알림",
+    "pt": "Alertas de novas mensagens"
+  },
+  "有新回复时弹 macOS 通知。关掉只剩 Dock 上的数字。": {
+    "zh-Hant": "有新回覆時彈 macOS 通知。關掉只剩 Dock 上的數字。",
+    "en": "Show a macOS notification when a reply arrives. Turn this off and only the Dock badge remains.",
+    "es": "Muestra una notificación de macOS cuando llega una respuesta. Si lo desactivas, solo queda el número en el Dock.",
+    "ja": "返信が届いたときに macOS の通知を出します。オフにすると Dock の数字だけになります。",
+    "ko": "답장이 오면 macOS 알림을 표시합니다. 끄면 Dock의 숫자만 남습니다.",
+    "pt": "Mostra uma notificação do macOS quando uma resposta chega. Desligado, resta apenas o número no Dock."
   }
 }

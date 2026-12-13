@@ -25,6 +25,8 @@ class PupuSettings extends StatelessWidget {
     this.themeMode = 'system',
     this.locale = 'system',
     this.onLocale,
+    this.notifications = true,
+    this.onNotifications,
     this.onThemeMode,
     this.closeAction = '',
     this.onCloseAction,
@@ -107,6 +109,10 @@ class PupuSettings extends StatelessWidget {
   /// 和 themeMode 一样用字符串：这个值要原样存进 ui-prefs.json。
   final String locale;
   final ValueChanged<String>? onLocale;
+
+  /// 有新消息时要不要发系统通知。
+  final bool notifications;
+  final ValueChanged<bool>? onNotifications;
 
   /// 外观：'system' 跟随系统 / 'light' 浅色 / 'dark' 深色。
   ///
@@ -318,6 +324,21 @@ class PupuSettings extends StatelessWidget {
                     },
                   ),
                   detail: tr("收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。"),
+                ),
+              ]),
+              // 通知放在显示之后、语音之前：它和上面那些一样是“多久改一次”
+              // 的低频项，但比语音常用得多——用户会因为开会把它关掉。
+              _GroupLabel(tr("通知")),
+              _SettingsGroup([
+                _SettingRow(
+                  label: tr("新消息提醒"),
+                  control: Switch(
+                    value: notifications,
+                    onChanged: onNotifications == null
+                        ? null
+                        : (value) => onNotifications?.call(value),
+                  ),
+                  detail: tr("有新回复时弹 macOS 通知。关掉只剩 Dock 上的数字。"),
                 ),
               ]),
               // 语音从“陪伴方式”里拆出来：它一年改一次，而上面那些是

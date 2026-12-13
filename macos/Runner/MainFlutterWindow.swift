@@ -7,6 +7,7 @@ import Speech
 import AVFoundation
 // 屏幕权限的请求 API 在 ApplicationServices 里。
 import ApplicationServices
+import UserNotifications
 
 enum PupuDesktopGeometry {
   static func bodyRect(origin: NSPoint, windowHeight: CGFloat, pet: NSRect) -> NSRect {
@@ -571,6 +572,7 @@ private final class PupuWindowChoice: NSObject {
     picker.selectItem(at: index); refresh(); return approvedWindowId == id
   }
   private func hideOutline() { outline?.orderOut(nil); outline = nil }
+
   func close() { timer?.invalidate(); timer = nil; hideOutline() }
   deinit { close() }
 }
@@ -751,7 +753,7 @@ struct PupuRecoveryAuthority {
 }
 // END_OPERATION_TRUST_SCOPE
 
-class MainFlutterWindow: NSWindow {
+class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private var channel: FlutterMethodChannel?
   private var dataChannel: FlutterMethodChannel?
   /// 拆出去的空间窗口，按 spaceId 记。
@@ -824,6 +826,30 @@ class MainFlutterWindow: NSWindow {
           Bundle(url: url)?.bundleIdentifier == bundle else { return nil }
     return .application(bundle: bundle, path: url.resolvingSymlinksInPath().path, provider: provider, images: images)
   }
+  // MARK: - 系统通知
+
+  /// 用户点通知时，告诉 Flutter 该打开哪个会话。
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                              withCompletionHandler completionHandler: @escaping () -> Void) {
+    let sessionId = response.notification.request.content.userInfo["sessionId"] as? String ?? ""
+    DispatchQueue.main.async {
+      // 应用在后台时先把窗口叫回来，否则点完通知什么反应都没有。
+      NSApp.activate(ignoringOtherApps: true)
+      self.makeKeyAndOrderFront(nil)
+      self.dataChannel?.invokeMethod("notificationClicked", arguments: sessionId)
+      completionHandler()
+    }
+  }
+
+  /// 应用在前台时也把横幅显示出来。
+  ///
+  /// 不发不代表打扰更少：用户正在做别的事时，一条通知比一个默默涨上去的红点
+  /// 更容易被看到。该不该发已经在上层按“是不是正在看这个会话”判断过了。
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                              withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    completionHandler([.banner, .sound])
+  }
+
   private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, trust: PupuPersistentGrant? = nil, scheduledTrusted: Bool = false, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     let uiLocale = PupuNative.resolve(args["_locale"] as? String ?? PupuNative.systemLocale)
     let trust = trust?.localized(uiLocale)
@@ -1100,6 +1126,8 @@ class MainFlutterWindow: NSWindow {
     )
     NSLog("[pupu] space view factory registered")
     dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
+    // 通知的点击要回到对应的会话，所以 delegate 是本窗口。
+    UNUserNotificationCenter.current().delegate = self
     dataChannel?.setMethodCallHandler { call, rawResult in
       let incoming = call.arguments as? [String: Any] ?? [:]
       let pendingId = incoming["requestId"] as? String ?? incoming["commandId"] as? String ?? ""
@@ -1909,6 +1937,26 @@ class MainFlutterWindow: NSWindow {
         // 参数是纯字符串（已经 resolve 过的语言标记），不需要再拆。
         if let locale = call.arguments as? String, !locale.isEmpty {
           PupuNative.manualLocale = locale
+        }
+        result(nil)
+      case "requestNotificationAuth":
+        // 只问一次。已经决定了就不能再弹，只能由用户去系统设置里改。
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+          DispatchQueue.main.async { result(granted) }
+        }
+      case "showNotification":
+        let args = call.arguments as? [String: Any] ?? [:]
+        let title = String((args["title"] as? String ?? "pupu").prefix(120))
+        let body = String((args["body"] as? String ?? "").prefix(240))
+        let sessionId = args["sessionId"] as? String ?? ""
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        // 会话 id 跟通知一起存：点进来才能知道该打开哪一个。
+        if !sessionId.isEmpty { content.userInfo = ["sessionId": sessionId] }
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+          if let error = error { NSLog("[pupu] notification failed: \(error.localizedDescription)") }
         }
         result(nil)
       case "saveKey":

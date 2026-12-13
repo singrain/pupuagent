@@ -197,6 +197,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// Dock 上那个数字：没读的回复总条数，由后端算。
   int _unreadCount = 0;
+
+  /// 有未读时要不要发系统通知。用户在设置里关掉后不再打扰。
+  bool _notificationsEnabled = true;
+
+  /// 已经为哪些会话发过通知。
+  ///
+  /// 靠它区分“新到的”和“本来就没读的”：每次刷新都对所有未读发一遍，
+  /// 那个人就会每几秒收到一条同样的提醒。
+  Set<String> _notifiedSessions = {};
   bool _expanded = false;
   String _displayMode = 'desktop';
 
@@ -707,6 +716,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // 别的会话里的未读不受影响，所以这里不能直接清角标。
         unawaited(_markCurrentSeen());
       }
+      if (call.method == 'notificationClicked') {
+        // 点通知就是“我要看这条”：直接打开那个会话。
+        final sessionId = call.arguments as String?;
+        if (sessionId != null && sessionId.isNotEmpty) {
+          unawaited(_openSessionById(sessionId));
+        }
+      }
       if (call.method == 'speechEvent') {
         final event = Map<String, dynamic>.from(call.arguments as Map);
         if (event['id'] != _voiceSession) return;
@@ -848,11 +864,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // 语言和外观一起读：同一次请求里已经拿到了。
         // 认不出的值当跟随系统，不让一个脏字段把界面锁在某种语言上。
         PupuThemeScope.maybeOf(context)?.onLocale(values['locale'] as String? ?? 'system');
+        // 通知开关：没存过就是开（DEFAULTS 也定的开）。
+        if (values['notifications'] is bool && values['notifications'] != _notificationsEnabled) {
+          setState(() => _notificationsEnabled = values['notifications'] as bool);
+        }
         return;
       } catch (_) {
         // 读不到就过一会儿再试：进程刚起来的头几百毫秒会失败。
         await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
       }
+    }
+  }
+
+  /// 通知开关。打开时顺带问一次系统权限——不问的话，
+  /// 通知会静默地发不出去，而用户以为自己开了。
+  Future<void> _setNotifications(bool value) async {
+    setState(() => _notificationsEnabled = value);
+    if (value) unawaited(_native('requestNotificationAuth'));
+    try {
+      await _harness.setUiPref('notifications', value);
+    } catch (_) {
+      if (mounted) setState(() => _notificationsEnabled = !value);
+      _showHint(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -1584,6 +1617,52 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() => _unreadCount = total);
     // 0 就是清掉。数字按会话算，不可能很多，不再用 99+ 这种盖住真实值的写法。
     unawaited(_native('setDockBadge', total <= 0 ? null : '$total'));
+    // 只在变多的时候提醒：变少是你自己看过了。
+    if (total > was) unawaited(_notifyNewUnread());
+  }
+
+  /// 哪些会话刚变成未读，就发一条系统通知。
+  ///
+  /// 判断“要不要发”只看两件事：开关开着，且不是当前正在看的那个会话。
+  /// 正在看的时候人就在那里，再弹一条只是噪音。
+  Future<void> _notifyNewUnread() async {
+    if (!_notificationsEnabled) return;
+    List<CompanionSession> unread;
+    try {
+      final catalog = await _harness.listSessions();
+      unread = catalog.sessions.where((s) => s.unread > 0).toList();
+    } catch (_) {
+      return;
+    }
+    final ids = unread.map((s) => s.id).toSet();
+    for (final session in unread) {
+      if (_notifiedSessions.contains(session.id)) continue;
+      if (session.id == _activeSessionId && _chat) continue;
+      unawaited(_native('showNotification', {
+        'title': session.title.isEmpty ? 'pupu' : session.title,
+        'body': tr('有新回复'),
+        'sessionId': session.id,
+      }));
+    }
+    _notifiedSessions = ids;
+  }
+
+  /// 点通知后打开对应会话。
+  ///
+  /// 列表里找不到时现拉一次：应用刚起来就点通知的话，会话列表可能还没到。
+  Future<void> _openSessionById(String id) async {
+    final local = _sessions.where((s) => s.id == id).toList();
+    if (local.isNotEmpty) {
+      await _selectSession(local.first);
+      return;
+    }
+    try {
+      final catalog = await _harness.listSessions();
+      final remote = catalog.sessions.where((s) => s.id == id).toList();
+      if (remote.isNotEmpty) await _selectSession(remote.first);
+    } catch (_) {
+      /* 打开失败就什么都不做，总比弹一个错误框强。 */
+    }
   }
 
   void _dismissNotice() {
@@ -5647,6 +5726,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onThemeMode: _changeThemeMode,
         locale: PupuThemeScope.maybeOf(context)?.locale ?? 'system',
         onLocale: _changeLocale,
+        notifications: _notificationsEnabled,
+        onNotifications: _setNotifications,
         closeAction: _closeAction,
         onCloseAction: _setCloseAction,
         dockIcon: _dockIcon,

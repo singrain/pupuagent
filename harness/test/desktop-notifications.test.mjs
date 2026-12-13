@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+
+const repo = new URL('../../', import.meta.url);
+const read = path => readFile(new URL(path, repo), 'utf8');
+
+test('原生侧用系统通知中心，并处理点击', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  assert.match(swift, /UNUserNotificationCenter\.current\(\)\.requestAuthorization/);
+  assert.match(swift, /case "showNotification"/);
+  // 点通知要能回到对应会话，所以 userInfo 得带上 id。
+  assert.match(swift, /userInfo = \["sessionId"/);
+  assert.match(swift, /invokeMethod\("notificationClicked"/);
+});
+
+test('通知只在“新变未读”时发，不是每次刷新都发', async () => {
+  const main = await read('lib/main.dart');
+  // 记住发过的会话：否则每几秒就重复提醒一遍同样的未读。
+  assert.match(main, /_notifiedSessions/);
+  assert.match(main, /if \(total > was\) unawaited\(_notifyNewUnread\(\)\)/);
+});
+
+test('正在看的那个会话不弹通知', async () => {
+  const main = await read('lib/main.dart');
+  assert.match(main, /session\.id == _activeSessionId && _chat/);
+});
+
+test('设置页有通知开关', async () => {
+  const settings = await read('lib/widgets/pupu_settings.dart');
+  assert.match(settings, /tr\("新消息提醒"\)/);
+  assert.match(settings, /onNotifications/);
+});
