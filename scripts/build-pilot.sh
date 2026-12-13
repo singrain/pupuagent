@@ -37,4 +37,14 @@ cp "$pilot_work/delivery/manifest.json" "$pilot_work/staging/manifest.json"
 /usr/bin/hdiutil verify "$pilot_work/delivery/$pilot_name.dmg"
 cp docs/PILOT-GUIDE.md "$pilot_work/delivery/READ-ME-FIRST.md"
 (cd "$pilot_work/delivery" && /usr/bin/shasum -a 256 "$pilot_name.dmg" manifest.json READ-ME-FIRST.md > SHA256SUMS.txt)
+
+# 删掉构建出来的那份 app，只留 DMG。
+#
+# 它和开发版是同一个 bundle id，系统会把两份都当成 pupu。点通知时
+# LaunchServices 可能挑中这一份——而它可能是几版之前的代码。实测过：
+# 那次点通知弹出两个窗口，就是这个副本在跑。dSYM 单独保留，不受影响。
+rm -rf "$pilot_work/derived/Build/Products/Release/pupu.app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+  -u "$pilot_work/derived/Build/Products/Release/pupu.app" 2>/dev/null || true
+
 echo "Pilot delivery: $pilot_work/delivery"
