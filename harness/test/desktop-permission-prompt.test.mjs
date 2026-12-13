@@ -20,7 +20,6 @@ test('点“去授权”要真的把系统授权框叫出来', async () => {
   const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
   // 只打开设置列表是不够的：开关显示开着、实际对不上，正是这次踩的坑。
   assert.match(block, /AXIsProcessTrustedWithOptions\(/);
-  assert.match(block, /CGRequestScreenCaptureAccess\(\)/);
 });
 
 test('只读与控制两条路径失败时都会给出授权入口', async () => {
@@ -147,6 +146,9 @@ test('“去授权”会先清掉旧授权，再叫系统框、开设置', async
   assert.match(block, /"reset", "Accessibility"/);
   assert.match(block, /AXIsProcessTrustedWithOptions/);
   assert.match(block, /NSWorkspace\.shared\.open/);
+  // 读树、点击、输入只需要辅助功能。在这里要屏幕录制，用户会看到
+  // “想录制你的屏幕”的框，而当下并不需要它。
+  assert.ok(!block.includes('CGRequestScreenCaptureAccess'), '又在顺手要屏幕录制');
 });
 
 test('系统授权提示必须在主线程发起', async () => {

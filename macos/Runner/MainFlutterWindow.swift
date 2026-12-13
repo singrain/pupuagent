@@ -1145,7 +1145,9 @@ class MainFlutterWindow: NSWindow {
             }
             let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-            if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
+            // 不在这里要屏幕录制：读界面树、点击、输入都只需要辅助功能。
+            // 随手把它也问了，用户会看到一个“想录制你的屏幕”的框，
+            // 而当下根本不是它干的事。截图真的需要时再单独问。
             // 系统框不一定每次都带你去，自己开一次设置页更稳。
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
               NSWorkspace.shared.open(url)
