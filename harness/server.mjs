@@ -839,6 +839,10 @@ function handleLocalizedRequest(request) {
             // 开关关着就不往会话里写。判断在引擎那侧，这里只负责把开关带过去。
             captureReasoning: uiPrefs.get().showReasoning === true,
             onMessage: text => { output({ id: request.id, assistantMessage: text }); remoteTurn('message', text); },
+            // 清单实时推送。模型每勾一条就发一条，不用等这一轮跑完——
+            // 否则用户看到的总是「半天不动，再出现全粉勾」。
+            // 只影响显示：历史里那份仍是切会话/重启后的权威。
+            onPlan: plan => output({ id: request.id, plan }),
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
             // an attachment was actually accepted.

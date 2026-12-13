@@ -876,6 +876,11 @@ abstract class CompanionHarness {
   /// 渠道（企业微信/飞书）里开始了新的对话：侧栏需要重新读一次会话列表才能看到它。
   void Function()? onChannelSessions;
   void Function(CompanionCollaboration)? onCollaboration;
+
+  /// 清单实时更新。模型每调一次 update_plan 就报一次，不用等这一轮结束。
+  ///
+  /// 只用于显示：历史里存的那份仍是切会话、重启后的权威。
+  void Function(CompanionPlan)? onPlan;
   void Function(CompanionRun)? onRun;
   void Function(CompanionGuidance)? onGuidance;
 

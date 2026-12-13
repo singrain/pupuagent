@@ -601,6 +601,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
     _harness.onCollaboration = _queueCollaboration;
+    // 清单实时刷新。模型每勾一条就重画一次，用户能看到进度在走；
+    // 历史里那份仍是切会话、重启后的权威，这里只影响眼前这个窗口。
+    _harness.onPlan = (plan) {
+      if (!mounted) return;
+      // 历史已经被当前会话锁定过的话，别让一条旧事件把它抢回去。
+      final current = _plan;
+      if (current != null && current.sessionId != null && current.sessionId != _activeSessionId) {
+        return;
+      }
+      setState(() => _plan = CompanionPlan(_activeSessionId, plan.steps));
+    };
     // 渠道会话在后台新建，当前窗口不会被拊走；只把侧栏列表刷新一下让它可被看见。
     _harness.onChannelSessions = () {
       if (!mounted || _historyLoading) return;
@@ -3786,9 +3797,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final plan = live != null && (live.sessionId == null || live.sessionId == id)
             ? live
             : stored;
-        _plan = plan != null && (plan.sessionId == null || plan.sessionId == id)
+        final resolved = plan != null && (plan.sessionId == null || plan.sessionId == id)
             ? plan
             : null;
+        // 历史里还没有清单时，别把刚推过来的那份清掉：它比历史新。
+        // 只有真的换到别的会话，才把上一会话的清单收走。
+        if (resolved != null) {
+          _plan = resolved;
+        } else if (_plan != null && _plan!.sessionId != null && _plan!.sessionId != id) {
+          _plan = null;
+        }
         _selectedSession = id;
         // What this card is showing. A collaboration turn for any other chat is ignored.
         _activeSessionId = id;

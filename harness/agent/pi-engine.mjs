@@ -1280,7 +1280,9 @@ export class PiEngine {
       commands = this.commands ? new CommandAccess(files, this.commands.host) : undefined;
     }
     const sessions = join(root, 'sessions');
-    const continuation = !probe ? createTaskContinuation({ originalIntent: message, onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null, toolLog: Array.isArray(options.toolLog) ? options.toolLog : null }) : null;
+    const continuation = !probe ? createTaskContinuation({ originalIntent: message, onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null, toolLog: Array.isArray(options.toolLog) ? options.toolLog : null,
+      // 清单每变一次就往外报一声，界面才能跟着走；否则要到这一轮结束才看得到。
+      onPlan: plan => options.onPlan?.(plan) }) : null;
     await mkdir(sessions, { recursive: true });
     const activePath = join(root, options.taskId ? `task-session-${options.taskId}.json` : 'active-session.json');
     const targeted = options.existingSession;

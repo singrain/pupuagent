@@ -332,6 +332,20 @@ class PiHarness extends CompanionHarness {
                     _holdActivity(_backgroundBusy || _codexBusy, _process),
                   );
                   onActivity?.call();
+                } else if (event['plan'] is Map) {
+                  // 清单每变一次就报一次。以前只能等轮次结束、历史刷新才看得到，
+                  // 表现就是「长时间不动，再出现全粉勾」。
+                  final items = (event['plan'] as Map)['items'];
+                  if (items is List) {
+                    onPlan?.call(CompanionPlan(null, [
+                      for (final item in items)
+                        if (item is Map)
+                          CompanionPlanStep(
+                            '${item['step'] ?? ''}',
+                            '${item['status'] ?? 'pending'}',
+                          ),
+                    ]));
+                  }
                 } else if (event['attachmentResult'] is List) {
                   // Straight from the backend that built the request: which attachments were
                   // actually delivered, per item, with the reason for the ones that were not.

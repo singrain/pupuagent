@@ -29,6 +29,8 @@ export function reasoningReplayOptions(model, context, options = {}) {
 // extra stage; individual provider/tool deadlines and no-progress checks still apply.
 export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 * 1000,
   now = () => performance.now(), originalIntent = null, onRequest = null, maxStopBlocks = 3,
+  /// 清单变了就调用。界面靠它实时刷新，不用等这一轮跑完。
+  onPlan = null,
   toolLog = null } = {}) {
   let session, agent, previousStream, previousFinish;
   let latestRequest;
@@ -174,6 +176,9 @@ export function createTaskContinuation({ maxRequests = 120, maxMs = 2 * 60 * 60 
       const { plan: next, error } = normalizePlan(args);
       if (error) return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error }) }], details: {}, isError: true };
       plan = next;
+      // 立即告诉界面。以前只改内存，用户要等轮次结束、历史刷新后才看到——
+      // 于是「长时间不动，再出现就全粉勾」。
+      try { onPlan?.(plan); } catch { /* 界面刷不了不能影响任务本身 */ }
       const open = openSteps(plan).length;
       return { content: [{ type: 'text', text: JSON.stringify({
         ok: true, total: plan.items.length, open, completed: completedCount(plan),

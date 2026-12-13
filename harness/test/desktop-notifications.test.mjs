@@ -52,13 +52,20 @@ test('原生 case 必须挂在 pupu/desktop 通道上', async () => {
   }
 });
 
-test('单实例靠文件锁，且硬退兜底', async () => {
-  const swift = await read('macos/Runner/AppDelegate.swift');
-  // NSRunningApplication 在 ad-hoc 签名下不一定查得到另一个实例，
-  // 而文件锁只看谁拿着这个文件，跟签名无关。
-  assert.match(swift, /flock\(instanceLock, LOCK_EX \| LOCK_NB\)/);
-  // 在 willFinishLaunching 里判断：晚一步窗口和 Flutter 就起来了。
-  assert.match(swift, /applicationWillFinishLaunching/);
-  // terminate 排不上队时硬退，否则还可能醒着去抢数据目录。
-  assert.match(swift, /exit\(0\)/);
+test('单实例的锁抢在 NSApplicationMain 之前', async () => {
+  const main = await read('macos/Runner/main.swift');
+  const lock = await read('macos/Runner/SingleInstance.swift');
+  // nib 里的 MainFlutterWindow 会先建出 FlutterViewController，所以
+  // willFinishLaunching、didFinishLaunching 都太晚——那时引擎已经在要密钥了。
+  // 锁只能加在 NSApplicationMain 之前。
+  const lockAt = main.indexOf('PupuInstanceLock(');
+  const mainAt = main.indexOf('NSApplicationMain(');
+  assert.ok(lockAt >= 0, 'main.swift 里应该有锁');
+  assert.ok(mainAt > lockAt, '锁必须在 NSApplicationMain 之前');
+  // 文件锁跟代码签名无关，ad-hoc 也能用。
+  assert.match(lock, /flock\(descriptor, LOCK_EX \| LOCK_NB\)/);
+  // 重复启动不是直接退出：系统会把通知的响应派给新进程，
+  // 一走了之就丢掉用户想看的那条会话。这里改成无窗口转发，等一会儿再退。
+  assert.match(main, /PupuNotificationRelay/);
+  assert.match(main, /enqueue\(sessionID:/);
 });
