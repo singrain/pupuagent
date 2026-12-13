@@ -17,11 +17,29 @@ const DEFAULTS = {
   ///
   /// 默认跟随系统——用户没选过的时候，跟着 macOS 走是他已经表达过的偏好。
   themeMode: 'system',
+
+  /// 界面语言：system 跟随系统，其余是指定语言。
+  ///
+  /// 默认跟随系统：系统语言已经是他表达过的偏好，我们不该自作主张。
+  /// 默认值和 white list 分开写，是因为两者的含义不一样：前者是“没选的时候用什么”，
+  /// 后者是“什么值才算数”。
+  locale: 'system',
 };
 
-/// themeMode 允许的取值。列表外的东西一律不存：一个拼错的值会让界面
+/// 枚举型偏好的合法取值。不在这里的一律不存：一个拼错的值会让界面
 /// 回退到默认，而用户以为他设过了，下次又莫名其妙变回去。
-const THEME_MODES = ['system', 'light', 'dark'];
+const ENUMS = {
+  themeMode: ['system', 'light', 'dark'],
+  locale: ['system', 'zh-Hans', 'zh-Hant', 'en', 'es', 'pt', 'ja', 'ko'],
+};
+
+/// 这一项的值可不可以存。
+///
+/// 布尔项和枚举项分开判：混在一个 typeof 里会把字符串当成“类型不对”默默丢掉，
+/// 存了跟没存一样。
+const acceptable = (key, value) => typeof DEFAULTS[key] === 'boolean'
+  ? typeof value === 'boolean'
+  : (ENUMS[key]?.includes(value) ?? false);
 
 export class UiPrefs {
   constructor(root) {
@@ -35,13 +53,7 @@ export class UiPrefs {
     // 逐项覆盖而不是整体替换：以后加新偏好时，老文件里没有那一项也能拿到默认值。
     this.values = { ...DEFAULTS };
     for (const key of Object.keys(DEFAULTS)) {
-      // 布尔项和枚举项的校验分开写：混在一个 typeof 里会把字符串当成
-      // “类型不对”默默丢掉，存了跟没存一样。
-      if (typeof DEFAULTS[key] === 'boolean') {
-        if (typeof clean[key] === 'boolean') this.values[key] = clean[key];
-      } else if (key === 'themeMode') {
-        if (THEME_MODES.includes(clean[key])) this.values[key] = clean[key];
-      }
+      if (acceptable(key, clean[key])) this.values[key] = clean[key];
     }
     return this;
   }
@@ -57,11 +69,7 @@ export class UiPrefs {
   async set(patch) {
     if (!patch || typeof patch !== 'object') return this.get();
     for (const key of Object.keys(DEFAULTS)) {
-      if (typeof DEFAULTS[key] === 'boolean') {
-        if (typeof patch[key] === 'boolean') this.values[key] = patch[key];
-      } else if (key === 'themeMode') {
-        if (THEME_MODES.includes(patch[key])) this.values[key] = patch[key];
-      }
+      if (acceptable(key, patch[key])) this.values[key] = patch[key];
     }
     await writeJson(this.path, this.values);
     return this.get();

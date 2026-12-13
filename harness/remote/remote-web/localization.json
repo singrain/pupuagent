@@ -7806,5 +7806,21 @@
     "ja": "画面のボタンや文字を読み取り代わりにクリックするにはアクセシビリティが、スクリーンショットには画面収録が必要です。どちらも操作を頼んだときにだけ使われ、システム設定でいつでもオフにできます。「許可する」を押すとシステムの確認が出ます。許可してからもう一度リクエストしてください。",
     "ko": "화면의 버튼과 글자를 읽고 대신 클릭하려면 손쉬운 사용이, 스크린샷에는 화면 기록이 필요합니다. 둘 다 컴퓨터 조작을 요청했을 때만 사용되고, 시스템 설정에서 언제든 끌 수 있습니다. 권한 허용을 누르면 시스템 확인 창이 뜨고, 허용한 뒤 다시 요청하면 됩니다.",
     "pt": "Ler os botões e o texto da tela e clicar por você exige Acessibilidade; tirar uma captura exige Gravação de Tela. Ambos são usados só quando você pede que ele opere o computador, e podem ser desligados nos Ajustes do Sistema. Conceder acesso abre o aviso do sistema; aceite e envie a solicitação de novo."
+  },
+  "语言": {
+    "zh-Hant": "語言",
+    "en": "Language",
+    "es": "Idioma",
+    "ja": "言語",
+    "ko": "언어",
+    "pt": "Idioma"
+  },
+  "界面文字用哪种语言。它对模型回答的语言没有影响。": {
+    "zh-Hant": "介面文字用哪種語言。它對模型回答的語言沒有影響。",
+    "en": "Which language the interface uses. It does not change the language the model replies in.",
+    "es": "En qué idioma se muestra la interfaz. No cambia el idioma en que responde el modelo.",
+    "ja": "画面の表示言語です。モデルが返答する言語には影響しません。",
+    "ko": "인터페이스에 사용할 언어입니다. 모델이 답하는 언어에는 영향을 주지 않습니다.",
+    "pt": "Em que idioma a interface aparece. Não muda o idioma em que o modelo responde."
   }
 }

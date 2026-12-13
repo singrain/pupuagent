@@ -2,6 +2,7 @@ import 'l10n/pupu_localizations.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -53,9 +54,22 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
   /// 设置页通过 PupuThemeScope 把这个 setter 拿过去，改完立即生效，再异步存下来。
   ThemeMode _themeMode = ThemeMode.system;
 
+  /// 语言偏好：`system` 跟随系统，其余是指定语言。
+  ///
+  /// 存的是偏好（可能是 system），不是解析后的语言：两者混在一起的话，
+  /// 用户改成“跟随系统”之后就没法跟真实的语言选择区分开。
+  String _localePreference = 'system';
+
   void _applyThemeMode(ThemeMode mode) {
     if (mode == _themeMode) return;
     setState(() => _themeMode = mode);
+  }
+
+  /// 切语言：在根上改，才能同时改掉 MaterialApp 的 locale 和所有 tr()。
+  void _applyLocale(String preference) {
+    if (preference == _localePreference) return;
+    PupuL10n.applyPreference(preference, PlatformDispatcher.instance.locales);
+    setState(() => _localePreference = preference);
   }
 
   @override
@@ -107,6 +121,8 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
     home: PupuThemeScope(
       mode: _themeMode,
       onMode: _applyThemeMode,
+      locale: _localePreference,
+      onLocale: _applyLocale,
       child: CompanionDesktop(harness: widget.harness),
     ),
   );
@@ -121,18 +137,25 @@ class PupuThemeScope extends InheritedWidget {
     super.key,
     required this.mode,
     required this.onMode,
+    required this.locale,
+    required this.onLocale,
     required super.child,
   });
 
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onMode;
 
+  /// 当前语言偏好（可能是 `system`）。切语言要从上往下改：
+  /// MaterialApp 的 locale 在根上，子组件自己 setState 改不到它。
+  final String locale;
+  final ValueChanged<String> onLocale;
+
   static PupuThemeScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PupuThemeScope>();
 
   @override
   bool updateShouldNotify(PupuThemeScope oldWidget) =>
-      oldWidget.mode != mode;
+      oldWidget.mode != mode || oldWidget.locale != locale;
 }
 
 class CompanionDesktop extends StatefulWidget {
@@ -822,11 +845,29 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _ => ThemeMode.system,
         };
         PupuThemeScope.maybeOf(context)?.onMode(mode);
+        // 语言和外观一起读：同一次请求里已经拿到了。
+        // 认不出的值当跟随系统，不让一个脏字段把界面锁在某种语言上。
+        PupuThemeScope.maybeOf(context)?.onLocale(values['locale'] as String? ?? 'system');
         return;
       } catch (_) {
         // 读不到就过一会儿再试：进程刚起来的头几百毫秒会失败。
         await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
       }
+    }
+  }
+
+  /// 切语言：先让根上改界面，再存盘；存不下就只提醒，不回滚。
+  ///
+  /// 不回滚是因为语言和外观一样：用户已经看到界面变了，突然跳回去更让人困惑。
+  /// 下次启动读到旧值，他再改一次就好。
+  Future<void> _changeLocale(String preference) async {
+    PupuThemeScope.maybeOf(context)?.onLocale(preference);
+    // 原生弹框（确认、权限、文件选择）有自己的一份文案，也要跟上。
+    unawaited(_native('setUiLocale', PupuL10n.locale));
+    try {
+      await _harness.setUiPref('locale', preference);
+    } catch (_) {
+      _showHint(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -5604,6 +5645,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onDisplayMode: _changeDisplayMode,
         themeMode: _themeModeValue,
         onThemeMode: _changeThemeMode,
+        locale: PupuThemeScope.maybeOf(context)?.locale ?? 'system',
+        onLocale: _changeLocale,
         closeAction: _closeAction,
         onCloseAction: _setCloseAction,
         dockIcon: _dockIcon,

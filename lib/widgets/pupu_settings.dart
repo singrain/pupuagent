@@ -23,6 +23,8 @@ class PupuSettings extends StatelessWidget {
     this.showReasoning = false,
     this.onShowReasoning,
     this.themeMode = 'system',
+    this.locale = 'system',
+    this.onLocale,
     this.onThemeMode,
     this.closeAction = '',
     this.onCloseAction,
@@ -100,6 +102,11 @@ class PupuSettings extends StatelessWidget {
 
   /// 是否显示模型的思考链。只影响显示，不影响回答本身。
   final bool showReasoning;
+
+  /// 界面语言：`system` 跟随系统，其余是指定语言。
+  /// 和 themeMode 一样用字符串：这个值要原样存进 ui-prefs.json。
+  final String locale;
+  final ValueChanged<String>? onLocale;
 
   /// 外观：'system' 跟随系统 / 'light' 浅色 / 'dark' 深色。
   ///
@@ -218,6 +225,44 @@ class PupuSettings extends StatelessWidget {
                     onSelectionChanged: (value) => onDisplayMode(value.first),
                   ),
                   detail: tr("灵动岛常驻屏幕顶部，点击展开聊天。"),
+                ),
+                _SettingRow(
+                  label: tr("语言"),
+                  control: PupuSelect<String>(
+                    icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                    value: locale,
+                    items: [
+                      DropdownMenuItem(
+                        value: 'system',
+                        child: Text(tr("跟随系统")),
+                      ),
+                      // 语言名用各自的语言写：找不到自己语言的人，多半也认不出
+                      // 用当前界面语言写的语言名。
+                      const DropdownMenuItem(
+                        value: 'zh-Hans',
+                        child: Text('简体中文'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'zh-Hant',
+                        child: Text('繁體中文'),
+                      ),
+                      const DropdownMenuItem(value: 'en', child: Text('English')),
+                      const DropdownMenuItem(
+                        value: 'es',
+                        child: Text('Español'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'pt',
+                        child: Text('Português'),
+                      ),
+                      const DropdownMenuItem(value: 'ja', child: Text('日本語')),
+                      const DropdownMenuItem(value: 'ko', child: Text('한국어')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) onLocale?.call(value);
+                    },
+                  ),
+                  detail: tr("界面文字用哪种语言。它对模型回答的语言没有影响。"),
                 ),
                 _SettingRow(
                   label: tr("外观"),

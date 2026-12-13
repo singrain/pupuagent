@@ -579,7 +579,13 @@ private final class PupuWindowChoice: NSObject {
 // Product copy is shared with Flutter and the remote web client. Formatting only
 // substitutes explicit arguments; it never rewrites user content or tool payloads.
 enum PupuNative {
-  static var systemLocale: String { resolve(Locale.preferredLanguages.first ?? "en") }
+  /// 用户在设置里选的语言。nil 就是跟随系统。
+  ///
+  /// 原生弹框（确认、权限、文件选择）有自己的一份文案，不经过 Flutter；
+  /// Flutter 改了语言之后通过 setUiLocale 告诉它一声，否则会出现
+  /// “界面是英文、弹框还是中文”这种割裂。
+  static var manualLocale: String?
+  static var systemLocale: String { resolve(manualLocale ?? Locale.preferredLanguages.first ?? "en") }
   static func resolve(_ raw: String) -> String {
     let parts = raw.replacingOccurrences(of: "_", with: "-").lowercased().split(separator: "-").map(String.init)
     let language = parts.first ?? "en"
@@ -1899,6 +1905,12 @@ class MainFlutterWindow: NSWindow {
             else { result(FlutterError(code: "keychain", message: PupuNative.text("暂时无法读取密钥，请完成系统钥匙串授权。", locale: uiLocale), details: nil)) }
           }
         }
+      case "setUiLocale":
+        // 参数是纯字符串（已经 resolve 过的语言标记），不需要再拆。
+        if let locale = call.arguments as? String, !locale.isEmpty {
+          PupuNative.manualLocale = locale
+        }
+        result(nil)
       case "saveKey":
         // Either a bare string (the active slot, the shape older builds send) or a map naming an
         // account. Named accounts let one service's key sit beside another's instead of the

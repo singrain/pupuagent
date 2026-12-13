@@ -34,6 +34,18 @@ class PupuL10n {
     locale = resolve(locales.isEmpty ? 'en' : locales.first.toLanguageTag());
   }
 
+  /// 按设置里的偏好决定语言：`system` 跟随系统，其余用指定语言。
+  ///
+  /// 这里是唯一入口。界面文字、发给 harness 的请求、原生弹框都读 [locale]，
+  /// 所以只改这一处，三边一起变——分开各存一份，一定会有一边忘改。
+  static void applyPreference(String preference, List<Locale> systemLocales) {
+    if (preference == 'system' || preference.isEmpty) {
+      followSystem(systemLocales);
+      return;
+    }
+    locale = resolve(preference);
+  }
+
   static bool isSetupControl(String text) {
     final normalized = text
         .trim()
