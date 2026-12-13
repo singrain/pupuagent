@@ -51,3 +51,14 @@ test('原生 case 必须挂在 pupu/desktop 通道上', async () => {
     assert.ok(desktopHandler.includes(`case "${method}"`), `${method} 没挂在 pupu/desktop 上`);
   }
 });
+
+test('单实例靠文件锁，且硬退兜底', async () => {
+  const swift = await read('macos/Runner/AppDelegate.swift');
+  // NSRunningApplication 在 ad-hoc 签名下不一定查得到另一个实例，
+  // 而文件锁只看谁拿着这个文件，跟签名无关。
+  assert.match(swift, /flock\(instanceLock, LOCK_EX \| LOCK_NB\)/);
+  // 在 willFinishLaunching 里判断：晚一步窗口和 Flutter 就起来了。
+  assert.match(swift, /applicationWillFinishLaunching/);
+  // terminate 排不上队时硬退，否则还可能醒着去抢数据目录。
+  assert.match(swift, /exit\(0\)/);
+});
