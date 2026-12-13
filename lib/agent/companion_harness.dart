@@ -429,9 +429,32 @@ class CompanionPlanStep {
 
 /// 当前这轮做得怎么样。界面只读，不改。
 class CompanionPlan {
-  const CompanionPlan(this.sessionId, this.steps);
+  const CompanionPlan(this.sessionId, this.steps, {this.updatedAt});
   final String? sessionId;
   final List<CompanionPlanStep> steps;
+
+  /// 这份清单是什么时候的。后端把上一轮的快照留着，没有这个时间戳就只能靠猜：
+  /// 几个小时前就结束的活会一直显示着，还停在当时的进度。
+  final DateTime? updatedAt;
+
+  /// 清单过期了：它说的是「现在在做什么」，而现在已经不是那个时间了。
+  /// 留一个小时：刚中断的未完成清单还能提醒你「有事没做完」，但不要过夜。
+  bool get isStale {
+    final at = updatedAt;
+    if (at == null) return false;
+    return DateTime.now().difference(at) > const Duration(hours: 1);
+  }
+
+  /// 现在这会儿该不该把这份清单画出来。
+  ///
+  /// 在跑就一定画（人要看得见进度）。不在跑时两种都收走：已经全部完了，
+  /// 活儿不需要再占位置；或者隔得太久，那份清单说的已经不是现在。
+  /// 刚中断的未完成清单留着，那是「还有事没做完」的提醒。
+  bool shouldShow({required bool working}) {
+    if (steps.isEmpty) return false;
+    if (working) return true;
+    return completed < total && !isStale;
+  }
 
   int get total => steps.length;
   int get completed => steps.where((step) => step.done).length;
@@ -459,7 +482,12 @@ class CompanionPlan {
       steps.add(CompanionPlanStep(step, entry['status'] as String? ?? 'pending'));
     }
     if (steps.isEmpty) return null;
-    return CompanionPlan(raw['sessionId'] as String?, steps);
+    final stamp = raw['updatedAt'];
+    return CompanionPlan(
+      raw['sessionId'] as String?,
+      steps,
+      updatedAt: stamp is String ? DateTime.tryParse(stamp) : null,
+    );
   }
 }
 

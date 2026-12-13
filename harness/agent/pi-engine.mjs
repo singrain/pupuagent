@@ -1502,7 +1502,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     this._memoryUserMessages = userMessages;
     this.continuation = continuation;
     // 新的一轮开始，上一轮的清单不再代表现在，先撤下来；这一轮要是列了新清单会再出现。
-    if (continuation) this.lastPlan = null;
+    if (continuation) { this.lastPlan = null; this.lastPlanAt = null; }
     session.agent.streamFunction = observeModelStream(session.agent.streamFunction,
       data => manager.appendCustomEntry('pupu-model-stream', data));
     continuation?.attach(session);
@@ -1855,6 +1855,8 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         const sessionId = manager.getSessionId();
         const items = continuation.plan.items;
         this.lastPlan = { sessionId, items };
+        // 记住它是何时落幕的：界面靠这个把很久以前的清单收走。
+        this.lastPlanAt = new Date().toISOString();
         // 同时写进会话历史：内存里的快照活不过重启，也活不过下一个会话开跑
         // （它一开就把 lastPlan 清空）。清单属于会话，得跟消息一样存下来。
         //
@@ -1882,13 +1884,15 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     }
   }
   /// 当前这轮的任务清单，以及它属于哪个会话。界面靠它显示「3/12」。
-  /// 跑的时候读活的那份；跑完读最后一轮留下的快照。
+  /// 跑的时候读活的那份；跑完读最后一轮留下的快照——带时间戳，
+  /// 界面自己判断过期（一份几个小时前的清单不该还挂在顶部）。
   get currentPlan() {
+    const stamp = () => new Date().toISOString();
     const live = this.continuation?.plan;
     if (live?.items?.length) {
-      return { sessionId: this.session?.sessionManager?.getSessionId?.() ?? null, items: live.items };
+      return { sessionId: this.session?.sessionManager?.getSessionId?.() ?? null, items: live.items, updatedAt: stamp() };
     }
-    return this.lastPlan?.items?.length ? this.lastPlan : null;
+    return this.lastPlan?.items?.length ? { ...this.lastPlan, updatedAt: this.lastPlanAt || stamp() } : null;
   }
   /// Process-level sleep state: set by the narrow lifecycle path so a run that starts
   /// while the machine is already asleep inherits the pause instead of burning budget.

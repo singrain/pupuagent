@@ -5677,9 +5677,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   /// 顶部那行清单摘要。没有清单就什么都不画，和以前完全一样。
+  ///
+  /// 清单回答的是「现在在做什么」。所以不在跑的时候，两种情况都收起来：
+  ///
+  /// - 已经全部完成：活儿干完了，别继续占着地方。Claude Code 是在写入时
+  ///   就把全勾的清单换成空的，同一个意思。
+  /// - 隔了太久：那份清单说的已经不是现在，停在上面的进度看着像卡死。
+  ///
+  /// 刚中断不久的未完成清单留着，那是「还有事没做完」的提醒。
   Widget _planStrip() {
     final plan = _plan;
-    if (plan == null || plan.steps.isEmpty) return const SizedBox.shrink();
+    if (plan == null || !plan.shouldShow(working: _working)) {
+      return const SizedBox.shrink();
+    }
     final current = plan.current;
     final label = plan.completed >= plan.total
         ? tr("清单 {0}/{1} · 全部完成", ['${plan.completed}', '${plan.total}'])
