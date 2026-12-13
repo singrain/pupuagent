@@ -1933,32 +1933,6 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
             else { result(FlutterError(code: "keychain", message: PupuNative.text("暂时无法读取密钥，请完成系统钥匙串授权。", locale: uiLocale), details: nil)) }
           }
         }
-      case "setUiLocale":
-        // 参数是纯字符串（已经 resolve 过的语言标记），不需要再拆。
-        if let locale = call.arguments as? String, !locale.isEmpty {
-          PupuNative.manualLocale = locale
-        }
-        result(nil)
-      case "requestNotificationAuth":
-        // 只问一次。已经决定了就不能再弹，只能由用户去系统设置里改。
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-          DispatchQueue.main.async { result(granted) }
-        }
-      case "showNotification":
-        let args = call.arguments as? [String: Any] ?? [:]
-        let title = String((args["title"] as? String ?? "pupu").prefix(120))
-        let body = String((args["body"] as? String ?? "").prefix(240))
-        let sessionId = args["sessionId"] as? String ?? ""
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        // 会话 id 跟通知一起存：点进来才能知道该打开哪一个。
-        if !sessionId.isEmpty { content.userInfo = ["sessionId": sessionId] }
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { error in
-          if let error = error { NSLog("[pupu] notification failed: \(error.localizedDescription)") }
-        }
-        result(nil)
       case "saveKey":
         // Either a bare string (the active slot, the shape older builds send) or a map naming an
         // account. Named accounts let one service's key sit beside another's instead of the
@@ -1986,6 +1960,32 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       switch call.method {
       case "getDisplaySettings":
         result(self.displaySettings())
+      case "setUiLocale":
+        // 参数是纯字符串（已经 resolve 过的语言标记），不需要再拆。
+        if let locale = call.arguments as? String, !locale.isEmpty {
+          PupuNative.manualLocale = locale
+        }
+        result(nil)
+      case "requestNotificationAuth":
+        // 只问一次。已经决定了就不能再弹，只能由用户去系统设置里改。
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+          DispatchQueue.main.async { result(granted) }
+        }
+      case "showNotification":
+        let args = call.arguments as? [String: Any] ?? [:]
+        let title = String((args["title"] as? String ?? "pupu").prefix(120))
+        let body = String((args["body"] as? String ?? "").prefix(240))
+        let sessionId = args["sessionId"] as? String ?? ""
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        // 会话 id 跟通知一起存：点进来才能知道该打开哪一个。
+        if !sessionId.isEmpty { content.userInfo = ["sessionId": sessionId] }
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+          if let error = error { NSLog("[pupu] notification failed: \(error.localizedDescription)") }
+        }
+        result(nil)
       // 双击标题栏放大/缩小。macOS 的默认行为是 NSWindow 自己处理双击，
       // 但我们用了 fullSizeContentView，Flutter 的内容盖住了标题栏，
       // 双击落到了 Flutter 那边。所以这里接一个显式入口，由 Dart 在顶部

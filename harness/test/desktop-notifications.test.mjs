@@ -38,3 +38,16 @@ test('开关开着就要确保系统授权，不能只显示开着', async () =>
   // 默认 true + 从不请求授权 = 通知静默发不出去，用户以为自己开了。
   assert.match(block, /if \(_notificationsEnabled\) unawaited\(_native\('requestNotificationAuth'\)\)/);
 });
+
+test('原生 case 必须挂在 pupu/desktop 通道上', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  // Dart 的 _native 走 pupu/desktop。写在 pupu/data 的 handler 里，
+  // 调用会得到 MissingPluginException 并被静默吞掉——表现就是“什么都没发生”。
+  const desktopAt = swift.indexOf('FlutterMethodChannel(name: "pupu/desktop"');
+  assert.ok(desktopAt > 0, '找不到 pupu/desktop 通道');
+  // 通道定义在文件前部、handler 在末尾，所以从定义处取到结尾。
+  const desktopHandler = swift.slice(desktopAt);
+  for (const method of ['requestNotificationAuth', 'showNotification', 'setUiLocale']) {
+    assert.ok(desktopHandler.includes(`case "${method}"`), `${method} 没挂在 pupu/desktop 上`);
+  }
+});
