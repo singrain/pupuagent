@@ -1645,7 +1645,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     List<CompanionSession> unread;
     try {
       final catalog = await _harness.listSessions();
-      unread = catalog.sessions.where((s) => s.unread > 0).toList();
+      // 任务会话不发通知：它是只读的执行记录，侧栏都不展示，点进去
+      // 只能看到一个“请从左侧选择对话”的页面。任务的结果走通知卡片那条路。
+      unread = catalog.sessions
+          .where((s) => s.unread > 0 && s.kind != 'task')
+          .toList();
     } catch (_) {
       return;
     }
@@ -1668,13 +1672,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Future<void> _openSessionById(String id) async {
     final local = _sessions.where((s) => s.id == id).toList();
     if (local.isNotEmpty) {
+      // 任务会话是只读的执行记录，不该成为通知的目的地。旧通知里还带着
+      // 这样的 id，点开只会看到“请从左侧选择对话”的空页；直接当没这回事。
+      if (local.first.kind == 'task') return;
       await _selectSession(local.first);
       return;
     }
     try {
       final catalog = await _harness.listSessions();
       final remote = catalog.sessions.where((s) => s.id == id).toList();
-      if (remote.isNotEmpty) await _selectSession(remote.first);
+      if (remote.isNotEmpty && remote.first.kind != 'task') {
+        await _selectSession(remote.first);
+      }
     } catch (_) {
       /* 打开失败就什么都不做，总比弹一个错误框强。 */
     }

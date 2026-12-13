@@ -134,7 +134,12 @@ export class SessionHistory {
         source: index.sources?.[s.id] || null,
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount,
         // 未读 = 你看过之后，又有人写进来。会话级，一条也算 1，不管里面几轮。
-        unread: flags.get(s.id) ? 1 : 0 })) };
+        // 未读 = 你看过之后，又有人写进来。会话级，一条也算 1，不管里面几轮。
+        //
+        // 任务会话不算：它是只读的（侧栏本就不展示），里面是我干活的中间过程，
+        // 不是有人回你话。算了就会变成——角标亮着、通知弹出来，点进去却是
+        // 一个本来就不该看到的只读页。任务的结果走通知那条路。
+        unread: taskPaths.has(resolve(s.path)) ? 0 : (flags.get(s.id) ? 1 : 0) })) };
   }
   /// 把某个会话标成「看到了」：记下当前时刻，之后的回复才算新的。
   async markRead(id) {
