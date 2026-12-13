@@ -3,6 +3,24 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  /// 第二个实例启动时把自己让给已经在跑的那个。
+  ///
+  /// Info.plist 里的 LSMultipleInstancesProhibited 拦不住所有启动方式
+  /// （通知点击就是一例），而两份 pupu 会抢同一个数据目录和端口——
+  /// 轻则看到空会话，重则互相覆盖索引。所以这里再兜一道。
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    let me = ProcessInfo.processInfo.processIdentifier
+    let others = NSRunningApplication
+      .runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+      .filter { $0.processIdentifier != me && !$0.isTerminated }
+    if let other = others.first {
+      other.activate(options: [.activateIgnoringOtherApps])
+      NSApp.terminate(nil)
+      return
+    }
+    super.applicationDidFinishLaunching(notification)
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // Hiding the companion is not quitting it: the status-bar item has to keep working so
     // the window can be brought back. Only the explicit 「退出 pupu」 menu item quits.
