@@ -9,7 +9,7 @@ test('分身拿不到任何会改东西的工具', () => {
     assert.equal(HELPER_TOOLS.includes(forbidden), false, `${forbidden} 不该给分身`);
   }
   // 读的活要给全，否则它只能说「我看不了」。
-  for (const needed of ['file_read', 'file_ls', 'file_search', 'web_read', 'web_search']) {
+  for (const needed of ['file_read', 'file_ls', 'file_search', 'web_read', 'web_search', 'weather_query']) {
     assert.equal(HELPER_TOOLS.includes(needed), true, `${needed} 应该给分身`);
   }
 });

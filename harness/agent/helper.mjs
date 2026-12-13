@@ -10,7 +10,7 @@
 /// 但没法从工具名上分辨，所以干脆不给；需要跑命令的活本来就该在主对话里做。
 export const HELPER_TOOLS = [
   'file_read', 'file_ls', 'file_search',
-  'web_read', 'web_search',
+  'web_read', 'web_search', 'weather_query',
   'current_time', 'search_memory', 'read_memory', 'capability_help',
 ];
 
