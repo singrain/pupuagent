@@ -7775,14 +7775,6 @@
     "ko": "pupu에 손쉬운 사용 권한이 필요합니다",
     "pt": "O pupu precisa de acesso de acessibilidade"
   },
-  "读屏幕上的按钮和文字、替你点按，都要经过这个权限。只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框；同意后再发一次请求就行。": {
-    "zh-Hant": "讀螢幕上的按鈕和文字、替你點按，都要經過這個權限。只在你讓它操作電腦時才會用到，隨時可以在系統設定裡關掉。點「去授權」會跳出系統授權框；同意後再發一次請求就行。",
-    "en": "Reading the buttons and text on screen, and clicking for you, both go through this permission. It is only used when you ask it to operate the computer, and you can turn it off in System Settings at any time. Grant access opens the system prompt; accept it and send the request again.",
-    "es": "Leer los botones y el texto de la pantalla y hacer clic por ti pasan por este permiso. Solo se usa cuando le pides que opere el ordenador, y puedes desactivarlo en Ajustes del Sistema en cualquier momento. Conceder acceso abre el aviso del sistema; acéptalo y vuelve a enviar la solicitud.",
-    "ja": "画面のボタンや文字の読み取りと、代わりのクリックは、この権限を通ります。操作を頼んだときにだけ使われ、システム設定でいつでもオフにできます。「許可する」を押すとシステムの確認が出ます。許可してからもう一度リクエストしてください。",
-    "ko": "화면의 버튼과 글자를 읽고 대신 클릭하는 일은 모두 이 권한을 거칩니다. 컴퓨터 조작을 요청했을 때만 사용되고, 시스템 설정에서 언제든 끌 수 있습니다. 권한 허용을 누르면 시스템 확인 창이 뜨고, 허용한 뒤 다시 요청하면 됩니다.",
-    "pt": "Ler os botões e o texto da tela e clicar por você passam por esta permissão. Ela só é usada quando você pede que ele opere o computador, e pode ser desligada nos Ajustes do Sistema a qualquer momento. Conceder acesso abre o aviso do sistema; aceite e envie a solicitação de novo."
-  },
   "请先在系统设置中允许 pupu 辅助功能；本次不会自动重试。": {
     "zh-Hant": "請先在系統設定中允許 pupu 輔助功能；本次不會自動重試。",
     "en": "Allow pupu in Accessibility settings first; this attempt will not retry on its own.",
@@ -7806,5 +7798,13 @@
     "ko": "먼저 창 제목을 읽어 선택할 수 있게 하고, 확인한 창의 본문만 읽어요. 본문은 로컬 대화에 저장되고 모델 제공자({0})에게 전송돼요. 스크린샷, 클릭, 입력, 다른 앱 실행은 하지 않아요. 공유하고 싶지 않은 개인정보가 있는 창은 허용하지 마세요. Cua Driver 손쉬운 사용 권한이 없으면 명확히 실패하며 시스템 설정에서 직접 허용해야 해요. 화면 기록은 요청하지 않아요.",
     "pt": "Primeiro lê os títulos para você escolher. O conteúdo da janela só é lido após confirmação, salvo no histórico local e enviado ao provedor ({0}). Sem capturas, cliques, digitação ou abrir outros apps. Não autorize informações privadas que não queira compartilhar. Sem Acessibilidade do Cua Driver, haverá falha explícita; ative nos Ajustes. Não pede gravação da tela.",
     "zh-Hant": "先獲取該應用窗口標題供你在本機選擇；選定並再次確認後才讀取窗口正文。正文會隨對話保存在本機，併發送給你配置的模型服務提供者（{0}）。不截圖、不點擊、不輸入，也不會自動啓動其他應用。請勿批准含密碼或其他不想發送的私密內容的窗口。若缺少 Cua Driver 輔助功能授權，本次會明確失敗，由你本人在系統設定中授權；不會請求屏幕錄制。"
+  },
+  "读屏幕上的按钮和文字、替你点按，需要辅助功能；截图需要屏幕录制。两个都只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框，同意后再发一次请求就行。": {
+    "zh-Hant": "讀螢幕上的按鈕和文字、替你點按，需要輔助功能；截圖需要螢幕錄製。兩個都只在你讓它操作電腦時才會用到，隨時可以在系統設定裡關掉。點「去授權」會跳出系統授權框，同意後再發一次請求就行。",
+    "en": "Reading the buttons and text on screen and clicking for you needs Accessibility; taking a screenshot needs Screen Recording. Both are used only when you ask it to operate the computer, and you can turn either off in System Settings. Grant access raises the system prompt; accept it and send the request again.",
+    "es": "Leer los botones y el texto de la pantalla y hacer clic por ti requiere Accesibilidad; hacer una captura requiere Grabación de pantalla. Ambos se usan solo cuando le pides que opere el ordenador, y puedes desactivarlos en Ajustes del Sistema. Conceder acceso abre el aviso del sistema; acéptalo y vuelve a enviar la solicitud.",
+    "ja": "画面のボタンや文字を読み取り代わりにクリックするにはアクセシビリティが、スクリーンショットには画面収録が必要です。どちらも操作を頼んだときにだけ使われ、システム設定でいつでもオフにできます。「許可する」を押すとシステムの確認が出ます。許可してからもう一度リクエストしてください。",
+    "ko": "화면의 버튼과 글자를 읽고 대신 클릭하려면 손쉬운 사용이, 스크린샷에는 화면 기록이 필요합니다. 둘 다 컴퓨터 조작을 요청했을 때만 사용되고, 시스템 설정에서 언제든 끌 수 있습니다. 권한 허용을 누르면 시스템 확인 창이 뜨고, 허용한 뒤 다시 요청하면 됩니다.",
+    "pt": "Ler os botões e o texto da tela e clicar por você exige Acessibilidade; tirar uma captura exige Gravação de Tela. Ambos são usados só quando você pede que ele opere o computador, e podem ser desligados nos Ajustes do Sistema. Conceder acesso abre o aviso do sistema; aceite e envie a solicitação de novo."
   }
 }

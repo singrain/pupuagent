@@ -757,6 +757,18 @@ class MainFlutterWindow: NSWindow {
   /// 不往回暴露 messenger，所以初始化时存一份。
   private var flutterMessenger: FlutterBinaryMessenger?
   private let fileAccess = PupuFileAccess()
+
+  /// 清掉某个权限对当前 bundle 的旧记录。
+  ///
+  /// ad-hoc 签名下每次构建都是一个新身份，旧记录留着会让系统误以为
+  /// “已经授权过”，设置里那个开关看着开着、实际对不上这个二进制。
+  private static func resetGrant(_ service: String, _ bundleId: String) {
+    let reset = Process()
+    reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+    reset.arguments = ["reset", service, bundleId]
+    try? reset.run()
+    reset.waitUntilExit()
+  }
   private func pruneCommandTrust() {
     let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
     UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
@@ -1125,29 +1137,23 @@ class MainFlutterWindow: NSWindow {
         // 权限现在记在 pupu 自己名下（驱动以 embedded 方式跑在宿主体内），
         // 所以这里说的是 pupu，不再是把用户引到一个他们从没安装过的第三方应用。
         alert.messageText = PupuNative.text("pupu 需要辅助功能权限", locale: uiLocale)
-        alert.informativeText = PupuNative.text("读屏幕上的按钮和文字、替你点按，都要经过这个权限。只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框；同意后再发一次请求就行。", locale: uiLocale)
+        alert.informativeText = PupuNative.text("读屏幕上的按钮和文字、替你点按，需要辅助功能；截图需要屏幕录制。两个都只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框，同意后再发一次请求就行。", locale: uiLocale)
         alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
         self.showDesktopAlert(alert, args: args) { response in
         if response == .alertSecondButtonReturn {
           // 弹窗回调不在主线程，而系统授权提示必须在主线程发起，
           // 否则它不发也不报错：用户点了“去授权”，什么都没发生。
           DispatchQueue.main.async {
-            // 先把这条旧授权清掉。ad-hoc 签名下每次构建都是一个新身份：
-            // 旧记录留着的话，系统认为“已经授权过”而不弹框，设置里那个开关
-            // 看着是开的却对不上这个二进制。清掉后它会变成关闭状态，
-            // 用户到列表里点一下就是针对当前这个构建的授权。
-            if !AXIsProcessTrusted(), let bundleId = Bundle.main.bundleIdentifier {
-              let reset = Process()
-              reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-              reset.arguments = ["reset", "Accessibility", bundleId]
-              try? reset.run()
-              reset.waitUntilExit()
+            // 两个权限都清：屏幕录制也会粘旧记录，开关看着开着、对不上当前二进制。
+            // 以前只清了辅助功能，结果就是辅助功能能用、截图静默失败。
+            if let bundleId = Bundle.main.bundleIdentifier {
+              if !AXIsProcessTrusted() { Self.resetGrant("Accessibility", bundleId) }
+              if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() { Self.resetGrant("ScreenCapture", bundleId) }
             }
             let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-            // 不在这里要屏幕录制：读界面树、点击、输入都只需要辅助功能。
-            // 随手把它也问了，用户会看到一个“想录制你的屏幕”的框，
-            // 而当下根本不是它干的事。截图真的需要时再单独问。
+            // 已授权时这个调用什么也不做，不会再弹一次。
+            if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
             // 系统框不一定每次都带你去，自己开一次设置页更稳。
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
               NSWorkspace.shared.open(url)

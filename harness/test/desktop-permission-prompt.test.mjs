@@ -142,13 +142,20 @@ test('“去授权”会先清掉旧授权，再叫系统框、开设置', async
   const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
   // ad-hoc 下每次构建都换身份：旧记录留着，系统就以为已授权而不弹框，
   // 列表里那个开关看着是开的却对不上当前二进制。
-  assert.match(block, /tccutil/);
-  assert.match(block, /"reset", "Accessibility"/);
+  assert.match(block, /resetGrant/);
+  // 两个权限都要清：屏幕录制也会粘旧记录，只清辅助功能就会变成
+  // “辅助功能能用、截屏静默失败”。
+  assert.match(block, /resetGrant\("Accessibility"/);
+  assert.match(block, /resetGrant\("ScreenCapture"/);
   assert.match(block, /AXIsProcessTrustedWithOptions/);
   assert.match(block, /NSWorkspace\.shared\.open/);
   // 读树、点击、输入只需要辅助功能。在这里要屏幕录制，用户会看到
   // “想录制你的屏幕”的框，而当下并不需要它。
-  assert.ok(!block.includes('CGRequestScreenCaptureAccess'), '又在顺手要屏幕录制');
+  // 要屏幕录制是可以的，但得先看真的缺（Preflight），否则已授权时又弹一次。
+  const preflight = block.indexOf('CGPreflightScreenCaptureAccess');
+  const request = block.indexOf('CGRequestScreenCaptureAccess');
+  assert.ok(preflight >= 0, '没有先用 Preflight 判断');
+  assert.ok(request > preflight, '请求屏幕录制前没检查是否已授权');
 });
 
 test('系统授权提示必须在主线程发起', async () => {
