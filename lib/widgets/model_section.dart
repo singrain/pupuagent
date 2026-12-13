@@ -55,21 +55,13 @@ class _ModelSectionState extends State<ModelSection> {
       _loading = !_loaded;
       _error = null;
     });
+    // 分身用的模型是另一件事，不需要、也不应该拦着模型列表：
+    // 两个请求串在一起时，后一个慢就会把整个面板卡在「加载中」。
+    unawaited(_loadHelperModel());
     try {
       final state = await widget.harness.modelProfiles();
       if (!mounted || generation != _generation) return;
-      // 分身用的模型是偏好，不是模型列表的一部分：它不换服务商、不另存密钥，
-      // 只是同一个服务下换个模型名。
-      String helperModel = _helperModel;
-      try {
-        final prefs = await widget.harness.uiPrefs();
-        helperModel = (prefs['helperModel'] as String?)?.trim() ?? '';
-      } catch (_) {
-        /* 读不到就按跟随处理 */
-      }
-      if (!mounted || generation != _generation) return;
       setState(() {
-        _helperModel = helperModel;
         _profiles = [
           for (final item in (state['profiles'] as List? ?? const []))
             if (item is Map) Map<String, dynamic>.from(item),
@@ -83,6 +75,18 @@ class _ModelSectionState extends State<ModelSection> {
         _loading = false;
         _error = tr("模型列表暂时没读到，请重试。");
       });
+    }
+  }
+
+  /// 读「分身用的模型」。读不到就当跟随，不影响面板能不能用。
+  Future<void> _loadHelperModel() async {
+    try {
+      final prefs = await widget.harness.uiPrefs();
+      if (!mounted) return;
+      final value = (prefs['helperModel'] as String?)?.trim() ?? '';
+      if (value != _helperModel) setState(() => _helperModel = value);
+    } catch (_) {
+      /* 读不到就按跟随处理，不报错 */
     }
   }
 
