@@ -1206,6 +1206,10 @@ export class PiEngine {
         if (!list.length) {
           return jsonToolResult({ ok: false, error: 'HELPER_TASK_REQUIRED: 说清要分身去做什么' }, true);
         }
+        // 记下这次到底用了哪个模型。以前没有这个信息，「分身是不是在用我设的模型」
+        // 只能靠推断，而推断错的代价是用户在设置里白调半天。
+        const target = this.helperModelOverride?.();
+        const usedModel = target?.config?.model || config?.model || 'main';
         const model = await this.helperModel(config, context.key);
         const readOnly = (context.available || []).filter(tool => HELPER_TOOLS.includes(tool.name));
         // 告诉界面派了几个、各自在干什么。用户要看得见，否则又变成「半天没动静」。
@@ -1240,6 +1244,7 @@ export class PiEngine {
         const failed = outcomes.filter(item => !item.ok).length;
         return jsonToolResult({
           ok: failed === 0,
+          model: usedModel,
           results: outcomes,
           ...(failed ? { note: `${failed} 个分身没跑完，原因写在 diagnosis 里。不要替它编结论。` } : {}),
         }, failed === outcomes.length);

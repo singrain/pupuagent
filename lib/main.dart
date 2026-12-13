@@ -166,7 +166,7 @@ class CompanionDesktop extends StatefulWidget {
 }
 
 class _CompanionDesktopState extends State<CompanionDesktop>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _desktop = MethodChannel('pupu/desktop');
   static const _petScale = 0.6;
   static const _petLeft = 130.0;
@@ -332,6 +332,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _compactScroll = ScrollController();
   bool _openingChat = false;
   bool _busy = false;
+
+  /// 窗口是否在前台。通知靠它判断「人到底在不在看」。
+  bool _appActive = true;
   /// 当前这轮的任务清单。只在有清单时显示；跑完保留最后一次快照。
   CompanionPlan? _plan;
 
@@ -488,6 +491,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _harness = widget.harness ?? PiHarness();
     // 消息气泡自己不知道 harness 在哪，开屏时把取图这件事交出去一次。
     CompanionImageLoader.register(
@@ -1667,7 +1671,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final ids = unread.map((s) => s.id).toSet();
     for (final session in unread) {
       if (_notifiedSessions.contains(session.id)) continue;
-      if (session.id == _activeSessionId && _chat) continue;
+      // 人正在看这个会话、而且窗口在前台，才不提醒。窗口在后台就该提醒，
+      // 哪怕它正是当前打开的那个会话——人不在看。
+      if (session.id == _activeSessionId && _chat && _appActive) continue;
       unawaited(_native('showNotification', {
         'title': session.title.isEmpty ? 'pupu' : session.title,
         'body': tr('有新回复'),
@@ -3363,7 +3369,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   @override
+  /// 窗口是不是在前台。通知只看这个，不看「会话是不是开着」。
+  ///
+  /// 一直开着同一个会话、人早就切到别的应用去了——那才是最该提醒的时候；
+  /// 而人正盯着屏幕时弹一条只是噪音。以前拿「这个会话开着」当「人在看」，
+  /// 于是只要不换会话就永远收不到提醒。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    setState(() => _appActive = state == AppLifecycleState.resumed);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _idleWatch?.cancel();
     _thinkTicker?.cancel();
     _searchTimer?.cancel();

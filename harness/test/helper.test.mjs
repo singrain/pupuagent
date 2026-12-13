@@ -117,3 +117,11 @@ test('一轮里反复派会被拦住', async () => {
     else assert.match(payload.error, /HELPER_LIMIT/, '第三次该拦住');
   }
 });
+
+test('结果里带上这次用的模型，别再让人猜', async () => {
+  const engine = engineWith();
+  engine.helperModelOverride = () => ({ config: { model: 'glm-5.3' }, key: 'k' });
+  const tools = build(engine);
+  const payload = JSON.parse((await tools[0].execute('call', { tasks: [{ task: '查点东西' }] }, undefined)).content[0].text);
+  assert.equal(payload.model, 'glm-5.3', '用了哪个模型要能在结果里看到');
+});
