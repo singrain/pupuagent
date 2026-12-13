@@ -909,6 +909,9 @@ abstract class CompanionHarness {
   ///
   /// 只用于显示：历史里存的那份仍是切会话、重启后的权威。
   void Function(CompanionPlan)? onPlan;
+
+  /// 分身派出去了 / 回来了。参数是每个分身在做什么；空列表表示都回来了。
+  void Function(List<String>)? onHelper;
   void Function(CompanionRun)? onRun;
   void Function(CompanionGuidance)? onGuidance;
 

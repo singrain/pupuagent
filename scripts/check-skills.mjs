@@ -27,6 +27,7 @@ const EXEMPT = new Map([
   ['spaces', '有 skills/spaces.md'],
   ['skills', '有 skills/skill.md'],
   ['plan', '有 skills/plan.md'],
+  ['helper', '有 skills/helper.md'],
   ['dream', '有 skills/dream.md'],
   ['judge', '有 skills/judge.md'],
 ]);

@@ -67,3 +67,12 @@ test('工具不存在时返回错误，不伪造说明', async () => {
   assert.equal(out.isError, true);
   assert.doesNotMatch(out.content[0].text, /SHOULD_NOT_APPEAR/);
 });
+
+test('分身也有说明，且讲清了什么时候不该派', async () => {
+  const guide = await engine().skillFor('spawn_helper');
+  assert.ok(guide, '新能力也要有 L2 说明');
+  // 判断比功能重要：没写清楚「什么时候别派」，模型就会什么都往外派。
+  assert.match(guide, /不派/);
+  assert.match(guide, /专家型/);
+  assert.match(guide, /最多三个/);
+});

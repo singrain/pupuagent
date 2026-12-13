@@ -335,6 +335,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 当前这轮的任务清单。只在有清单时显示；跑完保留最后一次快照。
   CompanionPlan? _plan;
 
+  /// 现在在跑的分身，每一项是它在做什么。空表示没有分身。
+  ///
+  /// 像三思那行「思考了第几轮」一样：用户得看得见有人在替他干活，
+  /// 否则对着一个半天不动的主对话只能猜。
+  List<String> _helperTasks = const [];
+
   /// 每几秒问一句「会话变了没」。后端没有推送通道，我另一头（派出去的活、
   /// 定时任务）干完会自己往会话里写一轮，界面不给它一条主动发现的路，人就
   /// 得等到自己下次说话才看得到。
@@ -611,6 +617,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         return;
       }
       setState(() => _plan = CompanionPlan(_activeSessionId, plan.steps));
+    };
+    // 分身派出去了 / 回来了。和后端保持一致：一个空列表就是都回来了。
+    _harness.onHelper = (tasks) {
+      if (!mounted) return;
+      setState(() => _helperTasks = tasks);
     };
     // 渠道会话在后台新建，当前窗口不会被拊走；只把侧栏列表刷新一下让它可被看见。
     _harness.onChannelSessions = () {
@@ -1948,6 +1959,36 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   /// 三思的状态行：第几轮、这一轮跑了多久。草稿内容一个字都不出现。
+  /// 分身那行：派出去了几个、各自在干什么。
+  ///
+  /// 跟三思同一种东西——让用户看得见有人在替他干活。区别是这里不报时间，
+  /// 只报「几个、在做什么」：分身快慢取决于要翻多少东西，给个秒数反而像在催。
+  Widget _helperRow(List<String> tasks) {
+    final colors = PupuColors.of(context);
+    final shown = tasks.map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
+    if (shown.isEmpty) return const SizedBox.shrink();
+    final head = shown.length == 1
+        ? tr("分身 1 个 · 正在{0}", [shown.first])
+        : tr("分身 {0} 个 · {1}", ['${shown.length}', shown.join('、')]);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Row(
+        children: [
+          PupuIcon(PupuSymbol.spark, size: 13, color: colors.muted),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              head,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: PupuType.caption(context).copyWith(color: colors.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _thinkStatusRow(CompanionThinkRound step) {
     final colors = PupuColors.of(context);
     final seconds = step.phase == 'done'
@@ -5871,16 +5912,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final earlier = _hasEarlierMessages;
       // 三思的状态行占最底那一行（倒序索引 0），第三轮开始吐字时它就被换掉了。
       final thinkStep = _think;
+      // 底部这几行状态不占消息的位置：分身排在最先（最靠下），三思在它上面。
+      final helperTasks = _helperTasks;
+      final helperRow = helperTasks.isEmpty ? 0 : 1;
+      final thinkRow = thinkStep == null ? 0 : 1;
+      final extra = helperRow + thinkRow;
       return ListView.builder(
         controller: _threadScroll,
         reverse: true,
-        itemCount:
-            messages.length + (earlier ? 1 : 0) + (thinkStep == null ? 0 : 1),
+        itemCount: messages.length + (earlier ? 1 : 0) + extra,
         itemBuilder: (_, index) {
-          if (thinkStep != null && index == 0) {
-            return _thinkStatusRow(thinkStep);
+          if (index < extra) {
+            if (helperRow == 1 && index == 0) return _helperRow(helperTasks);
+            return _thinkStatusRow(thinkStep!);
           }
-          final row = thinkStep == null ? index : index - 1;
+          final row = index - extra;
           if (earlier && row == messages.length) return _earlierRow();
           final message = messages[messages.length - 1 - row];
           final user = message.role == 'user';

@@ -218,6 +218,13 @@ const scheduler = new Scheduler(root, {
   findBinding: (channelId, chatKey) => channels.registry.binding(channelId, chatKey),
 });
 await scheduler.init(); engine.scheduler = scheduler;
+// 分身可以换一个更便宜的模型：分词、找文件这类活不需要最强的那个。
+// 只换模型名、不换服务商——换服务商要另一套密钥，那是另一件事。
+engine.helperModelOverride = () => {
+  const wanted = String(uiPrefs.get().helperModel || '').trim();
+  if (!wanted || !store.config || wanted === store.config.model) return null;
+  return { ...store.config, model: wanted };
+};
 let queue = Promise.resolve(), ready = false, tickQueued = false;
 // Steering: the foreground user run that guidance may target, cleared in finally so a
 // steer arriving after the run ends is rejected instead of leaking into the next one.
@@ -843,6 +850,9 @@ function handleLocalizedRequest(request) {
             // 否则用户看到的总是「半天不动，再出现全粉勾」。
             // 只影响显示：历史里那份仍是切会话/重启后的权威。
             onPlan: plan => output({ id: request.id, plan }),
+            // 分身：派出去时告诉界面「几个、在干什么」，回来时发一个空数组收掉。
+            // 用户要看得见——否则又变成对着一动不动的主对话猜。
+            onHelper: running => output({ id: request.id, helper: Array.isArray(running) ? running.map(item => String(item?.task ?? '')) : [] }),
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
             // an attachment was actually accepted.

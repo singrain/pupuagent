@@ -332,6 +332,13 @@ class PiHarness extends CompanionHarness {
                     _holdActivity(_backgroundBusy || _codexBusy, _process),
                   );
                   onActivity?.call();
+                } else if (event['helper'] is List) {
+                  // 分身派出去了 / 回来了。只报「几个、在干什么」，过程不进这里——
+                  // 那正是分身要替主对话挡掉的东西。
+                  onHelper?.call([
+                    for (final item in event['helper'] as List)
+                      if (item is String && item.trim().isNotEmpty) item.trim(),
+                  ]);
                 } else if (event['plan'] is Map) {
                   // 清单每变一次就报一次。以前只能等轮次结束、历史刷新才看得到，
                   // 表现就是「长时间不动，再出现全粉勾」。

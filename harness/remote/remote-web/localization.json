@@ -7854,5 +7854,45 @@
     "ja": "返信が届いたときに macOS の通知を出します。オフにすると Dock の数字だけになります。",
     "ko": "답장이 오면 macOS 알림을 표시합니다. 끄면 Dock의 숫자만 남습니다.",
     "pt": "Mostra uma notificação do macOS quando uma resposta chega. Desligado, resta apenas o número no Dock."
+  },
+  "分身 1 个 · 正在{0}": {
+    "en": "1 helper · working on {0}",
+    "es": "1 ayudante · trabajando en {0}",
+    "ja": "分身 1 体 · {0} を確認中",
+    "ko": "분신 1명 · {0} 확인 중",
+    "pt": "1 ajudante · trabalhando em {0}",
+    "zh-Hant": "分身 1 個 · 正在{0}"
+  },
+  "分身 {0} 个 · {1}": {
+    "en": "{0} helpers · {1}",
+    "es": "{0} ayudantes · {1}",
+    "ja": "分身 {0} 体 · {1}",
+    "ko": "분신 {0}명 · {1}",
+    "pt": "{0} ajudantes · {1}",
+    "zh-Hant": "分身 {0} 個 · {1}"
+  },
+  "分身用的模型": {
+    "en": "Model for helpers",
+    "es": "Modelo para los ayudantes",
+    "ja": "分身が使うモデル",
+    "ko": "분신이 쓰는 모델",
+    "pt": "Modelo para os ajudantes",
+    "zh-Hant": "分身用的模型"
+  },
+  "跟主对话一样": {
+    "en": "Same as the main conversation",
+    "es": "Igual que la conversación principal",
+    "ja": "メインの会話と同じ",
+    "ko": "주 대화와 같음",
+    "pt": "Igual à conversa principal",
+    "zh-Hant": "跟主對話一樣"
+  },
+  "留空就跟主对话一样": {
+    "en": "Leave empty to follow the main conversation",
+    "es": "Déjalo vacío para seguir la conversación principal",
+    "ja": "空欄ならメインの会話と同じ",
+    "ko": "비워 두면 주 대화와 같습니다",
+    "pt": "Deixe vazio para seguir a conversa principal",
+    "zh-Hant": "留空就跟主對話一樣"
   }
 }

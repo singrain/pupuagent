@@ -53,3 +53,16 @@ test('重新打开后 update_plan 回来了', async () => {
   await c.set({ id: 'plan', enabled: true, revision: c.state.revision });
   assert.equal(c.tools(tools()).map(t => t.name).includes('update_plan'), true);
 });
+
+test('分身能力默认开，关掉后工具不再提供', async () => {
+  const c = await center();
+  const item = c.list().items.find(entry => entry.id === 'helper');
+  assert.ok(item, '能力中心里应该有「分身」');
+  assert.equal(item.enabled, true, '默认开：不想要的人自己去关');
+  const tools = () => [{ name: 'spawn_helper', label: '分身', description: 'd', parameters: {} }];
+  assert.equal(c.tools(tools()).map(tool => tool.name).includes('spawn_helper'), true);
+  await c.set({ id: 'helper', enabled: false, revision: c.state.revision, confirmImpact: true });
+  assert.equal(c.tools(tools()).map(tool => tool.name).includes('spawn_helper'), false);
+  await c.set({ id: 'helper', enabled: true, revision: c.state.revision });
+  assert.equal(c.tools(tools()).map(tool => tool.name).includes('spawn_helper'), true);
+});

@@ -23,6 +23,10 @@ export const abilities = [
   // 闲聊或一问一答的时候它只是噪音。关闭后 report_task_state 仍然可用（它不属于这里），
   // 所以不会出现“没法声明状态”的死角。
   { id: 'plan', title: '任务清单', description: '多步任务时把步骤拆成清单，做完一条勾一条；关闭后不再拆步骤，改为一口气做完再汇报。', match: name => name === 'update_plan' },
+  // 分身：我自己分出去做一件具体事情的另一个我，不是另一个角色。
+  { id: 'helper', title: '分身',
+    description: '遇到要翻很多文件、或者几件互不依赖的活时，分一个身出去做，只把结论带回来；关闭后所有活都在主对话里做。',
+    match: name => name === 'spawn_helper' },
   // 梦不是一个工具，是时间到了自己发生的事，所以 match 永远不命中。
   // 但它需要一个开关：不想要的人应该能彻底关掉，而不是只能忍着。
   { id: 'dream', title: '做梦', description: '每天你停下来之后，把这一天理一遍；第二天早上你还没开口，先把昨天放在那儿。关闭后不再生成。', match: () => false },
