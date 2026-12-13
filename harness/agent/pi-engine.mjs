@@ -620,9 +620,14 @@ export class PiEngine {
   supportsImages() {
     return true;
   }
-  async model(config, key) {
+  /// 把一个配置变成可用的模型。`name` 是注册名，默认就是主对话用的那个。
+  ///
+  /// 名字必须能分开：`registerProvider` 是全局的，同名就是覆盖。分身要是也用
+  /// `pupu-custom`，它一建模型就把主对话的地址和密钥换成了另一家——之后主对话
+  /// 发出去的每一个请求都打到分身那家去，回来的就是 `401 Invalid credential`。
+  async model(config, key, name = 'pupu-custom') {
     if (config.baseUrl) {
-      this.runtime.registerProvider('pupu-custom', {
+      this.runtime.registerProvider(name, {
         baseUrl: config.baseUrl, api: config.api || 'openai-completions', authHeader: true,
         models: [{ id: config.model, name: config.model, reasoning: false,
           // Declared with images on purpose. This declaration is what the read tool consults
@@ -634,7 +639,7 @@ export class PiEngine {
           ...customModelLimits(config, this.knownLimits(config.model)) }],
       });
     }
-    const provider = config.baseUrl ? 'pupu-custom' : config.provider;
+    const provider = config.baseUrl ? name : config.provider;
     await this.runtime.setRuntimeApiKey(provider, key);
     const model = this.runtime.getModel(provider, config.model);
     if (!model) throw new Error('MODEL_NOT_FOUND');
@@ -1261,8 +1266,9 @@ export class PiEngine {
     const wanted = this.helperModelOverride?.();
     if (wanted?.config) {
       try {
-        // 换了端点就用那个端点自己的钥匙；同一个端点沿用手上这把。
-        return await this.model(wanted.config, wanted.key || key);
+        // 用自己的 provider 名字：同名注册会把主对话那套地址和密钥覆盖掉，
+        // 之后主对话的每个请求都会打到分身那家去。
+        return await this.model(wanted.config, wanted.key || key, 'pupu-helper');
       } catch {
         /* 指定的模型用不了就退回主对话的，不能让分身整个跑不起来 */
       }

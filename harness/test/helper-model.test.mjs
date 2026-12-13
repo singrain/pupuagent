@@ -36,3 +36,19 @@ test('分身模型用不了就退回主对话，而不是整个跑不起来', as
   const result = await PiEngine.prototype.helperModel.call(engine, { model: 'deepseek' }, 'key-main');
   assert.equal(result, 'deepseek:key-main');
 });
+
+
+test('分身注册 provider 时用自己的名字，不会盖掉主对话那套', async () => {
+  // registerProvider 是全局的。分身要是也用 pupu-custom，它一建模型就把主对话的
+  // 地址和密钥换成了另一家——主对话下一个请求就 401，而报错看起来跟分身无关。
+  const calls = [];
+  const engine = {
+    helperModelOverride: () => ({ config: { model: '默认', baseUrl: 'http://127.0.0.1:8399' }, key: 'k2' }),
+    model: async (config, key, name) => {
+      calls.push({ model: config.model, name: name || 'pupu-custom' });
+      return config.model;
+    },
+  };
+  await PiEngine.prototype.helperModel.call(engine, { model: 'deepseek' }, 'k1');
+  assert.equal(calls[0].name, 'pupu-helper', '分身必须用独立的 provider 名');
+});
