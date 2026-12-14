@@ -15,6 +15,25 @@ const idOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test
 /// 而且从结果里看不出来。空字符串当成没指定。
 const normalizeModel = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
+/// 失败时把 Codex 说的原话带出来。
+///
+/// 以前只写「未成功完成，已保留实际结果」，用户拿着这句话无从下手：
+/// 到底是模型名不对、额度不够、还是网络断了？真正的理由就在 turn.error 里，
+/// 模型名不对时它甚至直接写了「model_not_found」。不转述就只好去翻 Codex 的 rollout。
+const failureNote = turn => {
+  const raw = turn?.error?.message ?? turn?.error;
+  const text = (typeof raw === 'string' ? raw : JSON.stringify(raw || '')).trim();
+  if (!text) return 'Codex本轮未成功完成，已保留实际结果。';
+  // 错误体常是嵌一层 JSON 的字符串，能解开就把里面的 message 拿出来。
+  let detail = text;
+  try {
+    const parsed = JSON.parse(text);
+    const inner = parsed?.error?.message || parsed?.message;
+    if (typeof inner === 'string' && inner) detail = inner;
+  } catch {}
+  return `Codex本轮未成功完成：${detail.slice(0, 800)}`;
+};
+
 /// 任务指纹：用来判断「同一个 request_id 是不是同一件事」。
 ///
 /// 写入和重复提交各算一次，**必须用同一个函数**。之前两者是两段手写的相同代码，
@@ -187,12 +206,12 @@ export class CodexTasks {
         }catch{}
       }
       const safeCodes=['CODEX_PROJECT_MISMATCH','CODEX_THREAD_BUSY','CODEX_THREAD_OWNED_BY_DESKTOP'];
-      await this.update(job,{status:signal.aborted?'interrupted':uncertain?'needs-review':'failed',note:signal.aborted?'已停止等待并请求中断；已发生的操作不会撤销或自动重跑。':safeCodes.includes(error.message)?error.message:'Codex连接或执行未完成。请核对原对话、登录与版本；不会自动重发。'});
+      await this.update(job,{status:signal.aborted?'interrupted':uncertain?'needs-review':'failed',note:signal.aborted?'已停止等待并请求中断；已发生的操作不会撤销或自动重跑。':safeCodes.includes(error.message)?error.message:`Codex连接或执行未完成：${String(error.message||error).slice(0,800)}。不会自动重发，请核对原对话与登录状态。`});
     } finally {clearTimeout(deadline);ipc?.close();await client?.close();await this.returnResult(job);}
   }
   async finish(job,turn) {
     const fullOutput=finalAnswer(turn);const output=fullOutput.slice(0,100000);
-    await this.update(job,{status:turn.status==='completed'&&!job.needsInput?'completed':turn.status==='interrupted'?'interrupted':'failed',output,outputTruncated:fullOutput.length>100000,note:job.needsInput?'Codex需要交互回答，请在Codex原对话处理。':turn.status==='completed'?'Codex本轮已完成，结果已保存。':'Codex本轮未成功完成，已保留实际结果。'});
+    await this.update(job,{status:turn.status==='completed'&&!job.needsInput?'completed':turn.status==='interrupted'?'interrupted':'failed',output,outputTruncated:fullOutput.length>100000,note:job.needsInput?'Codex需要交互回答，请在Codex原对话处理。':turn.status==='completed'?'Codex本轮已完成，结果已保存。':failureNote(turn)});
   }
   async returnResult(job) {
     if(!terminal.has(job.status)||job.replyStatus==='queued')return;
@@ -227,6 +246,17 @@ export class CodexTasks {
               "target": "new",
               "cwd": "<已授权项目绝对路径>",
               "message": "<用户明确委托的任务>"
+            }
+          },
+          {
+            "purpose": "指定模型：只能 cli + new。桌面端和续已有会话会静默忽略 model",
+            "arguments": {
+              "request_id": "example-request-2",
+              "backend": "cli",
+              "target": "new",
+              "cwd": "<已授权项目绝对路径>",
+              "message": "<用户明确委托的任务>",
+              "model": "<Codex 那边的模型名，原样写>"
             }
           }
         ]
