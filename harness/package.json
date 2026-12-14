@@ -8,6 +8,7 @@
   "dependencies": {
     "@amaster.ai/pi-computer-use": "0.1.28",
     "@earendil-works/pi-coding-agent": "1.2.0",
-    "@modelcontextprotocol/sdk": "1.29.0"
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "parse5": "7.3.0"
   }
 }
