@@ -901,6 +901,47 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     completionHandler([.banner, .sound])
   }
 
+  /// 弹出「说清楚用途」的对话框，再引导系统授权。
+  ///
+  /// 两个通道都要能调：设置页走 pupu/desktop，而这段逻辑原本只挂在 pupu/data 上，
+  /// 结果就是点「去授权」没有任何反应——MissingPluginException 被 Dart 那边静默吞掉。
+  private func presentPermissionHelp(_ incoming: [String: Any], result: @escaping FlutterResult) {
+    var args = incoming
+    // 这不是一个“要不要允许某次操作”的请求，而是“去系统里把权限给我”。
+    // 所以它不能有“始终允许”按钮，也不该被缓存：
+    // 缓存它等于关掉提醒，权限却一点没给。
+    args["_notice"] = true
+    let uiLocale = PupuNative.resolve(args["_locale"] as? String ?? PupuNative.systemLocale)
+    let alert = NSAlert()
+    // 权限记在 pupu 自己名下（驱动以 embedded 方式跑在宿主体内），
+    // 所以这里说的是 pupu，不再把用户引到一个他们从没安装过的第三方应用。
+    alert.messageText = PupuNative.text("pupu 需要辅助功能权限", locale: uiLocale)
+    alert.informativeText = PupuNative.text("读屏幕上的按钮和文字、替你点按，需要辅助功能；截图需要屏幕录制。两个都只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框，同意后再发一次请求就行。", locale: uiLocale)
+    alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale))
+    alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
+    self.showDesktopAlert(alert, args: args) { response in
+      if response == .alertSecondButtonReturn {
+        // 弹窗回调不在主线程，而系统授权提示必须在主线程发起，
+        // 否则它不发也不报错：用户点了“去授权”，什么都没发生。
+        DispatchQueue.main.async {
+          // 两个权限都清：屏幕录制也会粘旧记录，开关看着开着、对不上当前二进制。
+          if let bundleId = Bundle.main.bundleIdentifier {
+            if !AXIsProcessTrusted() { Self.resetGrant("Accessibility", bundleId) }
+            if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() { Self.resetGrant("ScreenCapture", bundleId) }
+          }
+          let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+          _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
+          if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
+          // 系统框不一定每次都带你去，自己开一次设置页更稳。
+          if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+          }
+        }
+      }
+      result(true)
+    }
+  }
+
   private func showDesktopAlert(_ alert: NSAlert, args: [String: Any], choice: PupuWindowChoice? = nil, trust: PupuPersistentGrant? = nil, scheduledTrusted: Bool = false, completion: @escaping (NSApplication.ModalResponse) -> Void) {
     let uiLocale = PupuNative.resolve(args["_locale"] as? String ?? PupuNative.systemLocale)
     let trust = trust?.localized(uiLocale)
@@ -1004,11 +1045,15 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       return
     }
     desktopAlerts[id] = alert
-    NSLog("[pupu-perm] presenting sheet, visible=\(self.isVisible) key=\(self.isKeyWindow) mini=\(self.isMiniaturized)")
     ignoresMouseEvents = false
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
-    alert.beginSheetModal(for: self) { response in
+    // 挂 sheet 必须挂到一个“现在真的在前面”的窗口。之前固定挂 self：
+    // 只要当前活跃窗口不是它（独立窗口、全屏、刚激活时 keyWindow 还没换），
+    // beginSheetModal 不报错也不显示——点了“去授权”就是什么都没发生。
+    // 子窗口也算：独立窗口的 sheet 属于它自己，不是主窗。
+    let host = NSApp.keyWindow ?? self.attachedSheet ?? self
+    alert.beginSheetModal(for: host) { response in
       self.desktopAlerts.removeValue(forKey: id)
       finish(response)
     }
@@ -1222,41 +1267,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         result(true)
       case "desktopPermissionHelp":
-        NSLog("[pupu-perm] received, args=\(String(describing: (call.arguments as? [String: Any])?.keys.sorted() ?? []))")
-        var args = call.arguments as? [String: Any] ?? [:]
-        // 这不是一个“要不要允许某次操作”的请求，而是“去系统里把权限给我”。
-        // 所以它不能有“始终允许”按钮，也不该被缓存：
-        // 缓存它等于关掉提醒，权限却一点没给。
-        args["_notice"] = true
-        let alert = NSAlert()
-        // 权限现在记在 pupu 自己名下（驱动以 embedded 方式跑在宿主体内），
-        // 所以这里说的是 pupu，不再是把用户引到一个他们从没安装过的第三方应用。
-        alert.messageText = PupuNative.text("pupu 需要辅助功能权限", locale: uiLocale)
-        alert.informativeText = PupuNative.text("读屏幕上的按钮和文字、替你点按，需要辅助功能；截图需要屏幕录制。两个都只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框，同意后再发一次请求就行。", locale: uiLocale)
-        alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
-        self.showDesktopAlert(alert, args: args) { response in
-        if response == .alertSecondButtonReturn {
-          // 弹窗回调不在主线程，而系统授权提示必须在主线程发起，
-          // 否则它不发也不报错：用户点了“去授权”，什么都没发生。
-          DispatchQueue.main.async {
-            // 两个权限都清：屏幕录制也会粘旧记录，开关看着开着、对不上当前二进制。
-            // 以前只清了辅助功能，结果就是辅助功能能用、截图静默失败。
-            if let bundleId = Bundle.main.bundleIdentifier {
-              if !AXIsProcessTrusted() { Self.resetGrant("Accessibility", bundleId) }
-              if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() { Self.resetGrant("ScreenCapture", bundleId) }
-            }
-            let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-            _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-            // 已授权时这个调用什么也不做，不会再弹一次。
-            if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
-            // 系统框不一定每次都带你去，自己开一次设置页更稳。
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-              NSWorkspace.shared.open(url)
-            }
-          }
-        }
-        result(true)
-        }
+        self.presentPermissionHelp(call.arguments as? [String: Any] ?? [:], result: result)
       case "desktopApplications":
         let args = call.arguments as? [String: Any] ?? [:]
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
@@ -2041,6 +2052,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       case "notificationHandlerReady":
         PupuSingleInstance.shared?.readyForSessions = true
         result(nil)
+      case "desktopPermissionHelp":
+        self.presentPermissionHelp(call.arguments as? [String: Any] ?? [:], result: result)
       case "getDisplaySettings":
         result(self.displaySettings())
       case "setUiLocale":
