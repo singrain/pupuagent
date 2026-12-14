@@ -92,3 +92,35 @@ test('two queued jobs for one conversation are serialized until the first turn h
  assert.equal(f.calls.filter(c=>c.method==='turn/start').length,1);assert.equal((await f.service.read('public-job-2',session)).status,'queued');
  release();await f.wait('public-job');await f.wait('public-job-2');assert.equal(f.calls.filter(c=>c.method==='turn/start').length,2);
 });
+
+test('指定模型时下发给新 CLI 会话', async t => {
+ const f=await fixture(t);
+ await f.service.submit(session,{...f.input,model:'gpt-5.6-sol'});
+ await f.wait('public-job');
+ const start=f.calls.find(c=>c.method==='thread/start');
+ assert.equal(start.params.model,'gpt-5.6-sol','新建会话应该用指定的模型');
+});
+
+test('续已有会话时不下发模型', async t => {
+ const f=await fixture(t);
+ await f.service.submit(session,{...f.input,target:'existing',thread_id:thread,model:'gpt-5.6-sol'});
+ await f.wait('public-job');
+ const resume=f.calls.find(c=>c.method==='thread/resume');
+ assert.equal(resume.params.model,undefined,'往别人的会话里塞模型会把它改掉');
+});
+
+test('桌面端不下发模型', async t => {
+ const f=await fixture(t,{desktop:true});
+ await f.service.submit(session,{...f.input,backend:'desktop',target:'existing',thread_id:thread,model:'gpt-5.6-sol'});
+ await f.wait('public-job');
+ const deliver=f.calls.find(c=>c.method==='desktop/deliver');
+ assert.equal(deliver.params.request.model,undefined,'IPC 结构里没有 model 字段');
+});
+
+test('空字符串等于没指定', async t => {
+ const f=await fixture(t);
+ await f.service.submit(session,{...f.input,model:'   '});
+ await f.wait('public-job');
+ const start=f.calls.find(c=>c.method==='thread/start');
+ assert.equal('model' in start.params,false,'空白不该被当成模型名下发');
+});

@@ -76,3 +76,25 @@ test('分身也有说明，且讲清了什么时候不该派', async () => {
   assert.match(guide, /专家型/);
   assert.match(guide, /最多三个/);
 });
+
+test('codex 的说明能读到，并且写了后端与模型的边界', async () => {
+  const guide = await engine().skillFor('codex_task');
+  assert.ok(guide, '应该有 codex 的说明');
+  assert.match(guide, /backend/, '要讲清怎么选后端');
+  assert.match(guide, /desktop/, '要讲清桌面端那条路');
+  assert.match(guide, /model/, '要讲清模型怎么指定');
+  assert.match(guide, /静默忽略|target: .existing|已有会话/, '要讲清模型什么时候不生效');
+});
+
+test('命令、电脑、定时都能读到各自的说明', async () => {
+  const expectations = [
+    ['run_command', /host/, '命令要讲清 sandbox 与 host 的区别'],
+    ['desktop_begin_control', /辅助功能/, '电脑操作要讲清需要哪个系统权限'],
+    ['schedule_task', /时区/, '定时任务要讲清时间必须带时区'],
+  ];
+  for (const [tool, needle, reason] of expectations) {
+    const guide = await engine().skillFor(tool);
+    assert.ok(guide, tool + ' 应该有说明');
+    assert.match(guide, needle, reason);
+  }
+});

@@ -1348,6 +1348,15 @@ export class PiEngine {
       spaces_list: 'spaces.md', spaces_import: 'spaces.md', spaces_remove: 'spaces.md',
       skill_list: 'skill.md', skill_install: 'skill.md', skill_remove: 'skill.md',
       update_plan: 'plan.md',
+      // Codex：选后端、指定模型、失败处理。以前靠工具描述一句话，同一件事问两遍
+      // 可能选出不同后端，所以落成一份说明。
+      codex_task: 'codex.md', codex: 'codex.md',
+      codex_task_status: 'codex.md', codex_task_cancel: 'codex.md', codex_configure: 'codex.md',
+      // 这三个最容易用错：命令的 sandbox/host 双模式、电脑操作需要三层权限、
+      // 定时任务（固定内容不该叫醒模型）。
+      run_command: 'commands.md', commands: 'commands.md',
+      desktop_tools: 'desktop.md', desktop_call: 'desktop.md', desktop_begin_control: 'desktop.md', desktop_control_step: 'desktop.md', desktop: 'desktop.md',
+      schedule_task: 'scheduler.md', list_tasks: 'scheduler.md', cancel_task: 'scheduler.md', scheduler: 'scheduler.md',
       // 分身：怎么派、派几个、失败时怎么办。
       spawn_helper: 'helper.md', helper: 'helper.md',
       // 梦不是工具，但它有一份说明：用户问「早上那句是什么」时要能查到。

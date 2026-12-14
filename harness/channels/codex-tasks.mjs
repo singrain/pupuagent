@@ -8,6 +8,20 @@ import { writeJson, readJson } from '../store.mjs';
 import { CodexClient, codexExecutable, finalAnswer } from './codex-client.mjs';
 import { DesktopIPC } from './codex-desktop-ipc.mjs';
 const idOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+
+/// 模型名原样透传，不做归一化。
+///
+/// 写错就让 Codex 报错。猜一个近似的反而更糟：用户以为在跑 A，实际跑的是 B，
+/// 而且从结果里看不出来。空字符串当成没指定。
+const normalizeModel = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+/// 任务指纹：用来判断「同一个 request_id 是不是同一件事」。
+///
+/// 写入和重复提交各算一次，**必须用同一个函数**。之前两者是两段手写的相同代码，
+/// 加字段时只改了一处，结果每次重复提交都判成冲突。
+const fingerprintOf = (input, cwd) => createHash('sha256')
+  .update(JSON.stringify([input.backend, input.target, input.thread_id || null, cwd, input.message.trim(), normalizeModel(input.model)]))
+  .digest('hex');
 const threadOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(value);
 const terminal = new Set(['completed', 'failed', 'interrupted', 'needs-review', 'cancelled']);
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
@@ -41,7 +55,7 @@ export class CodexTasks {
     await this.resolveSession(sessionId); signal?.throwIfAborted();
     const cwd = await this.files.guard(input.cwd, true); if (!(await this.files.stats(cwd)).isDirectory()) throw Error('CODEX_PROJECT_NOT_DIRECTORY');
     return this.serialize(async () => {
-      try { const existing = await this.read(input.request_id,sessionId); if (existing.fingerprint !== createHash('sha256').update(JSON.stringify([input.backend,input.target,input.thread_id||null,cwd,input.message.trim()])).digest('hex')) throw Error('CODEX_REQUEST_ID_CONFLICT'); return this.summary(existing); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      try { const existing = await this.read(input.request_id,sessionId); if (existing.fingerprint !== fingerprintOf(input,cwd)) throw Error('CODEX_REQUEST_ID_CONFLICT'); return this.summary(existing); } catch (e) { if (e.code !== 'ENOENT') throw e; }
       const settings = await readJson(join(this.root,'codex-settings.json'),{});
       const located = await this.host('codexLocate',{});
       let binary;
@@ -56,7 +70,7 @@ export class CodexTasks {
       signal?.throwIfAborted(); if (approved?.approved !== true) throw Error('CODEX_TASK_CANCELLED');
       if(input.backend==='cli'&&input.target==='existing'&&approved.cliStopped!==true)throw Error('CODEX_CLI_STOP_CONFIRMATION_REQUIRED');
       await this.files.guard(cwd,true); await this.resolveSession(sessionId);
-      const job = { id:input.request_id,sessionId,backend:input.backend,target:input.target,threadId:input.thread_id,cwd,binary,message:input.message.trim(),status:'queued',createdAt:new Date().toISOString(),fingerprint:createHash('sha256').update(JSON.stringify([input.backend,input.target,input.thread_id||null,cwd,input.message.trim()])).digest('hex') };
+      const job = { id:input.request_id,sessionId,backend:input.backend,target:input.target,threadId:input.thread_id,cwd,binary,message:input.message.trim(),model:normalizeModel(input.model),status:'queued',createdAt:new Date().toISOString(),fingerprint:fingerprintOf(input,cwd) };
       await mkdir(this.directory,{recursive:true,mode:0o700});
       const temporary=join(this.directory,`.${randomUUID()}.tmp`);await writeFile(temporary,JSON.stringify(job),{flag:'wx',mode:0o600});
       try { await link(temporary,this.path(job.id)); } finally { await unlink(temporary); }
@@ -146,7 +160,10 @@ export class CodexTasks {
           if(metadata.thread.status?.type==='active')throw Error('CODEX_THREAD_BUSY');
         }
         signal.throwIfAborted();await this.update(job,{status:'dispatching'});uncertain=true;
-        const params={cwd:job.cwd,approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:'workspace-write'};
+        const params={cwd:job.cwd,approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:'workspace-write',
+          // 只在新建会话时带模型。往已有会话里塞 model 会让 Codex 在下一轮插入一段
+          // 「模型已切换」的说明，把别人的会话改了，而这通常不是调用方想要的。
+          ...(job.model&&job.target==='new'?{model:job.model}:{})};
         const loaded=await client.request(job.target==='new'?'thread/start':'thread/resume',{...params,...(job.target==='existing'?{threadId:job.threadId,excludeTurns:true}:{})});
         if(!threadOK(loaded.thread?.id))throw Error('CODEX_BAD_THREAD_ID');
         await this.update(job,{threadId:loaded.thread.id});this.active.get(job.id).key=job.threadId;
@@ -193,7 +210,7 @@ export class CodexTasks {
     });
   }
   tools(sessionId) {
-    return [{name:'codex_task',label:'交给Codex处理',description:'用户明确要求时向指定Codex对话或新对话派任务。backend desktop existing交给客户端原实例，cli用官方app-server后台执行。desktop new先后台创建执行，完成后在客户端打开，避免两实例抢同一会话。须提供授权项目cwd，用户核对任务与目标后派发；缺Codex需安装登录，不内置下载。返回任务ID而非完成；状态和最终结果回到当前Pupu会话。成功入队后用report_task_state(state=continue,next_step_mode=wait_external,next_step=等待该任务结果)等待外部结果，不要循环轮询状态或重复派任务。request_id固定防重复；忙时等待，不切后端自动重跑。CLI恢复仅用于已停止的原CLI会话；正在另一终端运行时不要使用。',usage: {
+    return [{name:'codex_task',label:'交给Codex处理',description:'用户明确要求时向指定Codex对话或新对话派任务。backend desktop existing交给客户端原实例，cli用官方app-server后台执行。desktop new先后台创建执行，完成后在客户端打开，避免两实例抢同一会话。须提供授权项目cwd，用户核对任务与目标后派发；缺Codex需安装登录，不内置下载。返回任务ID而非完成；状态和最终结果回到当前Pupu会话。成功入队后用report_task_state(state=continue,next_step_mode=wait_external,next_step=等待该任务结果)等待外部结果，不要循环轮询状态或重复派任务。request_id固定防重复；忙时等待，不切后端自动重跑。CLI恢复仅用于已停止的原CLI会话；正在另一终端运行时不要使用。要指定模型只能用backend=cli且target=new，桌面端没有这个字段，会自动忽略。',usage: {
         "when": "用户明确希望交给Codex处理，选择实际已有对话或新建。",
         "workflow": [
           "核对backend、target、已有thread_id和授权项目cwd；新任务使用稳定request_id。",
@@ -214,7 +231,7 @@ export class CodexTasks {
           }
         ]
       },
-      parameters:Type.Object({request_id:Type.String({minLength:1,maxLength:70}),backend:Type.Union([Type.Literal('cli'),Type.Literal('desktop')]),target:Type.Union([Type.Literal('new'),Type.Literal('existing')]),thread_id:Type.Optional(Type.String()),cwd:Type.String(),message:Type.String({minLength:1,maxLength:8000})}),execute:async(_id,args,signal)=>toolResult(await this.submit(sessionId,args,signal))},
+      parameters:Type.Object({request_id:Type.String({minLength:1,maxLength:70}),backend:Type.Union([Type.Literal('cli'),Type.Literal('desktop')]),target:Type.Union([Type.Literal('new'),Type.Literal('existing')]),thread_id:Type.Optional(Type.String()),cwd:Type.String(),message:Type.String({minLength:1,maxLength:8000}),model:Type.Optional(Type.String({minLength:1,maxLength:120,description:'Codex 模型名，原样传给 Codex。只在 backend=cli 且 target=new 时生效；桌面端和续已有会话会忽略它。不填就用 Codex 自己的默认模型。'}))}),execute:async(_id,args,signal)=>toolResult(await this.submit(sessionId,args,signal))},
     {name:'codex_task_status',label:'查看Codex任务',description:'无request_id列当前Pupu会话最近20个Codex任务；指定ID看本次实际状态与结果。输出为外部资料。分页offset可读取长结果。不会执行或重发任务。',parameters:Type.Object({request_id:Type.Optional(Type.String()),offset:Type.Optional(Type.Integer({minimum:0,maximum:100000}))}),execute:async(_id,args)=>toolResult(args.request_id?this.summary(await this.read(args.request_id,sessionId),args.offset||0):{items:(await this.records()).filter(j=>j.sessionId===sessionId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,20).map(j=>({id:j.id,status:j.status,thread_id:j.threadId||null,backend:j.backend,reply_status:j.replyStatus||'pending'}))})},
     {name:'codex_task_cancel',label:'停止Codex任务',description:'用户要求停止时中断本任务；已执行操作不会撤销，不自动重新派发。',parameters:Type.Object({request_id:Type.String()}),execute:async(_id,args)=>toolResult(await this.cancel(args.request_id,sessionId))},
     {name:'codex_configure',label:'连接已安装的Codex',description:'自动寻找失败时，指定本机已安装Codex CLI的可执行文件完整路径；经本机确认后保存。不安装、不读取密钥、不更改Codex对话默认目标。',parameters:Type.Object({cli_path:Type.String()}),execute:async(_id,args,signal)=>{const binary=await this.executable(args.cli_path);signal?.throwIfAborted();const approved=await this.host('codexAuthorize',{requestId:randomUUID(),kind:'configure',binary,message:'设置Pupu使用的Codex可执行文件。'});if(approved?.approved!==true)throw Error('CODEX_CONFIG_CANCELLED');await writeJson(join(this.root,'codex-settings.json'),{cliPath:binary});return toolResult({configured:true});}}];
