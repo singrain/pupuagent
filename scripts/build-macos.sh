@@ -12,6 +12,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# 构建前先查两边对得上：Dart 在哪个通道调了什么，Swift 有没有在那个通道注册。
+# 这类错编译不报，运行时又被 _native 吞掉，只有真点一下才发现——
+# 所以放在这里，几十亳秒，每次都跑。
+node scripts/check-channels.mjs
+
 rm -rf build/macos/Build/Products/Release/App.framework
 rm -rf build/macos/Build/Products/Release/pupu.app/Contents/Frameworks/App.framework
 
