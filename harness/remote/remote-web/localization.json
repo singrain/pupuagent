@@ -583,14 +583,6 @@
     "ja": "会話を非表示にしました。画像はこの Mac に残っています。削除するには「この会話の画像を削除」を使ってください。",
     "ko": "대화를 숨겼어요. 이미지는 이 Mac에 남아 있어요. 삭제하려면 ‘이 대화의 이미지 삭제’를 이용해 주세요."
   },
-  "清除只删图片本身：这个会话里的图片会清空，文字和聊天记录都留着，清了无法恢复。删除会话只是从列表隐藏，图片不会消失。": {
-    "zh-Hant": "清除只刪圖片本身：這個會話裡的圖片會清空，文字和聊天記錄都留著，清了無法恢復。刪除會話只是從列表隱藏，圖片不會消失。",
-    "en": "Clearing removes only the pictures themselves: images in this chat are erased, while the text and chat history stay. It cannot be undone. Deleting a chat only hides it from the list; the pictures remain.",
-    "es": "Borrar elimina solo las imágenes: las de este chat se borran, el texto y el historial se quedan. No se puede deshacer. Eliminar un chat solo lo oculta de la lista; las imágenes siguen ahí.",
-    "pt": "Limpar remove apenas as imagens: as desta conversa são apagadas, o texto e o histórico ficam. Não dá para desfazer. Excluir uma conversa só a oculta da lista; as imagens continuam.",
-    "ja": "削除するのは画像そのものだけです。この会話の画像は消え、文字と会話履歴は残ります。元に戻せません。会話の削除は一覧から隠すだけで、画像は残ります。",
-    "ko": "삭제는 이미지 자체만 지워요. 이 대화의 이미지는 지워지고 글과 대화 기록은 남아요. 되돌릴 수 없어요. 대화 삭제는 목록에서 숨길 뿐 이미지는 그대로예요."
-  },
   "位置 ({0}, {1}) · {2} × {3}": {
     "en": "Position ({0}, {1}) · {2} × {3}",
     "es": "Posición ({0}, {1}) · {2} × {3}",
@@ -831,14 +823,6 @@
     "pt": "Permitir acesso a esta pasta do Mac?",
     "zh-Hant": "允許 Pupu 訪問這個 Mac 資料夾？"
   },
-  "允许 Pupu 读取和操作 {0}（{1}）的窗口，包括打开应用、点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容{2}会发送给 {3}。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。": {
-    "en": "Allow reading and operating windows of {0} ({1}), including opening the app, clicks, typing, scrolling, menus, resizing and reading. Parameter or window changes will not prompt again. Interface content{2} goes to {3}. Scripts, installation, terminating apps and unbound global actions are excluded. Revoke in Mac Settings or web permissions anytime.",
-    "es": "Permite leer y operar ventanas de {0} ({1}): abrir la app, clics, escritura, desplazamiento, menús, tamaño y lectura. Cambiar parámetros o ventanas no vuelve a preguntar. El contenido{2} va a {3}. No incluye scripts, instalación, cerrar apps ni acciones globales sin destino. Revocable en el Mac o la web.",
-    "ja": "{0}（{1}）の読み取りと操作を許可します。アプリを開く、クリック、入力、スクロール、メニュー、サイズ変更、本文の取得を含みます。引数やウィンドウが変わっても再確認しません。画面の内容{2}を {3} に送信します。スクリプト、インストール、アプリ終了、対象不明の全体操作は含みません。Mac の設定やウェブで取り消せます。",
-    "ko": "{0}({1})의 창 읽기와 조작을 허용해요. 앱 열기, 클릭, 입력, 스크롤, 메뉴, 크기 변경, 읽기를 포함하며 인수나 창이 바뀌어도 다시 묻지 않아요. 화면 내용{2}이 {3}로 전송돼요. 스크립트, 설치, 앱 종료, 대상 없는 전체 조작은 제외돼요. Mac 설정이나 웹에서 언제든 취소할 수 있어요.",
-    "pt": "Permite ler e controlar janelas de {0} ({1}): abrir o app, clicar, digitar, rolar, usar menus, redimensionar e ler. Mudanças de parâmetros ou janelas não pedirão novamente. O conteúdo{2} vai para {3}. Não inclui scripts, instalações, encerrar apps ou ações globais sem destino. Revogue no Mac ou na web.",
-    "zh-Hant": "允許 Pupu 讀取和操作 {0}（{1}）的窗口，包括打開應用、點擊、輸入、滾動、菜單、窗口調整及讀取界面；參數或窗口變化不再逐步詢問。界面內容{2}會發送給 {3}。腳本、安裝、結束應用和未綁定目標的全局操作不在此授權內。可隨時在 Mac 設定或網頁授權中撤銷。"
-  },
   "允许 Pupu 运行这条命令？": {
     "en": "Allow Pupu to run this command?",
     "es": "¿Permitir a Pupu ejecutar este comando?",
@@ -886,14 +870,6 @@
     "ko": "이번 보기 허용",
     "pt": "Permitir esta visualização uma vez",
     "zh-Hant": "允許本次查看"
-  },
-  "允许的文件夹内可直接运行沙箱命令；沙箱外操作单独确认。": {
-    "en": "Run sandboxed commands directly in trusted folders. Host commands require separate approval.",
-    "es": "Ejecuta comandos aislados en carpetas de confianza. Los comandos fuera del aislamiento requieren otro permiso.",
-    "ja": "信頼済みのフォルダではサンドボックス内コマンドを直接実行できます。サンドボックス外の実行は別途確認します。",
-    "ko": "허용한 폴더에서는 샌드박스 명령을 바로 실행할 수 있어요. 샌드박스 밖의 명령은 별도로 확인해요.",
-    "pt": "Execute comandos isolados nas pastas permitidas. Comandos fora do isolamento exigem autorização separada.",
-    "zh-Hant": "允許的資料夾內可直接運行沙箱命令；沙箱外操作單獨確認。"
   },
   "允许读取选定窗口": {
     "en": "Allow reading selected window",
@@ -976,11 +952,11 @@
     "zh-Hant": "關閉{0}？"
   },
   "关闭{0}？\n{1}": {
-    "en": "Turn off {0}?\\n{1}",
-    "es": "¿Desactivar {0}?\\n{1}",
-    "ja": "{0}を無効にしますか？\\n{1}",
-    "ko": "{0} 기능을 끌까요?\\n{1}",
-    "pt": "Desativar {0}?\\n{1}",
+    "en": "Turn off {0}?\n{1}",
+    "es": "¿Desactivar {0}?\n{1}",
+    "ja": "{0}を無効にしますか？\n{1}",
+    "ko": "{0} 기능을 끌까요?\n{1}",
+    "pt": "Desativar {0}?\n{1}",
     "zh-Hant": "關閉{0}？\n{1}"
   },
   "关闭后停止提供这项能力，已有数据、配置和授权会保留。": {
@@ -2606,14 +2582,6 @@
     "ko": "드래그",
     "pt": "Arrastar",
     "zh-Hant": "拖動"
-  },
-  "按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。": {
-    "en": "Hold to speak and release to stop. Uses Apple’s on-device speech recognition. Review the text in the input box before sending.",
-    "es": "Mantén pulsado para hablar y suelta para terminar. Usa el reconocimiento local de Apple. Revisa el texto antes de enviarlo.",
-    "ja": "押している間だけ録音します。Apple の端末内音声認識を使います。文字は入力欄に入り、確認してから送信できます。",
-    "ko": "누른 채 말하고 놓으면 끝나요. Apple의 기기 내 음성 인식을 사용해요. 입력창의 글을 확인한 후 보내 주세요.",
-    "pt": "Segure para falar e solte para parar. Usa o reconhecimento local da Apple. Revise o texto no campo antes de enviar.",
-    "zh-Hant": "按住說話，松開結束。使用 Apple 系統離線識別，文字留在輸入框，檢查後再發送。"
   },
   "按时提醒你，或替你办事。": {
     "en": "Remind you on time, or handle a task for you.",
@@ -5823,14 +5791,6 @@
     "ja": "プロジェクト",
     "ko": "프로젝트"
   },
-  "项目就是一条普通对话，多一层身份：绑一个目录、写一句职责，以后主会话可以把活派给它做。历史不会被挪动。": {
-    "zh-Hant": "專案就是一條普通對話，多一層身份：綁一個目錄、寫一句職責，之後主會話可以把活派給它做。歷史不會被挪動。",
-    "en": "A project is just a conversation with two things attached: a folder to work in and a line about what it is for. Later the main chat can hand it work. Its history never moves.",
-    "es": "Un proyecto es una conversación con dos datos más: una carpeta donde trabajar y una línea que dice de qué va. Más adelante el chat principal podrá encargarle trabajo. Su historial no se mueve.",
-    "pt": "Um projeto é uma conversa com mais duas coisas: uma pasta para trabalhar e uma linha dizendo do que se trata. Depois a conversa principal poderá passar trabalho para ele. O histórico não é movido.",
-    "ja": "プロジェクトは会話に二つを足しただけのものです。作業するフォルダーと、それが何なのかの一行。あとでメインの会話から仕事を投げられます。履歴は移動しません。",
-    "ko": "프로젝트는 대화에 두 가지를 더한 것이에요. 작업할 폴더와 한 줄 설명. 나중에 메인 대화에서 일을 맡길 수 있어요. 기록은 옮기지 않아요."
-  },
   "先打开一个会话，再来设置项目。": {
     "zh-Hant": "先開啟一個會話，再來設定專案。",
     "en": "Open a conversation first, then set it up as a project.",
@@ -6174,14 +6134,6 @@
     "ko": "매번 묻기",
     "pt": "Perguntar sempre",
     "zh-Hant": "每次詢問"
-  },
-  "收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。": {
-    "en": "Collapse returns to the island or the desktop pet. Close keeps only a Dock icon; click it to open again.",
-    "es": "Contraer vuelve a la isla o a la mascota de escritorio. Cerrar deja solo el icono del Dock; haz clic para abrir otra vez.",
-    "ja": "たたむとアイランドやデスクトップのペットに戻ります。閉じると Dock アイコンだけが残り、クリックでまた開けます。",
-    "ko": "접으면 아일랜드나 데스크톱 펫으로 돌아갑니다. 닫으면 Dock 아이콘만 남고, 클릭하면 다시 열립니다.",
-    "pt": "Recolher volta à ilha ou ao pet da área de trabalho. Fechar deixa apenas o ícone do Dock; clique para abrir de novo.",
-    "zh-Hant": "收起：回到靈動島或桌面上的寵物。關閉：只留一個 Dock 圖示，點它再打開。"
   },
   "关闭按钮设置不正确": {
     "en": "The close button setting is not valid",
@@ -6991,14 +6943,6 @@
     "pt": "Continuar no navegador",
     "zh-Hant": "用網頁繼續聊天"
   },
-  "用浏览器打开这台 Mac 上的 Pupu，手机、平板、电脑都行。": {
-    "en": "Open this Mac's Pupu in a browser — phone, tablet or another computer.",
-    "es": "Abre el Pupu de este Mac en un navegador: móvil, tableta u otro ordenador.",
-    "ja": "この Mac の Pupu をブラウザで開きます。スマートフォン、タブレット、別のパソコンからどうぞ。",
-    "ko": "이 Mac의 Pupu를 브라우저에서 엽니다. 휴대폰, 태블릿, 다른 컴퓨터 모두 됩니다.",
-    "pt": "Abra o Pupu deste Mac no navegador — celular, tablet ou outro computador.",
-    "zh-Hant": "用瀏覽器開啟這台 Mac 上的 Pupu，手機、平板、電腦都行。"
-  },
   "网页连接": {
     "en": "Web access",
     "es": "Acceso web",
@@ -7006,14 +6950,6 @@
     "ko": "웹 연결",
     "pt": "Acesso web",
     "zh-Hant": "網頁連線"
-  },
-  "Mac 与网页共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。": {
-    "en": "Shared with the web session. Open to see the full scope or revoke it; after revoking, the next action asks again.",
-    "es": "Compartido con la sesión web. Ábrelo para ver el alcance completo o revocarlo; tras revocar, la próxima acción volverá a preguntar.",
-    "ja": "ウェブ接続と共有しています。開いて範囲を確認するか取り消せます。取り消すと、次の操作でもう一度確認します。",
-    "ko": "웹 연결과 공유됩니다. 열어서 전체 범위를 보거나 취소하세요. 취소하면 다음 작업에서 다시 확인합니다.",
-    "pt": "Compartilhado com a sessão web. Abra para ver o escopo completo ou revogar; após revogar, a próxima ação pergunta de novo.",
-    "zh-Hant": "Mac 與網頁共用。點開查看完整範圍或撤銷；撤銷後，下次操作重新確認。"
   },
   "新的连接地址已生成，请复制到浏览器打开。": {
     "en": "A new address was generated. Copy it into a browser.",
@@ -7158,14 +7094,6 @@
     "ko": "추론 과정 표시",
     "pt": "Mostrar o raciocínio",
     "zh-Hant": "顯示思考過程"
-  },
-  "打开后，模型如果先想再说，答案上方会出现一段可展开的推理过程。": {
-    "en": "When on, a model that thinks before answering will show an expandable reasoning section above its reply.",
-    "es": "Si está activado, un modelo que piensa antes de responder mostrará un razonamiento desplegable sobre su respuesta.",
-    "ja": "オンにすると、答える前に考えるモデルは、回答の上に展開できる推論セクションを表示します。",
-    "ko": "켜면 답하기 전에 생각하는 모델은 답변 위에 펼칠 수 있는 추론 과정을 표시합니다.",
-    "pt": "Quando ativado, um modelo que pensa antes de responder mostra um raciocínio expansível acima da resposta.",
-    "zh-Hant": "開啟後，模型如果先想再說，答案上方會出現一段可展開的推理過程。"
   },
   "这个设置没能保存，请再试一次。": {
     "en": "That setting did not save. Please try again.",
@@ -7438,14 +7366,6 @@
     "ja": "ダーク",
     "ko": "다크",
     "pt": "Escuro"
-  },
-  "跟随系统时，pupu 会跟着 macOS 的外观自动切换。": {
-    "zh-Hant": "跟隨系統時，pupu 會跟著 macOS 的外觀自動切換。",
-    "en": "When following the system, pupu switches along with macOS appearance.",
-    "es": "Al seguir el sistema, pupu cambia junto con la apariencia de macOS.",
-    "ja": "システムに合わせると、pupu は macOS の外観に合わせて切り替わります。",
-    "ko": "시스템 설정을 따르면 pupu가 macOS 모양에 맞춰 전환됩니다.",
-    "pt": "Ao seguir o sistema, o pupu muda junto com a aparência do macOS."
   },
   "正在用的这个不能删。先切到另一个，再来删它。": {
     "zh-Hant": "正在用的這個不能刪。先切到另一個，再來刪它。",
@@ -7759,14 +7679,6 @@
     "ko": "권한 허용",
     "pt": "Conceder acesso"
   },
-  "读屏幕上的按钮和文字、替你点按，需要系统的辅助功能权限。只在你要它操作电脑时才会用到；授权与否、什么时候收回，都由你在系统设置里决定。": {
-    "zh-Hant": "讀螢幕上的按鈕和文字、替你點按，需要系統的輔助功能權限。只在你要它操作電腦時才會用到；授權與否、什麼時候收回，都由你在系統設定裡決定。",
-    "en": "Reading the buttons and text on screen and clicking for you needs the system accessibility permission. It is only used when you ask it to operate the computer; whether to grant it, and when to take it back, is yours to decide in System Settings.",
-    "es": "Leer los botones y el texto de la pantalla y hacer clic por ti requiere el permiso de accesibilidad del sistema. Solo se usa cuando le pides que opere el ordenador; concederlo o retirarlo lo decides tú en Ajustes del Sistema.",
-    "ja": "画面のボタンや文字を読み取り、代わりにクリックするには、システムのアクセシビリティ権限が必要です。あなたが操作を頼んだときにだけ使われます。許可するかどうか、いつ取り消すかはシステム設定で決められます。",
-    "ko": "화면의 버튼과 글자를 읽고 대신 클릭하려면 시스템 손쉬운 사용 권한이 필요합니다. 컴퓨터 조작을 요청했을 때만 사용되며, 허용 여부와 회수 시점은 시스템 설정에서 직접 정할 수 있습니다.",
-    "pt": "Ler os botões e o texto da tela e clicar por você exige a permissão de acessibilidade do sistema. Só é usada quando você pede que ele opere o computador; conceder ou retirar fica a seu critério nos Ajustes do Sistema."
-  },
   "pupu 需要辅助功能权限": {
     "zh-Hant": "pupu 需要輔助功能權限",
     "en": "pupu needs accessibility access",
@@ -7790,14 +7702,6 @@
     "ja": "システム設定のアクセシビリティで pupu を許可してください。許可後にこの表示をもう一度実行してください。自動では再試行しません。",
     "ko": "시스템 설정의 손쉬운 사용에서 pupu를 허용하세요. 허용한 뒤 이 보기를 다시 실행하세요. 자동으로 재시도하지 않습니다.",
     "pt": "Permita o pupu em Acessibilidade. Depois de concedido, inicie a visualização de novo; ela não será repetida sozinha."
-  },
-  "先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。": {
-    "en": "Read window titles first so you can choose. Only read the chosen window’s body after confirmation. Text is stored in local chat records and sent to your model provider ({0}). No screenshots, clicks, typing or launching other apps. Do not approve windows containing private information you do not want to share. Missing Cua Driver Accessibility permission causes an explicit failure; enable it yourself in System Settings. Screen Recording will not be requested.",
-    "es": "Primero se leen títulos para elegir. Solo se lee el contenido tras confirmarlo. Se guarda en el historial local y se envía al proveedor ({0}). Sin capturas, clics, escritura ni abrir otras apps. No autorices datos privados que no quieras compartir. Si falta Accesibilidad de Cua Driver, fallará; actívala en Ajustes. No se pide grabación de pantalla.",
-    "ja": "まずタイトルを取得して選択できるようにし、確認後に選んだ本文だけを読みます。本文はローカルの会話に保存し、モデル提供元（{0}）へ送信します。撮影・クリック・入力・他アプリの起動は行いません。共有したくない個人情報のある画面は許可しないでください。Cua Driver のアクセシビリティ権限がなければ失敗し、システム設定での許可が必要です。画面収録は求めません。",
-    "ko": "먼저 창 제목을 읽어 선택할 수 있게 하고, 확인한 창의 본문만 읽어요. 본문은 로컬 대화에 저장되고 모델 제공자({0})에게 전송돼요. 스크린샷, 클릭, 입력, 다른 앱 실행은 하지 않아요. 공유하고 싶지 않은 개인정보가 있는 창은 허용하지 마세요. Cua Driver 손쉬운 사용 권한이 없으면 명확히 실패하며 시스템 설정에서 직접 허용해야 해요. 화면 기록은 요청하지 않아요.",
-    "pt": "Primeiro lê os títulos para você escolher. O conteúdo da janela só é lido após confirmação, salvo no histórico local e enviado ao provedor ({0}). Sem capturas, cliques, digitação ou abrir outros apps. Não autorize informações privadas que não queira compartilhar. Sem Acessibilidade do Cua Driver, haverá falha explícita; ative nos Ajustes. Não pede gravação da tela.",
-    "zh-Hant": "先獲取該應用窗口標題供你在本機選擇；選定並再次確認後才讀取窗口正文。正文會隨對話保存在本機，併發送給你配置的模型服務提供者（{0}）。不截圖、不點擊、不輸入，也不會自動啓動其他應用。請勿批准含密碼或其他不想發送的私密內容的窗口。若缺少 Cua Driver 輔助功能授權，本次會明確失敗，由你本人在系統設定中授權；不會請求屏幕錄制。"
   },
   "读屏幕上的按钮和文字、替你点按，需要辅助功能；截图需要屏幕录制。两个都只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框，同意后再发一次请求就行。": {
     "zh-Hant": "讀螢幕上的按鈕和文字、替你點按，需要輔助功能；截圖需要螢幕錄製。兩個都只在你讓它操作電腦時才會用到，隨時可以在系統設定裡關掉。點「去授權」會跳出系統授權框，同意後再發一次請求就行。",
@@ -7846,14 +7750,6 @@
     "ja": "新着メッセージの通知",
     "ko": "새 메시지 알림",
     "pt": "Alertas de novas mensagens"
-  },
-  "有新回复时弹 macOS 通知。关掉只剩 Dock 上的数字。": {
-    "zh-Hant": "有新回覆時彈 macOS 通知。關掉只剩 Dock 上的數字。",
-    "en": "Show a macOS notification when a reply arrives. Turn this off and only the Dock badge remains.",
-    "es": "Muestra una notificación de macOS cuando llega una respuesta. Si lo desactivas, solo queda el número en el Dock.",
-    "ja": "返信が届いたときに macOS の通知を出します。オフにすると Dock の数字だけになります。",
-    "ko": "답장이 오면 macOS 알림을 표시합니다. 끄면 Dock의 숫자만 남습니다.",
-    "pt": "Mostra uma notificação do macOS quando uma resposta chega. Desligado, resta apenas o número no Dock."
   },
   "分身 1 个 · 正在{0}": {
     "en": "1 helper · working on {0}",
@@ -8126,5 +8022,141 @@
     "ko": "더 보기",
     "pt": "Mais",
     "zh-Hant": "更多"
+  },
+  "需要系统的辅助功能权限，随时可以在系统设置里关掉。": {
+    "en": "Needs the Accessibility permission. You can turn it off in System Settings at any time.",
+    "es": "Requiere el permiso de Accesibilidad. Puedes desactivarlo en Ajustes del Sistema cuando quieras.",
+    "ja": "アクセシビリティ権限が必要です。システム設定でいつでもオフにできます。",
+    "ko": "손쉬운 사용 권한이 필요합니다. 시스템 설정에서 언제든 끌 수 있습니다.",
+    "pt": "Precisa da permissão de Acessibilidade. Você pode desativá-la nos Ajustes do Sistema a qualquer momento.",
+    "zh-Hant": "需要系統的輔助使用權限，隨時可以在系統設定裡關掉。"
+  },
+  "只删图片，文字和记录保留。删了无法恢复。": {
+    "en": "Deletes images only; text and history stay. This cannot be undone.",
+    "es": "Solo borra imágenes; el texto y el historial se conservan. No se puede deshacer.",
+    "ja": "画像だけを削除します。テキストと履歴は残ります。元に戻せません。",
+    "ko": "이미지만 삭제합니다. 텍스트와 기록은 남습니다. 되돌릴 수 없습니다.",
+    "pt": "Apaga apenas as imagens; texto e histórico ficam. Não dá para desfazer.",
+    "zh-Hant": "只刪圖片，文字和紀錄保留。刪了無法復原。"
+  },
+  "绑一个目录、写一句职责，主会话就能把活派给它。历史不动。": {
+    "en": "Bind a folder and describe its job; the main chat can then hand work to it. History stays put.",
+    "es": "Asocia una carpeta y describe su función; el chat principal podrá delegarle trabajo. El historial no se mueve.",
+    "ja": "フォルダを紐づけて役割を書くと、メイン会話から仕事を任せられます。履歴は移動しません。",
+    "ko": "폴더를 연결하고 역할을 적으면 메인 대화가 일을 맡길 수 있습니다. 기록은 그대로입니다.",
+    "pt": "Vincule uma pasta e descreva a função; o chat principal poderá delegar trabalho. O histórico não muda.",
+    "zh-Hant": "綁一個目錄、寫一句職責，主會話就能把活派給它。歷史不動。"
+  },
+  "按住说话，松开结束。文字留在输入框，检查后再发送。": {
+    "en": "Hold to speak, release to stop. Text stays in the box until you send it.",
+    "es": "Mantén pulsado para hablar, suelta para parar. El texto queda en la caja hasta que lo envíes.",
+    "ja": "押している間だけ話し、離すと終了。テキストは入力欄に残ります。",
+    "ko": "누르고 말하고 놓으면 끝납니다. 텍스트는 입력창에 남습니다.",
+    "pt": "Segure para falar, solte para parar. O texto fica na caixa até você enviar.",
+    "zh-Hant": "按住說話，放開結束。文字留在輸入框，檢查後再傳送。"
+  },
+  "收起回到灵动岛；关闭只留 Dock 图标。": {
+    "en": "Collapse returns to the island; close leaves only a Dock icon.",
+    "es": "Contraer vuelve a la isla; cerrar deja solo un icono en el Dock.",
+    "ja": "折りたたむとアイランドに戻り、閉じると Dock アイコンだけが残ります。",
+    "ko": "접으면 아일랜드로 돌아가고, 닫으면 Dock 아이콘만 남습니다.",
+    "pt": "Recolher volta para a ilha; fechar deixa só um ícone no Dock.",
+    "zh-Hant": "收起回到靈動島；關閉只留 Dock 圖示。"
+  },
+  "Mac 与网页共用。可点开查看或撤销。": {
+    "en": "Shared between Mac and web. Open it to review or revoke.",
+    "es": "Compartido entre Mac y web. Ábrelo para revisar o revocar.",
+    "ja": "Mac とウェブで共通です。開いて確認・取り消しができます。",
+    "ko": "Mac과 웹에서 함께 씁니다. 열어서 확인하거나 취소할 수 있습니다.",
+    "pt": "Compartilhado entre Mac e web. Abra para revisar ou revogar.",
+    "zh-Hant": "Mac 與網頁共用。可點開查看或撤銷。"
+  },
+  "用手机或电脑的浏览器打开这台 Mac 上的 Pupu。": {
+    "en": "Open this Mac's Pupu from a phone or another computer.",
+    "es": "Abre el Pupu de este Mac desde un teléfono u otro ordenador.",
+    "ja": "スマホや他のパソコンのブラウザから、この Mac の Pupu を開けます。",
+    "ko": "휴대폰이나 다른 컴퓨터 브라우저에서 이 Mac의 Pupu를 엽니다.",
+    "pt": "Abra o Pupu deste Mac pelo navegador do celular ou de outro computador.",
+    "zh-Hant": "用手機或電腦的瀏覽器打開這台 Mac 上的 Pupu。"
+  },
+  "显示模型的推理过程。关闭后不再记录。": {
+    "en": "Shows the model's reasoning. Nothing is recorded while this is off.",
+    "es": "Muestra el razonamiento del modelo. Con esto apagado no se registra nada.",
+    "ja": "モデルの推論过程を表示します。オフの間は記録しません。",
+    "ko": "모델의 추론 과정을 보여줍니다. 끄면 기록하지 않습니다.",
+    "pt": "Mostra o raciocínio do modelo. Desligado, nada é registrado.",
+    "zh-Hant": "顯示模型的推理過程。關閉後不再記錄。"
+  },
+  "有新回复时弹通知。关掉只剩 Dock 数字。": {
+    "en": "Notifies you on new replies. Off means only the Dock count.",
+    "es": "Avisa de nuevas respuestas. Apagado, solo queda el número en el Dock.",
+    "ja": "新しい返信を通知します。オフにすると Dock の数字だけになります。",
+    "ko": "새 답장을 알립니다. 끄면 Dock 숫자만 남습니다.",
+    "pt": "Avisa sobre novas respostas. Desligado, fica só o número no Dock.",
+    "zh-Hant": "有新回覆時彈通知。關掉只剩 Dock 數字。"
+  },
+  "跟随系统时自动切换外观。": {
+    "en": "Follows the system's appearance.",
+    "es": "Sigue la apariencia del sistema.",
+    "ja": "システムの外観に合わせます。",
+    "ko": "시스템 모양을 따릅니다.",
+    "pt": "Segue a aparência do sistema.",
+    "zh-Hant": "跟隨系統時自動切換外觀。"
+  },
+  "授权文件夹内直接运行；沙箱外单独确认。": {
+    "en": "Runs directly inside allowed folders; outside needs a separate approval.",
+    "es": "Se ejecuta directamente dentro de las carpetas permitidas; fuera hace falta otra aprobación.",
+    "ja": "許可フォルダ内は直接実行、その外は個別に確認します。",
+    "ko": "허용된 폴더 안에서는 바로 실행하고, 밖은 따로 확인합니다.",
+    "pt": "Executa direto dentro das pastas permitidas; fora delas precisa de aprovação separada.",
+    "zh-Hant": "授權資料夾內直接執行；沙箱外單獨確認。"
+  },
+  "先选窗口，再读正文。正文会保存在本机并发送给 {0}。不截图、不点击。请勿选择含密码的窗口。缺辅助功能权限会失败。": {
+    "en": "Pick a window, then its text is read. The text is saved locally and sent to {0}. No screenshots, no clicking. Avoid windows containing passwords. Fails without the Accessibility permission.",
+    "es": "Elige una ventana y se lee su texto. Se guarda local y se envía a {0}. Sin capturas ni clics. Evita ventanas con contraseñas. Falla sin el permiso de Accesibilidad.",
+    "ja": "ウィンドウを選ぶと本文を読み取ります。本文はローカルに保存され {0} に送信されます。スクリーンショットもクリックも行いません。パスワードを含むウィンドウは選ばないでください。アクセシビリティ権限がないと失敗します。",
+    "ko": "창을 고르면 본문을 읽습니다. 본문은 로컬에 저장되고 {0}로 전송됩니다. 스크린샷이나 클릭은 하지 않습니다. 비밀번호가 있는 창은 고르지 마세요. 손쉬운 사용 권한이 없으면 실패합니다.",
+    "pt": "Escolha uma janela e o texto dela é lido. Fica salvo localmente e é enviado para {0}. Sem capturas nem cliques. Evite janelas com senhas. Falha sem a permissão de Acessibilidade.",
+    "zh-Hant": "先選視窗，再讀正文。正文會保存在本機並傳送給 {0}。不截圖、不點擊。請勿選擇含密碼的視窗。缺輔助使用權限會失敗。"
+  },
+  "允许读取和操作 {0}（{1}）的窗口：点击、输入、滚动、菜单、窗口调整。界面内容{2}会发送给 {3}。脚本、安装、结束应用不在此授权内。可随时撤销。": {
+    "en": "Allows reading and operating {0} ({1}) windows: clicking, typing, scrolling, menus, window resizing. Screen content {2}is sent to {3}. Scripts, installs and quitting apps are not included. Revocable at any time.",
+    "es": "Permite leer y operar ventanas de {0} ({1}): clics, escritura, desplazamiento, menús, redimensionar. El contenido {2}se envía a {3}. Scripts, instalaciones y cerrar apps no están incluidos. Revocable cuando quieras.",
+    "ja": "{0}（{1}）のウィンドウの読み取りと操作を許可します：クリック、入力、スクロール、メニュー、サイズ変更。画面内容{2}は {3} に送信されます。スクリプト、インストール、アプリ終了は含みません。いつでも取り消せます。",
+    "ko": "{0}({1}) 창의 읽기와 조작을 허용합니다: 클릭, 입력, 스크롤, 메뉴, 창 크기 조정. 화면 내용{2}은 {3}로 전송됩니다. 스크립트, 설치, 앱 종료는 포함되지 않습니다. 언제든 취소할 수 있습니다.",
+    "pt": "Permite ler e operar janelas de {0} ({1}): cliques, digitação, rolagem, menus, redimensionar. O conteúdo {2}é enviado para {3}. Scripts, instalações e fechar apps não estão incluídos. Revogável a qualquer momento.",
+    "zh-Hant": "允許讀取和操作 {0}（{1}）的視窗：點擊、輸入、捲動、選單、視窗調整。介面內容{2}會傳送給 {3}。腳本、安裝、結束應用的操作不在此授權內。可隨時撤銷。"
+  },
+  "任务和结果交给本机 Codex，并存两处本地记录。后台任务用写入沙箱；客户端原对话沿用自己的权限。恢复 CLI 对话前先停其他终端。取消不派发，结果未知不重发。{0}": {
+    "en": "The task and result go to local Codex and are stored in both apps. Background tasks use a write sandbox; desktop threads keep their own permissions. Stop other terminals before resuming a CLI thread. Cancelling sends nothing; unknown results are not resent. {0}",
+    "es": "La tarea y el resultado van al Codex local y se guardan en ambas apps. Las tareas en segundo plano usan un sandbox de escritura; los hilos de escritorio conservan sus permisos. Detén otras terminales antes de reanudar un hilo CLI. Cancelar no envía nada; los resultados desconocidos no se reenvían. {0}",
+    "ja": "タスクと結果はローカルの Codex に渡り、両アプリに保存されます。バックグラウンドは書き込みサンドボックス、デスクトップのスレッドは独自の権限を使います。CLI スレッドを再開する前に他のターミナルを停止してください。キャンセルでは何も送信されず、結果不明のまま再送しません。{0}",
+    "ko": "작업과 결과는 로컬 Codex로 전달되어 두 앱에 저장됩니다. 백그라운드 작업은 쓰기 샌드박스를 쓰고, 데스크톱 스레드는 자체 권한을 따릅니다. CLI 스레드를 재개하려면 다른 터미널을 먼저 멈추세요. 취소하면 아무것도 보내지 않고, 결과가 불확실하면 다시 보내지 않습니다. {0}",
+    "pt": "A tarefa e o resultado vão para o Codex local e ficam salvos nos dois apps. Tarefas em segundo plano usam sandbox de escrita; threads do desktop mantêm as próprias permissões. Pare outros terminais antes de retomar uma thread CLI. Cancelar não envia nada; resultados incertos não são reenviados. {0}",
+    "zh-Hant": "任務和結果交給本機 Codex，並存兩處本機紀錄。背景任務用寫入沙箱；桌面端原對話沿用自身權限。恢復 CLI 對話前先停其他終端。取消不派發，結果未知不重發。{0}"
+  },
+  "目的：{0}\n{1}\n{2}\n工具：{3}。批准后执行一次，结果未知不重跑。结果会发送给 {4}。{5}\n最长 10 分钟、空闲 2 分钟、最多 60 次调用；批准脚本会执行整段。": {
+    "en": "Purpose: {0}\n{1}\n{2}\nTool: {3}. Runs once after approval; an unknown result is not retried. The result is sent to {4}. {5}\nUp to 10 minutes, 2 minutes idle, 60 tool calls; approving a script runs it whole.",
+    "es": "Motivo: {0}\n{1}\n{2}\nHerramienta: {3}. Se ejecuta una vez tras aprobar; un resultado desconocido no se reintenta. El resultado se envía a {4}. {5}\nHasta 10 minutos, 2 de inactividad, 60 llamadas; aprobar un script lo ejecuta entero.",
+    "ja": "目的: {0}\n{1}\n{2}\nツール: {3}。承認後に一度だけ実行し、結果不明でも再実行しません。結果は {4} に送信されます。{5}\n最長 10 分、アイドル 2 分、最大 60 回の呼び出し。スクリプトを承認すると全体を実行します。",
+    "ko": "목적: {0}\n{1}\n{2}\n도구: {3}. 승인 후 한 번 실행하며, 결과가 불확실해도 다시 실행하지 않습니다. 결과는 {4}로 전송됩니다. {5}\n최대 10분, 유휴 2분, 도구 호출 60회. 스크립트를 승인하면 전체를 실행합니다.",
+    "pt": "Objetivo: {0}\n{1}\n{2}\nFerramenta: {3}. Executa uma vez após aprovar; resultado incerto não é repetido. O resultado é enviado para {4}. {5}\nAté 10 minutos, 2 ociosos, 60 chamadas; aprovar um script executa tudo.",
+    "zh-Hant": "目的：{0}\n{1}\n{2}\n工具：{3}。批准後執行一次，結果未知不重跑。結果會傳送給 {4}。{5}\n最長 10 分鐘、閒置 2 分鐘、最多 60 次呼叫；批准腳本會執行整段。"
+  },
+  "任务：{0}\n应用：{1}，共 {2} 个窗口。只操作选定窗口。界面文字会发送给 {3} 并存本机。不截图、不按坐标。最长 10 分钟、空闲 2 分钟、最多 60 次操作。": {
+    "en": "Task: {0}\nApp: {1}, {2} windows. Only the chosen window is touched. Its text is sent to {3} and saved locally. No screenshots, no coordinate clicks. Up to 10 minutes, 2 minutes idle, 60 actions.",
+    "es": "Tarea: {0}\nApp: {1}, {2} ventanas. Solo se toca la ventana elegida. Su texto se envía a {3} y se guarda local. Sin capturas ni clics por coordenadas. Hasta 10 minutos, 2 de inactividad, 60 acciones.",
+    "ja": "タスク: {0}\nアプリ: {1}、{2} 個のウィンドウ。選んだウィンドウだけを操作します。画面の文字は {3} に送信されローカルに保存されます。スクリーンショットも座標クリックも行いません。最長 10 分、アイドル 2 分、最大 60 操作。",
+    "ko": "작업: {0}\n앱: {1}, 창 {2}개. 선택한 창만 조작합니다. 화면 텍스트는 {3}로 전송되고 로컬에 저장됩니다. 스크린샷이나 좌표 클릭은 하지 않습니다. 최대 10분, 유휴 2분, 작업 60회.",
+    "pt": "Tarefa: {0}\nApp: {1}, {2} janelas. Só a janela escolhida é usada. O texto dela é enviado para {3} e salvo localmente. Sem capturas nem cliques por coordenada. Até 10 minutos, 2 ociosos, 60 ações.",
+    "zh-Hant": "任務：{0}\n應用：{1}，共 {2} 個視窗。只操作選定視窗。介面文字會傳送給 {3} 並存本機。不截圖、不按座標。最長 10 分鐘、閒置 2 分鐘、最多 60 次操作。"
+  },
+  "任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口操作，可随时停止。不截图、不运行脚本。窗口文字会发送给 {2} 并存本机。": {
+    "en": "Task: {0}\nFirst, pick a window of {1}. Only that window is used; you can stop anytime. No screenshots, no scripts. Its text is sent to {2} and saved locally.",
+    "es": "Tarea: {0}\nPrimero elige una ventana de {1}. Solo se usa esa; puedes parar cuando quieras. Sin capturas ni scripts. Su texto se envía a {2} y se guarda local.",
+    "ja": "タスク: {0}\nまず {1} のウィンドウを選びます。選んだウィンドウだけを操作し、いつでも停止できます。スクリーンショットもスクリプトもなし。画面の文字は {2} に送信されローカルに保存されます。",
+    "ko": "작업: {0}\n먼저 {1}의 창을 고릅니다. 선택한 창만 사용하며 언제든 멈출 수 있습니다. 스크린샷이나 스크립트는 없습니다. 화면 텍스트는 {2}로 전송되고 로컬에 저장됩니다.",
+    "pt": "Tarefa: {0}\nPrimeiro escolha uma janela de {1}. Só ela é usada; você pode parar quando quiser. Sem capturas nem scripts. O texto dela é enviado para {2} e salvo localmente.",
+    "zh-Hant": "任務：{0}\n先列出「{1}」的視窗供你選擇。只對選定視窗操作，可隨時停止。不截圖、不執行腳本。視窗文字會傳送給 {2} 並存本機。"
   }
 }

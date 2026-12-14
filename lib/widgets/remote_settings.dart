@@ -114,7 +114,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           shape: PupuTheme.controlShape,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12),
           title: Text(tr("网页连接"), style: PupuType.section(context)),
-          subtitle: Text(tr("用浏览器打开这台 Mac 上的 Pupu，手机、平板、电脑都行。"), style: hint),
+          subtitle: Text(tr("用手机或电脑的浏览器打开这台 Mac 上的 Pupu。"), style: hint),
           value: enabled,
           onChanged: _busy
               ? null

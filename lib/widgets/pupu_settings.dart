@@ -290,7 +290,7 @@ class PupuSettings extends StatelessWidget {
                       if (value != null) onThemeMode?.call(value);
                     },
                   ),
-                  detail: tr("跟随系统时，pupu 会跟着 macOS 的外观自动切换。"),
+                  detail: tr("跟随系统时自动切换外观。"),
                 ),
                 _SettingToggle(
                   label: tr("显示 Dock 图标"),
@@ -304,7 +304,7 @@ class PupuSettings extends StatelessWidget {
                   label: tr("显示思考过程"),
                   value: showReasoning,
                   onChanged: onShowReasoning,
-                  detail: tr("打开后，模型如果先想再说，答案上方会出现一段可展开的推理过程。"),
+                  detail: tr("显示模型的推理过程。关闭后不再记录。"),
                 ),
                 _SettingRow(
                   label: tr("关闭按钮"),
@@ -323,7 +323,7 @@ class PupuSettings extends StatelessWidget {
                       if (value != null) onCloseAction?.call(value);
                     },
                   ),
-                  detail: tr("收起：回到灵动岛或桌面上的宠物。关闭：只留一个 Dock 图标，点它再打开。"),
+                  detail: tr("收起回到灵动岛；关闭只留 Dock 图标。"),
                 ),
               ]),
               // 通知放在显示之后、语音之前：它和上面那些一样是“多久改一次”
@@ -338,7 +338,7 @@ class PupuSettings extends StatelessWidget {
                         ? null
                         : (value) => onNotifications?.call(value),
                   ),
-                  detail: tr("有新回复时弹 macOS 通知。关掉只剩 Dock 上的数字。"),
+                  detail: tr("有新回复时弹通知。关掉只剩 Dock 数字。"),
                 ),
               ]),
               // 语音从“陪伴方式”里拆出来：它一年改一次，而上面那些是
@@ -362,7 +362,7 @@ class PupuSettings extends StatelessWidget {
                       if (value != null) onShortcut(value);
                     },
                   ),
-                  detail: tr("按住说话，松开结束。使用 Apple 系统离线识别，文字留在输入框，检查后再发送。"),
+                  detail: tr("按住说话，松开结束。文字留在输入框，检查后再发送。"),
                 ),
                 _SettingToggle(
                   label: tr("长按 Pupu 使用语音输入"),
@@ -444,7 +444,7 @@ class PupuSettings extends StatelessWidget {
                       style: PupuType.label(context),
                     ),
                     subtitle: Text(
-                      tr("用浏览器打开这台 Mac 上的 Pupu，手机、平板、电脑都行。"),
+                      tr("用手机或电脑的浏览器打开这台 Mac 上的 Pupu。"),
                       style: PupuType.caption(context),
                     ),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
@@ -511,7 +511,7 @@ class PupuSettings extends StatelessWidget {
                     Text(
                       // 说清楚“为什么”和“什么时候用”：用户拒绝的往往不是权限，
                       // 而是不知道它拿来干什么。
-                      tr("读屏幕上的按钮和文字、替你点按，需要系统的辅助功能权限。只在你要它操作电脑时才会用到；授权与否、什么时候收回，都由你在系统设置里决定。"),
+                      tr("需要系统的辅助功能权限，随时可以在系统设置里关掉。"),
                       style: PupuType.hint(context),
                     ),
                   ]),
@@ -604,7 +604,7 @@ class PupuSettings extends StatelessWidget {
                     Text(tr("沙箱内命令"), style: PupuType.section(context)),
                     const SizedBox(height: 8),
                     Text(
-                      tr("允许的文件夹内可直接运行沙箱命令；沙箱外操作单独确认。"),
+                      tr("授权文件夹内直接运行；沙箱外单独确认。"),
                       style: PupuType.hint(context),
                     ),
                     if (trustedCommandFolders.isEmpty)
@@ -639,7 +639,7 @@ class PupuSettings extends StatelessWidget {
                     Text(tr("始终允许的操作"), style: PupuType.section(context)),
                     const SizedBox(height: 8),
                     Text(
-                      tr("Mac 与网页共用。点开查看完整范围或撤销；撤销后，下次操作重新确认。"),
+                      tr("Mac 与网页共用。可点开查看或撤销。"),
                       style: PupuType.hint(context),
                     ),
                     if (trustedOperations.isEmpty)
@@ -660,7 +660,7 @@ class PupuSettings extends StatelessWidget {
                     Text(tr("项目"), style: PupuType.section(context)),
                     const SizedBox(height: 8),
                     Text(
-                      tr("项目就是一条普通对话，多一层身份：绑一个目录、写一句职责，以后主会话可以把活派给它做。历史不会被挪动。"),
+                      tr("绑一个目录、写一句职责，主会话就能把活派给它。历史不动。"),
                       style: PupuType.hint(context),
                     ),
                     const SizedBox(height: 6),
@@ -774,7 +774,7 @@ class PupuSettings extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       tr(
-                        "清除只删图片本身：这个会话里的图片会清空，文字和聊天记录都留着，清了无法恢复。删除会话只是从列表隐藏，图片不会消失。",
+                        "只删图片，文字和记录保留。删了无法恢复。",
                       ),
                       style: PupuType.hint(context),
                     ),

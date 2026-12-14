@@ -700,7 +700,7 @@ struct PupuPersistentGrant {
       key: PupuOperationTrustScope.key("capability-grant", args: scope)!,
       label: PupuNative.text("电脑操作 · {0}", [String(describing: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)], locale: locale),
       button: PupuNative.text("始终允许此应用的读取与操作", locale: locale),
-      detail: PupuNative.text("允许 Pupu 读取和操作 {0}（{1}）的窗口，包括打开应用、点击、输入、滚动、菜单、窗口调整及读取界面；参数或窗口变化不再逐步询问。界面内容{2}会发送给 {3}。脚本、安装、结束应用和未绑定目标的全局操作不在此授权内。可随时在 Mac 设置或网页授权中撤销。", [String(describing: bundle), String(describing: path), String(describing: images ? PupuNative.text("和可用截图", locale: locale) : ""), String(describing: PupuNative.text(provider, locale: locale))], locale: locale),
+      detail: PupuNative.text("允许读取和操作 {0}（{1}）的窗口：点击、输入、滚动、菜单、窗口调整。界面内容{2}会发送给 {3}。脚本、安装、结束应用不在此授权内。可随时撤销。", [String(describing: bundle), String(describing: path), String(describing: images ? PupuNative.text("和可用截图", locale: locale) : ""), String(describing: PupuNative.text(provider, locale: locale))], locale: locale),
       metadata: scope)
   }
   // An explicit snapshot, never automatically expanded when a folder is added later.
@@ -1004,6 +1004,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       return
     }
     desktopAlerts[id] = alert
+    NSLog("[pupu-perm] presenting sheet, visible=\(self.isVisible) key=\(self.isKeyWindow) mini=\(self.isMiniaturized)")
     ignoresMouseEvents = false
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
@@ -1221,6 +1222,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         result(true)
       case "desktopPermissionHelp":
+        NSLog("[pupu-perm] received, args=\(String(describing: (call.arguments as? [String: Any])?.keys.sorted() ?? []))")
         var args = call.arguments as? [String: Any] ?? [:]
         // 这不是一个“要不要允许某次操作”的请求，而是“去系统里把权限给我”。
         // 所以它不能有“始终允许”按钮，也不该被缓存：
@@ -1315,8 +1317,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         let control = args["control"] as? Bool == true
         let alert = NSAlert()
         alert.messageText = control ? PupuNative.text("选择让 Pupu 操作的窗口", locale: uiLocale) : PupuNative.text("允许 Pupu 查看「{0}」的窗口列表？", [String(describing: app.localizedName ?? bundle)], locale: uiLocale)
-        alert.informativeText = PupuNative.text("先获取该应用窗口标题供你在本机选择；选定并再次确认后才读取窗口正文。正文会随对话保存在本机，并发送给你配置的模型服务商（{0}）。不截图、不点击、不输入，也不会自动启动其他应用。请勿批准含密码或其他不想发送的私密内容的窗口。若缺少辅助功能授权，本次会明确失败，由你本人在系统设置中授权；不会请求屏幕录制。", [String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
-        if control { alert.informativeText = PupuNative.text("任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口点击、输入、按键或滚动；未始终允许此应用时逐步确认，可随时停止。本次控制最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作。不截图，不运行脚本。窗口文字会发送给 {2} 并保存在本机对话中。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
+        alert.informativeText = PupuNative.text("先选窗口，再读正文。正文会保存在本机并发送给 {0}。不截图、不点击。请勿选择含密码的窗口。缺辅助功能权限会失败。", [String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
+        if control { alert.informativeText = PupuNative.text("任务：{0}\n先列出「{1}」的窗口供你选择。只对选定窗口操作，可随时停止。不截图、不运行脚本。窗口文字会发送给 {2} 并存本机。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
         alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale)); alert.addButton(withTitle: PupuNative.text("选择窗口", locale: uiLocale))
         self.showDesktopAlert(alert, args: args, trust: self.applicationGrant(bundle, provider: provider, path: app.bundleURL)) { response in
           guard response == .alertSecondButtonReturn, !app.isTerminated else {
@@ -1340,7 +1342,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         let alert = NSAlert()
         alert.messageText = control ? PupuNative.text("选择本次允许操作的窗口", locale: uiLocale) : PupuNative.text("选择本次允许读取的窗口", locale: uiLocale)
         alert.informativeText = PupuNative.text("应用：{0}，共 {1} 个窗口。只读取下方选定窗口的文字，发送给 {2} 并保存在本机对话中。不截图、不点击、不输入。", [String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale)
-        if control { alert.informativeText = PupuNative.text("任务：{0}\n应用：{1}，共 {2} 个窗口。只在下方选定窗口操作，未始终允许此应用时逐步确认。界面文字会发送给 {3} 并保存在本机对话中；不截图，不按坐标操作。控制限当前回合：最长 10 分钟，空闲 2 分钟自动结束，最多执行 60 次操作；停止或结束即释放。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
+        if control { alert.informativeText = PupuNative.text("任务：{0}\n应用：{1}，共 {2} 个窗口。只操作选定窗口。界面文字会发送给 {3} 并存本机。不截图、不按坐标。最长 10 分钟、空闲 2 分钟、最多 60 次操作。", [String(describing: String((args["goal"] as? String ?? "").prefix(300))), String(describing: app.localizedName ?? bundle), String(describing: windows.count), String(describing: PupuNative.text(provider, locale: uiLocale))], locale: uiLocale) }
         alert.informativeText += "\n" + PupuNative.text("请核对所选窗口的位置、大小或蓝色边框后再允许；没有标题也可以选择。", locale: uiLocale)
         let choice = PupuWindowChoice(pid: rawPid, windows: windows, locale: uiLocale)
         alert.accessoryView = choice.view
@@ -1391,7 +1393,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         let alert = NSAlert()
         alert.messageText = kind == "configure" ? PupuNative.text("连接这个 Codex 程序？", locale: uiLocale) : kind == "approval" ? PupuNative.text("Codex 请求进一步操作", locale: uiLocale) : PupuNative.text("把这个任务交给 Codex？", locale: uiLocale)
-        alert.informativeText = PupuNative.text("请核对下方目标、项目与完整内容。任务和结果会交给本机已登录的 Codex，并保存于两个应用的本地记录。后台任务使用项目写入沙箱，额外权限仍需确认；客户端原对话沿用它自己的权限与审批。恢复 CLI 对话前请先停止其他终端中的同一对话。{0}\n取消不会派发；结果未知不自动重发。", [String(describing: args["desktopNew"] as? Bool == true ? PupuNative.text("新对话先在后台执行，完成后在客户端打开，避免两个实例同时接管。", locale: uiLocale) : "")], locale: uiLocale)
+        alert.informativeText = PupuNative.text("任务和结果交给本机 Codex，并存两处本地记录。后台任务用写入沙箱；客户端原对话沿用自己的权限。恢复 CLI 对话前先停其他终端。取消不派发，结果未知不重发。{0}", [String(describing: args["desktopNew"] as? Bool == true ? PupuNative.text("新对话先在后台执行，完成后在客户端打开，避免两个实例同时接管。", locale: uiLocale) : "")], locale: uiLocale)
         let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 540, height: 240))
         preview.isEditable = false; preview.font = .systemFont(ofSize: 13)
         if kind == "task" {
@@ -1446,7 +1448,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         let provider = String((args["provider"] as? String ?? "当前服务商").prefix(100))
         let alert = NSAlert()
         alert.messageText = PupuNative.text("允许 Pupu {0}？", [String(describing: label)], locale: uiLocale)
-        alert.informativeText = PupuNative.text("目的：{0}\n{1}\n{2}\n工具：{3}。请核对完整目标与内容；批准后执行一次，不会因结果未知自动重跑。读取结果会发送给 {4} 并保存在本机对话中。{5}\n本轮最长10分钟，空闲2分钟结束，最多60次工具调用；脚本可能包含多步，批准脚本将执行整段。停止后释放连接。", [String(describing: goal), String(describing: scope.isEmpty ? PupuNative.text("范围见下方完整参数；可能涉及桌面、剪贴板或组件状态。", locale: uiLocale) : scope), String(describing: String((args["knownContext"] as? String ?? "").prefix(2000))), String(describing: name), String(describing: PupuNative.text(provider, locale: uiLocale)), String(describing: args["imagesSupported"] as? Bool == true ? PupuNative.text("截图可发送给当前视觉模型。", locale: uiLocale) : PupuNative.text("当前模型不支持图像，截图不会作为图像发送给它。", locale: uiLocale))], locale: uiLocale)
+        alert.informativeText = PupuNative.text("目的：{0}\n{1}\n{2}\n工具：{3}。批准后执行一次，结果未知不重跑。结果会发送给 {4}。{5}\n最长 10 分钟、空闲 2 分钟、最多 60 次调用；批准脚本会执行整段。", [String(describing: goal), String(describing: scope.isEmpty ? PupuNative.text("范围见下方完整参数；可能涉及桌面、剪贴板或组件状态。", locale: uiLocale) : scope), String(describing: String((args["knownContext"] as? String ?? "").prefix(2000))), String(describing: name), String(describing: PupuNative.text(provider, locale: uiLocale)), String(describing: args["imagesSupported"] as? Bool == true ? PupuNative.text("截图可发送给当前视觉模型。", locale: uiLocale) : PupuNative.text("当前模型不支持图像，截图不会作为图像发送给它。", locale: uiLocale))], locale: uiLocale)
         let preview = NSTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 220))
         preview.isEditable = false; preview.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         preview.string = json + ((parameters["script"] as? String).map { PupuNative.text("\n\n即将执行的整段脚本：\n", locale: uiLocale) + $0 } ?? "") + ((args["componentPlan"] as? String).map { PupuNative.text("\n\n此前组件预览（来源与许可）：\n", locale: uiLocale) + $0 } ?? "")
