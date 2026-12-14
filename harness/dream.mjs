@@ -14,7 +14,7 @@ import { readJson, writeJson } from './store.mjs';
 /// 3. **只发一次**。发过就不再发，第二天用新的。
 
 const HOUR = 3600 * 1000;
-/// 最后一次活动之后多久生成。太早会总结到一半的一天，太晚就跨过半夜了。
+/// 跨过本地午夜后仍要等到最后一次活动满两小时。
 const QUIET_MS = 2 * HOUR;
 /// 提前多久把话放那儿。用户通常 10:00 来，9:30 就该看到。
 const LEAD_MS = 30 * 60 * 1000;
@@ -41,15 +41,20 @@ const minutesOf = hhmm => {
   return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
 };
 
+// Never feed scheduled prompts (including legacy dream runs) or channel traffic
+// back to the personal recap, even when learning the usual arrival time.
+const personal = item => !item.source && (!item.kind || ['chat', 'project'].includes(item.kind));
+
 export class Dreamer {
   /// `generate(messages)` 返回一段文本；返回 `SKIP` 表示今天没有值得说的。
   /// 由外面注入：模型怎么调是 engine 的事，这里只管「什么时候该算、算完放哪」。
-  constructor(root, { now = () => Date.now(), history, generate, enabled = () => true } = {}) {
+  constructor(root, { now = () => Date.now(), history, generate, onDelivery = () => {}, enabled = () => true } = {}) {
     this.root = root;
     this.path = join(root, 'dreams.json');
     this.now = now;
     this.history = history;
     this.generate = generate;
+    this.onDelivery = onDelivery;
     this.enabled = enabled;
     this.state = { activity: {}, dreams: {}, lastActiveAt: null };
     this.busy = false;
@@ -89,14 +94,15 @@ export class Dreamer {
 
   /// 从历史会话回填作息：老用户升级当天就该有数据，不用从零开始学。
   ///
-  /// 只读每个会话的时间戳，不读正文——几十个会话的正文扫一遍太贵，而这里只要时间。
+  /// 只使用个人会话中用户消息的时间戳。
   async backfill() {
     if (!this.history) return 0;
     let list;
     try { list = (await this.history.list())?.items ?? []; } catch { return 0; }
     const cutoff = dayOf(this.now() - LEARN_DAYS * 24 * HOUR);
+    const before = this.state.lastActiveAt;
     let filled = 0;
-    for (const item of list) {
+    for (const item of list.filter(personal)) {
       let opened;
       try { opened = await this.history.open(item.id); } catch { continue; }
       const messages = Array.isArray(opened?.messages) ? opened.messages : [];
@@ -106,6 +112,9 @@ export class Dreamer {
         if (!Number.isFinite(at) || at <= 0) continue;
         const day = dayOf(at);
         if (day < cutoff) continue;
+        if (!this.state.lastActiveAt || at > Date.parse(this.state.lastActiveAt)) {
+          this.state.lastActiveAt = new Date(at).toISOString();
+        }
         const clock = this.toClock(at);
         // 一天里最早的那条才有意义：它回答的是「他每天几点开始找我」。
         if (!this.state.activity[day] || clock < this.state.activity[day]) {
@@ -114,7 +123,7 @@ export class Dreamer {
         }
       }
     }
-    if (filled) await this._save();
+    if (filled || before !== this.state.lastActiveAt) await this._save();
     return filled;
   }
 
@@ -164,13 +173,20 @@ export class Dreamer {
     // 用户 23:00 说完最后一句、凌晨 1:30 才安静够，这时日历已经翻页了，
     // 拿 now 去取日期会去总结一个还没发生的一天，然后什么都没找到。
     const day = dayOf(last);
-    if (this.state.dreams[day]) return;
+    const today = dayOf(now);
+    if (day !== shiftDay(today, -1) || this.state.activity[today]) return;
+    const previous = this.state.dreams[day];
+    if (previous?.sent) return;
+    // Discard a legacy draft made before the last conversation of the day.
+    if (previous && !(Date.parse(previous.generatedAt) < last)) return;
+    delete this.state.dreams[day];
 
     const messages = await this._messagesOf(day);
-    if (!messages.length) return;
-    let text;
-    try { text = await this.generate(messages); } catch { return; }
-    const trimmed = String(text ?? '').trim();
+    if (!messages.length || !this.enabled() || this.state.activity[today]) return;
+    let result;
+    try { result = await this.generate(messages); } catch { return; }
+    if (!this.enabled() || dayOf(this.now()) !== today || this.state.activity[today]) return;
+    const trimmed = String(result?.text ?? result ?? '').trim();
     // 没有值得说的就什么都不留。宁可今天没有梦，不要有一个假的。
     if (!trimmed || trimmed === 'SKIP') {
       this.state.dreams[day] = { text: '', skipped: true, generatedAt: new Date(now).toISOString() };
@@ -178,7 +194,8 @@ export class Dreamer {
       return;
     }
     this.state.dreams[day] = {
-      text: trimmed.slice(0, MAX_CHARS),
+      text: Array.from(trimmed).slice(0, MAX_CHARS).join(''),
+      model: result?.model,
       generatedAt: new Date(now).toISOString(),
       sent: false,
     };
@@ -193,18 +210,23 @@ export class Dreamer {
     const yesterday = shiftDay(today, -1);
     const dream = this.state.dreams[yesterday];
     if (!dream || dream.sent || !dream.text) return;
+    const last = Date.parse(this.state.lastActiveAt);
+    if (now - last < QUIET_MS || Date.parse(dream.generatedAt) < last) return;
     const due = this.sendTimeFor(today);
     if (due === null || now < due) return;
 
     try {
       const sessionId = await this._primarySession();
-      if (!sessionId) return;
-      await this.history.appendDream(sessionId, dream.text);
+      const eligible = () => this.enabled() && !this.state.activity[today] && dayOf(this.now()) === today;
+      if (!sessionId || !eligible()) return;
+      const inserted = await this.history.appendDream(sessionId, dream.text, yesterday, dream.model, eligible);
+      if (inserted === null) return;
       dream.sent = true;
       dream.sentAt = new Date(now).toISOString();
+      if (inserted !== false) this.onDelivery(sessionId);
       await this._save();
     } catch {
-      // 写不进去就算了，明天还有明天。不重试：重试很容易变成第二天下午突然冒一条。
+      // Next tick retries safely: history checks the day before appending.
     }
   }
 
@@ -214,7 +236,7 @@ export class Dreamer {
     let list;
     try { list = (await this.history.list())?.items ?? []; } catch { return []; }
     const out = [];
-    for (const item of list) {
+    for (const item of list.filter(personal)) {
       let opened;
       try { opened = await this.history.open(item.id); } catch { continue; }
       for (const message of opened?.messages ?? []) {
@@ -234,7 +256,7 @@ export class Dreamer {
     if (!this.history) return null;
     try {
       const items = (await this.history.list())?.items ?? [];
-      const primary = items.find(item => item.isDefault) || items.find(item => item.kind !== 'task');
+      const primary = items.find(item => item.isDefault && personal(item));
       return primary?.id ?? null;
     } catch {
       return null;

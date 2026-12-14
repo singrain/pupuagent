@@ -369,6 +369,7 @@ class CompanionHistoryPage {
   const CompanionHistoryPage({
     required this.messages,
     required this.total,
+    this.revision,
     this.plan,
   });
 
@@ -376,6 +377,7 @@ class CompanionHistoryPage {
 
   /// 会话里一共有多少条，不包含前面剩下的那一大段。
   final int total;
+  final String? revision;
 
   /// 这个会话最后一次留下的清单。没有就是 null——老会话没存过，不伪造。
   ///
@@ -909,6 +911,7 @@ abstract class CompanionHarness {
   void Function(String)? onPartial;
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
+  void Function(String sessionId)? onDream;
 
   /// 渠道（企业微信/飞书）里开始了新的对话：侧栏需要重新读一次会话列表才能看到它。
   void Function()? onChannelSessions;
@@ -1055,9 +1058,9 @@ abstract class CompanionHarness {
     bool activate = false,
   }) async => [];
 
-  /// 会话有没有变。我另一头干完活会往会话里写一轮，界面靠这个数自己发现，
+  /// 会话有没有变。我另一头干完活会往会话里写一轮，界面靠修订号自己发现，
   /// 不用等下一次发问才刷新。返回 null 表示这个实现不提供。
-  Future<int?> sessionRevision(String id) async => null;
+  Future<String?> sessionRevision(String id) async => null;
 
   /// 打开会话时只取最近一窗。默认实现退回整份读取，所以不关心这件事的实现不用改。
   Future<CompanionHistoryPage> openSessionWindow(

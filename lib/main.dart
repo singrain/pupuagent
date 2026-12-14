@@ -352,7 +352,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   Timer? _idleWatch;
 
   /// 上一次看到的修订号。只拿它比对，所以不变就不重读。
-  int? _seenRevision;
+  String? _seenRevision;
+  String? _pendingDream;
 
   /// 这一轮开始的时间，给「让我想一下」算已跑多久用。
   /// 不能交给那个组件自己记：界面一重建就重新计时，跑五分钟会变回 0:00。
@@ -501,7 +502,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _harness.messageImage(sessionId, messageId, index: index),
     );
     _reply = _harness.initialReply;
-    // 三秒一次轻查询，只问一个数。忙的时候不问（那一轮结束时本来就会重读）。
+    // 三秒一次轻查询，只问修订号。忙的时候不问（那一轮结束时本来就会重读）。
     _idleWatch = Timer.periodic(
       const Duration(seconds: 3),
       (_) => unawaited(_watchForExternalWords()),
@@ -711,9 +712,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       unawaited(_refreshUnread());
       unawaited(_revealNotice());
     };
-    unawaited(_initializeHarness());
+    // 启动时后端可能立即投递。等显示模式恢复后再决定是否展开。
+    late final Future<List<void>> startup;
+    _harness.onDream = (id) async {
+      if (!mounted) return;
+      setState(() => _pendingDream = id);
+      await startup;
+      if (!mounted || _pendingDream != id) return;
+      if ((_island && !_chat && !_expanded) || !_canOpenDream(id)) {
+        await _loadHistory(loadMessages: false);
+        return;
+      }
+      await _openDream(id);
+    };
+    startup = Future.wait([_initializeHarness(), _loadDisplaySettings()]);
     unawaited(_loadVoiceSettings());
-    unawaited(_loadDisplaySettings());
     unawaited(_loadDockIcon());
     unawaited(_loadCloseAction());
     // 侧栏那行要报当前连了哪些渠道，所以开屏就取一次，不等用户点开设置。
@@ -1652,6 +1665,39 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  bool _canOpenDream(String id) =>
+      !_working && !_openingChat && !_historyLoading && !_viewingTask &&
+      !_settings && !_taskView && !_memoryView && !_abilityView &&
+      _notice == null && _conversation == null && _previewSession == null &&
+      !_voiceListening && !_harness.sensitiveInput &&
+      _input.text.isEmpty && _quotes.isEmpty && _pendingAttachments.isEmpty &&
+      _queued.isEmpty && (!_chat || _activeSessionId == null || _activeSessionId == id);
+
+  Future<void> _openDream(String id) async {
+    final session = _sessions.where((s) => s.id == id).firstOrNull;
+    if (session == null) {
+      await _loadHistory(loadMessages: false);
+      if (!mounted || !_canOpenDream(id) || _pendingDream != id) return;
+    }
+    final target = session ?? _sessions.where((s) => s.id == id).firstOrNull;
+    if (target == null || !target.isDefault || target.kind == 'task') return;
+    await _selectSession(target);
+    if (!mounted || _pendingDream != null || _selectedSession != id) return;
+    if (!_expanded && !_chat) {
+      if (!_island) await _native('showNotice');
+      if (mounted) await _setChat(true, focus: false);
+    }
+  }
+
+  void _togglePetChat() {
+    final dream = _pendingDream;
+    if (!_chat && dream != null && _canOpenDream(dream)) {
+      unawaited(_openDream(dream));
+    } else {
+      unawaited(_setChat(!_chat));
+    }
+  }
+
   Future<void> _revealNotice() async {
     await _native('showNotice');
     if (mounted) await _setChat(true, focus: false);
@@ -1660,7 +1706,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 窗口拿到焦点：把当前这段会话标成看过，再重算角标。
   Future<void> _markCurrentSeen() async {
     final id = _selectedSession;
-    if (id != null && !_viewingTask && !_island) {
+    if (id != null && id != _pendingDream && !_viewingTask && !_island) {
       try {
         await _harness.markSessionRead(id);
       } catch (_) {
@@ -1710,7 +1756,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final ids = unread.map((s) => s.id).toSet();
     for (final session in unread) {
-      if (_notifiedSessions.contains(session.id)) continue;
+      if (_pendingDream == session.id || _notifiedSessions.contains(session.id)) continue;
       // 人正在看这个会话、而且窗口在前台，才不提醒。窗口在后台就该提醒，
       // 哪怕它正是当前打开的那个会话——人不在看。
       if (session.id == _activeSessionId && _chat && _appActive) continue;
@@ -2733,6 +2779,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final sendPlan = queuedPlan ?? _planMode;
     final sendThink = !sendPlan && (queuedThink ?? _tripleThink);
     setState(() {
+      if (_pendingDream == _activeSessionId) _pendingDream = null;
       _busy = true;
       // 这一轮从此刻开始。放到 setState 里记，因为它和
       // _busy 必须同步——时长从它起算，晚记一点数字就少一点。
@@ -3506,7 +3553,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           },
                           onTapUp: (_) {
                             setState(() => _press = 0);
-                            if (!_petVoiceHeld) _setChat(!_chat);
+                            if (!_petVoiceHeld) _togglePetChat();
                           },
                           onTapCancel: () => setState(() => _press = 0),
                           onPanStart: (_) {
@@ -3598,7 +3645,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 onTapUp: (_) {
                   // Tapping the island acknowledges a finished task.
                   _acknowledgeCompleted();
-                  if (!_petVoiceHeld) unawaited(_setChat(!_chat));
+                  if (!_petVoiceHeld) _togglePetChat();
                 },
                 child: SizedBox(
                   height: _islandBarHeight,
@@ -3636,7 +3683,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           child: Tooltip(
                             message: _voiceListening
                                 ? tr("正在听")
-                                : _notice != null
+                                : _notice != null || _pendingDream != null
                                 ? tr("有新消息")
                                 : _working
                                 ? tr("正在忙")
@@ -3652,6 +3699,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                     child: CircularProgressIndicator(
                                       strokeWidth: 1.5,
                                       color: PupuColors.of(context).focus,
+                                    ),
+                                  )
+                                : _pendingDream != null && !_chat && !_voiceListening && _notice == null
+                                ? Badge(
+                                    key: const ValueKey('island-dream'),
+                                    backgroundColor: PupuColors.of(context).focus,
+                                    child: const PupuIcon(
+                                      PupuSymbol.chat,
+                                      size: 16,
+                                      color: Colors.white,
                                     ),
                                   )
                                 : _showCompleted
@@ -3769,6 +3826,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Reopening the current chat starts a history load and disables this row,
     // swallowing the second click of a real double click over a slow RPC.
     if (selected == session.id &&
+        _pendingDream != session.id &&
         !_settings &&
         !_taskView &&
         _detailTitle == null &&
@@ -3825,18 +3883,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!mounted || _working || _openingChat) return;
     final id = _viewingTask ? null : _activeSessionId;
     if (id == null || id.isEmpty) return;
-    int? revision;
+    String? revision;
     try {
       revision = await _harness.sessionRevision(id);
     } catch (_) {
       return;
     }
-    if (!mounted || revision == null) return;
+    if (!mounted || revision == null || _busy || _collaborationBusy || _historyLoading ||
+        id != _activeSessionId || _viewingTask) {
+      return;
+    }
+    // 未打开的梦由显式打开会话处理，轮询不能抢先滚动或消除未读。
+    if (_pendingDream == id) return;
     final previous = _seenRevision;
     _seenRevision = revision;
     // 第一次只记基线：开屏那一次已经有请求在替我们读了。
     if (previous == null || previous == revision) return;
-    await _loadHistory();
+    await _loadHistory(allowActivate: _chat && _appActive);
   }
 
   Future<void> _loadHistory({
@@ -3877,7 +3940,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final page = loadMessages && id != null
           ? await _harness.openSessionWindow(
               id,
-              activate: !_viewingTask && canActivate,
+              activate: !_viewingTask && canActivate && id != _pendingDream,
               limit: window,
             )
           : null;
@@ -3909,6 +3972,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // What this card is showing. A collaboration turn for any other chat is ignored.
         _activeSessionId = id;
         if (messages != null) {
+          _seenRevision = page?.revision ?? _seenRevision;
           _thread = alignThread(
             _thread,
             messages,
@@ -4081,7 +4145,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _taskView = false;
         _memoryView = false;
         _abilityView = false;
-        _lastMessage = messages.where((m) => m.role == 'user').lastOrNull?.text;
+        final dream = _pendingDream == selected.id;
+        if (dream) _pendingDream = null;
+        _lastMessage = dream
+            ? null
+            : messages.where((m) => m.role == 'user').lastOrNull?.text;
         _reply =
             messages.where((m) => m.role == 'assistant').lastOrNull?.text ??
             tr("新对话开始啦，想聊什么？");

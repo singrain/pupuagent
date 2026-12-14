@@ -208,3 +208,96 @@ test('老用户升级：从历史回填作息', async () => {
   assert.equal(dreamer.state.activity['2026-12-08'], '10:02');
   assert.equal(dreamer.state.activity['2026-12-09'], '09:58');
 });
+
+test('午休不定稿，跨日后只汇总个人聊天和项目，不读任务或外部渠道', async () => {
+  const inputs = [];
+  const items = [
+    { id: 'main', kind: 'chat', isDefault: true },
+    { id: 'work', kind: 'project' },
+    { id: 'internal', kind: 'task' },
+    { id: 'channel', kind: 'chat', source: 'telegram' },
+  ];
+  const history = fakeHistory({
+    items,
+    messages: Object.fromEntries(items.map(({ id }, i) => [id, [
+      { role: 'user', text: id, createdAt: i === 0 ? '2026-12-10T09:00:00' : '2026-12-10T20:00:00' },
+    ]])),
+  });
+  const { dreamer, clock: c } = await makeDreamer({ history, generate: async messages => {
+    inputs.push(messages.map(m => m.text));
+    return 'SKIP';
+  } });
+  await dreamer.recordActivity();
+  c.at('2026-12-10T13:00:00');
+  await dreamer.tick();
+  assert.deepEqual(inputs, []);
+  c.at('2026-12-11T09:00:00');
+  await dreamer.backfill();
+  await dreamer.tick();
+  assert.deepEqual(inputs, [['main', 'work']]);
+});
+
+test('生成期间关闭能力，不投递', async () => {
+  let enabled = true;
+  const writes = [];
+  const { dreamer, clock: c } = await makeDreamer({
+    history: fakeHistory({ items: [{ id: 'main', isDefault: true }], writes,
+      messages: { main: [{ role: 'user', text: 'hello', createdAt: '2026-12-10T09:00:00' }] } }),
+    enabled: () => enabled,
+    generate: async () => { enabled = false; return '昨天'; },
+  });
+  await dreamer.recordActivity();
+  c.advance(DAY);
+  await dreamer.tick();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(dreamer.state.dreams, {});
+});
+
+test('真实会话中梦进入模型上下文、未读和修订号，重试不重复投递', async () => {
+  const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+  const { SessionHistory } = await import('../store/history.mjs');
+  const { dreamer, root, clock: c } = await makeDreamer();
+  const history = dreamer.history = new SessionHistory(root);
+  const manager = SessionManager.create(root, join(root, 'sessions'));
+  manager.appendMessage({ role: 'user', content: '早', timestamp: Date.now() - 2000 });
+  manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: '早呀' }], timestamp: Date.now() - 1000 });
+  const id = manager.getSessionId();
+  await history.markRead(id);
+  const revision = await history.revision(id);
+  const events = [];
+  dreamer.onDelivery = session => events.push(session);
+  dreamer.state.activity = { '2026-12-10': '09:00' };
+  const dream = { text: '昨天我们聊了空间。', sent: false };
+  dreamer.state.dreams['2026-12-10'] = dream;
+  c.advance(DAY);
+  await dreamer.tick();
+  assert.deepEqual(events, [id]);
+  assert.notEqual(await history.revision(id), revision);
+  assert.equal(await history.unreadTotal(), 1);
+  assert.equal((await history.open(id)).messages.at(-1).text, dream.text);
+  dream.sent = false;
+  await dreamer.tick();
+  assert.deepEqual(events, [id]);
+  const messages = SessionManager.open(manager.getSessionFile()).buildSessionContext().messages;
+  assert.equal(messages.length, 3);
+  assert.equal(messages.at(-1).role, 'assistant');
+  assert.equal(messages.at(-1).content[0].text, dream.text);
+  await history.open(id, true);
+  assert.equal(await history.unreadTotal(), 0);
+});
+
+test('生成期间用户已经开口，当天不再打扰', async () => {
+  const writes = [];
+  const { dreamer, clock: c } = await makeDreamer({
+    history: fakeHistory({ items: [{ id: 'main', isDefault: true }], writes,
+      messages: { main: [{ role: 'user', text: '画猫', createdAt: '2026-12-10T09:00:00' }] } }),
+    generate: async () => { await dreamer.recordActivity(); return '昨天画了猫'; },
+  });
+  await dreamer.recordActivity();
+  c.advance(DAY);
+  await dreamer.tick();
+  await dreamer.tick();
+  assert.ok(dreamer.state.activity['2026-12-11']);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(dreamer.state.dreams, {});
+});
