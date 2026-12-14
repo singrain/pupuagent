@@ -289,9 +289,7 @@ export class SessionHistory {
           createdAt: e.timestamp }];
       }
       if (e.type === 'custom' && e.customType === 'pupu-dream' && typeof e.data?.text === 'string') {
-        // 做梦生成的那段话。它在会话里就是一条普通的 assistant 消息——
-        // 用户能看到、能直接回它，回了就是正常对话，梦的内容也在上下文里。
-        // dream 标记只影响样式，不影响它算不算一条真消息。
+        // 旧版梦只做展示兼容，不改写历史文件。
         return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp,
           dream: true }];
       }
@@ -492,16 +490,26 @@ export class SessionHistory {
     manager.appendCustomEntry('pupu-reasoning', { text: String(text ?? '') });
   }
 
-  /// 往一个会话里追加一条「梦」。
-  ///
-  /// 不直接改 JSONL：会话由 SessionManager 管，自己拼一行很可能拼出它读不懂的形状。
-  /// appendCustomEntry 是它自己的入口，投影那一步再把它翻译成人看的消息。
-  async appendDream(sessionId, text) {
+  // The session file is authoritative if the app exits before dreams.json is saved.
+  async appendDream(sessionId, text, day, model, eligible = () => true) {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === sessionId);
     if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
+    if (!eligible() || !item.isDefault || item.source || item.kind === 'task') return null;
     const manager = SessionManager.open(item.path, this.directory, this.root);
-    manager.appendCustomEntry('pupu-dream', { text: String(text ?? '') });
+    const branch = manager.getBranch();
+    if (day && branch.some(e => e.message?.pupuDreamDay === day)) return false;
+    const previous = branch.findLast(e => e.message?.role === 'assistant')?.message;
+    manager.appendMessage({
+      role: 'assistant', content: [{ type: 'text', text: String(text) }],
+      timestamp: Date.now(), stopReason: 'stop', pupuDreamDay: day,
+      api: model?.api ?? previous?.api ?? 'openai-completions',
+      provider: model?.provider ?? previous?.provider ?? 'pupu-custom',
+      model: model?.model ?? previous?.model ?? 'pupu',
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    });
+    return true;
   }
 
   async rename(id, title) {

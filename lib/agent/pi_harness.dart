@@ -444,6 +444,9 @@ class PiHarness extends CompanionHarness {
                 } else if (event['channel'] is Map) {
                   // 渠道里来了新对话，或者连接状态变了。侧栏需要重读列表，否则用户会以为消息没到。
                   onChannelSessions?.call();
+                } else if (event['dream'] is Map) {
+                  final id = event['dream']['sessionId'];
+                  if (id is String && id.isNotEmpty) onDream?.call(id);
                 } else if (event['notice'] is Map) {
                   final notice = Map<String, dynamic>.from(
                     event['notice'] as Map,
@@ -1166,12 +1169,9 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
-  Future<int?> sessionRevision(String id) async {
+  Future<String?> sessionRevision(String id) async {
     final result = await _request('session_revision', {'sessionId': id});
-    final revision = result['revision'];
-    if (revision is int) return revision;
-    if (revision is num) return revision.toInt();
-    return null;
+    return result['revision']?.toString();
   }
 
   @override
@@ -1193,6 +1193,7 @@ class PiHarness extends CompanionHarness {
         ? result['total'] as int
         : offset + messages.length;
     return CompanionHistoryPage(
+      revision: result['revision']?.toString(),
       messages: messages,
       total: total,
       // 清单跟历史一起来：它是这个会话的状态，不是全局的。
@@ -1356,6 +1357,7 @@ class PiHarness extends CompanionHarness {
     onAssistantMessage = null;
     onPartial = null;
     onNotice = null;
+    onDream = null;
     onChannelSessions = null;
     onActivity = null;
     onThinking = null;
