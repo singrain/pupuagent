@@ -630,10 +630,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted) return;
       setState(() => _helperTasks = tasks);
     };
+    _harness.onRemoteRead = (id) {
+      if (!mounted) return;
+      _notifiedSessions.remove(id);
+      if (_pendingDream == id) setState(() => _pendingDream = null);
+    };
     // 渠道会话在后台新建，当前窗口不会被拊走；只把侧栏列表刷新一下让它可被看见。
     _harness.onChannelSessions = () {
-      if (!mounted || _historyLoading) return;
-      unawaited(_loadHistory(loadMessages: false));
+      if (!mounted) return;
+      if (!_historyLoading) unawaited(_loadHistory(loadMessages: false));
       // 企微/飞书里来了新对话：重新数一下，而不是自己加一。
       unawaited(_refreshUnread());
     };
@@ -4193,6 +4198,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // 先登记再发请求：删除还在路上时，一次早出发的刷新可能把行还在的旧快照交回来，
     // 不先记下来，那一行就会先消失再冒出来——「删了又出来了」。
     _deletedSessions.add(session.id);
+    // 撤销后再次点开，不能和删除前的点击合成一次双击。
+    if (_lastRowTap?.id == session.id) _lastRowTap = null;
     setState(() => _historyLoading = true);
     try {
       final confirmed = await _harness.deleteSession(session.id);

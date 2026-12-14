@@ -24,12 +24,15 @@
     <button id="newChat" class="side-new"><svg class="icon"><use href="/icons.svg#i-compose"/></svg><span data-l10n="新对话">新对话</span></button>
     <div class="side-group">
       <span data-l10n="一起聊过的">一起聊过的</span>
+      <small id="sideUnread" hidden></small>
       <button id="searchToggle" type="button" aria-label="搜索会话" data-l10n-label="搜索会话"><svg class="icon"><use href="/icons.svg#i-search"/></svg></button>
     </div>
-    <label class="side-search" hidden>
-      <input id="sessionSearch" type="search" autocomplete="off" placeholder="搜索会话" data-l10n-placeholder="搜索会话" aria-label="搜索会话" data-l10n-label="搜索会话">
+    <div id="sessionHost">
+    <label id="searchBox" class="side-search" hidden>
+      <input id="sessionSearch" maxlength="200" type="search" autocomplete="off" placeholder="搜索会话" data-l10n-placeholder="搜索会话" aria-label="搜索会话" data-l10n-label="搜索会话">
     </label>
     <nav id="sessionList" aria-label="会话" data-l10n-label="会话"></nav>
+    </div>
     <div class="side-foot">
       <button id="hubBackSide"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
       <button id="sideSettings"><svg class="icon"><use href="/icons.svg#i-settings"/></svg><span data-l10n="设置">设置</span></button>
@@ -58,9 +61,11 @@
 
   <main id="chat" hidden>
     <nav id="mobileNav">
-      <select id="sessions" aria-label="会话" data-l10n-label="会话"></select>
+      <button id="sessions" type="button"></button>
+      <button id="mobileNewChat" type="button" aria-label="新对话" data-l10n-label="新对话"><svg class="icon"><use href="/icons.svg#i-compose"/></svg></button>
       <button id="refresh"><span data-l10n="刷新">刷新</span></button>
     </nav>
+    <button id="undoDelete" type="button" hidden></button>
     <button id="planStrip" type="button" hidden></button>
     <button id="quotePill" type="button" hidden><span data-l10n="引用">引用</span></button>
     <div id="messages" aria-live="polite"></div>
@@ -88,6 +93,37 @@
   </main>
 </div>
 
+<dialog id="sessionPicker">
+  <button id="closePicker" data-l10n="返回对话">返回对话</button>
+  <div id="pickerBody"></div>
+</dialog>
+<dialog id="previewDialog">
+  <h2 id="previewTitle"></h2>
+  <p data-l10n="只读预览">只读预览</p>
+  <div id="previewMessages"></div>
+  <div><button id="closePreview" data-l10n="返回对话">返回对话</button>
+    <button id="previewOpen" data-l10n="打开会话">打开会话</button></div>
+</dialog>
+<dialog id="sessionEditor">
+  <fieldset id="editControls">
+    <label for="editTitle" data-l10n="重命名">重命名</label>
+    <input id="editTitle" required maxlength="60">
+    <button id="renameSession" data-l10n="保存">保存</button>
+    <button id="pinSession"></button>
+    <details id="projectFields">
+      <summary data-l10n="项目">项目</summary>
+      <select id="projectRoot" aria-label="绑定的目录（可留空，派活时沿用全局授权）" data-l10n-label="绑定的目录（可留空，派活时沿用全局授权）"></select>
+      <input id="projectBrief" maxlength="80" placeholder="项目职责" data-l10n-placeholder="项目职责">
+      <div id="projectIcons"></div>
+      <button id="saveProject"></button>
+      <button id="clearProject" data-l10n="取消项目">取消项目</button>
+    </details>
+    <button id="deleteSession" data-l10n="删除会话">删除会话</button>
+    <button id="confirmDelete" data-l10n="确认删除会话">确认删除会话</button>
+    <p id="editError" role="alert"></p>
+    <button id="closeEditor" data-l10n="取消">取消</button>
+  </fieldset>
+</dialog>
 <dialog id="abilities">
   <h2><span data-l10n="能力中心">能力中心</span></h2>
   <p><span data-l10n="选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。">选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。</span></p>

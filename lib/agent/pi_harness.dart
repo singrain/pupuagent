@@ -443,6 +443,8 @@ class PiHarness extends CompanionHarness {
                   );
                 } else if (event['channel'] is Map) {
                   // 渠道里来了新对话，或者连接状态变了。侧栏需要重读列表，否则用户会以为消息没到。
+                  final read = event['channel']['remoteRead'];
+                  if (read is String) onRemoteRead?.call(read);
                   onChannelSessions?.call();
                 } else if (event['dream'] is Map) {
                   final id = event['dream']['sessionId'];
@@ -1358,6 +1360,7 @@ class PiHarness extends CompanionHarness {
     onPartial = null;
     onNotice = null;
     onDream = null;
+    onRemoteRead = null;
     onChannelSessions = null;
     onActivity = null;
     onThinking = null;

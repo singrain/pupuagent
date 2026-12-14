@@ -694,24 +694,6 @@ function handleLocalizedRequest(request) {
   // request would land after the very turn it is meant to guide. It stays narrow —
   // local UI pipe only, only a live foreground user run, and it can never start a run,
   // change permissions or tools, or reach the model any other way.
-  // 手机远程的插话：手机只知道「现在有东西在跑」，不知道 epoch 这种内部序号，
-  // 所以这里替它把该补的补上，只要会话对得上、确实有一轮在跑就行。
-  if (request.method === 'remote_steer') {
-    const reply = result => output({ id: request.id, result });
-    const refuse = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });
-    if (!activeRun) { refuse('NOT_ACTIVE'); return; }
-    if (request.sessionId && activeRun.sessionId && String(request.sessionId) !== String(activeRun.sessionId)) { refuse('OTHER_SESSION'); return; }
-    const text = typeof request.message === 'string' ? request.message.trim() : '';
-    if (!text) { refuse('EMPTY'); return; }
-    const guidanceId = `remote-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const outcome = engine.steer(text, []);
-    if (!outcome?.accepted) { refuse(outcome?.reason || 'REJECTED'); return; }
-    activeRun.guidance.set(guidanceId, guidanceSignature(text, []));
-    activeRun.queued.push({ guidanceId, text });
-    output({ guidance: { phase: 'queued', guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
-    reply({ accepted: true, phase: 'queued', pending: activeRun.queued.length, targetRunId: activeRun.requestId });
-    return;
-  }
   if (request.method === 'steer') {
     const reply = result => output({ id: request.id, result });
     const reject = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });
@@ -935,6 +917,9 @@ function handleLocalizedRequest(request) {
         }
       }
       cancelled.delete(request.id);
+      if (['new_session', 'rename_session', 'set_pinned', 'set_project', 'clear_project',
+        'delete_session', 'restore_session', 'mark_session_read'].includes(request.method) ||
+          (request.method === 'open_session' && request.activate === true)) remote.catalogChanged();
       output({ id: request.id, result });
       if (request.method === 'init') {
         for (const notice of scheduler.events) output({ notice });
@@ -949,6 +934,34 @@ function handleLocalizedRequest(request) {
   });
 }
 const remotePort = Number(process.env.PUPU_REMOTE_PORT ?? 39431);
+// Remote reads and edits must never activate a session in the desktop window.
+async function editRemoteSession(request) {
+  const { sessionId: id, action } = request;
+  const at = new Date().toISOString();
+  if (action !== 'restore') {
+    const item = (await history.list()).items.find(entry => entry.id === id);
+    if (!item || item.kind === 'task') throw Error('SESSION_NOT_FOUND');
+    if (action === 'project' && request.root && request.root !== item.project?.root &&
+        !engine.files.roots.includes(request.root)) throw Error('PROJECT_ROOT_INVALID');
+  }
+  if (action !== 'read' && working()) throw Error('SESSION_BUSY');
+  switch (action) {
+    case 'read':
+      if (!request.revision || request.revision !== await history.revision(id)) return { ok: false };
+      await history.markRead(id, at);
+      break;
+    case 'pin': await history.setPinned(id, request.pinned); break;
+    case 'rename': await history.rename(id, request.title); break;
+    case 'project': await history.setProject(id, request); break;
+    case 'clear_project': await history.clearProject(id); break;
+    case 'delete': await history.remove(id, { protectActive: true }); break;
+    case 'restore': await history.restore(id); break;
+    default: throw Error('METHOD_NOT_ALLOWED');
+  }
+  output({ channel: { sessionsChanged: true, ...(action === 'read' ? { remoteRead: id } : {}) } });
+  return { ok: true };
+}
+
 remote = new RemoteBridge({
   tasks: scheduler,
   root, port: Number.isInteger(remotePort) && remotePort >= 0 && remotePort <= 65535 ? remotePort : 39431,
@@ -959,18 +972,47 @@ remote = new RemoteBridge({
   revision: id => history.revision(id),
   host: requestHost,
   abilities: controlAbilities,
-  dispatch: (request, query = false) => query
-    ? (request.method === 'list_sessions'
-        ? history.list()
-        // 图也得走这条：主请求处理只把结果 output 出去、不 return，
-        // 从这里要回来的永远是 undefined，手机那头就成了「没读到」。
-        : request.method === 'message_image'
-          ? history.messageImage(request.sessionId, request.messageId, request.index || 0)
-          : history.open(request.sessionId, false,
-              request.limit || request.before != null
-                ? { limit: request.limit, before: request.before }
-                : null))
-    : handleRequest(request),
+  // Never surface a saved plan from an earlier turn as live progress.
+  livePlan: id => {
+    if (!activeRun || !engine.continuation?.plan) return null;
+    const plan = engine.currentPlan;
+    return plan?.sessionId === id ? plan : null;
+  },
+  dispatch: (request, query = false) => {
+    // Remote queries need a return value. The desktop RPC handler emits to stdout instead.
+    if (query) {
+      switch (request.method) {
+        case 'list_sessions': return history.list();
+        case 'search_sessions': return history.search(request.query, { includeTitles: false, excludeTasks: true });
+        case 'edit_session': return editRemoteSession(request);
+        case 'new_session': {
+          return history.createDetached().then(({ id }) => {
+            output({ channel: { sessionsChanged: true } });
+            return { id };
+          });
+        }
+        case 'list_memories': return { items: store.searchMemories(request.query, { limit: Number.MAX_SAFE_INTEGER }) };
+        case 'message_image': return history.messageImage(request.sessionId, request.messageId, request.index || 0);
+        case 'open_session': return history.open(request.sessionId, false,
+          request.limit || request.before != null ? { limit: request.limit, before: request.before, anchor: request.anchor } : null);
+        default: throw Error('METHOD_NOT_ALLOWED');
+      }
+    }
+    if (request.method !== 'remote_steer') return handleRequest(request);
+    // A queued turn can finish between the last poll and this call.
+    const refuse = reason => ({ accepted: false, reason });
+    if (!activeRun || activeRun.requestId !== request.targetRunId) return refuse('RUN_ENDED');
+    if (!activeRun.sessionId || activeRun.sessionId !== request.sessionId) return refuse('OTHER_SESSION');
+    const text = typeof request.message === 'string' ? request.message.trim() : '';
+    if (!text) return refuse('EMPTY');
+    const guidanceId = `remote-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const outcome = engine.steer(text, []);
+    if (!outcome?.accepted) return refuse(outcome?.reason || 'REJECTED');
+    activeRun.guidance.set(guidanceId, guidanceSignature(text, []));
+    activeRun.queued.push({ guidanceId, text });
+    output({ guidance: { phase: 'queued', guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
+    return { accepted: true, targetRunId: activeRun.requestId };
+  },
 });
 // Do not consume stdin until every asynchronous startup dependency is ready.
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });

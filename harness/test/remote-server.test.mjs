@@ -38,12 +38,18 @@ test('real shared server: mobile session, private native prompt round trip, cont
     const hasCommand = body.messages.some(m => m.role === 'tool');
     const delta = audit ? { role: 'assistant', tool_calls: [{ index: 0, id: 'completion', type: 'function', function: { name: 'report_task_state', arguments: JSON.stringify({ state: 'completed', reason: 'fixture finished' }) } }] }
       : hasCommand ? { role: 'assistant', content: 'Remote fixture complete.' }
-      : { role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-command', type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command: 'printf remote-fixture', reason: 'isolated fixture only', cwd: project }) } }] };
+      : { role: 'assistant', tool_calls: [
+        { index: 0, id: 'fixture-plan', type: 'function', function: { name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'check fixture', status: 'completed' }] }) } },
+        { index: 1, id: 'fixture-command', type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command: 'printf remote-fixture', reason: 'isolated fixture only', cwd: project }) } }] };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, delta, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
   });
   await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
   await writeFile(join(root, 'model.json'), JSON.stringify({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${provider.address().port}/v1` }));
+  const { AppStore } = await import('../store.mjs');
+  const store = new AppStore(root);
+  await store.init();
+  await store.remember('paired memory fixture');
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), root], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PUPU_REMOTE_PORT: '0' } });
   t.after(async () => { child.kill(); provider.closeAllConnections(); provider.close(); await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve)); await rm(base, { recursive: true, force: true }); });
   let sequence = 0, commands = 0, nativeContext;
@@ -65,15 +71,25 @@ test('real shared server: mobile session, private native prompt round trip, cont
     } else if (waiting.has(event.id)) { const done = waiting.get(event.id); waiting.delete(event.id); done(event); }
   });
   await rpc('init', { apiKey: 'fixture-only', roots: [project] });
+  const primary = await rpc('new_session');
   const session = await rpc('new_session');
   const settings = await rpc('remote_control', { action: 'enable' });
   let cookie = '', csrf = '';
-  const api = async (path, body) => {
+  const api = async (path, body, expectedStatus) => {
     const response = await fetch(settings.localURL + '/api/' + path, { method: body ? 'POST' : 'GET', headers: { Cookie: cookie, ...(body ? { Origin: settings.localURL, 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf } : {}) }, body: body ? JSON.stringify(body) : undefined });
     if (path === 'pair') cookie = response.headers.get('set-cookie').split(';')[0];
-    assert.equal(response.status < 300, true); return response.json();
+    if (expectedStatus) assert.equal(response.status, expectedStatus);
+    else assert.ok(response.ok);
+    return response.json();
   };
   csrf = (await api('pair', { code: settings.code })).csrf;
+  const memories = await api('query', { method: 'list_memories', query: 'fixture' });
+  assert.deepEqual(memories.items, [{ text: 'paired memory fixture' }]);
+  const mobile = await api('query', { method: 'new_session' });
+  assert.notEqual(mobile.id, session.id);
+  assert.deepEqual(Object.keys(mobile), ['id']);
+  assert.equal((await rpc('list_sessions')).activeId, session.id);
+  assert.deepEqual((await api('query', { method: 'open_session', sessionId: mobile.id })).messages, []);
   const catalog = await api('abilities', { action: 'list' });
   // 内置能力数量：加一个能力组就要跟着改，这里显式写死是为了让新增能力被注意到。
   assert.equal(catalog.items.length, 11);
@@ -82,10 +98,38 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.equal(closed.items.find(item => item.id === 'network').enabled, false);
   assert.equal((await rpc('ability_control', { action: 'list' })).revision, closed.revision);
   await rpc('ability_control', { action: 'set', abilityId: 'network', enabled: true, revision: closed.revision });
-  await api('send', { requestId: 'integrated_request_01', sessionId: session.id, message: 'Run the fixture command once.' });
+  const edit = (action, fields = {}, status) => api('query', {
+    method: 'edit_session', sessionId: mobile.id, action, ...fields,
+  }, status);
+  assert.equal((await edit('delete', { sessionId: primary.id }, 409)).error, 'DEFAULT_SESSION_PROTECTED');
+  assert.equal((await edit('delete', { sessionId: session.id }, 409)).error, 'SESSION_ACTIVE');
+  assert.equal((await edit('restore', {}, 400)).error, 'SESSION_NOT_FOUND');
+  await edit('rename', { title: 'Renamed' });
+  await edit('pin', { pinned: true });
+  assert.equal((await edit('project', { root: '/unknown', brief: '', icon: '' }, 409)).error, 'PROJECT_ROOT_INVALID');
+  await edit('project', { root: '', brief: 'project fixture', icon: 'code' });
+  const saved = (await rpc('list_sessions')).items.find(s => s.id === mobile.id);
+  assert.equal(saved.title, 'Renamed');
+  assert.equal(saved.project.icon, 'code');
+  assert.equal(saved.pinned, true);
+  await edit('clear_project');
+  await edit('delete');
+  assert.ok(!(await rpc('list_sessions')).items.some(s => s.id === mobile.id));
+  await edit('restore');
+  assert.equal((await rpc('list_sessions')).activeId, session.id);
+  await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.' });
   let approval;
   for (let i = 0; i < 100 && !approval; i++) { approval = (await api('state')).approvals[0]; if (!approval) await delay(30); }
   assert.ok(approval); assert.equal(approval.detail, 'printf remote-fixture'); assert.equal(approval.context, undefined);
+  const live = await api('state?session=' + mobile.id);
+  assert.equal((await edit('delete', {}, 409)).error, 'SESSION_BUSY');
+  assert.equal(live.session.plan.items[0].step, 'check fixture');
+  assert.equal((await api('state?session=' + session.id)).session.plan, undefined);
+  const target = { steer: true, sessionId: mobile.id, targetRunId: live.active[0] };
+  const rejected = await api('send', { ...target, requestId: 'rejected_steer_01', message: '/not-plain-text' }, 409);
+  assert.equal(rejected.error, 'STEER_REJECTED');
+  const accepted = await api('send', { ...target, requestId: 'accepted_steer_01', message: 'fixture guidance' }, 202);
+  assert.equal(accepted.steered, true);
   // The model is blocked on a real native host approval; read-only task queries
   // must still return now, with neither activity:false nor a queued model request.
   const beforeTasks = await readFile(join(root, 'tasks.json'), 'utf8');
@@ -100,16 +144,30 @@ test('real shared server: mobile session, private native prompt round trip, cont
   await api('approval', { id: approval.id, approved: true });
   let state;
   for (let i = 0; i < 100; i++) { state = await api('state'); if (!state.active.length) break; await delay(30); }
+  assert.equal((await api('state?session=' + mobile.id)).session.plan, undefined);
+  assert.equal((await rpc('list_sessions')).activeId, session.id);
   assert.equal(remoteTurns[0].phase, 'start'); assert.equal(remoteTurns[0].text, 'Run the fixture command once.');
   assert.equal(remoteTurns.at(-1).phase, 'done'); assert.equal(remoteTurns.at(-1).text, 'Remote fixture complete.');
   assert.ok(remoteTurns.some(t => t.phase === 'message'));
-  assert.ok(remoteTurns.every(t => t.sessionId === session.id));
+  assert.ok(remoteTurns.every(t => t.sessionId === mobile.id));
   assert.equal(state.active.length, 0); assert.equal(commands, 1); assert.ok(requests >= 2);
-  const history = await rpc('open_session', { sessionId: session.id, activate: false });
+  const history = await rpc('open_session', { sessionId: mobile.id, activate: false });
+  const found = await api('query', { method: 'search_sessions', query: 'Remote fixture complete' });
+  const hit = found.hits.find(h => h.sessionId === mobile.id);
+  assert.match(hit.snippet, /Remote fixture complete/);
+  const pageAtHit = await api('query', { method: 'open_session', sessionId: mobile.id, anchor: hit.messageId });
+  assert.ok(pageAtHit.messages.some(m => m.id === hit.messageId));
+  assert.equal((await edit('read', { revision: 'outdated' })).ok, false);
+  assert.equal((await edit('read', { revision: pageAtHit.revision })).ok, true);
+  const afterRead = await rpc('list_sessions');
+  assert.equal(afterRead.items.find(item => item.id === mobile.id).unread, 0);
+  assert.equal(afterRead.activeId, session.id);
   assert.ok(history.messages.some(m => m.text === 'Run the fixture command once.'));
   assert.ok(history.messages.some(m => m.text === 'Remote fixture complete.'));
+  assert.ok(history.messages.some(m => m.text === 'fixture guidance'));
+  assert.ok(!history.messages.some(m => m.text === '/not-plain-text'));
   assert.equal(JSON.stringify(state).includes(nativeContext), false);
   assert.equal(JSON.stringify(state).includes('fixture-only'), false);
-  await api('send', { requestId: 'integrated_request_01', sessionId: session.id, message: 'Run the fixture command once.' });
+  await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.' });
   assert.equal(commands, 1);
 });

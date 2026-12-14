@@ -173,13 +173,16 @@ void main() {
       expect(find.textContaining('会话已隐藏'), findsNothing);
       expect(find.text('撤销'), findsNothing);
       // 任务记录只在「查看任务」里看，侧栏不再列一遍。
-      await tester.enterText(find.byType(TextField), '查看任务');
-      await tester.testTextInput.receiveAction(TextInputAction.send);
+      expect(find.text('任务记录样本'), findsNothing);
+      await tester.tap(find.text('查看任务'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
-      await tester.tap(find.text('任务记录样本'));
+      await tester.tap(find.text('已结束 · 1'));
       await tester.pump();
-      expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+      expect(find.text('任务记录样本'), findsOneWidget);
+      expect(find.text('后台任务结果'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(harness.openedSessions, isNot(contains('task')));
       expect(harness.active, 'two');
       await tester.tap(find.text('新对话'));
       await tester.pump();
@@ -424,6 +427,23 @@ class _HistoryHarness extends CompanionHarness {
   /// 读过哪些会话。删一条旁支会话不该把当前对话从头再读一遍——
   /// 大会话那一下就是几百 KB、几千条，用户看到的就是「删了没反应」。
   final openedSessions = <String>[];
+
+  @override
+  List<String> get suggestions => const ['查看任务'];
+
+  @override
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
+      const CompanionTaskPage(
+        tasks: [
+          CompanionTask(
+            id: 'task',
+            title: '任务记录样本',
+            status: 'completed',
+            result: '后台任务结果',
+          ),
+        ],
+        total: 1,
+      );
 
   @override
   Future<CompanionSession?> newSession() async {

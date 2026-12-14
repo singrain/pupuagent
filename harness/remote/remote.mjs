@@ -71,11 +71,14 @@ const PAGE = 60;
 // One bridge belongs to the existing harness. There is no second agent or data writer.
 export class RemoteBridge {
   context = new AsyncLocalStorage();
+  catalogVersion = 0;
+  undo = new Map();
   devices = new Map(); contexts = new Map(); approvals = new Map(); operations = new Map();
   admissions = new Map();
+  steering = new WeakMap();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ dispatch, host, folders, available, revision = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
-    Object.assign(this, { dispatch, host, folders, available, revision, root, port, clock, abilities, tasks });
+  constructor({ dispatch, host, folders, available, revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
+    Object.assign(this, { dispatch, host, folders, available, revision, livePlan, root, port, clock, abilities, tasks });
     this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
   }
   async persist() {
@@ -338,7 +341,9 @@ export class RemoteBridge {
       this.approvals.set(id, { id, deviceId: context.deviceId, context: payload.context, runId: context.runId, title: String(payload.title || '').slice(0, 500), detail: String(payload.detail || '').slice(0, 200000), windows: Array.isArray(payload.windows) ? payload.windows : [], folder, canTrust, trustLabel, trustScope, expires: this.clock() + 240000, finish });
     });
   }
+  catalogChanged() { this.catalogVersion++; }
   publish(event) {
+    if (event.channel || event.dream || event.run?.phase === 'ended' || event.remoteTurn?.phase === 'done') this.catalogChanged();
     // Private host traffic, configuration and credentials never leave the local pipe.
     if (typeof event.id !== 'string' || !event.id.startsWith('remote_')) return;
     const operation = [...this.operations.values()].find(item => item.runId === event.id);
@@ -351,7 +356,7 @@ export class RemoteBridge {
       safe.reply = typeof event.result?.text === 'string' ? event.result.text : '';
       operation.ended = true; this.cancelContext(operation.context); void this.persist().catch(() => {});
     }
-    if (Object.keys(safe).length > 1) { this.events.push({ seq: ++this.sequence, deviceId: operation.deviceId, ...safe }); if (this.events.length > 1000) this.events.shift(); }
+    if (Object.keys(safe).length > 1) { this.events.push({ seq: ++this.sequence, deviceId: operation.deviceId, sessionId: operation.sessionId, ...safe }); if (this.events.length > 1000) this.events.shift(); }
   }
   json(res, status, value) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); }
   async body(req, limit = 240000) {
@@ -362,7 +367,7 @@ export class RemoteBridge {
   async handle(req, res) {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     const local = `http://127.0.0.1:${this.port}`;
     const url = new URL(req.url, local);
     // 总控页只跑在本机：它跟「这台机器能不能被远程连接」无关，
@@ -474,8 +479,12 @@ export class RemoteBridge {
       // was not enough. Unknown or malformed ids simply yield a null revision, never an error.
       const asked = String(url.searchParams.get('session') || '');
       const session = /^[\w-]+$/.test(asked) ? { id: asked, revision: await this.revision(asked) } : null;
+      const plan = session && this.livePlan(asked);
+      if (plan?.sessionId === asked && plan.items?.length) session.plan = plan;
       const approvals = [...this.approvals.values()].filter(a => a.deviceId === device.id).map(({ finish, deviceId, context, ...rest }) => rest);
-      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.tasks?.listTasks({ limit: 100 }).tasks.filter(t => ['waiting_approval','waiting_environment','needs_verification','budget_exhausted'].includes(t.status)).map(t => ({ ...t, approval: t.approval && t.approvalDeviceId === device.id ? t.approval : null, boundHere: t.approvalDeviceId === device.id })), folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
+      this.json(res, 200, { csrf: device.csrf, cursor: this.sequence, catalogVersion: this.catalogVersion,
+        activeSession: [...this.operations.values()].find(op => op.deviceId === device.id && !op.ended)?.sessionId || null,
+        session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.tasks?.listTasks({ limit: 100 }).tasks.filter(t => ['waiting_approval','waiting_environment','needs_verification','budget_exhausted'].includes(t.status)).map(t => ({ ...t, approval: t.approval && t.approvalDeviceId === device.id ? t.approval : null, boundHere: t.approvalDeviceId === device.id })), folders: this.folders(), available: this.available(), receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req, url.pathname === '/api/send' ? MAX_SEND_BODY : 240000);
@@ -519,13 +528,45 @@ export class RemoteBridge {
       this.cancelContext(op.context); this.dispatch({ method: 'abort', requestId: op.runId }); this.json(res, 200, { ok: true }); return;
     }
     if (url.pathname === '/api/query') {
-      // 记忆：只读列表。走非查询通道，因为那条路会直接返回结果，
-      // 而查询通道是按会话分页的形状写的。
+      if (body.method === 'search_sessions' && typeof body.query === 'string') {
+        const result = await withLocale(body.locale, () => this.dispatch({
+          method: 'search_sessions', query: body.query.slice(0, 200),
+        }, true));
+        this.json(res, 200, result); return;
+      }
+      if (body.method === 'edit_session') {
+        const { action, sessionId } = body;
+        if (typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId)) throw failure('SESSION_NOT_FOUND');
+        const request = { method: 'edit_session', action, sessionId };
+        if (action === 'rename' && typeof body.title === 'string' && body.title.trim()) request.title = body.title;
+        else if (action === 'pin' && typeof body.pinned === 'boolean') request.pinned = body.pinned;
+        else if (action === 'read' && typeof body.revision === 'string') request.revision = body.revision;
+        else if (action === 'project' && [body.root, body.brief, body.icon].every(v => typeof v === 'string')) {
+          Object.assign(request, { root: body.root, brief: body.brief, icon: body.icon });
+        } else if (action === 'restore') {
+          const undo = this.undo.get(device.id);
+          if (undo?.id !== sessionId || undo.until < this.clock()) throw failure('SESSION_NOT_FOUND');
+        } else if (!['delete', 'clear_project'].includes(action)) throw failure('METHOD_NOT_ALLOWED');
+        let result;
+        try { result = await this.dispatch(request, true); }
+        catch (e) {
+          throw failure(['SESSION_BUSY', 'SESSION_ACTIVE', 'SESSION_NOT_FOUND', 'PROJECT_ROOT_INVALID',
+            'DEFAULT_SESSION_PROTECTED', 'DEFAULT_SESSION_NOT_PROJECT'].includes(e.message) ? e.message : 'REQUEST_FAILED', 409);
+        }
+        if (action === 'delete' && result.ok) this.undo.set(device.id, { id: sessionId, until: this.clock() + 60000 });
+        if (action === 'restore' && result.ok) this.undo.delete(device.id);
+        this.json(res, 200, result); return;
+      }
+      if (body.method === 'new_session') {
+        const { id } = await withLocale(body.locale, () => this.dispatch({ method: 'new_session' }, true));
+        this.json(res, 200, { id }); return;
+      }
       if (body.method === 'list_memories') {
         let result;
-        try { result = await this.dispatch({ method: 'list_memories', query: String(body.query || '').slice(0, 500) }); }
-        catch (_) { throw failure('MEMORY_UNAVAILABLE'); }
-        this.json(res, 200, { items: (result && result.items) || [] }); return;
+        try { result = await this.dispatch({ method: 'list_memories', query: String(body.query || '').slice(0, 500) }, true); }
+        catch { throw failure('MEMORY_UNAVAILABLE'); }
+        if (!Array.isArray(result?.items)) throw failure('MEMORY_UNAVAILABLE');
+        this.json(res, 200, { items: result.items.map(({ text }) => ({ text })) }); return;
       }
       // 任务列表：网页上「查看任务」要能看到全部，而不只是等你处理的那几条。
       if (body.method === 'list_tasks') {
@@ -540,11 +581,12 @@ export class RemoteBridge {
       // 只取这一页。以前是先让后端把整个会话投影出来、再把 60 条切出去——手机流量省了，
       // Mac 那边每次都照样付 78MB 的代价。窗口直接下给读取方，切的就在源头。
       const window = { limit: PAGE };
+      if (typeof body.anchor === 'string' && body.before === undefined) window.anchor = body.anchor.slice(0, 128);
       if (body.before !== undefined) window.before = body.before;
       const value = await withLocale(body.locale, () => this.dispatch({ method: body.method, sessionId: body.sessionId, activate: false, ...window }, true));
       if (body.method === 'open_session') {
         const total = Number.isSafeInteger(value.total) ? value.total : value.messages.length;
-        const end = body.before === undefined ? total : Math.min(body.before, total);
+        const end = value.windowEnd ?? (body.before === undefined ? total : Math.min(body.before, total));
         const nextBefore = end - value.messages.length;
         // 消息里的图不能把 base64 塞进 JSON：只告诉网页哪一条消息的第几张是图，
         // 真正的字节走 /api/image 按需取。没有这一层，网页永远画不出收到的图。
@@ -569,46 +611,46 @@ export class RemoteBridge {
       if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) throw failure('INVALID_REQUEST_ID');
       const pictures = url.pathname === '/api/send' ? phonePictures(body.attachments) : [];
       const text = typeof body.message === 'string' ? body.message : '';
+      if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
       // 图也算这条消息的一部分：同一句文字配上不同的图是两个请求，不能被当成重放。
       const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, text, body.path,
-        pictures.map(picture => hash(picture.bytesBase64).toString('hex'))])).toString('hex');
+        pictures.map(picture => hash(picture.bytesBase64).toString('hex')),
+        ...(body.mode || body.steer ? [body.mode, body.steer, body.targetRunId] : [])])).toString('hex');
       const key = `${device.id}:${body.requestId}`, known = this.operations.get(key);
       if (known) { await this.admissions.get(key); if (known.fingerprint !== fingerprint) throw failure('REQUEST_ID_CONFLICT', 409); this.json(res, 200, { runId: known.runId, duplicate: true }); return; }
-      // 把可用性取一次：两次调用之间状态会变，一次进分支一次不过，
-      // 结果就是一个莫名其妙的拒绝。
-      const availableNow = this.available();
-      if ([...this.operations.values()].some(o => !o.ended) || !availableNow) {
-        // 正在跑的那一轮：手机发来的这句话当插话送进去，而不是排一条新请求。
-        // 排一条新请求只会等它跑完，那等于插话失效——站在手机上的人本来就是想现在纠正它。
-        const live = [...this.operations.values()].find(o => !o.ended);
-        const steerText = text;
-        // 注意：这里不能再要求 available()。它内部包含 !activeRun 和 !agentBusy，
-        // 有轮次在跑时必然为假，而插话本来就只发生在有轮次在跑的时候。
-        // 要的只是：确实有一轮没结束、目标是发送接口、有文字、没带附件。
-        if (live && url.pathname === '/api/send' && steerText && !Array.isArray(body.attachments)) {
-          const steerId = `${key}:steer:${createHash('sha256').update(steerText).digest('hex').slice(0, 16)}`;
-          // dispatch 不一定是 async（本机 handleRequest 就是同步的，返回 undefined），
-          // 直接 `.catch` 会在宿主里抛 TypeError，整条插话变成 REQUEST_FAILED。
-          Promise.resolve(this.context.run(live.context, () => this.dispatch({
-            method: 'remote_steer', locale: resolveLocale(body.locale), id: steerId, message: steerText, sessionId: body.sessionId,
-          }))).catch(() => {});
-          this.json(res, 202, { runId: live.runId, steered: true }); return;
+      const live = [...this.operations.values()].find(o => !o.ended);
+      if (url.pathname === '/api/send' && body.steer === true) {
+        if (pictures.length) throw failure('PUPU_BUSY_ATTACHMENT', 409);
+        if (body.mode || !live || live.deviceId !== device.id || live.runId !== body.targetRunId ||
+            live.sessionId !== body.sessionId) throw failure('STEER_REJECTED', 409);
+        // A lost response and a retry must not add the same instruction twice.
+        if (!this.steering.has(live)) this.steering.set(live, new Map());
+        const requests = this.steering.get(live);
+        let entry = requests.get(key);
+        if (entry && entry.fingerprint !== fingerprint) throw failure('REQUEST_ID_CONFLICT', 409);
+        if (!entry) {
+          if (requests.size >= 500) throw failure('STEER_REJECTED', 409);
+          const result = this.context.run(live.context, () => this.dispatch({
+            method: 'remote_steer', locale: resolveLocale(body.locale), targetRunId: live.runId,
+            message: text, sessionId: body.sessionId,
+          }));
+          entry = { fingerprint, result };
+          requests.set(key, entry);
         }
-        // 不允许把插话当成新请求排上去：那等于插话失效。
-        // 分开报错：带图片的插话、这一轮还在跑、模型没就绪，三种情况处理方式不一样。
-        const refusal = !live ? 'PUPU_UNAVAILABLE'
-          : Array.isArray(body.attachments) ? 'PUPU_BUSY_ATTACHMENT'
-          : 'PUPU_BUSY_TURN';
-        throw failure(refusal, 409);
+        const ack = await entry.result;
+        if (!ack?.accepted || ack.targetRunId !== live.runId) throw failure('STEER_REJECTED', 409);
+        this.json(res, 202, { runId: live.runId, steered: true }); return;
+      }
+      if (live || !this.available()) {
+        throw failure(!live ? 'PUPU_UNAVAILABLE' : pictures.length ? 'PUPU_BUSY_ATTACHMENT' : 'PUPU_BUSY_TURN', 409);
       }
       for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
       const runId = `remote_${randomBytes(16).toString('hex')}`;
       // 只发图不打字也算一句话：图上那一轮本来就不需要文字。
-      if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
       if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !body.path.startsWith('/') || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
       const context = this.newContext(device, runId, resolveLocale(body.locale));
-      this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, ended: false });
+      this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, sessionId: url.pathname === '/api/send' ? body.sessionId : null, ended: false });
       const admission = this.persist(); this.admissions.set(key, admission);
       try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
       // 手机上也能选「计划」和「三思」：同一句话的两种说法，不是另一套能力。

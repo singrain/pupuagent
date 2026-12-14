@@ -86,3 +86,14 @@ test('offset 和 before 两种说法取到同一段', async t => {
   const byBefore = await history.open(id, false, { limit: 5, before: 16 });
   assert.deepEqual(byOffset.messages.map(m => m.text), byBefore.messages.map(m => m.text));
 });
+
+test('搜索预览定位到旧消息，向前翻页不重叠，也不标已读', async t => {
+  const { history, id } = await session(t, 100);
+  const { hits } = await history.search('第32条', { includeTitles: false });
+  const page = await history.open(id, false, { limit: 10, anchor: hits[0].messageId });
+  assert.equal(page.messages[5].text, '第32条');
+  assert.equal(page.windowEnd, 37);
+  const older = await history.open(id, false, { limit: 10, before: page.windowEnd - page.messages.length });
+  assert.equal(older.messages.at(-1).text, '第26条');
+  assert.equal((await history.list()).items[0].unread, 1);
+});
