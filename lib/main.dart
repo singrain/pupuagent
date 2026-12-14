@@ -1543,9 +1543,38 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_send(text));
   }
 
+  /// 启动后把分身选的模型接回来。
+  ///
+  /// 选择本身存在偏好文件里，会活过重启；那把密钥没有——它在钥匙串里，只能现取。
+  /// 不补这一步，重启后设置看着没变、实际已经退回主模型了。
+  Future<void> _restoreHelperProfile() async {
+    try {
+      final prefs = await _harness.uiPrefs();
+      final wanted = (prefs['helperProfileId'] as String?)?.trim() ?? '';
+      if (wanted.isEmpty) return;
+      final state = await _harness.modelProfiles();
+      final profiles = state['profiles'];
+      if (profiles is! List) return;
+      for (final item in profiles) {
+        if (item is! Map || (item['id'] as String? ?? '') != wanted) continue;
+        final account = item['account'] as String?;
+        if (account == null || account.isEmpty) return;
+        final key = await _harness.keyFor(account);
+        if (key == null || key.isEmpty) return;
+        await _harness.setHelperProfile(profileId: wanted, key: key);
+        return;
+      }
+    } catch (_) {
+      // 拿不到就让它跟主对话一样，不影响启动。
+    }
+  }
+
   Future<void> _initializeHarness() async {
     await _harness.initialize();
     if (mounted) await _native('notificationHandlerReady');
+    // 分身的密钥只存在后端内存里，重启就没了。不补这一次，设置里写着「默认」
+    // 而分身实际用主模型——又一次「设了没生效」。
+    unawaited(_restoreHelperProfile());
     // harness 就绪后补一次完整加载：开局那次只拿列表不拿消息（见 initState），
     // 所以恢复出来的大窗要在这里才能拿到历史。
     if (mounted && _expanded) {
