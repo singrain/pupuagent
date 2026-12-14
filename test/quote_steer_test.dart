@@ -240,7 +240,7 @@ void main() {
     await _startSteer(tester);
     await tester.pump();
 
-    await tester.tap(find.byIcon(Icons.cancel));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('removable-chip:引用：SAME_TEXT')), matching: find.byType(InkWell)));
     await tester.pump();
     expect(find.text('引用：SAME_TEXT'), findsNothing);
 

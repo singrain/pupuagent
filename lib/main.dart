@@ -6217,6 +6217,54 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// Quick entries that have a structured page open it directly instead of asking the model to
   /// describe the same thing in prose. Everything else still goes through _send.
+  /// 可删除的小标签。
+  ///
+  /// 不用 Material 的 Chip：它的删除按钮画的是 Icons.cancel，属于 Material
+  /// 图标字体。那个字体一旦被裁切（--tree-shake-icons 只认我们代码里出现的码点，
+  /// 框架内部用的认不到），按钮就变成一个带问号的方框，而代码里看不出任何异常。
+  /// 自己画一个，和界面其它图标同一套，不再依赖外部字体。
+  Widget _removableChip(String text, VoidCallback? onRemove) {
+    final colors = PupuColors.of(context);
+    return Container(
+      // 测试要找得到哪一条、点得到删除。文本做 key，同一时刻不会有两条一模一样的。
+      key: ValueKey('removable-chip:$text'),
+      constraints: const BoxConstraints(maxWidth: 320),
+      padding: const EdgeInsets.only(left: 9, right: 3, top: 5, bottom: 5),
+      decoration: BoxDecoration(
+        color: colors.panel,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 11),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 5),
+          if (onRemove == null)
+            Padding(
+              padding: const EdgeInsets.all(2),
+              child: PupuIcon(PupuSymbol.close, size: 13, color: colors.muted),
+            )
+          else
+            InkWell(
+              onTap: onRemove,
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: PupuIcon(PupuSymbol.close, size: 13, color: colors.muted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _activateChip(String text) {
     if (text == '计划' || text == '三思') {
       // 这两个都不直接发出去：只给打字框挂一个标签，接下来那句话才是要说的内容。
@@ -7181,12 +7229,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 runSpacing: 6,
                 children: [
                   for (var i = 0; i < _quotes.length; i++)
-                    Chip(
-                      label: Text(
-                        tr("引用：{0}", [_singleLine(_quotes[i].text, 42)]),
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      onDeleted: () => setState(() => _quotes.removeAt(i)),
+                    _removableChip(
+                      tr("引用：{0}", [_singleLine(_quotes[i].text, 42)]),
+                      () => setState(() => _quotes.removeAt(i)),
                     ),
                 ],
               ),
@@ -7244,17 +7289,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 runSpacing: 6,
                 children: [
                   for (final draft in _pendingAttachments)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        draft.isFailed
-                            ? '${draft.name}：${draft.reason ?? tr('发送失败')}'
-                            : draft.status == 'sending'
-                            ? tr("{0}（发送中）", [draft.name])
-                            : draft.name,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      onDeleted: draft.status == 'sending'
+                    _removableChip(
+                      draft.isFailed
+                          ? '${draft.name}：${draft.reason ?? tr('发送失败')}'
+                          : draft.status == 'sending'
+                          ? tr("{0}（发送中）", [draft.name])
+                          : draft.name,
+                      draft.status == 'sending'
                           ? null
                           : () => setState(
                               () => _pendingAttachments.remove(draft),

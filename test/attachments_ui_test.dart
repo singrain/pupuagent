@@ -175,11 +175,8 @@ void main() {
     await tester.pump(); await tester.pump(const Duration(milliseconds: 300));
 
     // Delete the pdf chip only; the png must remain staged for the send.
-    final chip = find.ancestor(
-      of: find.textContaining('doc.pdf'),
-      matching: find.byType(Chip),
-    );
-    await tester.tap(find.descendant(of: chip, matching: find.byType(Icon)));
+    final chip = find.byKey(const ValueKey('removable-chip:doc.pdf'));
+    await tester.tap(find.descendant(of: chip, matching: find.byType(InkWell)));
     await tester.pump(); await tester.pump(const Duration(milliseconds: 300));
 
     await tester.enterText(find.byType(TextField).first, '看看这张');
