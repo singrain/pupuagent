@@ -5,15 +5,14 @@ import { RemoteBridge } from '../remote/remote.mjs';
 
 // 忙的时候（引擎在跑一轮）available 一定是 false：它内部要求 !activeRun && !agentBusy。
 // 插话恰恰发生在这个状态里，所以这条路径必须能走通，不能被 available 挡住。
-async function fixture(t, { available }) {
+async function fixture(t, { available, ack = r => ({ accepted: true, targetRunId: r.targetRunId }) }) {
   const calls = [];
   const bridge = new RemoteBridge({
     port: 0,
     available,
     folders: () => [],
     revision: () => null,
-    // 真实宿主里 handleRequest 是同步的，dispatch 返回 undefined：这里必须照着它测。
-    dispatch: request => { calls.push(request); },
+    dispatch: request => { calls.push(request); return ack(request); },
   });
   const info = await bridge.enable();
   t.after(() => bridge.disable());
@@ -43,17 +42,17 @@ function openTurn(bridge) {
   bridge.operations.set(`${device.id}:req-1`, {
     deviceId: device.id,
     fingerprint: 'x',
-    runId: 'remote_one',
+    runId: 'remote_one', sessionId: 's1',
     context: 'ctx',
     ended: false,
   });
   return device;
 }
 
-test('a plain message steers the running turn even while the engine is busy', async t => {
+test('an explicit instruction steers the running turn even while the engine is busy', async t => {
   const f = await fixture(t, { available: () => false });
   openTurn(f.bridge);
-  const result = await f.request('/api/send', { requestId: 'abcdefghijklmnop', message: '停一下', sessionId: 's1' });
+  const result = await f.request('/api/send', { requestId: 'abcdefghijklmnop', message: '停一下', sessionId: 's1', steer: true, targetRunId: 'remote_one' });
   assert.equal(result.status, 202, JSON.stringify(result.value));
   assert.equal(result.value.steered, true);
   assert.equal(f.calls.length, 1);
@@ -73,4 +72,26 @@ test('a message with attachments is refused instead of being steered', async t =
   assert.equal(result.status, 409);
   assert.equal(result.value.error, 'PUPU_BUSY_ATTACHMENT');
   assert.equal(f.calls.length, 0, 'nothing is steered when there are pictures');
+});
+
+const instruction = { requestId: 'steer_request_12345', message: '换个方向', sessionId: 's1', steer: true, targetRunId: 'remote_one' };
+test('ordinary sends, mode changes and stale or foreign targets never steer', async t => {
+  const f = await fixture(t, { available: () => false });
+  openTurn(f.bridge);
+  for (const patch of [{ steer: false }, { mode: 'plan' }, { targetRunId: 'old' }, { sessionId: 'other' }]) {
+    assert.equal((await f.request('/api/send', { ...instruction, ...patch })).status, 409);
+  }
+  assert.equal(f.calls.length, 0);
+});
+
+test('only a matching accepted engine receipt permits success, including retries', async t => {
+  for (const ack of [undefined, { accepted: false }, { accepted: true, targetRunId: 'old' }, { accepted: true, targetRunId: 'remote_one' }]) {
+    const f = await fixture(t, { available: () => false, ack: async () => ack });
+    openTurn(f.bridge);
+    for (let i = 0; i < 2; i++) {
+      const result = await f.request('/api/send', instruction);
+      assert.equal(result.status, ack?.targetRunId === 'remote_one' ? 202 : 409);
+    }
+    assert.equal(f.calls.length, 1);
+  }
 });

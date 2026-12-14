@@ -29,7 +29,20 @@ async function loadLanguage() {
 }
 
 const $ = id => document.getElementById(id);
-let pendingSend; try { pendingSend = JSON.parse(sessionStorage.getItem('pupu-pending-send')); } catch { pendingSend = null; }
+// Only unacknowledged sends survive a reload. Never reuse an id by comparing text or file sizes.
+const pending = new Map();
+try {
+  const saved = JSON.parse(sessionStorage.getItem('pupu-pending-send'));
+  for (const request of Array.isArray(saved) ? saved : [saved]) {
+    if (request?.sessionId && request.requestId) pending.set(request.requestId, request);
+  }
+} catch {}
+function persistPending() {
+  try {
+    if (pending.size) sessionStorage.setItem('pupu-pending-send', JSON.stringify([...pending.values()]));
+    else sessionStorage.removeItem('pupu-pending-send');
+  } catch { /* A photo may exceed storage quota. The live job still retains its bytes. */ }
+}
 let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
@@ -38,7 +51,13 @@ function error(message) {
   if (message) errorAt = Date.now();
   $('error').textContent = message;
 }
-const errors = { ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"),
+const errors = {
+  SESSION_ACTIVE: tr('请先在 Mac 上切换到其他会话'),
+  SESSION_BUSY: tr('请等待当前任务完成再修改会话'),
+  SESSION_NOT_FOUND: tr('来源对话已删除或不可用'),
+  PROJECT_ROOT_INVALID: tr('文件夹授权已取消或路径变化。'),
+  MEMORY_UNAVAILABLE: tr("记忆暂时没读到，请重试。"),
+  STEER_REJECTED: tr("引导没成功（{0}），这条还在排队", ['Pupu']), ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"),
   PUPU_BUSY_TURN: tr("这一轮还没结束。按回车排队，或等它收尾再插话。"),
   PUPU_BUSY_ATTACHMENT: tr("带图的消息不能插话，只能排队或等这一轮结束。"),
   PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
@@ -46,7 +65,7 @@ async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
+  if (!response.ok) { if (response.status === 401) { document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
   return value;
 }
 function inline(parent, source) {
@@ -138,17 +157,18 @@ function render(el, text) {
     }
   }
 }
-function bubble(role, text, message, sessionId) { const el = document.createElement('div'); const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') { const who = document.createElement('span'); who.className = 'who'; who.textContent = 'Pupu'; el.append(who); } if (role === 'user' && message?.mode) { const tag = document.createElement('span'); tag.className = 'mode-tag'; tag.textContent = `#${tr(message.mode === 'think' ? '三思' : '计划')}`; el.append(tag); } if (role === 'assistant') render(el, text); else if (text) { const body = document.createElement('span'); body.className = 'bubble-text'; body.textContent = text; el.append(body); } for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message)); $('messages').append(el); if (stick) $('messages').scrollTop = $('messages').scrollHeight; return el; }
+function bubble(role, text, message, sessionId, pane = $('messages')) { const el = document.createElement('div'); const stick = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') { const who = document.createElement('span'); who.className = 'who'; who.textContent = 'Pupu'; el.append(who); } if (role === 'user' && message?.mode) { const tag = document.createElement('span'); tag.className = 'mode-tag'; tag.textContent = `#${tr(message.mode === 'think' ? '三思' : '计划')}`; el.append(tag); } if (role === 'assistant') render(el, text); else if (text) { const body = document.createElement('span'); body.className = 'bubble-text'; body.textContent = text; el.append(body); } for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message, pane !== $('messages'))); pane.append(el); if (stick) pane.scrollTop = pane.scrollHeight; return el; }
 
 // 选项卡片。Mac 上点一下就发一句话，手机上做同一件事：把选项原话送出去，
 // 而不是另造一套只有手机认识的协议。
-function choices(message) {
+function choices(message, readOnly = false) {
   const box = document.createElement('div'); box.className = 'choices'; box.dataset.messageId = message.id || '';
   for (const option of message.choice.options) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'choice';
     const label = document.createElement('span'); label.textContent = String(option.label ?? ''); button.append(label);
     if (option.hint) { const hint = document.createElement('small'); hint.textContent = String(option.hint); button.append(hint); }
-    button.onclick = () => pick(button, String(option.label ?? ''));
+    if (readOnly) button.disabled = true;
+    else button.onclick = () => pick(button, String(option.label ?? ''));
     box.append(button);
   }
   return box;
@@ -190,7 +210,7 @@ function viewer(src) {
   const layer = document.createElement('div'); layer.className = 'viewer';
   const img = document.createElement('img'); img.src = src; img.alt = tr('图片');
   layer.append(img); $('viewer')?.remove(); layer.id = 'viewer';
-  layer.onclick = () => layer.remove(); document.body.append(layer);
+  layer.onclick = () => layer.remove(); ($('previewDialog').open ? $('previewDialog') : document.body).append(layer);
 }
 async function history(older = false, force = false, follow = false) {
   if (!current || (runId && !force)) return;
@@ -200,12 +220,12 @@ async function history(older = false, force = false, follow = false) {
   // message the phone just sent. Dropped renders only; nothing is re-sent or undone here.
   const generation = ++viewGeneration;
   const data = await api('query', { method: 'open_session', sessionId: selected, ...(older ? { before: earlierBefore } : {}) });
-  if (generation !== viewGeneration || selected !== current || (runId && !force) || streaming || pendingSend) return;
+  if (generation !== viewGeneration || selected !== current || (runId && !force) || streaming || sending) return;
   // An automatic refresh is only useful if the reader is still at the bottom. If they scrolled up
   // while the answer was in flight, the read is dropped whole: no DOM change, no baseline move, so
   // the next poll still sees the change and syncs again once they come back down. Manual refreshes
   // and paging are not gated by this.
-  if (follow && $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight >= 100) return;
+  if (follow && !atBottom()) return;
   // Only a tail read moves the "already seen" baseline. Paging backwards returns the newest
   // revision too, and adopting it would mark a tail message that arrived meanwhile as seen.
   if (!older) sessionRevision = data.revision ?? null;
@@ -221,13 +241,9 @@ async function history(older = false, force = false, follow = false) {
   pane.append(...previous);
   pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
   paintQueued();
+  if (!older) void markVisible();
 }
 let sessionItems = [];
-// 会话列表同时喂两处：窄屏的 <select> 和宽屏侧栏。两边共用同一份数据，
-// 切换走的是同一条路径，不会一个地方改了另一个不知道。
-function sessionLabel(item) {
-  return `${item.kind === 'task' ? tr('任务') + ' · ' : item.kind === 'project' ? tr('项目') + ' · ' : ''}${item.title}`;
-}
 // 侧栏每一行和客户端一样：左边一个类型图标，右边标题加一行小字说它是什么。
 // 与客户端 sessionSymbol 同一套规则：项目用自己的图标，任务用时钟，
 // 企微用渠道标志，其余是聊天气泡。
@@ -245,49 +261,214 @@ function sessionIcon(item) {
   return svg;
 }
 function sessionSub(item) {
-  return item.kind === 'task' ? tr('任务') : item.kind === 'project' ? tr('项目') : tr('默认会话');
+  const draft = drafts.get(item.id);
+  return [item.pinned && tr('置顶'), item.isDefault && tr('默认会话'),
+    item.kind === 'project' && (item.project?.brief || tr('项目')), item.source?.label || item.source?.channelId,
+    (draft?.text || draft?.pictures.length || draft?.quotes.length || draft?.mode || draft?.queued.length) && tr('草稿')
+  ].filter(Boolean).join(' · ');
+}
+let searchTimer, searchVersion = 0, hits = [], searchNote = '';
+function searchSessions(preserve = false) {
+  const query = $('sessionSearch').value.trim();
+  const version = ++searchVersion;
+  clearTimeout(searchTimer);
+  if (!preserve) hits = [];
+  searchNote = query ? tr('正在搜索…') : '';
+  renderSessionList();
+  if (!preserve) $('sessionList').scrollTop = 0;
+  if (!query) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const result = await api('query', { method: 'search_sessions', query });
+      if (version !== searchVersion) return;
+      hits = result.hits || [];
+      searchNote = result.partial || result.truncated ? tr('仅显示部分结果') : '';
+    } catch {
+      if (version !== searchVersion) return;
+      searchNote = tr('暂时无法读取会话');
+    }
+    renderSessionList();
+  }, 220);
+}
+function node(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text) el.textContent = text;
+  return el;
 }
 function renderSessionList() {
-  const box = $('sessionList');
-  if (!box) return;
-  const query = ($('sessionSearch')?.value || '').trim().toLowerCase();
-  const items = sessionItems.filter(item => !query || String(item.title || '').toLowerCase().includes(query));
-  const visible = items.filter(item => item.kind !== 'task');
+  const box = $('sessionList'), top = box.scrollTop;
+  const query = $('sessionSearch').value.trim().toLowerCase();
+  const selected = sessionItems.find(s => s.id === current);
+  const unread = sessionItems.filter(s => s.unread).length;
+  $('sideUnread').hidden = !unread;
+  $('sideUnread').textContent = tr('未读') + ' ' + unread;
+  $('sessions').replaceChildren(node('span', 'title', selected?.title || tr('会话')));
+  if (unread) $('sessions').append(node('span', 'badge', String(unread)));
+  $('sessions').append(node('span', 'arrow', '⌄'));
   box.replaceChildren();
-  if (!visible.length) {
-    const empty = document.createElement('p');
-    empty.className = 'empty';
-    empty.textContent = query ? tr('没有匹配的会话') : tr('聊起来后，会话会保存在这里。');
-    box.append(empty);
-    return;
-  }
-  for (const item of visible) {
-    const button = document.createElement('button');
+  function row(item, hit) {
+    const line = node('div', 'session-row');
+    const button = node('button', 'session-link');
     button.type = 'button';
     button.append(sessionIcon(item));
-    const body = document.createElement('span');
-    body.className = 'body';
-    const title = document.createElement('span');
-    title.className = 'title';
-    title.textContent = item.title;
-    const sub = document.createElement('span');
-    sub.className = 'sub';
-    sub.textContent = sessionSub(item);
-    body.append(title, sub);
+    const body = node('span', 'body');
+    body.append(node('span', 'title', item.title));
+    const sub = hit?.snippet || sessionSub(item);
+    if (sub) body.append(node('span', hit ? 'snippet' : 'sub', sub));
     button.append(body);
-    button.classList.toggle('on', item.id === current);
-    button.onclick = () => selectSession(item.id);
-    box.append(button);
+    if (item.unread) button.append(node('span', 'unread', tr('未读')));
+    button.classList.toggle('on', item.id === current && !hit);
+    button.onclick = () => {
+      if ($('sessionPicker').open) $('sessionPicker').close();
+      if (hit || runId || sending || !available) return preview(item, hit?.messageId);
+      return selectSession(item.id);
+    };
+    line.append(button);
+    if (!hit) {
+      const more = node('button', 'session-more', '•••');
+      more.setAttribute('aria-label', tr('设置') + ' · ' + item.title);
+      more.onclick = () => editSession(item);
+      line.append(more);
+    }
+    box.append(line);
   }
+  for (const item of sessionItems) if (!query || item.title.toLowerCase().includes(query)) row(item);
+  for (const hit of hits) {
+    const item = sessionItems.find(s => s.id === hit.sessionId);
+    if (item) row(item, hit);
+  }
+  if (searchNote || !box.children.length) box.append(node('p', 'empty',
+    searchNote || (query ? tr('没有匹配的会话') : tr('聊起来后，会话会保存在这里。'))));
+  box.scrollTop = top;
+}
+
+let previewVersion = 0;
+async function preview(item, anchor) {
+  const dialog = $('previewDialog'), pane = $('previewMessages');
+  const version = ++previewVersion;
+  dialog.onclose = () => { ++previewVersion; pane.replaceChildren(); dialog.querySelector('#viewer')?.remove(); };
+  $('previewTitle').textContent = item.title;
+  $('previewOpen').onclick = () => {
+    if (!canSwitch()) return;
+    dialog.close();
+    void selectSession(item.id);
+  };
+  $('previewOpen').hidden = !!runId || sending || !available || current === item.id;
+  pane.replaceChildren();
+  dialog.showModal();
+  async function load(before) {
+    try {
+      const page = await api('query', { method: 'open_session', sessionId: item.id, before, anchor: before == null ? anchor : undefined });
+      if (!dialog.open || version !== previewVersion) return;
+      const height = pane.scrollHeight;
+      pane.querySelector('.load-earlier')?.remove();
+      const previous = [...pane.childNodes];
+      pane.replaceChildren();
+      if (page.nextBefore != null) {
+        const older = node('button', 'load-earlier', tr('加载更早的消息'));
+        older.onclick = () => { older.disabled = true; void load(page.nextBefore); };
+        pane.append(older);
+      }
+      let match;
+      for (const m of page.messages) {
+        const el = bubble(m.role, m.text, m, item.id, pane);
+        if (anchor && m.id === anchor) match = el;
+      }
+      pane.append(...previous);
+      if (match) { match.classList.add('match'); match.scrollIntoView({ block: 'center' }); }
+      else pane.scrollTop = before == null ? pane.scrollHeight : pane.scrollHeight - height;
+    } catch (e) {
+      if (version === previewVersion) pane.prepend(node('p', 'empty', e.message));
+    }
+  }
+  await load();
+}
+
+let roots = [], undoTimer;
+function editSession(item) {
+  const dialog = $('sessionEditor');
+  $('editTitle').value = item.title;
+  $('pinSession').textContent = item.pinned ? tr('取消置顶') : tr('置顶');
+  $('projectFields').hidden = $('deleteSession').hidden = !!item.isDefault;
+  $('saveProject').textContent = item.project ? tr('修改项目') : tr('把这个会话设为项目');
+  $('clearProject').hidden = !item.project;
+  $('projectFields').open = false;
+  $('projectBrief').value = item.project?.brief || '';
+  $('projectRoot').replaceChildren();
+  for (const path of new Set(['', ...roots, item.project?.root || ''])) {
+    const option = node('option', '', path || tr('未绑定目录'));
+    option.value = path;
+    $('projectRoot').append(option);
+  }
+  $('projectRoot').value = item.project?.root || '';
+  let icon = item.project?.icon || '';
+  function icons() {
+    $('projectIcons').replaceChildren();
+    for (const name of PROJECT_ICONS) {
+      const button = node('button', 'icon-option');
+      button.setAttribute('aria-label', name);
+      button.setAttribute('aria-pressed', String(name === (icon || 'folder')));
+      button.append(sessionIcon({ kind: 'project', project: { icon: name } }));
+      button.onclick = () => { icon = name; icons(); };
+      $('projectIcons').append(button);
+    }
+  }
+  icons();
+  $('editError').textContent = '';
+  $('confirmDelete').hidden = true;
+  $('deleteSession').onclick = () => { $('confirmDelete').hidden = false; $('deleteSession').hidden = true; };
+  async function apply(action, fields = {}) {
+    $('editControls').disabled = true;
+    try {
+      await api('query', { method: 'edit_session', sessionId: item.id, action, ...fields });
+      dialog.close();
+      if (action === 'delete') {
+        if ($('sessionPicker').open) $('sessionPicker').close();
+        offerUndo(item);
+      }
+      await sessions(null, true).catch(e => error(e.message));
+    } catch (e) { $('editError').textContent = e.message; }
+    finally { $('editControls').disabled = false; }
+  }
+  $('renameSession').onclick = () => {
+    if ($('editTitle').reportValidity() && $('editTitle').value.trim()) void apply('rename', { title: $('editTitle').value });
+  };
+  $('pinSession').onclick = () => apply('pin', { pinned: !item.pinned });
+  $('saveProject').onclick = () => apply('project', { icon, root: $('projectRoot').value, brief: $('projectBrief').value });
+  $('clearProject').onclick = () => apply('clear_project');
+  $('confirmDelete').onclick = () => apply('delete');
+  dialog.showModal();
+}
+function offerUndo(item) {
+  const undo = $('undoDelete');
+  clearTimeout(undoTimer);
+  undo.hidden = false;
+  undo.textContent = tr('撤销') + ' · ' + item.title;
+  undo.onclick = async () => {
+    undo.disabled = true;
+    try {
+      await api('query', { method: 'edit_session', action: 'restore', sessionId: item.id });
+      undo.hidden = true;
+      await sessions(null, true);
+    } catch (e) { error(e.message); }
+    finally { undo.disabled = false; }
+  };
+  undoTimer = setTimeout(() => { undo.hidden = true; }, 15000);
 }
 let lastPlan = null;
 function renderPlan(plan) {
+  if (plan && JSON.stringify(plan.items) === JSON.stringify(lastPlan?.items)) return;
   lastPlan = plan;
   const strip = $('planStrip');
   if (!strip) return;
   const items = Array.isArray(plan?.items) ? plan.items : [];
   const open = items.filter(item => item && item.step);
-  if (!open.length) { strip.hidden = true; strip.textContent = ''; return; }
+  if (!open.length) {
+    if ($('planDialog')?.open) $('planDialog').close();
+    strip.hidden = true; strip.textContent = ''; return;
+  }
+  if ($('planDialog')?.open) openPlan();
   const done = open.filter(item => item.status === 'completed').length;
   strip.hidden = false;
   const running = open.find(item => item.status === 'in_progress');
@@ -300,7 +481,7 @@ function renderPlan(plan) {
 function openPlan() {
   const dialog = $('planDialog'), list = $('planList');
   if (!dialog || !list || !lastPlan) return;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   list.replaceChildren();
   for (const step of lastPlan.items || []) {
     const p = document.createElement('p');
@@ -310,29 +491,85 @@ function openPlan() {
     list.append(p);
   }
 }
-async function selectSession(id) {
-  if (!id || id === current) return;
-  if (runId) { $('sessions').value = current; error(tr('先等待当前任务完成，再切换对话。')); return; }
-  viewGeneration += 1;
+const drafts = new Map();
+let creating = false, sending = false, available = false, listVersion = 0;
+function switchTo(id) {
+  if (id === current) return;
+  if (current) {
+    const draft = snapshot();
+    if (draft.text || draft.pictures.length || draft.quotes.length || draft.mode || queued.length) {
+      drafts.set(current, { ...draft, queued });
+    }
+  }
+  ++viewGeneration;
   current = id;
-  $('sessions').value = id;
+  sessionRevision = null;
+  earlierBefore = null;
+  streaming = null;
+  $('messages').replaceChildren();
+  renderPlan(null);
+  const draft = drafts.get(id);
+  drafts.delete(id);
+  queued = draft?.queued || [];
+  restore(draft);
+  paintQueued();
+}
+function canSwitch() {
+  if (!runId && !sending && !creating) return true;
+  error(tr('先等待当前任务完成，再切换对话。'));
+  return false;
+}
+async function selectSession(id) {
+  if (!id || id === current || !canSwitch()) return;
+  ++listVersion;
+  switchTo(id);
   renderSessionList();
   await history().catch(e => error(e.message));
 }
-async function sessions() {
+let lastList = 0, lastCatalog, reading = false;
+async function sessions(preferred, background = false) {
+  const version = ++listVersion;
   const list = await api('query', { method: 'list_sessions' });
-  sessionItems = list.items || [];
-  // 排序和客户端一致：默认会话先，其次项目，最后其他对话。
-  const rank = item => (item.id === list.activeId ? 0 : item.kind === 'project' ? 1 : 2);
-  sessionItems = [...sessionItems].sort((a, b) => rank(a) - rank(b));
-  $('sessions').replaceChildren();
-  for (const item of sessionItems) { const o = document.createElement('option'); o.value = item.id; o.textContent = sessionLabel(item); $('sessions').append(o); }
-  if (!sessionItems.some(s => s.id === current)) current = list.activeId || sessionItems[0]?.id;
-  if (current) $('sessions').value = current;
-  renderSessionList();
-  renderPlan(list.plan);
-  await history();
+  if (version !== listVersion) return;
+  lastList = Date.now();
+  const rank = item => item.pinned ? 0 : item.isDefault ? 1 : item.kind === 'project' ? 2 : 3;
+  const next = (list.items || []).filter(s => s.kind !== 'task').sort((a, b) => rank(a) - rank(b));
+  const changed = JSON.stringify(next) !== JSON.stringify(sessionItems);
+  sessionItems = next;
+  const previous = current;
+  if (!current || (!preferred && !next.some(s => s.id === current) && !sending && !runId && !creating)) {
+    const fallback = next.find(s => previous ? s.isDefault : s.id === (preferred || list.activeId));
+    switchTo(fallback?.id || next[0]?.id || null);
+  }
+  if (changed || !background || current !== previous) {
+    if (changed && $('sessionSearch').value.trim()) searchSessions(true);
+    else renderSessionList();
+  }
+  if (!background || previous !== current) await history();
+  else void markVisible();
 }
+function atBottom() {
+  const pane = $('messages');
+  return pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 16;
+}
+async function markVisible() {
+  const item = sessionItems.find(s => s.id === current);
+  const revision = sessionRevision;
+  if (!item?.unread || !revision || reading || runId || sending || streaming || $('chat').hidden ||
+      document.visibilityState === 'hidden' || document.querySelector?.('dialog[open], #viewer') ||
+      !atBottom()) return;
+  reading = true;
+  try {
+    const result = await api('query', { method: 'edit_session', action: 'read', sessionId: item.id, revision });
+    if (result.ok && sessionItems.includes(item)) {
+      item.unread = 0;
+      renderSessionList();
+    }
+  } catch { /* Retry on the next visible poll. */ }
+  finally { reading = false; }
+}
+$('messages').addEventListener('scroll', markVisible);
+document.addEventListener?.('visibilitychange', () => { lastList = 0; void poll(); });
 function approvals(items) {
   const focus = document.activeElement;
   if (focus?.closest('#approvals') && $('approvals').dataset.ids === items.map(i => i.id).join()) return;
@@ -403,34 +640,42 @@ async function poll() {
   queueMicrotask(() => { try { settleChoices(); } catch {} });
   if (polling) return; polling = true;
   try {
+    const beforeSend = deliveryVersion, viewed = current;
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
     $('connection').textContent = tr("已连接你的 Mac");
     if ($('sideConnection')) $('sideConnection').textContent = tr("已连接你的 Mac");
     if ($('sidebar')) $('sidebar').hidden = false; if (Date.now() - errorAt > 6000) error('');
-    if (pendingSend && state.receipts.some(r => r.requestId === pendingSend.requestId)) {
-      if ($('message').value.trim() === pendingSend.message) $('message').value = '';
-      pendingSend = null; sessionStorage.removeItem('pupu-pending-send'); refreshNeeded = true;
+    if (current && state.session?.id === current) {
+      const plan = state.session.plan;
+      renderPlan(plan && plan.sessionId === current ? plan : null);
     }
-    runId = state.active[0] || null; $('stop').hidden = !runId;
-    // 忙的时候也能发：回车排队，⌘/Ctrl+回车插话。只在不可用时才禁。
-    $('send').disabled = !state.available;
-    if (!runId) ownRunId = null;
-    // 这一轮收尾了：把排着的下一条发出去。
-    if (!runId) {
-      // 这一轮收尾：排着的下一条可以发了，引导也算采纳完毕，不再占着提示。
-      if (guidance.length) { guidance.length = 0; paintGuidance(); }
-      flushQueued();
+    // A poll started before admission must not release a newer send.
+    if (beforeSend === deliveryVersion && !sending) {
+      const previousRun = runId, wasAvailable = available;
+      available = state.available;
+      runId = state.active[0] || null;
+      $('stop').hidden = !runId;
+      $('send').disabled = creating || (!available && !runId);
+      reconcile(state.receipts);
+      if (previousRun !== runId || wasAvailable !== available) paintQueued();
+      if (!runId) {
+        ownRunId = null;
+        if (guidance.length) { guidance.length = 0; paintGuidance(); }
+        if (available) void flushQueued();
+      }
     }
     approvals(state.approvals);
+    roots = state.folders;
     $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
-    const stick = $('messages').scrollHeight - $('messages').scrollTop - $('messages').clientHeight < 100;
+    const stick = atBottom();
     for (const event of state.events) {
+      if (viewed !== current || (event.sessionId && event.sessionId !== current)) continue;
       if (event.delta) { if (!streaming) streaming = bubble('assistant', ''); render(streaming, (streaming.dataset.raw || '') + event.delta); }
       if (event.assistantMessage) { if (streaming) render(streaming, event.assistantMessage); else bubble('assistant', event.assistantMessage); streaming = null; }
       if (event.ended) { if (event.error) error(tr("这次请求未完成，请刷新核对进度。")); streaming = null; refreshNeeded = true; }
     }
-    if (stick) $('messages').scrollTop = $('messages').scrollHeight;
+    if (stick && state.events.length) $('messages').scrollTop = $('messages').scrollHeight;
     cursor = state.cursor;
     // A turn started on the Mac (or by Codex) never reaches this page as a stream: the bridge only
     // forwards runs this phone started. The session revision is durable, so a reply that lands
@@ -438,14 +683,36 @@ async function poll() {
     // both polls would read it as false. Never interrupts a reader who scrolled up, never re-sends
     // anything, and leaves the phone's own streaming reply alone.
     const changed = !!(state.session && current && state.session.id === current && state.session.revision && state.session.revision !== sessionRevision);
-    if (wasPaired) await sessions();
+    if (wasPaired) {
+      lastCatalog = state.catalogVersion;
+      await sessions(state.activeSession);
+      if (runId && current === state.activeSession) await history(false, true);
+    }
     else if (changed && stick && !streaming && !(runId && runId === ownRunId) && Date.now() - lastAutoRefresh > 1000) { lastAutoRefresh = Date.now(); await history(false, true, true); }
     else if ((refreshNeeded || state.gap) && stick && !runId) { refreshNeeded = false; await history(); }
+    if (!wasPaired && !creating && document.visibilityState !== 'hidden' &&
+        (state.catalogVersion !== lastCatalog || Date.now() - lastList > 9000)) {
+      await sessions(null, true);
+      lastCatalog = state.catalogVersion;
+    }
+    void markVisible();
   } catch(e) { $('connection').textContent = tr("等待重新连接"); if (!$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。")); }
   finally { polling = false; }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
-$('sessions').onchange = () => selectSession($('sessions').value);
+$('sessions').onclick = () => {
+  $('pickerBody').append($('searchBox'), $('sessionList'));
+  $('searchBox').hidden = false;
+  $('sessionPicker').showModal();
+  void sessions(null, true).catch(e => error(e.message));
+};
+$('sessionPicker').addEventListener('close', () => {
+  $('sessionHost').append($('searchBox'), $('sessionList'));
+  $('searchBox').hidden = !$('sessionSearch').value;
+});
+for (const [id, dialog] of [['closePicker', 'sessionPicker'], ['closeEditor', 'sessionEditor'], ['closePreview', 'previewDialog']]) {
+  $(id).onclick = () => $(dialog).close();
+}
 $('refresh').onclick = () => sessions().catch(e => error(e.message));
 // 手机上选图：先存本地预览，发的时候再缩。照片动辄 4–8MB，直接传既慢又容易被上限拦住，
 // 而手机上根本不需要那么大：长边 2048 够看清细节，也比 Mac 那边 8192 像素的上限安全得多。
@@ -510,7 +777,7 @@ $('message').addEventListener('input', grow);
 $('pictureInput').onchange = event => { stage([...event.target.files]); event.target.value = ''; };
 
 // 这一轮还没结束时按回车：先排着，等它收尾再自动发；⌘/Ctrl+回车才是现在就插进去。
-const queued = [];
+let queued = [];
 // 引用：从消息里选一段文字存下来，发送时以 > 块引用跟在前面。
 // 和客户端一样，只存指针，每条封顶，重复的不再添。
 const quotes = [];
@@ -560,34 +827,59 @@ function queuedRow(job, index) {
 
   const actions = document.createElement('div');
   actions.className = 'queued-actions';
-  // 挂着模式的消息不能单独拆出来引导，带了非图片附件的也不行，和客户端同一套限制。
-  const steerable = !job.mode && (job.pictures || []).every(item => String(item.file?.type || '').startsWith('image/'));
-  const insert = iconButton('i-insert', steerable ? tr("改成引导") : tr("挂着模式的消息只能整轮发"), async () => {
-    if (!steerable) return;
-    const job = queued[index];
-    if (!job) return;
-    // 先发，成功了再从队列里拿掉。失败就把它放回原位，不能让人以为发出去了。
-    try {
-      await deliver({ text: job.text, pictures: job.pictures, mode: job.mode, steer: true });
-      const at = queued.indexOf(job);
-      if (at >= 0) queued.splice(at, 1);
-      paintQueued();
-    } catch (_) {
-      paintQueued();
-    }
+  const locked = sending || creating;
+  const steerable = !!runId && !job.mode && !job.pictures.length && !job.failed;
+  const insert = iconButton('i-insert', tr("改成引导"), () => {
+    if (!steerable || !runId || !queued.includes(job)) return;
+    void deliver(job, runId);
   });
-  if (!steerable) insert.disabled = true;
+  insert.disabled = locked || !steerable;
   const edit = iconButton('i-compose', tr("改这条"), () => {
-    queued.splice(index, 1);
+    if (sending || !queued.includes(job)) return;
+    // Never overwrite another draft. Swap it into this slot for later editing.
+    const draft = snapshot();
+    const occupied = draft.text || draft.pictures.length || draft.quotes.length || draft.mode;
+    queued.splice(queued.indexOf(job), 1, ...(occupied ? [{ ...draft, held: true }] : []));
+    forgetRequest(job);
+    restore(job);
+    queueSheet?.close();
     paintQueued();
-    $('message').value = job.text; grow(); $('message').focus();
+    $('message').focus();
   });
-  const remove = iconButton('i-close', tr("删掉这条"), () => { queued.splice(index, 1); paintQueued(); });
-  actions.append(insert, edit, remove);
+  const remove = iconButton('i-close', tr("删掉这条"), () => {
+    if (sending || !queued.includes(job)) return;
+    queued.splice(queued.indexOf(job), 1);
+    for (const item of job.pictures) URL.revokeObjectURL(item.url);
+    forgetRequest(job);
+    paintQueued();
+  });
+  edit.disabled = remove.disabled = locked;
+  if (job.failed || job.held) {
+    row.className += job.failed ? ' failed' : '';
+    if (job.failed) text.textContent = tr("发送失败") + ' · ' + text.textContent;
+    const retry = document.createElement('button');
+    retry.type = 'button'; retry.className = 'queued-retry';
+    retry.textContent = job.failed ? tr("重试") : tr("发送");
+    const target = job.request?.targetRunId;
+    retry.disabled = locked || (!job.text.trim() && !job.pictures.length) ||
+      (target ? runId !== target : !!runId || !available || index !== 0);
+    retry.onclick = () => {
+      if (target) {
+        if (runId === target) void deliver(job, target);
+        return;
+      }
+      if (queued[0] !== job || runId || !available || sending) return;
+      job.failed = job.held = false;
+      void flushQueued();
+    };
+    if (!target || runId === target) actions.append(retry);
+  } else if (steerable) actions.append(insert);
+  actions.append(edit, remove);
   row.append(actions);
   return row;
 }
 
+let queueSheet = null;
 function openQueueSheet() {
   if (!queued.length) return;
   const dialog = document.createElement('dialog');
@@ -599,6 +891,7 @@ function openQueueSheet() {
   list.className = 'queued-box';
   queued.forEach((job, index) => list.append(queuedRow(job, index)));
   dialog.append(list);
+  queueSheet = dialog;
   const menu = document.createElement('menu');
   const close = document.createElement('button');
   close.type = 'button';
@@ -607,7 +900,7 @@ function openQueueSheet() {
   close.onclick = () => dialog.close();
   menu.append(close);
   dialog.append(menu);
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', () => { if (queueSheet === dialog) queueSheet = null; dialog.remove(); });
   document.body.append(dialog);
   dialog.showModal();
 }
@@ -624,9 +917,9 @@ function paintGuidance() {
   note.textContent = guidance.length ? tr("已引导 {0} 条，等待采纳", [guidance.length]) : '';
 }
 
-function composeWithQuotes(text) {
-  if (!quotes.length) return text;
-  const block = quotes.map(quote => quote.split('\n').map(line => `> ${line}`).join('\n')).join('\n>\n');
+function composeWithQuotes(text, selection = quotes) {
+  if (!selection.length) return text;
+  const block = selection.map(quote => quote.split('\n').map(line => `> ${line}`).join('\n')).join('\n>\n');
   return text ? `${block}\n\n${text}` : block;
 }
 
@@ -699,6 +992,10 @@ function initQuoteSelection() {
 }
 
 function paintQueued() {
+  if (queueSheet?.open) {
+    if (!queued.length) queueSheet.close();
+    else queueSheet.querySelector('.queued-box').replaceChildren(...queued.map(queuedRow));
+  }
   let box = $('queuedBox');
   if (!box) {
     box = document.createElement('div');
@@ -726,102 +1023,115 @@ function paintQueued() {
   }
 }
 
-async function deliver({ text, pictures, mode, steer }) {
-  viewGeneration += 1;
-  try {
-    let attachments;
-    if (pictures.length) {
-      attachments = [];
-      for (const item of pictures) attachments.push(await shrink(item.file));
-    }
-    // 没确认的那一条必须原样重发：文字、图的数量、每张图的大小都得对上，否则就不是同一个请求。
-    const shape = item => JSON.stringify([item.message, (item.attachments || []).map(each => [each.mime, each.bytesBase64.length])]);
-    // 引用拼在发送的正文里：模型靠 > 分清哪些是引来的、哪些是这次说的。
-    const body = composeWithQuotes(text);
-    const candidate = { requestId: crypto.randomUUID(), sessionId: current, message: body, ...(attachments ? { attachments } : {}), ...(mode ? { mode } : {}) };
-    // 上一条一直没被确认就又要发新的：把它放掉，别让它永久挡住后面。
-    // 重发同一条（形状一致）仍走原来的确认逻辑。
-    if (pendingSend && shape(pendingSend) !== shape(candidate)) {
-      pendingSend = null;
-      sessionStorage.removeItem('pupu-pending-send');
-    }
-    pendingSend ||= candidate;
-    sessionStorage.setItem('pupu-pending-send', JSON.stringify(pendingSend));
-    const response = await api('send', pendingSend, 120000);
-    if (response.steered) {
-      // 插话：这一轮已经在跑，这句话只是塞进去了，没有新的一轮产生。
-      // 它不会收到新的回执，所以这里的待确认记录要当场清掉，
-      // 否则下一条发送会拿它比对，报「上一条是否接纳还未确认」。
-      pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
-      // 和客户端一样：引导先不进消息流，只报个数；这一轮收尾时才算数。
-      guidance.push(body);
-      paintGuidance();
-      // 引已经送出去了，不能留到下一条再重复一遍。
-      quotes.length = 0; paintQuotes();
-      return;
-    }
-    runId = response.runId; ownRunId = response.runId; pendingSend = null; sessionStorage.removeItem('pupu-pending-send');
-    bubble('user', body, { images: pictures.map((item, index) => ({ index, url: item.url })), ...(mode ? { mode } : {}) });
-    quotes.length = 0; paintQuotes();
-  } catch (e) {
-    error(e.message);
-    $('send').disabled = false;
-    throw e;
+let deliveryVersion = 0;
+function snapshot() {
+  return { sessionId: current, text: $('message').value, pictures: [...staged], mode: turnMode, quotes: [...quotes] };
+}
+function restore(draft) {
+  $('message').value = draft?.text || '';
+  staged = draft?.pictures || [];
+  turnMode = draft?.mode || null;
+  quotes.splice(0, quotes.length, ...(draft?.quotes || []));
+  grow(); renderStaged(); paintQuotes(); paintModes();
+}
+
+function forgetRequest(job) {
+  if (pending.delete(job.request?.requestId)) persistPending();
+}
+
+function reconcile(receipts) {
+  for (const request of pending.values()) reconcileRequest(request, receipts);
+}
+function reconcileRequest(request, receipts) {
+  const queue = request.sessionId === current ? queued : drafts.get(request.sessionId)?.queued;
+  const job = queue?.find(item => item.request?.requestId === request.requestId);
+  if (receipts.some(r => r.requestId === request.requestId)) {
+    if (job) queue.splice(queue.indexOf(job), 1);
+    forgetRequest({ request });
+    if (current === request.sessionId) { refreshNeeded = true; error(''); paintQueued(); }
+  } else if (!job && current === request.sessionId) {
+    // Reload after an uncertain delivery: offer the original id, never resend automatically.
+    const pictures = (request.attachments || []).map(item => {
+      const bytes = Uint8Array.from(atob(item.bytesBase64), c => c.charCodeAt(0));
+      const file = new File([bytes], item.name, { type: item.mime });
+      return { file, url: URL.createObjectURL(file) };
+    });
+    queued.unshift({ request, text: request.message, sessionId: current, pictures, quotes: [],
+      mode: request.mode, failed: true });
+    paintQueued();
   }
 }
 
-$('composer').onsubmit = async e => {
-  e.preventDefault();
-  const text = $('message').value.trim();
-  if ((!text && !staged.length) || !current) return;
-  // 忙的时候也允许：没按修饰键就排队，按了就当场插话。
-  // 上一条还没被后端确认时也排着：那条可能已经在路上，抢着发只会报「未确认」。
-  const busy = !!runId || !!pendingSend;
-  const job = { text, pictures: [...staged], mode: turnMode };
-  $('send').disabled = true;
-  if (busy) { queued.push(job); paintQueued(); $('message').value = ''; grow(); staged = []; renderStaged(); turnMode = null; paintModes(); return; }
-  // 模式只属于这一句：发完（无论成不成）就摘下，不会泼到下一句。
-  const sentMode = turnMode; turnMode = null; paintModes();
+// One immutable job owns its target, quoted words, files, and retry identity.
+async function deliver(job, targetRunId = null) {
+  if (sending || creating || job.sessionId !== current || !queued.includes(job)) return;
+  sending = true;
+  ++deliveryVersion;
+  ++viewGeneration;
+  paintQueued();
   try {
-    await deliver({ ...job, mode: sentMode });
-    $('message').value = ''; grow();
-    staged = []; renderStaged();
+    const body = composeWithQuotes(job.text.trim(), job.quotes);
+    if (!job.request) {
+      const attachments = [];
+      for (const item of job.pictures) attachments.push(await shrink(item.file));
+      job.request = { requestId: crypto.randomUUID(), sessionId: job.sessionId, message: body,
+        ...(attachments.length ? { attachments } : {}), ...(job.mode ? { mode: job.mode } : {}),
+        ...(targetRunId ? { steer: true, targetRunId } : {}) };
+    }
+    if (!targetRunId) {
+      pending.set(job.request.requestId, job.request);
+      persistPending();
+    }
+    const response = await api('send', job.request, 120000);
+    if (targetRunId) {
+      if (!response.steered || response.runId !== targetRunId) throw Error(tr('发送失败'));
+      guidance.push(body);
+      paintGuidance();
+    } else {
+      if (!response.runId || response.steered) throw Error(tr('发送失败'));
+      runId = ownRunId = response.runId;
+      if (!response.duplicate) bubble('user', body, { images: job.pictures.map((item, index) => ({ index, url: item.url })), mode: job.mode });
+      else refreshNeeded = true;
+    }
+    forgetRequest(job);
+    queued.splice(queued.indexOf(job), 1);
+    error('');
+  } catch (e) {
+    // A rejected steer must not turn into an automatic new task when the run ends.
+    job.failed = true;
+    error(e.message);
   } finally {
-    if (!runId) $('send').disabled = false;
+    sending = false;
+    ++deliveryVersion;
+    $('send').disabled = !available && !runId;
+    paintQueued();
   }
-};
+}
+
+function submit(steer = false) {
+  if (!current || creating || (!runId && !available && !sending)) return;
+  const job = snapshot();
+  if (!job.text.trim() && !job.pictures.length) return;
+  job.text = job.text.trim();
+  queued.push(job);
+  restore();
+  paintQueued();
+  if (steer && runId && !sending && !job.mode && !job.pictures.length) return deliver(job, runId);
+  return flushQueued();
+}
+$('composer').onsubmit = e => { e.preventDefault(); return submit(); };
 
 $('message').addEventListener('keydown', event => {
-  if (event.key !== 'Enter') return;
-  // 输入法组字中的回车是上屏，不是发送。Safari 有时不把 isComposing 标真，
-  // 或者刚 compositionend 就把回车递过来，所以多拦两道。
-  if (event.isComposing || event.keyCode === 229) return;
-  if (Date.now() - lastComposedAt < 40) return;
-  if (event.shiftKey) return;               // Shift+回车：换行
-  if (event.altKey) return;                 // 留给输入法
-  const steer = event.metaKey || event.ctrlKey;
+  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+  if (Date.now() - lastComposedAt < 40 || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  if (steer) {
-    // 插话不排队：直接把当前输入送进正在跑的那一轮。
-    const text = $('message').value.trim();
-    if (!text || !current) return;
-    const pictures = [...staged], mode = turnMode;
-    $('message').value = ''; grow(); staged = []; renderStaged(); turnMode = null; paintModes();
-    void deliver({ text, pictures, mode, steer: true }).catch(() => {});
-    return;
-  }
-  $('composer').requestSubmit();
+  void submit(event.metaKey || event.ctrlKey);
 });
 
-// 一轮结束（runId 清空）时把队列里的下一条发出去。
 function flushQueued() {
-  if (runId || !queued.length || !current) return;
-  // 上一条还没被后端确认（receipts 里没出现）时不要抢着发：
-  // 那会让 deliver 里的一致性检查直接报错，队列就卡住了。
-  if (pendingSend) return;
-  const next = queued.shift();
-  paintQueued();
-  void deliver(next).then(() => { if (!runId) $('send').disabled = false; }).catch(() => {});
+  const job = queued[0];
+  if (!job || job.failed || job.held || job.request?.steer || sending || runId || creating || !available) return;
+  return deliver(job);
 }
 
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
@@ -918,18 +1228,34 @@ $('closeSettings')?.addEventListener('click', () => $('settingsDialog')?.close()
 for (const [entry, top] of [['settingsAbilities', 'abilitiesButton'], ['settingsFolders', 'foldersButton'], ['settingsPermissions', 'permissionsButton']]) {
   $(entry)?.addEventListener('click', () => { $('settingsDialog')?.close(); $(top)?.click(); });
 }
-$('sessionSearch')?.addEventListener('input', () => renderSessionList());
-$('newChat')?.addEventListener('click', async () => {
-  $('newChat').disabled = true;
-  try { await api('query', { method: 'new_session' }); await sessions(); }
-  catch (e) { error(e.message); }
-  finally { $('newChat').disabled = false; }
-});
+$('sessionSearch')?.addEventListener('input', () => searchSessions());
+async function newChat() {
+  if (!canSwitch()) return;
+  if ($('sessionSearch').value) { $('sessionSearch').value = ''; searchSessions(); }
+  creating = true;
+  $('mobileNewChat').disabled = $('newChat').disabled = true;
+  try {
+    const { id } = await api('query', { method: 'new_session' });
+    if (!id) throw Error(tr('会话列表更新失败'));
+    switchTo(id);
+    await sessions(id);
+    $('message').focus();
+  } catch (e) { error(e.message); }
+  finally {
+    creating = false;
+    $('mobileNewChat').disabled = $('newChat').disabled = false;
+    $('send').disabled = !available;
+    paintQueued();
+  }
+}
+$('mobileNewChat')?.addEventListener('click', newChat);
+$('newChat')?.addEventListener('click', newChat);
 $('searchToggle')?.addEventListener('click', () => {
   const label = $('sidebar')?.querySelector('.side-search');
   if (!label) return;
   label.hidden = !label.hidden;
   if (!label.hidden) $('sessionSearch')?.focus();
+  else { $('sessionSearch').value = ''; searchSessions(); }
 });
 
 // 输入框上方那排入口：能做就在网页里做，做不到的才不摆。
@@ -940,10 +1266,16 @@ async function openMemory() {
   list.replaceChildren();
   try {
     const result = await api('query', { method: 'list_memories', query: '' });
-    const items = result.items || [];
+    if (!Array.isArray(result.items)) throw Error('MEMORY_UNAVAILABLE');
+    const items = result.items;
     if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有记住的事情。'); list.append(p); return; }
     for (const item of items) { const p = document.createElement('p'); p.textContent = item.text; list.append(p); }
-  } catch (e) { list.textContent = e.message; }
+  } catch (e) {
+    list.textContent = tr('记忆暂时没读到，请重试。');
+    const retry = document.createElement('button'); retry.textContent = tr('重试');
+    retry.onclick = () => { dialog.close(); void openMemory(); };
+    list.append(retry);
+  }
 }
 function openTasks() {
   const dialog = $('tasksDialog'), list = $('taskList');

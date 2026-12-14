@@ -7910,5 +7910,77 @@
     "ko": "이 모델의 키를 읽지 못해 분신이 사용할 수 없습니다",
     "pt": "Não foi possível ler a chave deste modelo, os ajudantes não podem usá-lo",
     "zh-Hant": "這個模型的密鑰沒取到，分身用不了它"
+  },
+  "草稿": {
+    "en": "Draft",
+    "es": "Borrador",
+    "ja": "下書き",
+    "ko": "초안",
+    "pt": "Rascunho",
+    "zh-Hant": "草稿"
+  },
+  "未读": {
+    "en": "Unread",
+    "es": "Sin leer",
+    "ja": "未読",
+    "ko": "읽지 않음",
+    "pt": "Por ler",
+    "zh-Hant": "未讀"
+  },
+  "仅显示部分结果": {
+    "en": "Showing partial results",
+    "es": "Resultados parciales",
+    "ja": "一部の結果のみ表示",
+    "ko": "일부 결과만 표시",
+    "pt": "Resultados parciais",
+    "zh-Hant": "僅顯示部分結果"
+  },
+  "只读预览": {
+    "en": "Read-only preview",
+    "es": "Vista de solo lectura",
+    "ja": "読み取り専用プレビュー",
+    "ko": "읽기 전용 미리보기",
+    "pt": "Pré-visualização só de leitura",
+    "zh-Hant": "唯讀預覽"
+  },
+  "打开会话": {
+    "en": "Open chat",
+    "es": "Abrir chat",
+    "ja": "会話を開く",
+    "ko": "대화 열기",
+    "pt": "Abrir conversa",
+    "zh-Hant": "開啟對話"
+  },
+  "项目职责": {
+    "en": "Project role",
+    "es": "Función del proyecto",
+    "ja": "プロジェクトの役割",
+    "ko": "프로젝트 역할",
+    "pt": "Função do projeto",
+    "zh-Hant": "專案職責"
+  },
+  "确认删除会话": {
+    "en": "Confirm chat deletion",
+    "es": "Confirmar eliminación del chat",
+    "ja": "会話の削除を確定",
+    "ko": "대화 삭제 확인",
+    "pt": "Confirmar exclusão da conversa",
+    "zh-Hant": "確認刪除對話"
+  },
+  "请先在 Mac 上切换到其他会话": {
+    "en": "Switch to another chat on your Mac first",
+    "es": "Primero cambia de chat en el Mac",
+    "ja": "先にMacで別の会話を開いてください",
+    "ko": "먼저 Mac에서 다른 대화로 전환하세요",
+    "pt": "Mude de conversa no Mac primeiro",
+    "zh-Hant": "請先在 Mac 上切換到其他對話"
+  },
+  "请等待当前任务完成再修改会话": {
+    "en": "Wait for the current task to finish before editing chats",
+    "es": "Espera a que termine la tarea para editar chats",
+    "ja": "タスクの終了後に会話を編集してください",
+    "ko": "작업이 끝난 후 대화를 편집하세요",
+    "pt": "Aguarde o fim da tarefa para editar conversas",
+    "zh-Hant": "請等待目前任務完成再修改對話"
   }
 }

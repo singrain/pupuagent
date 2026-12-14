@@ -142,14 +142,13 @@ export class SessionHistory {
         unread: taskPaths.has(resolve(s.path)) ? 0 : (flags.get(s.id) ? 1 : 0) })) };
   }
   /// 把某个会话标成「看到了」：记下当前时刻，之后的回复才算新的。
-  async markRead(id) {
+  async markRead(id, at = new Date().toISOString()) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    const at = new Date().toISOString();
     // 这一步在删除之后经常紧跟着发生。它必须在锁内读-改-写：拿着锁外的旧副本
     // 写回去，会把刚写进去的 deleted 一起抹掉，被删的那一行过几秒又出现。
     await withIndex(this.indexPath, index => ({
       ...index,
-      readAt: { ...(index.readAt || {}), [id]: at },
+      readAt: { ...(index.readAt || {}), [id]: index.readAt?.[id] > at ? index.readAt[id] : at },
     }));
     return at;
   }
@@ -167,10 +166,11 @@ export class SessionHistory {
   /// 标题已经在内存里，立刻给；正文在磁盘上，按最近改动的时间从新到旧一段段流式扫。
   /// 扫描有预算，超出就带着已经找到的结果回来并标 partial：宁可少几条，
   /// 不能让人盯着一个转圈等十秒。
-  async search(query, { limit = 60, perSession = 3, budgetMs = 2500, includeTitles = true } = {}) {
+  async search(query, { limit = 60, perSession = 3, budgetMs = 2500, includeTitles = true, excludeTasks = false } = {}) {
     const needle = String(query ?? '').trim();
     if (!needle) return { query: '', hits: [], partial: false, truncated: false };
-    const { items } = await this.inventory();
+    const { items: all } = await this.inventory();
+    const items = excludeTasks ? all.filter(item => item.kind !== 'task') : all;
     const lower = needle.toLowerCase();
     // 标题是从首条消息截出来的，可能挟着每轮上下文块。标题只有前几十字，
     // 块尾的闭合标记早就被截掉了，stripTurnContext 清不干净：再按开标记切一刀。
@@ -366,11 +366,12 @@ export class SessionHistory {
     // 两种指定方式：从最新一端数的 offset（Mac 窗口往上翻），或者一个绝对位置 before
     // （手机那条链路一直这么算）。两者最终都落到同一段 [start, end)。
     const limit = Math.max(0, window.limit || total);
-    const end = window.before == null
+    const anchor = window.anchor ? messages.findIndex(m => m.id === window.anchor) : -1;
+    const end = anchor >= 0 ? Math.min(total, anchor + Math.ceil(limit / 2)) : window.before == null
       ? Math.max(0, total - Math.max(0, window.offset || 0))
       : Math.min(Math.max(0, window.before), total);
     const start = Math.max(0, end - limit);
-    return { id: item.id, title: item.title, kind: item.kind, messages: messages.slice(start, end), total, revision, plan };
+    return { id: item.id, title: item.title, kind: item.kind, ...(window.anchor ? { windowEnd: end } : {}), messages: messages.slice(start, end), total, revision, plan };
   }
   /// 单块的图片数据按需取，不进消息列表。
   ///
@@ -525,7 +526,7 @@ export class SessionHistory {
     }));
     return { id, title: clean };
   }
-  async remove(id) {
+  async remove(id, { protectActive = false } = {}) {
     const { items, activeId, defaultId } = await this.inventory();
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     // 已经隐起来的再删一次，结果和第一次一样，那就当成功。
@@ -536,6 +537,7 @@ export class SessionHistory {
     // Retain the PI log for undo and for scheduler references. Only remove it
     // from user-visible history; never touch memories, configuration or tasks.
     if (activeId === id) {
+      if (protectActive) throw Error('SESSION_ACTIVE');
       const fallback = items.find(s => s.id === defaultId && s.kind === 'chat');
       if (!fallback) throw new Error('DEFAULT_SESSION_NOT_FOUND');
       await writeJson(this.activePath, { path: fallback.path });

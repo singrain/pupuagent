@@ -11,10 +11,12 @@ assert.ok(slice.includes('async function poll()') && slice.includes("$('composer
 
 class Node {
   constructor(tag = 'div') {
+    this.classList = { toggle() {} };
     this.tagName = tag; this.dataset = {}; this.children = []; this.style = {};
     this.hidden = true; this.value = ''; this.textContent = ''; this.disabled = false;
     this.scrollHeight = 1000; this.scrollTop = 900; this.clientHeight = 100;
   }
+  get childNodes() { return this.children; }
   append(...nodes) { this.children.push(...nodes); }
   appendChild(node) { this.children.push(node); }
   replaceChildren(...nodes) { this.children = nodes; }
@@ -28,8 +30,8 @@ class Node {
   fire(type, event = {}) { for (const handler of this.listeners?.[type] || []) handler(event); }
   requestSubmit() { return this.onsubmit?.({ preventDefault() {} }); }
   closest() { return null; }
-  showModal() {}
-  close() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
 }
 
 const elements = new Map();
@@ -263,4 +265,217 @@ test('quotes are deduplicated and capped', () => {
 test('a message with no quote stays untouched', () => {
   app.quotes().length = 0;
   assert.equal(app.compose('就这样'), '就这样');
+});
+
+// A fresh page per scenario so neither drafts nor turn ids leak across tests.
+async function page(t) {
+  elements.clear();
+  const original = globalThis.fetch;
+  const sends = [];
+  const fixture = { sends, state: base(), send: () => ({ runId: 'fresh' }) };
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async (path, options = {}) => {
+    const body = JSON.parse(options.body || '{}');
+    if (path.includes('/api/send')) {
+      sends.push(body);
+      const value = await fixture.send(body);
+      return { ok: !value.error, status: value.error ? 409 : 202, json: async () => value };
+    }
+    if (path.includes('/api/state')) return { ok: true, json: async () => fixture.state };
+    if (body.method === 'list_sessions' && fixture.catalog) return { ok: true, json: async () => fixture.catalog };
+    if (body.method === 'edit_session') {
+      (fixture.edits ||= []).push(body);
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    if (body.method === 'new_session') return { ok: true, json: async () => ({ id: 's2' }) };
+    return original(path, options);
+  };
+  const client = new Function(`${slice}; return { poll, newChat, selectSession, snapshot, restore, submit,
+    openPlan, addQuote, markVisible, items: () => sessionItems, queued: () => queued, current: () => current, row: queuedRow, el: $ };`)();
+  await client.poll();
+  return Object.assign(fixture, client);
+}
+
+test('new chat selects the created id and switching restores the full independent draft', async t => {
+  const f = await page(t);
+  const draft = { sessionId: 's1', text: 'draft A', quotes: ['A'], pictures: [{ url: 'blob:test' }], mode: 'think' };
+  f.restore(draft);
+  await f.newChat();
+  assert.equal(f.current(), 's2');
+  assert.deepEqual(f.snapshot(), { sessionId: 's2', text: '', quotes: [], pictures: [], mode: null });
+  f.el('message').value = 'draft B';
+  await f.selectSession('s1');
+  assert.deepEqual(f.snapshot(), draft);
+  await f.selectSession('s2');
+  await f.submit();
+  assert.equal(f.sends[0].sessionId, 's2');
+  assert.equal(f.sends[0].message, 'draft B');
+});
+
+test('busy button queues and editing brings back pictures, mode and original quotes', async t => {
+  const f = await page(t);
+  f.state = { ...base(), available: false, active: ['r'] };
+  await f.poll();
+  assert.equal(f.el('send').disabled, false);
+  const draft = { sessionId: 's1', text: 'go', mode: 'plan', pictures: [{ url: 'blob:test' }], quotes: ['first'] };
+  f.restore(draft);
+  await f.submit(true);
+  assert.equal(f.sends.length, 0);
+  assert.equal(f.queued().length, 1);
+  const actions = f.row(f.queued()[0], 0).children.at(-1);
+  assert.equal(actions.children.length, 2);
+  actions.children[0].onclick();
+  assert.deepEqual(f.snapshot(), draft);
+});
+
+test('queued failures pause until explicit retry with the same id and the original quotes', async t => {
+  const f = await page(t);
+  f.state = { ...base(), active: ['r'] };
+  await f.poll();
+  f.addQuote('original');
+  f.el('message').value = 'go';
+  await f.submit();
+  f.addQuote('next');
+  f.send = () => { throw Error('offline'); };
+  f.state = base();
+  await f.poll(); await tick(); await f.poll();
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.sends[0].message, '> original\n\ngo');
+  assert.equal(f.queued()[0].failed, true);
+  assert.deepEqual(f.snapshot().quotes, ['next']);
+  f.send = () => ({ runId: 'new' });
+  f.row(f.queued()[0], 0).children.at(-1).children[0].onclick();
+  await tick();
+  assert.deepEqual(f.sends[0], f.sends[1]);
+  assert.equal(f.queued().length, 0);
+});
+
+test('a rejected steer stays visible and never silently becomes a new turn', async t => {
+  const f = await page(t);
+  f.state = { ...base(), active: ['r'] };
+  await f.poll();
+  f.send = () => ({ error: 'STEER_REJECTED' });
+  f.el('message').value = 'correct me';
+  await f.submit(true);
+  assert.equal(f.sends[0].targetRunId, 'r');
+  assert.equal(f.sends[0].steer, true);
+  f.state = base();
+  await f.poll(); await tick();
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.queued()[0].failed, true);
+  assert.equal(f.queued()[0].text, 'correct me');
+});
+
+test('live plan updates its open dialog and disappears after the run or a session switch', async t => {
+  const f = await page(t);
+  const plan = { sessionId: 's1', items: [{ step: 'write', status: 'in_progress' }] };
+  f.state.session.plan = plan;
+  await f.poll();
+  assert.match(f.el('planStrip').textContent, /write/);
+  f.el('planDialog').open = true;
+  f.state.session.plan = { ...plan, items: [{ step: 'check', status: 'in_progress' }] };
+  await f.poll();
+  assert.match(f.el('planList').children[0].textContent, /check/);
+  f.state = base();
+  await f.poll();
+  assert.equal(f.el('planStrip').hidden, true);
+  f.state.session.plan = plan;
+  await f.poll();
+  await f.selectSession('s2');
+  await f.poll();
+  assert.equal(f.el('planStrip').hidden, true);
+});
+
+test('a late receipt clears only the acknowledged job, preserving the new draft', async t => {
+  const f = await page(t);
+  f.send = () => { throw Error('connection interrupted'); };
+  f.el('message').value = 'A';
+  await f.submit();
+  const { requestId } = f.sends[0];
+  f.el('message').value = 'new draft';
+  await f.selectSession('s2');
+  f.el('message').value = 'A';
+  await f.submit();
+  assert.notEqual(f.sends[1].requestId, requestId);
+  f.state.receipts = [{ requestId, ended: true }];
+  await f.poll();
+  assert.equal(f.queued().length, 1);
+  await f.selectSession('s1');
+  assert.equal(f.queued().length, 0);
+  assert.equal(f.snapshot().text, 'new draft');
+  assert.equal(f.sends.length, 2);
+});
+
+test('accepted steer is explicitly targeted and does not consume the next turn', async t => {
+  const f = await page(t);
+  f.state = { ...base(), active: ['live'], available: false };
+  await f.poll();
+  f.send = () => ({ steered: true, runId: 'live' });
+  f.el('message').value = 'later';
+  await f.submit();
+  f.el('message').value = 'now';
+  await f.submit(true);
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.sends[0].message, 'now');
+  assert.equal(f.queued()[0].text, 'later');
+  assert.equal(f.el('guidanceNote').hidden, false);
+});
+
+test('catalog changes preserve reading position and drafts, hide tasks and distinguish the default chat', async t => {
+  const f = await page(t);
+  const pane = f.el('messages');
+  pane.scrollTop = 841;
+  f.el('message').value = 'unsent';
+  f.state.catalogVersion = 1;
+  f.catalog = { activeId: 's2', items: [
+    { id: 's1', title: 'Renamed', unread: 1 },
+    { id: 's2', title: 'Default', isDefault: true },
+    { id: 'p', title: 'Project', kind: 'project' },
+    { id: 't', title: 'Private task', kind: 'task' },
+    { id: 'z', title: 'Pinned', pinned: true },
+  ] };
+  await f.poll();
+  assert.deepEqual(f.items().map(s => s.id), ['z', 's2', 'p', 's1']);
+  assert.equal(f.current(), 's1');
+  assert.equal(f.snapshot().text, 'unsent');
+  assert.equal(pane.scrollTop, 841);
+  assert.equal(f.edits, undefined);
+  document.visibilityState = 'hidden';
+  t.after(() => { delete document.visibilityState; });
+  pane.scrollTop = 900;
+  await f.markVisible();
+  assert.equal(f.edits, undefined);
+  document.visibilityState = 'visible';
+  await f.markVisible();
+  assert.equal(f.edits.length, 1);
+  assert.equal(f.edits[0].revision, revision);
+  assert.equal(f.edits[0].sessionId, 's1');
+  assert.equal(f.edits[0].action, 'read');
+  assert.equal(f.items().at(-1).unread, 0);
+  f.state.catalogVersion++;
+  f.catalog.items.shift();
+  await f.poll();
+  assert.equal(f.current(), 's2');
+  assert.equal(f.snapshot().text, '');
+  f.catalog.items.push({ id: 's1', title: 'Restored' });
+  f.state.catalogVersion++;
+  await f.poll();
+  await f.selectSession('s1');
+  assert.equal(f.snapshot().text, 'unsent');
+});
+
+test('a running turn stays attached while another chat is previewed without a read receipt', async t => {
+  const f = await page(t);
+  f.state.active = ['live'];
+  f.state.available = false;
+  f.state.catalogVersion = 2;
+  f.catalog = { items: [{ id: 's1', title: 'One' }, { id: 's2', title: 'Two', unread: 1 }] };
+  f.el('message').value = 'next';
+  await f.poll();
+  await f.el('sessionList').children[1].children[0].onclick();
+  assert.equal(f.el('previewDialog').open, true);
+  assert.equal(f.el('previewOpen').hidden, true);
+  assert.equal(f.current(), 's1');
+  assert.equal(f.snapshot().text, 'next');
+  assert.equal(f.edits, undefined);
 });
