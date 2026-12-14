@@ -7982,5 +7982,149 @@
     "ko": "작업이 끝난 후 대화를 편집하세요",
     "pt": "Aguarde o fim da tarefa para editar conversas",
     "zh-Hant": "請等待目前任務完成再修改對話"
+  },
+  "Mac 正在工作": {
+    "en": "Mac is busy",
+    "es": "El Mac está ocupado",
+    "ja": "Mac で作業中",
+    "ko": "Mac 작업 중",
+    "pt": "O Mac está ocupado",
+    "zh-Hant": "Mac 正在工作"
+  },
+  "正在回复": {
+    "en": "Replying",
+    "es": "Respondiendo",
+    "ja": "返信中",
+    "ko": "답변 중",
+    "pt": "A responder",
+    "zh-Hant": "正在回覆"
+  },
+  "可排队发送": {
+    "en": "You can queue messages",
+    "es": "Puedes poner mensajes en cola",
+    "ja": "送信予約が可能です",
+    "ko": "메시지를 대기열에 추가할 수 있어요",
+    "pt": "Pode pôr mensagens em fila",
+    "zh-Hant": "可排隊傳送"
+  },
+  "请在 Mac 上检查模型设置": {
+    "en": "Check model settings on your Mac",
+    "es": "Revisa el modelo en el Mac",
+    "ja": "Mac でモデル設定を確認してください",
+    "ko": "Mac에서 모델 설정을 확인하세요",
+    "pt": "Verifique o modelo no Mac",
+    "zh-Hant": "請在 Mac 上檢查模型設定"
+  },
+  "这条记忆已更新，请刷新后再修改。": {
+    "en": "This memory changed. Refresh before editing.",
+    "es": "Este recuerdo cambió. Actualiza antes de editar.",
+    "ja": "記憶が更新されました。再読み込みしてください。",
+    "ko": "기억이 변경되었습니다. 새로 고침하세요.",
+    "pt": "Esta memória mudou. Atualize antes de editar.",
+    "zh-Hant": "這條記憶已更新，請重新整理後再修改。"
+  },
+  "可只读浏览": {
+    "en": "Browse in read-only mode",
+    "es": "Puedes consultar en modo de solo lectura",
+    "ja": "読み取り専用で閲覧できます",
+    "ko": "읽기 전용으로 볼 수 있어요",
+    "pt": "Pode consultar em modo de leitura",
+    "zh-Hant": "可唯讀瀏覽"
+  },
+  "连接失败": {
+    "en": "Connection failed",
+    "es": "Error de conexión",
+    "ja": "接続失敗",
+    "ko": "연결 실패",
+    "pt": "Falha na ligação",
+    "zh-Hant": "連線失敗"
+  },
+  "另一台设备正在使用 Pupu": {
+    "en": "Pupu is busy on another device",
+    "es": "Otro dispositivo está usando Pupu",
+    "ja": "別の端末で Pupu を使用中です",
+    "ko": "다른 기기에서 Pupu 사용 중",
+    "pt": "Outro dispositivo está a usar Pupu",
+    "zh-Hant": "另一台裝置正在使用 Pupu"
+  },
+  "Mac 当前画面 · 只读": {
+    "en": "Current Mac view · Read only",
+    "es": "Vista actual del Mac · Solo lectura",
+    "ja": "Mac の現在の表示・読み取り専用",
+    "ko": "Mac 현재 화면 · 읽기 전용",
+    "pt": "Vista atual do Mac · Só de leitura",
+    "zh-Hant": "Mac 目前畫面 · 唯讀"
+  },
+  "静态预览，不运行脚本。动态内容请先在 Mac 上打开，再刷新。": {
+    "en": "Static preview. To see dynamic content, open the space on your Mac and refresh here.",
+    "es": "Vista estática. Para ver contenido dinámico, abre el espacio en tu Mac y actualiza aquí.",
+    "ja": "静的プレビューです。動的な内容は Mac でスペースを開いてから更新してください。",
+    "ko": "정적 미리보기입니다. 동적 콘텐츠는 Mac에서 공간을 연 후 새로 고침하세요.",
+    "pt": "Pré-visualização estática. Para ver conteúdo dinâmico, abra o espaço no Mac e atualize aqui.",
+    "zh-Hant": "靜態預覽，不執行腳本。動態內容請先在 Mac 上打開，再重新整理。"
+  },
+  "一次最多 5 个文件，单个 10 MB，合计 20 MB。": {
+    "en": "Up to 5 files, 10 MB each and 20 MB total.",
+    "es": "Hasta 5 archivos, 10 MB cada uno y 20 MB en total.",
+    "ja": "一度に最大5ファイル、各10 MB、合計20 MBまで。",
+    "ko": "최대 5개, 파일당 10MB, 총 20MB까지 가능합니다.",
+    "pt": "Até 5 ficheiros, 10 MB cada e 20 MB no total.",
+    "zh-Hant": "一次最多 5 個檔案，單個 10 MB，合計 20 MB。"
+  },
+  "文本文件不能超过 256 KB": {
+    "en": "Text files must be 256 KB or smaller",
+    "es": "El límite por archivo de texto es de 256 KB",
+    "ja": "テキストは256 KBまでです",
+    "ko": "텍스트 파일은 256KB 이하여야 합니다",
+    "pt": "Ficheiros de texto até 256 KB",
+    "zh-Hant": "文字檔不能超過 256 KB"
+  },
+  "使用浏览器语音识别，音频可能发送至浏览器的识别服务。转写后由你确认发送。": {
+    "en": "Your browser may send audio to its speech service. Review the transcript before sending.",
+    "es": "El navegador puede enviar audio a su servicio de voz. Revisa el texto antes de enviarlo.",
+    "ja": "ブラウザの音声認識サービスに音声が送られる場合があります。文字起こしを確認してから送信してください。",
+    "ko": "브라우저의 음성 서비스에 오디오가 전송될 수 있습니다. 변환된 글을 확인한 후 보내세요.",
+    "pt": "O navegador pode enviar áudio ao serviço de voz. Reveja o texto antes de enviar.",
+    "zh-Hant": "使用瀏覽器語音辨識，音訊可能傳送至瀏覽器的辨識服務。轉寫後由你確認傳送。"
+  },
+  "页面过大，请先在 Mac 上打开此空间，再刷新查看快照。": {
+    "en": "Page too large. Open this space on your Mac, then refresh to see a snapshot.",
+    "es": "Página demasiado grande. Abre este espacio en el Mac y actualiza para ver una captura.",
+    "ja": "ページが大きすぎます。Mac でこのスペースを開いてから更新すると、画像で確認できます。",
+    "ko": "페이지가 너무 큽니다. Mac에서 이 공간을 연 후 새로 고침하면 스냅샷을 볼 수 있습니다.",
+    "pt": "Página muito grande. Abra este espaço no Mac e atualize para ver uma captura.",
+    "zh-Hant": "頁面過大，請先在 Mac 上開啟此空間，再重新整理以查看快照。"
+  },
+  "空间暂时无法预览": {
+    "en": "Space preview unavailable",
+    "es": "Vista del espacio no disponible",
+    "ja": "スペースをプレビューできません",
+    "ko": "공간 미리보기를 사용할 수 없습니다",
+    "pt": "Pré-visualização indisponível",
+    "zh-Hant": "空間暫時無法預覽"
+  },
+  "加载中…": {
+    "en": "Loading…",
+    "es": "Cargando…",
+    "ja": "読み込み中…",
+    "ko": "불러오는 중…",
+    "pt": "A carregar…",
+    "zh-Hant": "載入中…"
+  },
+  "有更新": {
+    "en": "Updated",
+    "es": "Actualizado",
+    "ja": "更新あり",
+    "ko": "업데이트됨",
+    "pt": "Atualizado",
+    "zh-Hant": "有更新"
+  },
+  "更多": {
+    "en": "More",
+    "es": "Más",
+    "ja": "その他",
+    "ko": "더 보기",
+    "pt": "Mais",
+    "zh-Hant": "更多"
   }
 }

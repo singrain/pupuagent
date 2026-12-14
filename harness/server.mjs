@@ -430,6 +430,20 @@ async function controlAbilities(request) {
   else if (request.action !== 'list') throw Error('ABILITY_INVALID');
   return await abilityState();
 }
+async function memoryRequest(request) {
+  if (request.method === 'list_memories') return { items: store.searchMemories(String(request.query || '').slice(0, 500), { limit: Number.MAX_SAFE_INTEGER }) };
+  if (request.method === 'memory_source') {
+    const key = String(request.memoryId || '');
+    return { ...await store.memorySource(key), versions: store.memoryVersions(key) };
+  }
+  const key = String(request.memoryId || ''), revision = request.revision;
+  if (!Number.isInteger(revision)) throw new Error('请刷新记忆后重试。');
+  if (request.action === 'forget') return { entry: await store.forget(key, { revision }) };
+  if (request.action === 'pin') return { entry: store.memory.pin(key, request.pinned === true, revision) };
+  if (request.action === 'update') return store.updateMemory(key, request.text, { revision, scope: request.scope,
+    source: { type: 'direct', text: `用户在记忆页修改：${store.checkMemoryText(request.text)}` } });
+  throw new Error('未知记忆操作。');
+}
 function handleRequest(request) {
   return withLocale(request.locale, () => handleLocalizedRequest(request));
 }
@@ -574,18 +588,7 @@ function handleLocalizedRequest(request) {
   // browsing or editing never aborts a running session or joins its model queue.
   if (ready && ['list_memories', 'memory_source', 'edit_memory'].includes(request.method)) {
     Promise.resolve().then(async () => {
-      if (request.method === 'list_memories') return { items: store.searchMemories(String(request.query || '').slice(0, 500), { limit: Number.MAX_SAFE_INTEGER }) };
-      if (request.method === 'memory_source') {
-        const key = String(request.memoryId || '');
-        return { ...await store.memorySource(key), versions: store.memoryVersions(key) };
-      }
-      const key = String(request.memoryId || ''), revision = request.revision;
-      if (!Number.isInteger(revision)) throw new Error('请刷新记忆后重试。');
-      if (request.action === 'forget') return { entry: await store.forget(key, { revision }) };
-      if (request.action === 'pin') return { entry: store.memory.pin(key, request.pinned === true, revision) };
-      if (request.action === 'update') return store.updateMemory(key, request.text, { revision, scope: request.scope,
-        source: { type: 'direct', text: `用户在记忆页修改：${store.checkMemoryText(request.text)}` } });
-      throw new Error('未知记忆操作。');
+      return memoryRequest(request);
     }).then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: String(error.message || '记忆操作失败，请重试。') }));
     return;
@@ -845,6 +848,18 @@ function handleLocalizedRequest(request) {
           // 真实的工具输出，交给收尾检查器当证据。它判的是「证据支不支持这个结论」，
           // 而不是「执行者说做完了没」。
           const toolLog = [];
+          if (remoteSession) {
+            // Parse only uploaded bytes. Never accept a remote file path or browser-supplied extraction.
+            for (const file of request.attachments || []) {
+              const kind = file.name.match(/\.(pdf|docx|xlsx)$/i)?.[1].toLowerCase();
+              if (!kind || file.mime.startsWith('image/')) continue;
+              const extracted = await requestHost('remoteDocumentText', { kind, bytesBase64: file.bytesBase64 });
+              for (const key of [kind + 'Text', kind + 'TextError']) {
+                if (typeof extracted?.[key] === 'string') file[key] = extracted[key];
+              }
+              if (cancelled.has(request.id)) throw Error('CANCELLED');
+            }
+          }
           result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
             toolLog,
             // 思考过程单独一条通道。前端只在用户开了「显示思考过程」时才展示，
@@ -971,8 +986,17 @@ remote = new RemoteBridge({
   // turn that starts and finishes between two polls must still be visible on the next poll.
   revision: id => history.revision(id),
   host: requestHost,
-  abilities: controlAbilities,
+  abilities: async request => {
+    const state = await controlAbilities(request);
+    // A local MCP description can contain a launch command or private connection URL.
+    return { ...state, items: state.items.map(item => item.source === 'MCP'
+      ? { ...item, description: 'MCP', error: undefined, status: item.error ? '连接失败' : item.status }
+      : item) };
+  },
   // Never surface a saved plan from an earlier turn as live progress.
+  showReasoning: () => uiPrefs.get().showReasoning === true,
+  busySource: () => scheduler.running || scheduler.directTick ? 'scheduler'
+    : companion.pending ? 'approval' : working() ? 'mac' : 'setup',
   livePlan: id => {
     if (!activeRun || !engine.continuation?.plan) return null;
     const plan = engine.currentPlan;
@@ -982,6 +1006,12 @@ remote = new RemoteBridge({
     // Remote queries need a return value. The desktop RPC handler emits to stdout instead.
     if (query) {
       switch (request.method) {
+        case 'list_spaces': return spaces.remoteList().then(items => ({ items }));
+        case 'preview_space': return spaces.preview(request.spaceId);
+        case 'remote_settings': return {
+          models: store.modelProfiles.profiles.map(({ model, provider, current }) => ({ model, provider, current })),
+          imageInput: !!store.config && engine.supportsImages(store.config),
+        };
         case 'list_sessions': return history.list();
         case 'search_sessions': return history.search(request.query, { includeTitles: false, excludeTasks: true });
         case 'edit_session': return editRemoteSession(request);
@@ -991,7 +1021,23 @@ remote = new RemoteBridge({
             return { id };
           });
         }
-        case 'list_memories': return { items: store.searchMemories(request.query, { limit: Number.MAX_SAFE_INTEGER }) };
+        case 'list_memories': {
+          const items = store.searchMemories(request.query, { limit: Number.MAX_SAFE_INTEGER });
+          const scope = request.query.trim().toLowerCase();
+          if (scope) {
+            const seen = new Set(items.map(item => item.id));
+            items.push(...store.memory.list().filter(item => !seen.has(item.id) && item.scope.toLowerCase().includes(scope)));
+          }
+          return { items };
+        }
+        case 'memory_source':
+        case 'edit_memory': {
+          // Match by exact active ID only. Never let a stale ID fall back to a text search.
+          const entry = store.memory.get(request.memoryId);
+          if (!entry || entry.supersededBy || entry.revision !== request.revision) throw Error('MEMORY_CHANGED');
+          if (request.method === 'memory_source') return store.memorySource(entry.id);
+          return memoryRequest(request);
+        }
         case 'message_image': return history.messageImage(request.sessionId, request.messageId, request.index || 0);
         case 'open_session': return history.open(request.sessionId, false,
           request.limit || request.before != null ? { limit: request.limit, before: request.before, anchor: request.anchor } : null);

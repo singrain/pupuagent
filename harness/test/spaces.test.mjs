@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Spaces } from '../store/spaces.mjs';
@@ -196,3 +196,20 @@ test('移除只拆注册，目录和文件都还在', async () => {
   assert.ok((await readFile(join(dir, 'index.html'), 'utf8')).includes('title'));
 });
 
+
+test('remote space preview is inert and cannot follow substituted entry links', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = join(root, 'page');
+  await mkdir(dir);
+  const entry = join(dir, 'index.html');
+  await writeFile(entry, '<h2 onclick="secret()">Overview</h2><div hidden>secret</div><iframe src="secret"></iframe><style>secret</style><table><tr><td>Revenue</td></tr></table>');
+  const { item } = await spaces.add({ path: dir });
+  const render = JSON.stringify(await spaces.preview(item.id));
+  assert.match(render, /Overview/);
+  assert.match(render, /Revenue/);
+  assert.doesNotMatch(render, /secret|onclick/);
+  await unlink(entry);
+  await symlink(join(root, 'spaces.json'), entry);
+  await assert.rejects(spaces.preview(item.id));
+  await assert.rejects(spaces.preview('../spaces.json'));
+});

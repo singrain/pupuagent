@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
+import { constants, open, lstat, readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
 import { join, basename, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -100,7 +100,7 @@ export class Spaces {
   ///
   /// 跳过隐藏文件：编辑器存盘时会先写 `.index.html.swp` 这类临时文件，
   /// 把它们算进去会让一次保存亮两次红点。
-  async fingerprint(dir) {
+  async fingerprint(dir, metadata) {
     const parts = [];
     const walk = async (current, prefix) => {
       let entries;
@@ -122,6 +122,7 @@ export class Spaces {
         if (!entry.isFile()) continue;
         const info = await stat(full).catch(() => null);
         if (!info) continue;
+        if (metadata) metadata.modified = Math.max(metadata.modified, info.mtimeMs);
         parts.push(`${rel}:${info.size}:${info.mtimeMs}`);
       }
     };
@@ -130,14 +131,57 @@ export class Spaces {
     return createHash('sha1').update(parts.join('\n')).digest('hex').slice(0, 16);
   }
 
-  async list() {
-    const ordered = [...this.items].sort((a, b) => {
+  // The remote view never receives a path, manifest, task command or executable markup.
+  async remoteList() {
+    return Promise.all(this.ordered().map(async item => {
+      const meta = { modified: 0 };
+      const directory = await lstat(item.path).catch(() => null);
+      const current = directory?.isDirectory() ? await this.fingerprint(item.path, meta) : '';
+      return { id: item.id, title: item.title, pinned: !!item.pinned, icon: item.icon,
+        updated: !!item.seenFingerprint && current !== item.seenFingerprint,
+        updatedAt: meta.modified ? new Date(meta.modified).toISOString() : item.createdAt };
+    }));
+  }
+
+  async preview(id) {
+    const item = this.items.find(entry => entry.id === id);
+    if (!item || !(await lstat(item.path)).isDirectory()) throw Error('SPACE_UNAVAILABLE');
+    const file = await open(join(item.path, ENTRY), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.nlink !== 1) throw Error('SPACE_UNAVAILABLE');
+      // A large self-contained dashboard may still have a visible native view.
+      if (info.size > 2 * 1024 * 1024) return { content: [], tooLarge: true };
+      const bytes = Buffer.alloc(info.size);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== info.size) throw Error('SPACE_UNAVAILABLE');
+      const { parse } = await import('parse5');
+      const safe = new Set('article section div p h1 h2 h3 h4 h5 h6 strong b em i small span pre code blockquote ul ol li table thead tbody tr th td br hr'.split(' '));
+      const omit = new Set('head script style template iframe frame object embed noscript textarea select button svg canvas video audio'.split(' '));
+      let remaining = 6000;
+      function project(node, depth) {
+        if (depth > 40 || --remaining < 0 || omit.has(node.tagName) ||
+            node.attrs?.some(a => a.name === 'hidden' || (a.name === 'aria-hidden' && a.value === 'true'))) return [];
+        if (node.nodeName === '#text') return [node.value];
+        const children = (node.childNodes || []).flatMap(child => project(child, depth + 1));
+        return safe.has(node.tagName) ? [{ tag: node.tagName, children }] : children;
+      }
+      return { content: project(parse(bytes.toString('utf8')), 0) };
+    } finally { await file.close(); }
+  }
+
+  ordered() {
+    return [...this.items].sort((a, b) => {
       // 置顶优先；同一组里按最近打开，没打开过就按创建时间。
       if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       const left = a.lastOpenedAt || a.createdAt || '';
       const right = b.lastOpenedAt || b.createdAt || '';
       return right.localeCompare(left);
     });
+  }
+
+  async list() {
+    const ordered = this.ordered();
     // 刷新脚本从空间自己的 pupu.json 现读，不缓存到注册表：
     // 用户改配置文件应该立刻生效，而不是等我们重启一次。
     return Promise.all(ordered.map(async item => {

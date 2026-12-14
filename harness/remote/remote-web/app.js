@@ -7,16 +7,23 @@ function resolveUILocale(raw) {
   return ['en', 'es', 'pt', 'ja', 'ko'].includes(language) ? language : 'en';
 }
 let uiLocale = typeof navigator === 'object' ? resolveUILocale(navigator.languages?.[0] || navigator.language) : 'zh-Hans';
-let localeMessages = {};
+let localeMessages = {}, languageOverride = '';
+try {
+  const saved = localStorage.getItem('pupu.uiLanguage');
+  if (['zh-Hans','zh-Hant','en','ja','ko','pt','es'].includes(saved)) languageOverride = saved;
+} catch {}
 function tr(source, args = []) {
   const template = uiLocale === 'zh-Hans' ? source : localeMessages[source]?.[uiLocale] || localeMessages[source]?.en || source;
   return template.replace(/\{(\d+)\}/g, (whole, index) => index < args.length ? String(args[index] ?? '') : whole);
 }
 async function loadLanguage() {
-  uiLocale = resolveUILocale(navigator.languages?.[0] || navigator.language);
   const response = await fetch('/localization.json', { credentials: 'same-origin' });
   if (!response.ok) throw Error('Could not load language resources. Please reload.');
   localeMessages = await response.json();
+  applyLanguage();
+}
+function applyLanguage() {
+  uiLocale = languageOverride || resolveUILocale(navigator.languages?.[0] || navigator.language);
   document.documentElement.lang = uiLocale;
   document.querySelectorAll('[data-l10n]').forEach(el => { el.textContent = tr(el.dataset.l10n); });
   document.querySelectorAll('[data-l10n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.l10nPlaceholder); });
@@ -56,20 +63,34 @@ const errors = {
   SESSION_BUSY: tr('请等待当前任务完成再修改会话'),
   SESSION_NOT_FOUND: tr('来源对话已删除或不可用'),
   PROJECT_ROOT_INVALID: tr('文件夹授权已取消或路径变化。'),
+  INVALID_CHANNEL: tr('暂时读不到可用的提醒渠道。'),
+  TASK_CHANGED: tr('确认已过期，请刷新任务列表。'),
+  MEMORY_CHANGED: tr('这条记忆已更新，请刷新后再修改。'),
   MEMORY_UNAVAILABLE: tr("记忆暂时没读到，请重试。"),
   STEER_REJECTED: tr("引导没成功（{0}），这条还在排队", ['Pupu']), ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"),
   PUPU_BUSY_TURN: tr("这一轮还没结束。按回车排队，或等它收尾再插话。"),
   PUPU_BUSY_ATTACHMENT: tr("带图的消息不能插话，只能排队或等这一轮结束。"),
-  PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("这几张图发不了，换一张或减少数量再试。"), ATTACHMENT_TOO_LARGE: tr("图太大，发不出去。一次最多 5 张、合计 20MB。") };
+  PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("读不了这个文件"), ATTACHMENT_TOO_LARGE: tr("一次最多 5 个文件，单个 10 MB，合计 20 MB。") };
 async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
+  if (!response.ok) { if (response.status === 401) { endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
   return value;
 }
 function inline(parent, source) {
-  for (const piece of source.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
+  for (const piece of source.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`)/gi)) {
+    const link = piece.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
+    if (link) {
+      try {
+        const url = new URL(link[2]);
+        if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
+          const a = document.createElement('a');
+          a.href = url.href; a.title = url.hostname; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          a.textContent = link[1]; parent.append(a); continue;
+        }
+      } catch { /* An incomplete streamed link remains plain text. */ }
+    }
     const bold = piece.startsWith('**') && piece.endsWith('**'), code = piece.startsWith('`') && piece.endsWith('`');
     const node = document.createElement(bold ? 'strong' : code ? 'code' : 'span'); node.textContent = code ? piece.slice(1, -1) : (bold ? piece.slice(2, -2) : piece).replace(/\\\|/g, '|'); parent.append(node);
   }
@@ -93,8 +114,33 @@ function cells(line) {
   return row;
 }
 function divider(line) { const row = cells(line); return row !== null && row.every(cell => /^:?-{2,}:?$/.test(cell)); }
+function copyButton(getText, className, label) {
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = className;
+  copy.setAttribute('aria-label', label);
+  copy.textContent = tr('复制');
+  copy.onclick = async () => {
+    const code = getText();
+    let done = false;
+    try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
+    // 老浏览器或非安全上下文下剪贴板接口会被拒，退回选区复制。
+    if (!done) {
+      const area = document.createElement('textarea');
+      area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
+      (copy.closest('dialog') || document.body).append(area); area.select();
+      try { done = document.execCommand('copy'); } catch (_) { done = false; }
+      area.remove();
+    }
+    copy.textContent = done ? tr('已复制') : tr('复制失败');
+    setTimeout(() => { copy.textContent = tr('复制'); }, 1600);
+  };
+  return copy;
+}
 function render(el, text) {
-  el.dataset.raw = text; el.replaceChildren();
+  el.dataset.raw = text;
+  el = el.messageBody || el;
+  el.replaceChildren();
   const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
   for (let index = 0; index < parts.length; index++) {
     if (index % 2) {
@@ -103,26 +149,7 @@ function render(el, text) {
       wrap.className = 'code-block';
       const pre = document.createElement('pre');
       pre.textContent = parts[index];
-      const copy = document.createElement('button');
-      copy.type = 'button';
-      copy.className = 'code-copy';
-      copy.setAttribute('aria-label', tr('复制代码'));
-      copy.textContent = tr('复制');
-      copy.onclick = async () => {
-        const code = parts[index];
-        let done = false;
-        try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
-        // 老浏览器或非安全上下文下剪贴板接口会被拒，退回选区复制。
-        if (!done) {
-          const area = document.createElement('textarea');
-          area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
-          document.body.append(area); area.select();
-          try { done = document.execCommand('copy'); } catch (_) { done = false; }
-          area.remove();
-        }
-        copy.textContent = done ? tr('已复制') : tr('复制失败');
-        setTimeout(() => { copy.textContent = tr('复制'); }, 1600);
-      };
+      const copy = copyButton(() => pre.textContent, 'code-copy', tr('复制代码'));
       wrap.append(pre, copy);
       el.append(wrap);
       continue;
@@ -150,14 +177,63 @@ function render(el, text) {
         continue;
       }
       const line = lines[i];
-      const block = document.createElement(/^#{1,6} /.test(line) ? 'strong' : 'div');
-      inline(block, line.replace(/^#{1,6} /, ''));
+      const heading = line.match(/^(#{1,6})\s+/);
+      const quote = line.match(/^\s*>\s?/);
+      const list = line.match(/^(\s*)([-+*]|\d+[.)])\s+/);
+      if (list) {
+        const ordered = /^\d/.test(list[2]);
+        const group = document.createElement(ordered ? 'ol' : 'ul');
+        if (ordered) group.start = parseInt(list[2], 10);
+        group.className = 'indent-' + Math.min(3, Math.floor(list[1].length / 2));
+        while (i < lines.length) {
+          const next = lines[i].match(/^(\s*)([-+*]|\d+[.)])\s+/);
+          if (!next || next[1] !== list[1] || /^\d/.test(next[2]) !== ordered) break;
+          const li = document.createElement('li');
+          inline(li, lines[i].slice(next[0].length)); group.append(li); i++;
+        }
+        i--; el.append(group); continue;
+      }
+      const block = document.createElement(heading ? 'h' + heading[1].length : quote ? 'blockquote' : 'div');
+      inline(block, line.slice((heading || quote)?.[0].length || 0));
       if (!line) block.append(document.createElement('br'));
       el.append(block);
     }
   }
 }
-function bubble(role, text, message, sessionId, pane = $('messages')) { const el = document.createElement('div'); const stick = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 100; el.className = `bubble ${role}`; if (role === 'assistant') { const who = document.createElement('span'); who.className = 'who'; who.textContent = 'Pupu'; el.append(who); } if (role === 'user' && message?.mode) { const tag = document.createElement('span'); tag.className = 'mode-tag'; tag.textContent = `#${tr(message.mode === 'think' ? '三思' : '计划')}`; el.append(tag); } if (role === 'assistant') render(el, text); else if (text) { const body = document.createElement('span'); body.className = 'bubble-text'; body.textContent = text; el.append(body); } for (const image of message?.images || []) el.append(picture(sessionId, message, image)); if (message?.react?.emoji) { const tag = document.createElement('span'); tag.className = 'reaction'; tag.textContent = String(message.react.emoji); el.append(tag); } if (message?.choice?.options?.length) el.append(choices(message, pane !== $('messages'))); pane.append(el); if (stick) pane.scrollTop = pane.scrollHeight; return el; }
+function bubble(role, text, message, sessionId, pane = $('messages')) {
+  const el = node('div', 'bubble ' + role);
+  const stick = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 16;
+  const head = node('div', 'who', role === 'assistant' ? 'Pupu' : tr('你'));
+  if (role === 'user' && message?.mode) head.append(node('span', 'mode-tag', '#' + tr(message.mode === 'think' ? '三思' : '计划')));
+  if (text || !message) head.append(copyButton(() => el.dataset.raw, 'message-copy', tr('复制')));
+  el.append(head);
+  if (role === 'assistant' && message?.reasoning && reasoningAllowed) {
+    const details = node('details', 'reasoning');
+    details.append(node('summary', '', tr('思考过程')), node('div', '', message.reasoning));
+    el.append(details);
+  }
+  el.messageBody = node('div', 'message-body');
+  el.append(el.messageBody);
+  if (role === 'assistant') render(el, text || '');
+  else {
+    el.dataset.raw = text || '';
+    // The shared history includes extracted documents verbatim. Keep that text accessible
+    // without filling the transcript with an entire workbook after a refresh.
+    const parts = (text || '').split(/(?:^|\n\n)--- ([^\n]{1,120}\.[a-z0-9]{1,10}(?:（(?:PDF|Word|Excel) 提取的文字）)?) ---\n/i);
+    if (parts[0]) el.messageBody.append(node('span', 'bubble-text', parts[0]));
+    for (let index = 1; index < parts.length; index += 2) {
+      const file = node('details', 'history-file');
+      file.append(node('summary', '', parts[index]), node('div', '', parts[index + 1]));
+      el.messageBody.append(file);
+    }
+  }
+  for (const image of message?.images || []) el.append(picture(sessionId, message, image));
+  if (message?.react?.emoji) el.append(node('span', 'reaction', String(message.react.emoji)));
+  if (message?.choice?.options?.length) el.append(choices(message, pane !== $('messages')));
+  pane.append(el);
+  if (stick) pane.scrollTop = pane.scrollHeight;
+  return el;
+}
 
 // 选项卡片。Mac 上点一下就发一句话，手机上做同一件事：把选项原话送出去，
 // 而不是另造一套只有手机认识的协议。
@@ -173,20 +249,27 @@ function choices(message, readOnly = false) {
   }
   return box;
 }
-// 只有最后一张卡片能点：前面那些已经过去了，再点一下等于把旧问题重新问一遍。
+// A later user message settles all older cards, including after paging or reconnecting.
 function settleChoices() {
-  const cards = [...$('messages').querySelectorAll('.choices')];
-  for (const card of cards) {
-    const last = card === cards.at(-1);
-    for (const button of card.querySelectorAll('button')) button.disabled = !last || !!runId;
+  let latest = null;
+  for (const row of $('messages').children) {
+    if (row.className === 'bubble user') latest = null;
+    const card = row.querySelector('.choices');
+    if (card) latest = card;
+  }
+  for (const card of $('messages').querySelectorAll('.choices')) {
+    const disabled = card !== latest || !!runId || sending || creating || !available || queued.length > 0;
+    for (const button of card.querySelectorAll('button')) button.disabled = disabled;
   }
 }
 function pick(button, label) {
-  if (!label) return;
-  const box = button.closest('.choices');
-  for (const each of box?.querySelectorAll('button') || []) each.disabled = true;
-  $('message').value = label;
-  $('composer').requestSubmit();
+  settleChoices();
+  if (!label || button.disabled || !current) return;
+  // The option is its own turn. Never borrow the composer's mode, photos or quoted text.
+  queued.push({ sessionId: current, text: label, pictures: [], quotes: [], mode: null });
+  settleChoices();
+  paintQueued();
+  return flushQueued();
 }
 // 刚发出去的那张在本地就能看到（对象 URL），不必等 Mac 把文件写完再回来取。
 // 图不进消息列表，只在这里按「会话 + 消息 + 第几张」去取。取值在浏览器里做：
@@ -210,7 +293,7 @@ function viewer(src) {
   const layer = document.createElement('div'); layer.className = 'viewer';
   const img = document.createElement('img'); img.src = src; img.alt = tr('图片');
   layer.append(img); $('viewer')?.remove(); layer.id = 'viewer';
-  layer.onclick = () => layer.remove(); ($('previewDialog').open ? $('previewDialog') : document.body).append(layer);
+  layer.onclick = () => layer.remove(); ($('spacesDialog').open ? $('spacesDialog') : $('previewDialog').open ? $('previewDialog') : document.body).append(layer);
 }
 async function history(older = false, force = false, follow = false) {
   if (!current || (runId && !force)) return;
@@ -241,6 +324,7 @@ async function history(older = false, force = false, follow = false) {
   pane.append(...previous);
   pane.scrollTop = older ? previousTop + pane.scrollHeight - previousHeight : pane.scrollHeight;
   paintQueued();
+  settleChoices();
   if (!older) void markVisible();
 }
 let sessionItems = [];
@@ -495,6 +579,9 @@ const drafts = new Map();
 let creating = false, sending = false, available = false, listVersion = 0;
 function switchTo(id) {
   if (id === current) return;
+  endDictation(true);
+  $('attachmentStatus').hidden = true;
+  pendingAttachments = null;
   if (current) {
     const draft = snapshot();
     if (draft.text || draft.pictures.length || draft.quotes.length || draft.mode || queued.length) {
@@ -636,15 +723,35 @@ function scheduledTasks(items = []) {
     root.append(card);
   }
 }
+let reasoningAllowed = false;
+function progressStatus(state) {
+  const line = $('runStatus');
+  const info = state.progress;
+  const parts = [];
+  if (state.approvals.length) parts.push(tr('等待你的确认'));
+  if (info && info.runId === runId) {
+    if (info.round && !info.replying) parts.push(tr('第 {0}/{1} 轮思考中 · {2} 秒', [info.round, info.total, info.seconds]));
+    else parts.push(info.replying ? tr('正在回复') : tr('执行任务中'), info.seconds + ' s');
+    if (info.helpers) parts.push(tr('分身 {0} 个 · {1}', [info.helpers, tr('工作中')]));
+    parts.push(tr('可排队发送'));
+  } else if (state.busySource) {
+    parts.push(state.busySource === 'remote' ? tr('另一台设备正在使用 Pupu') : state.busySource === 'scheduler' ? tr('定时任务') : state.busySource === 'approval'
+      ? tr('等待你的确认') : state.busySource === 'setup' ? tr('请在 Mac 上检查模型设置') : tr('Mac 正在工作'), tr('可只读浏览'));
+  }
+  line.hidden = !parts.length;
+  line.textContent = parts.join(' · ');
+  const timings = Object.entries(info?.timings || {}).map(([n, sec]) => tr('第 {0} 轮用了 {1} 秒', [n, sec]));
+  $('roundTimes').textContent = timings.join(' · ');
+  $('roundTimes').hidden = !timings.length;
+}
 async function poll() {
-  queueMicrotask(() => { try { settleChoices(); } catch {} });
   if (polling) return; polling = true;
   try {
     const beforeSend = deliveryVersion, viewed = current;
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
-    $('connection').textContent = tr("已连接你的 Mac");
-    if ($('sideConnection')) $('sideConnection').textContent = tr("已连接你的 Mac");
+    $('pairHeader').hidden = true;
+    connectionStatus(state.active.length || (state.busySource && state.busySource !== 'setup') ? 'busy' : 'online');
     if ($('sidebar')) $('sidebar').hidden = false; if (Date.now() - errorAt > 6000) error('');
     if (current && state.session?.id === current) {
       const plan = state.session.plan;
@@ -665,17 +772,29 @@ async function poll() {
         if (available) void flushQueued();
       }
     }
+    if (!reasoningAllowed && state.showReasoning && !wasPaired) refreshNeeded = true;
+    if (reasoningAllowed && !state.showReasoning) {
+      document.querySelectorAll?.('.reasoning').forEach(el => el.remove());
+    }
+    reasoningAllowed = state.showReasoning === true;
+    progressStatus(state);
     approvals(state.approvals);
     roots = state.folders;
     $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
     const stick = atBottom();
     for (const event of state.events) {
       if (viewed !== current || (event.sessionId && event.sessionId !== current)) continue;
+      if (event.attachments?.length) showAttachmentStatus(event.attachments, event.id);
       if (event.delta) { if (!streaming) streaming = bubble('assistant', ''); render(streaming, (streaming.dataset.raw || '') + event.delta); }
       if (event.assistantMessage) { if (streaming) render(streaming, event.assistantMessage); else bubble('assistant', event.assistantMessage); streaming = null; }
       if (event.ended) { if (event.error) error(tr("这次请求未完成，请刷新核对进度。")); streaming = null; refreshNeeded = true; }
     }
     if (stick && state.events.length) $('messages').scrollTop = $('messages').scrollHeight;
+    if (pendingAttachments && beforeSend === deliveryVersion && !sending &&
+        !state.active.includes(pendingAttachments.run)) {
+      showAttachmentStatus(pendingAttachments.items.map(item =>
+        item.status === 'prepared' ? { ...item, status: 'rejected' } : item));
+    }
     cursor = state.cursor;
     // A turn started on the Mac (or by Codex) never reaches this page as a stream: the bridge only
     // forwards runs this phone started. The session revision is durable, so a reply that lands
@@ -696,8 +815,8 @@ async function poll() {
       lastCatalog = state.catalogVersion;
     }
     void markVisible();
-  } catch(e) { $('connection').textContent = tr("等待重新连接"); if (!$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。")); }
-  finally { polling = false; }
+  } catch(e) { connectionStatus('offline'); if (!$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。")); }
+  finally { polling = false; settleChoices(); }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
 $('sessions').onclick = () => {
@@ -713,28 +832,74 @@ $('sessionPicker').addEventListener('close', () => {
 for (const [id, dialog] of [['closePicker', 'sessionPicker'], ['closeEditor', 'sessionEditor'], ['closePreview', 'previewDialog']]) {
   $(id).onclick = () => $(dialog).close();
 }
-$('refresh').onclick = () => sessions().catch(e => error(e.message));
-// 手机上选图：先存本地预览，发的时候再缩。照片动辄 4–8MB，直接传既慢又容易被上限拦住，
-// 而手机上根本不需要那么大：长边 2048 够看清细节，也比 Mac 那边 8192 像素的上限安全得多。
+$('refresh').onclick = () => { $('settingsDialog').close(); void sessions().catch(e => error(e.message)); };
 let staged = [];
+const documentMimes = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+function fileType(file) {
+  if (file.type.startsWith('image/')) return file.type;
+  const suffix = file.name.split('.').pop().toLowerCase();
+  if (Object.hasOwn(documentMimes, suffix)) return documentMimes[suffix];
+  return /\.(txt|md|markdown|csv|tsv|jsonl?|xml|ya?ml|log|ini|toml|conf|srt|vtt|tex|py|m?js|tsx?|swift|dart|java|kt|c|h|cpp|cs|go|rs|rb|php|sh|sql|css|html?)$/i.test(file.name) ? 'text/plain' : '';
+}
 function renderStaged() {
   $('pictures').replaceChildren();
   $('pictures').hidden = !staged.length;
   staged.forEach((item, index) => {
-    const chip = document.createElement('figure'); chip.className = 'staged';
-    const img = document.createElement('img'); img.src = item.url; img.alt = tr('图片');
-    const drop = document.createElement('button'); drop.type = 'button'; drop.textContent = '✕'; drop.setAttribute('aria-label', tr("移除这张图"));
-    drop.onclick = () => { URL.revokeObjectURL(item.url); staged.splice(index, 1); renderStaged(); };
-    chip.append(img, drop); $('pictures').append(chip);
+    const chip = node('figure', 'staged');
+    if (item.file?.type.startsWith('image/') || !item.file) {
+      const img = document.createElement('img'); img.src = item.url; img.alt = item.file?.name || tr('图片');
+      chip.append(img);
+    } else {
+      chip.className += ' document';
+      chip.append(node('strong', '', item.file.name), node('small', '', Math.ceil(item.file.size / 1024) + ' KB'));
+    }
+    const drop = node('button', '', '✕');
+    drop.type = 'button'; drop.setAttribute('aria-label', tr('移除') + ' ' + (item.file?.name || tr('图片')));
+    drop.onclick = () => { if (item.url) URL.revokeObjectURL(item.url); staged.splice(index, 1); renderStaged(); };
+    chip.append(drop); $('pictures').append(chip);
   });
 }
 function stage(files) {
   for (const file of files) {
-    if (staged.length >= 5) { error(tr("一次最多 5 张图。")); break; }
-    if (!file.type.startsWith('image/')) { error(tr("只发得了图片。")); continue; }
-    staged.push({ file, url: URL.createObjectURL(file) });
+    if (staged.length >= 5) { error(tr('一次最多 5 个文件')); break; }
+    const mime = fileType(file);
+    if (!mime || !file.size) { error(file.name + ' · ' + tr('读不了这个文件')); continue; }
+    if (mime === 'text/plain' && file.size > 262144) { error(tr('文本文件不能超过 256 KB')); continue; }
+    const image = mime.startsWith('image/');
+    if (!image && file.size > 10485760) { error(tr('一次最多 5 个文件，单个 10 MB，合计 20 MB。')); continue; }
+    staged.push({ file, url: image ? URL.createObjectURL(file) : null });
   }
   renderStaged();
+}
+async function encodeAttachment(file) {
+  const mime = fileType(file);
+  if (mime.startsWith('image/')) return shrink(file);
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error(tr('读不了这个文件')));
+    reader.readAsDataURL(file);
+  });
+  return { name: file.name, mime, bytesBase64: data.slice(data.indexOf(',') + 1) };
+}
+let pendingAttachments = null;
+function showAttachmentStatus(items, run) {
+  pendingAttachments = items.some(item => item.status === 'prepared') ? { run, items } : null;
+  const box = $('attachmentStatus');
+  box.replaceChildren();
+  for (const item of items) {
+    const status = item.status === 'delivered' ? tr('已接收') : item.status === 'prepared' ? tr('等待中')
+      : item.reason || tr('没有确认送达');
+    box.append(node('span', item.status, item.name + ' · ' + status));
+  }
+  const close = node('button', '', '✕');
+  close.setAttribute('aria-label', tr('关闭'));
+  close.onclick = () => { box.hidden = true; pendingAttachments = null; };
+  box.append(close); box.hidden = !items.length;
 }
 // 只降尺寸，不换格式：截图保持无损，照片本来就能压。
 async function shrink(file) {
@@ -822,7 +987,7 @@ function queuedRow(job, index) {
   }
   const text = document.createElement('span');
   text.className = 'queued-text';
-  text.textContent = job.text || tr("图片");
+  text.textContent = job.text || job.pictures.map(p => p.file?.name || tr('附件')).join(' · ');
   row.append(text);
 
   const actions = document.createElement('div');
@@ -849,7 +1014,7 @@ function queuedRow(job, index) {
   const remove = iconButton('i-close', tr("删掉这条"), () => {
     if (sending || !queued.includes(job)) return;
     queued.splice(queued.indexOf(job), 1);
-    for (const item of job.pictures) URL.revokeObjectURL(item.url);
+    for (const item of job.pictures) if (item.url) URL.revokeObjectURL(item.url);
     forgetRequest(job);
     paintQueued();
   });
@@ -1054,7 +1219,7 @@ function reconcileRequest(request, receipts) {
     const pictures = (request.attachments || []).map(item => {
       const bytes = Uint8Array.from(atob(item.bytesBase64), c => c.charCodeAt(0));
       const file = new File([bytes], item.name, { type: item.mime });
-      return { file, url: URL.createObjectURL(file) };
+      return { file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null };
     });
     queued.unshift({ request, text: request.message, sessionId: current, pictures, quotes: [],
       mode: request.mode, failed: true });
@@ -1066,6 +1231,7 @@ function reconcileRequest(request, receipts) {
 async function deliver(job, targetRunId = null) {
   if (sending || creating || job.sessionId !== current || !queued.includes(job)) return;
   sending = true;
+  $('composer').classList.toggle('sending', true);
   ++deliveryVersion;
   ++viewGeneration;
   paintQueued();
@@ -1073,7 +1239,14 @@ async function deliver(job, targetRunId = null) {
     const body = composeWithQuotes(job.text.trim(), job.quotes);
     if (!job.request) {
       const attachments = [];
-      for (const item of job.pictures) attachments.push(await shrink(item.file));
+      let total = 0;
+      for (const item of job.pictures) {
+        const attachment = await encodeAttachment(item.file);
+        const size = attachment.bytesBase64.length * 3 / 4 - (attachment.bytesBase64.match(/=*$/)?.[0].length || 0);
+        total += size;
+        if (size > 10485760 || total > 20971520) throw Error(tr('一次最多 5 个文件，单个 10 MB，合计 20 MB。'));
+        attachments.push({ ...attachment, id: crypto.randomUUID() });
+      }
       job.request = { requestId: crypto.randomUUID(), sessionId: job.sessionId, message: body,
         ...(attachments.length ? { attachments } : {}), ...(job.mode ? { mode: job.mode } : {}),
         ...(targetRunId ? { steer: true, targetRunId } : {}) };
@@ -1090,7 +1263,11 @@ async function deliver(job, targetRunId = null) {
     } else {
       if (!response.runId || response.steered) throw Error(tr('发送失败'));
       runId = ownRunId = response.runId;
-      if (!response.duplicate) bubble('user', body, { images: job.pictures.map((item, index) => ({ index, url: item.url })), mode: job.mode });
+      if (!response.duplicate) {
+        const row = bubble('user', body, { images: job.pictures.filter(p => p.url).map((item, index) => ({ index, url: item.url })), mode: job.mode });
+        for (const item of job.pictures) if (!item.url) row.append(node('div', 'file-name', item.file.name));
+        if (job.pictures.length) showAttachmentStatus(job.request.attachments.map(a => ({ name: a.name, status: 'prepared' })), response.runId);
+      }
       else refreshNeeded = true;
     }
     forgetRequest(job);
@@ -1102,7 +1279,9 @@ async function deliver(job, targetRunId = null) {
     error(e.message);
   } finally {
     sending = false;
+    $('composer').classList.toggle('sending', false);
     ++deliveryVersion;
+    settleChoices();
     $('send').disabled = !available && !runId;
     paintQueued();
   }
@@ -1110,6 +1289,7 @@ async function deliver(job, targetRunId = null) {
 
 function submit(steer = false) {
   if (!current || creating || (!runId && !available && !sending)) return;
+  endDictation(true);
   const job = snapshot();
   if (!job.text.trim() && !job.pictures.length) return;
   job.text = job.text.trim();
@@ -1175,8 +1355,8 @@ async function abilityList() {
   abilityState = await api('abilities', { action: 'list' });
   $('abilityList').replaceChildren();
   const containers = new Map();
-  for (const [title, ids] of [[tr("日常陪伴"), ['memory', 'network', 'scheduler']], [tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']], [tr("更多能力"), []]]) {
-    const items = abilityState.items.filter(item => ids.length ? ids.includes(item.id) : !['memory','network','scheduler','files','commands','desktop','codex'].includes(item.id));
+  for (const [title, ids] of [[tr("日常陪伴"), ['memory', 'network', 'scheduler']], [tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']], [tr("外部能力"), abilityState.items.filter(i => i.removable).map(i => i.id)], [tr("更多能力"), null]]) {
+    const items = abilityState.items.filter(item => ids ? ids.includes(item.id) : !containers.has(item.id));
     if (!items.length) continue;
     const heading = document.createElement('h3'); heading.className = 'ability-section'; heading.textContent = title;
     const group = document.createElement('section'); group.className = 'ability-group';
@@ -1206,6 +1386,11 @@ async function abilityList() {
       catch (e) { error(e.message); await abilityList().catch(() => {}); }
     };
     body.append(title, description, status); row.append(icon, body, toggle);
+    if (item.id === 'memory' || item.id === 'scheduler') {
+      const jump = node('button', '', item.id === 'memory' ? tr('查看记忆') : tr('查看任务'));
+      jump.onclick = item.id === 'memory' ? openMemory : openTasks;
+      body.append(jump);
+    }
     if (item.manage === 'permissions') {
       const manage = document.createElement('button'); manage.textContent = tr("管理权限");
       manage.onclick = () => {
@@ -1222,12 +1407,165 @@ $('abilitiesButton').onclick = async () => { $('abilities').showModal(); try { a
 $('refreshAbilities').onclick = () => abilityList().catch(e => error(e.message));
 $('closeAbilities').onclick = () => $('abilities').close();
 
-// 侧栏底部只有「设置」一项，跟客户端一致；三项能力入口放进去。
-$('sideSettings')?.addEventListener('click', () => $('settingsDialog')?.showModal());
-$('closeSettings')?.addEventListener('click', () => $('settingsDialog')?.close());
-for (const [entry, top] of [['settingsAbilities', 'abilitiesButton'], ['settingsFolders', 'foldersButton'], ['settingsPermissions', 'permissionsButton']]) {
-  $(entry)?.addEventListener('click', () => { $('settingsDialog')?.close(); $(top)?.click(); });
+function connectionStatus(status) {
+  const label = status === 'busy' ? tr('工作中') : status === 'offline' ? tr('等待重新连接') : tr('已连接你的 Mac');
+  $('chat').dataset.connection = status;
+  $('sidebar').dataset.connection = status;
+  $('mobileStatus').setAttribute('aria-label', label);
+  $('mobileStatus').title = label;
+  $('connection').textContent = $('sideConnection').textContent = label;
+  const src = status === 'busy' ? '/pupu-working.png' : '/pupu-idle.png';
+  document.querySelectorAll?.('.pet').forEach(img => {
+    if (img.getAttribute('src') !== src) img.src = src;
+  });
 }
+function hintChips() {
+  const bar = $('quickActions');
+  $('scrollChips').hidden = bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 2;
+}
+$('quickActions').addEventListener('scroll', hintChips);
+$('scrollChips').onclick = () => $('quickActions').scrollBy({ left: $('quickActions').clientWidth * .7 });
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(hintChips).observe($('quickActions'));
+
+async function openSettings() {
+  $('settingsDialog').showModal();
+  const models = $('modelList');
+  models.replaceChildren();
+  $('uiLanguage').value = languageOverride;
+  try {
+    const data = await api('query', { method: 'remote_settings' });
+    const items = (data.models || []).slice().sort((a,b) => Number(b.current) - Number(a.current));
+    for (const item of items) {
+      const row = node('div', 'profile-row');
+      row.append(node('strong', '', item.model || tr('未命名模型')), node('small', '',
+        [item.provider, item.current && tr('使用中'), item.current && data.imageInput && tr('图片')].filter(Boolean).join(' · ')));
+      models.append(row);
+    }
+    if (!items.length) models.textContent = tr('请在 Mac 上检查模型设置');
+  } catch { models.textContent = tr('模型列表暂时没读到，请重试。'); }
+}
+$('uiLanguage').onchange = async () => {
+  languageOverride = $('uiLanguage').value;
+  try { localStorage.setItem('pupu.uiLanguage', languageOverride); } catch {}
+  applyLanguage();
+  renderSessionList(); paintModes(); paintQueued(); hintChips();
+  await openSettings();
+};
+$('mobileSettings').onclick = $('sideSettings').onclick = openSettings;
+$('closeSettings').onclick = () => $('settingsDialog').close();
+
+let spaceVersion = 0, selectedSpace = null;
+function staticSpace(content, parent) {
+  const tags = new Set('article section div p h1 h2 h3 h4 h5 h6 strong b em i small span pre code blockquote ul ol li table thead tbody tr th td br hr'.split(' '));
+  function append(parts, target) {
+    for (const part of parts) {
+      if (typeof part === 'string') target.append(document.createTextNode(part));
+      else if (tags.has(part.tag)) {
+        const element = document.createElement(part.tag);
+        append(part.children, element);
+        target.append(element);
+      }
+    }
+  }
+  append(content, parent);
+}
+async function showSpace(space) {
+  const version = ++spaceVersion, page = $('spacePage');
+  selectedSpace = space.id;
+  for (const button of $('spaceList').children) button.setAttribute('aria-pressed', String(button.dataset.id === selectedSpace));
+  page.replaceChildren(node('p', 'empty', tr('加载中…')));
+  try {
+    const result = await api('query', { method: 'preview_space', spaceId: selectedSpace });
+    if (version !== spaceVersion) return;
+    page.replaceChildren(node('h2', '', space.title));
+    if (result.snapshot) {
+      const image = node('img', 'space-shot');
+      image.alt = space.title;
+      image.src = 'data:image/jpeg;base64,' + result.snapshot;
+      image.onclick = () => viewer(image.src);
+      page.append(node('small', '', tr('Mac 当前画面 · 只读')), image);
+    }
+    const article = node('article', 'space-static');
+    staticSpace(result.content, article);
+    if (result.tooLarge && !result.snapshot) {
+      page.append(node('small', '', tr('页面过大，请先在 Mac 上打开此空间，再刷新查看快照。')));
+    } else if (!result.snapshot || article.textContent.trim()) {
+      page.append(node('small', '', tr('静态预览，不运行脚本。动态内容请先在 Mac 上打开，再刷新。')));
+      if (article.textContent.trim()) page.append(article);
+    }
+    page.scrollTop = 0;
+  } catch { if (version === spaceVersion) page.textContent = tr('空间暂时无法预览'); }
+}
+async function openSpaces() {
+  const list = $('spaceList'), page = $('spacePage'), version = ++spaceVersion;
+  if (!$('spacesDialog').open) $('spacesDialog').showModal();
+  list.replaceChildren(); page.textContent = tr('加载中…');
+  try {
+    const { items } = await api('query', { method: 'list_spaces' });
+    if (version !== spaceVersion) return;
+    if (!items.length) { page.textContent = tr('还没有空间，导入一个网页即可'); return; }
+    for (const item of items) {
+      const button = node('button', 'space-entry');
+      button.dataset.id = item.id;
+      button.append(node('strong', '', item.title), node('small', '',
+        [item.pinned && tr('置顶'), item.updated && tr('有更新'), localTime(item.updatedAt)].filter(Boolean).join(' · ')));
+      button.onclick = () => showSpace(item);
+      list.append(button);
+    }
+    await showSpace(items.find(s => s.id === selectedSpace) || items[0]);
+  } catch { if (version === spaceVersion) page.textContent = tr('空间暂时无法预览'); }
+}
+$('closeSpaces').onclick = () => $('spacesDialog').close();
+$('spacesDialog').addEventListener('close', () => { ++spaceVersion; $('spacePage').replaceChildren(); $('spacesDialog').querySelector('#viewer')?.remove(); });
+$('sideSpaces').onclick = $('mobileSpaces').onclick = $('refreshSpaces').onclick = openSpaces;
+
+let recognition = null, consented = false;
+const Speech = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+function endDictation(abort = false) {
+  const active = recognition;
+  recognition = null;
+  $('voice').setAttribute('aria-pressed', 'false');
+  $('voice').setAttribute('aria-label', tr('语音输入'));
+  $('voiceNote').hidden = true;
+  if (abort) active?.abort();
+}
+$('voice').hidden = !Speech || globalThis.isSecureContext !== true;
+$('voice').onclick = () => {
+  if (recognition) { recognition.stop(); return; }
+  if (!Speech || !current) return;
+  if (!consented && !confirm(tr('使用浏览器语音识别，音频可能发送至浏览器的识别服务。转写后由你确认发送。'))) return;
+  consented = true;
+  const field = $('message'), session = current;
+  const original = field.value, start = field.selectionStart, end = field.selectionEnd;
+  try {
+    const active = recognition = new Speech();
+    active.lang = uiLocale === 'zh-Hans' ? 'zh-CN' : uiLocale === 'zh-Hant' ? 'zh-TW' : uiLocale;
+    active.interimResults = true;
+    active.onresult = event => {
+      if (recognition !== active || session !== current || field.value !== original) return;
+      const results = Array.from(event.results);
+      const words = results.map(r => r[0].transcript).join('');
+      $('voiceNote').textContent = words;
+      if (!results.every(r => r.isFinal)) return;
+      field.setRangeText(words, start, end, 'end');
+      grow(); field.focus();
+      endDictation(true);
+    };
+    active.onerror = () => {
+      if (recognition !== active) return;
+      endDictation(); error(tr('语音暂时不可用，请检查系统权限。'));
+    };
+    active.onend = () => { if (recognition === active) endDictation(); };
+    active.start();
+    $('voiceNote').textContent = tr('正在听');
+    $('voiceNote').hidden = false;
+    $('voice').setAttribute('aria-pressed', 'true');
+    $('voice').setAttribute('aria-label', tr('结束语音输入'));
+  } catch { endDictation(); error(tr('麦克风未能启动，请检查输入设备后重试。')); }
+};
+$('message').addEventListener('input', () => { if (recognition) endDictation(true); });
+document.addEventListener?.('visibilitychange', () => { if (document.hidden) endDictation(true); });
+
 $('sessionSearch')?.addEventListener('input', () => searchSessions());
 async function newChat() {
   if (!canSwitch()) return;
@@ -1259,47 +1597,181 @@ $('searchToggle')?.addEventListener('click', () => {
 });
 
 // 输入框上方那排入口：能做就在网页里做，做不到的才不摆。
+function actionButton(label, action, feedback) {
+  const button = node('button', '', label);
+  button.type = 'button';
+  button.onclick = async () => {
+    button.disabled = true;
+    feedback.textContent = '';
+    try { await action(); }
+    catch (e) { feedback.textContent = e.message; }
+    finally { button.disabled = false; }
+  };
+  return button;
+}
+function localTime(value) {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(uiLocale) : '';
+}
+
+let memoryVersion = 0, memoryTimer;
 async function openMemory() {
-  const dialog = $('memoryDialog'), list = $('memoryList');
-  if (!dialog || !list) return;
-  dialog.showModal();
-  list.replaceChildren();
+  $('memoryDialog').showModal();
+  $('memorySearch').value = '';
+  await loadMemory();
+}
+$('memorySearch').addEventListener('input', () => {
+  ++memoryVersion;
+  clearTimeout(memoryTimer);
+  memoryTimer = setTimeout(loadMemory, 220);
+});
+$('refreshMemory').onclick = () => loadMemory();
+async function loadMemory() {
+  const version = ++memoryVersion, list = $('memoryList');
+  const query = $('memorySearch').value.trim();
+  list.replaceChildren(node('p', 'empty', tr('正在搜索…')));
   try {
-    const result = await api('query', { method: 'list_memories', query: '' });
+    const result = await api('query', { method: 'list_memories', query });
+    if (version !== memoryVersion) return;
     if (!Array.isArray(result.items)) throw Error('MEMORY_UNAVAILABLE');
-    const items = result.items;
-    if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有记住的事情。'); list.append(p); return; }
-    for (const item of items) { const p = document.createElement('p'); p.textContent = item.text; list.append(p); }
-  } catch (e) {
-    list.textContent = tr('记忆暂时没读到，请重试。');
-    const retry = document.createElement('button'); retry.textContent = tr('重试');
-    retry.onclick = () => { dialog.close(); void openMemory(); };
-    list.append(retry);
+    list.replaceChildren();
+    if (!result.items.length) list.append(node('p', 'empty', query ? tr('没有找到记忆。你可以说「记住……」。') : tr('还没有记住的事情。')));
+    for (const item of result.items) {
+      if (!item.id || !Number.isInteger(item.revision)) list.append(node('p', '', item.text));
+      else list.append(memoryCard(item));
+    }
+  } catch {
+    if (version === memoryVersion) list.replaceChildren(node('p', 'empty', tr('记忆暂时没读到，请重试。')));
   }
 }
+function memoryCard(item) {
+  const card = node('article', 'record'), actions = node('div', 'record-actions');
+  const feedback = node('div', 'feedback'), detail = node('div', 'record-detail');
+  const scope = item.scope === 'global' ? '' : item.scope;
+  const identity = { memoryId: item.id, revision: item.revision };
+  card.append(node('small', '', [(scope || tr('全局')) + (item.pinned ? tr(' · 已常驻') : ''), localTime(item.updatedAt)].filter(Boolean).join(' · ')),
+    node('div', 'record-text', item.text), actions, detail, feedback);
+  async function change(action, fields, prompt) {
+    if (!confirm(prompt + '\n\n' + item.text)) return;
+    await api('query', { method: 'edit_memory', ...identity, action, confirmed: true, ...fields });
+    await loadMemory();
+  }
+  const add = (label, handler) => actions.append(actionButton(label, handler, feedback));
+  let detailVersion = 0;
+  add(tr('来源'), async () => {
+    const version = ++detailVersion;
+    const source = await api('query', { method: 'memory_source', ...identity });
+    if (version !== detailVersion) return;
+    detail.replaceChildren(node('small', '', [tr('记忆来源'), localTime(source.createdAt)].filter(Boolean).join(' · ')),
+      node('div', 'record-text', source.available ? source.text : tr('来源不可用')));
+  });
+  const pin = item.pinned ? tr('取消常驻') : tr('设为常驻');
+  add(pin, () => change('pin', { pinned: !item.pinned }, pin));
+  add(tr('修改'), () => {
+    ++detailVersion;
+    const input = node('textarea', ''), project = node('input', '');
+    input.value = item.text; input.maxLength = 500; input.rows = 3;
+    input.setAttribute('aria-label', tr('修改记忆'));
+    project.value = scope || ''; project.maxLength = 120; project.placeholder = tr('留空表示全局');
+    project.setAttribute('aria-label', tr('适用项目'));
+    const save = actionButton(tr('保存'), () => {
+      const text = input.value.trim();
+      if (!text) { input.focus(); return; }
+      return change('update', { text, scope: project.value.trim() || 'global' }, tr('修改记忆') + '\n' + text);
+    }, feedback);
+    detail.replaceChildren(input, project, save, actionButton(tr('取消'), () => detail.replaceChildren(), feedback));
+    input.focus();
+  });
+  add(tr('忘记'), () => change('forget', {}, tr('忘记这条记忆？')));
+  return card;
+}
+
+let taskVersion = 0;
 function openTasks() {
-  const dialog = $('tasksDialog'), list = $('taskList');
-  if (!dialog || !list) return;
-  dialog.showModal();
-  list.replaceChildren();
-  void (async () => {
+  $('tasksDialog').showModal();
+  return loadTasks();
+}
+$('refreshTasks').onclick = () => loadTasks();
+async function loadTasks() {
+  const version = ++taskVersion, list = $('taskList');
+  const active = node('section', ''), finished = node('details', 'past-tasks');
+  const heading = node('h3', ''), summary = node('summary', '');
+  const more = node('button', '', tr('加载更多')), feedback = node('div', 'feedback');
+  const seen = new Set();
+  let offset = 0, count = 0;
+  active.append(heading); finished.append(summary);
+  list.replaceChildren(active, finished, feedback, more);
+  async function next() {
+    more.disabled = true;
+    feedback.textContent = '';
     try {
-      // 实时取全部任务：之前读的是轮询里那份「等你处理」的短名单，
-      // 普通的定时提醒根本不在里面，看起来像没接通。
-      const result = await api('query', { method: 'list_tasks' });
-      const items = result.items || [];
-      if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('还没有定时任务。'); list.append(p); return; }
-      for (const item of items) {
-        const row = document.createElement('p');
-        const when = item.dueAt ? new Date(item.dueAt).toLocaleString(uiLocale === 'zh-Hans' ? 'zh-CN' : uiLocale) : '';
-        row.textContent = [item.title || item.text || '', when, tr(taskStatusLabel(item.status))].filter(Boolean).join(' · ');
-        list.append(row);
+      const page = await api('query', { method: 'list_tasks', offset });
+      if (version !== taskVersion) return;
+      for (const item of page.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        const past = ['completed','done','failed','cancelled'].includes(item.status);
+        if (!past) count++;
+        (past ? finished : active).append(taskCard(item, page.options || []));
       }
-    } catch (e) { list.textContent = e.message; }
-  })();
+      active.hidden = !count;
+      heading.textContent = tr('定时任务') + ' · ' + count;
+      finished.hidden = count === seen.size;
+      summary.textContent = tr('已结束 · {0}', [seen.size - count]);
+      if (!count && offset === 0) finished.open = true;
+      offset = page.nextOffset;
+      more.hidden = offset == null;
+      if (!seen.size) feedback.textContent = tr('还没有定时任务。');
+    } catch { feedback.textContent = tr('任务列表没取到，稍后再试。'); }
+    finally { more.disabled = false; }
+  }
+  more.onclick = next;
+  await next();
+}
+function taskCard(item, options) {
+  const card = node('article', 'record'), feedback = node('div', 'feedback');
+  const channel = options.find(o => o.id === item.destination)?.label ||
+    ({ local: tr('本机'), wecom: tr('企业微信'), feishu: tr('飞书') })[item.channel];
+  const title = item.title || item.text || tr('未命名任务');
+  const repeat = item.repeatMinutes > 0 && tr('每 {0} 分钟', [item.repeatMinutes]);
+  card.append(node('strong', '', title), node('small', '', [
+    tr(taskStatusLabel(item.status)), localTime(item.dueAt), repeat,
+    ({ reminder: tr('提醒'), action: tr('执行任务'), codex_notify: tr('协作通知') })[item.kind],
+    item.kind === 'reminder' && channel && tr('发到 {0}', [channel]),
+    item.runs > 1 ? tr('已运行 {0} 次', [item.runs]) : item.attempts && tr('尝试 {0} 次', [item.attempts]),
+    item.deliveryStatus && tr('投递 {0}', [({ queued: tr('已排队'), received: tr('已接收'), failed: tr('失败') })[item.deliveryStatus] || item.deliveryStatus]),
+  ].filter(Boolean).join(' · ')));
+  if (item.text && item.text !== title) card.append(node('div', 'record-text', item.text));
+  if (item.result) card.append(node('p', 'record-text', item.resultTruncated ? tr('{0}…（已截断）', [item.result]) : item.result));
+  if (item.nextAttemptAt && item.nextAttemptAt !== item.dueAt) card.append(node('small', '', tr('下次 {0}', [localTime(item.nextAttemptAt)])));
+  if (item.deliveryStatus === 'failed') card.append(node('small', 'feedback', tr('没有确认送达')));
+  const actions = node('div', 'record-actions');
+  async function apply(action, label, fields = {}) {
+    if (!confirm(label + '\n\n' + title)) return;
+    await api('task', { action, taskId: item.id, confirmed: true, ...fields });
+    await loadTasks();
+  }
+  if (item.kind === 'reminder' && item.status === 'pending' && options.some(o => o.id !== item.destination)) {
+    const select = node('select', '');
+    select.setAttribute('aria-label', tr('提醒发到哪里'));
+    for (const option of options) {
+      const entry = node('option', '', option.label);
+      entry.value = option.id; select.append(entry);
+    }
+    select.value = item.destination;
+    const save = actionButton(tr('改提醒渠道'), () => apply('channel',
+      tr('改提醒渠道') + ' → ' + select.selectedOptions[0].textContent, { destination: select.value }), feedback);
+    save.disabled = true;
+    select.onchange = () => { save.disabled = !select.value || select.value === item.destination; };
+    actions.append(select, save);
+  }
+  if (['pending','waiting_approval','waiting_environment','needs_verification','budget_exhausted'].includes(item.status)) {
+    actions.append(actionButton(tr('停止任务'), () => apply('cancel', tr('停止任务')), feedback));
+  }
+  card.append(actions, feedback);
+  return card;
 }
 function taskStatusLabel(status) {
-  return ({ running: '进行中', pending: '等待中', done: '已完成', failed: '失败', waiting_approval: '等待批准', waiting_environment: '等待环境', needs_verification: '待核对', budget_exhausted: '预算用尽', cancelled: '已取消' })[status] || status || '';
+  return ({ running: '进行中', pending: '等待中', done: '已完成', completed: '已完成', failed: '失败', waiting_approval: '等待批准', waiting_environment: '等待环境', needs_verification: '待核对', budget_exhausted: '预算用尽', cancelled: '已取消' })[status] || status || '';
 }
 for (const chip of $('quickActions')?.querySelectorAll('.chip[data-action]') || []) {
   chip.onclick = () => {
@@ -1332,28 +1804,32 @@ async function loadIcons() {
     // 图标缺失不影响使用。
   }
 }
-// 回总控：固定显示，不做判断。有记住的地址就用它，没有就回本机那个。
-// 直接打开某台（或者从手机访问）时，按钮可能到不了地方，但至少它一直在。
-(function initHubBack() {
-  if (typeof location === 'undefined' || typeof localStorage === 'undefined') return;
-  const param = new URLSearchParams(location.search).get('hub');
-  if (param && /^https?:\/\/[^\s]+$/.test(param)) {
-    try { localStorage.setItem('pupu.hub', param); } catch (_) {}
-  }
-  let target = `http://127.0.0.1:${location.port || 39431}/hub`;
-  try { target = localStorage.getItem('pupu.hub') || target; } catch (_) {}
-  // 两份入口：窄屏在顶栏，宽屏在侧栏底部（宽屏下整个 header 是隐藏的）。
+// The Mac hub is loopback-only. Never guess a phone's localhost or follow an arbitrary URL.
+function hubTarget(value) {
+  try {
+    const target = new URL(value);
+    return target.protocol === 'http:' && ['127.0.0.1','localhost'].includes(target.hostname) &&
+      !target.username && !target.password && target.pathname === '/hub' && !target.search && !target.hash
+      ? target.href : null;
+  } catch { return null; }
+}
+function initHubBack() {
+  let target = hubTarget(new URLSearchParams(location.search).get('hub'));
+  try {
+    if (target) localStorage.setItem('pupu.hub', target);
+    else target = hubTarget(localStorage.getItem('pupu.hub'));
+  } catch {}
+  if (!target) return;
   for (const id of ['hubBack', 'hubBackSide']) {
-    const button = document.getElementById(id);
-    if (!button) continue;
-    button.hidden = false;
-    button.addEventListener('click', () => { location.href = target; });
+    $(id).hidden = false;
+    $(id).onclick = () => { location.href = target; };
   }
-})();
+}
 
 // sprite 的加载交给页面；图标按钮等它就绪再写引用。
 const iconsReady = loadIcons();
 // BROWSER_BOOTSTRAP
+initHubBack();
 initQuoteSelection();
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));
 window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });

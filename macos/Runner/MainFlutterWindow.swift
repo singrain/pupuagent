@@ -265,6 +265,57 @@ enum PupuAttachmentLimits {
     }
   }
 
+  /// For uploads never unpack an archive tree. Only stream bounded worksheet XML
+  /// to paths we create ourselves, then use the same cell reader as local workbooks.
+  static func remoteWorkbook(_ data: Data) -> [String: Any] {
+    let failure = ["xlsxTextError": PupuNative.text("本机解析不了这个 Excel 文件（可能已损坏或加密）")]
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("pupu-remote-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+    do {
+      try fm.createDirectory(at: root.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
+      let file = root.appendingPathComponent("book.xlsx")
+      try data.write(to: file)
+      var remaining = 24 * 1024 * 1024
+      func read(_ args: [String]) throws -> Data {
+        let process = Process(), out = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = args
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.standardOutput = out
+        try process.run()
+        var bytes = Data()
+        while true {
+          let chunk = out.fileHandleForReading.readData(ofLength: 65536)
+          if chunk.isEmpty { break }
+          remaining -= chunk.count
+          if remaining < 0 {
+            process.terminate()
+            throw CocoaError(.fileReadTooLarge)
+          }
+          bytes.append(chunk)
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
+        return bytes
+      }
+      let listing = try read(["-Z1", file.path])
+      let names = String(decoding: listing, as: UTF8.self).components(separatedBy: "\n").filter {
+        $0 == "xl/sharedStrings.xml" || $0.range(of: #"^xl/worksheets/sheet[0-9]+\.xml$"#, options: .regularExpression) != nil
+      }
+      guard names.count <= 64 else { return failure }
+      for name in names {
+        let xml = try read(["-p", file.path, name])
+        guard let text = String(data: xml, encoding: .utf8), !text.contains("<!DOCTYPE"), !text.contains("\0") else { return failure }
+        try xml.write(to: root.appendingPathComponent(name))
+      }
+      let text = sheetText(in: root, shared: sharedStrings(in: root))
+      guard !text.isEmpty, text.utf8.count <= maxPdfTextBytes else { return failure }
+      return ["xlsxText": text]
+    } catch { return failure }
+  }
+
   private static func xmlDocument(_ url: URL) -> XMLDocument? {
     return try? XMLDocument(contentsOf: url, options: [])
   }
@@ -1581,6 +1632,25 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           guard response == .OK, !panel.urls.isEmpty else { result(nil); return }
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: PupuNative.text("所选文件夹没能全部完成授权，已有授权保持不变。", locale: uiLocale), details: nil)) }
+        }
+      case "remoteSpaceSnapshot":
+        guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
+              let id = args["spaceId"] as? String else { result(nil); return }
+        PupuSpaceView.snapshot(id: id, completion: result)
+      case "remoteDocumentText":
+        guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
+              let kind = args["kind"] as? String, ["pdf", "docx", "xlsx"].contains(kind),
+              let encoded = args["bytesBase64"] as? String,
+              let data = Data(base64Encoded: encoded), !data.isEmpty,
+              data.count <= PupuAttachmentLimits.maxFileBytes else { result(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let extracted: [String: Any]
+          switch kind {
+          case "pdf": extracted = PupuAttachmentLimits.pdfExtraction(data)
+          case "docx": extracted = PupuAttachmentLimits.wordExtraction(data)
+          default: extracted = PupuAttachmentLimits.remoteWorkbook(data)
+          }
+          DispatchQueue.main.async { result(extracted) }
         }
       case "chooseAttachments":
         // Same native-panel pattern as folder selection. Binaries are read here and returned

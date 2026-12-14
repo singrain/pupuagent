@@ -8,6 +8,24 @@ import WebKit
 /// 拿不到自定义 scheme，就没法让每个空间跑在自己的源上。源隔离是这个功能的
 /// 安全底线——本地 HTML 能跑 JS，但绝不能碰到主应用。
 final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
+  // A paired viewer can request the visible page of an already open space.
+  // Do not navigate, evaluate page code, capture the desktop, or retain closed views.
+  private static let openViews = NSHashTable<PupuSpaceView>.weakObjects()
+  static func snapshot(id: String, completion: @escaping (Any?) -> Void) {
+    guard let view = openViews.allObjects.first(where: {
+      $0.spaceId == id && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor &&
+      $0.webView.url?.scheme == "pupu-space" && $0.webView.url?.host == id.lowercased()
+    }), !view.bounds.isEmpty else { completion(nil); return }
+    let config = WKSnapshotConfiguration()
+    config.snapshotWidth = NSNumber(value: Double(min(view.bounds.width, 1280)))
+    view.webView.takeSnapshot(with: config) { image, _ in
+      guard let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+            let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.87]),
+            jpeg.count <= 4 * 1024 * 1024 else { completion(nil); return }
+      completion(jpeg.base64EncodedString())
+    }
+  }
+
   private var webView: WKWebView!
   private let spaceId: String
   private let rootURL: URL
@@ -64,6 +82,7 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     webView.navigationDelegate = self
     addSubview(webView)
 
+    Self.openViews.add(self)
     startWatching()
     loadEntry()
   }

@@ -17,11 +17,12 @@
 <div id="shell">
   <aside id="sidebar" hidden>
     <div class="side-head">
-      <img class="pet" src="/pupu-ink.png" alt="Pupu">
+      <img class="pet" src="/pupu-idle.png" alt="Pupu">
       <strong>pupu</strong>
       <span id="sideConnection"></span>
     </div>
     <button id="newChat" class="side-new"><svg class="icon"><use href="/icons.svg#i-compose"/></svg><span data-l10n="新对话">新对话</span></button>
+    <button id="sideSpaces" class="side-new"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="空间">空间</span></button>
     <div class="side-group">
       <span data-l10n="一起聊过的">一起聊过的</span>
       <small id="sideUnread" hidden></small>
@@ -34,18 +35,14 @@
     <nav id="sessionList" aria-label="会话" data-l10n-label="会话"></nav>
     </div>
     <div class="side-foot">
-      <button id="hubBackSide"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
+      <button id="hubBackSide" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
       <button id="sideSettings"><svg class="icon"><use href="/icons.svg#i-settings"/></svg><span data-l10n="设置">设置</span></button>
     </div>
   </aside>
 
-  <header>
-    <img class="pet" src="/pupu-ink.png" alt="Pupu"><strong>pupu</strong>
+  <header id="pairHeader">
+    <img class="pet" src="/pupu-idle.png" alt="Pupu"><strong>pupu</strong>
     <span id="connection"><span data-l10n="连接你的 Mac">连接你的 Mac</span></span>
-    <button id="hubBack"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
-    <button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button>
-    <button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button>
-    <button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button>
   </header>
 
   <section id="pair">
@@ -61,17 +58,22 @@
 
   <main id="chat" hidden>
     <nav id="mobileNav">
+      <div class="identity"><img class="pet" src="/pupu-idle.png" alt="Pupu"><span id="mobileStatus" role="status"></span></div>
       <button id="sessions" type="button"></button>
       <button id="mobileNewChat" type="button" aria-label="新对话" data-l10n-label="新对话"><svg class="icon"><use href="/icons.svg#i-compose"/></svg></button>
-      <button id="refresh"><span data-l10n="刷新">刷新</span></button>
+      <button id="mobileSettings" type="button" aria-label="设置" data-l10n-label="设置"><svg class="icon"><use href="/icons.svg#i-settings"/></svg></button>
     </nav>
     <button id="undoDelete" type="button" hidden></button>
+    <div id="runStatus" hidden></div>
+    <small id="roundTimes" hidden></small>
     <button id="planStrip" type="button" hidden></button>
     <button id="quotePill" type="button" hidden><span data-l10n="引用">引用</span></button>
     <div id="messages" aria-live="polite"></div>
     <section id="approvals" aria-label="等待你的确认" data-l10n-label="等待你的确认"></section>
     <section id="scheduledTasks" aria-live="polite"></section>
     <section id="pictures" aria-live="polite"></section>
+    <div id="attachmentStatus" hidden aria-live="polite"></div>
+    <div id="quickBar">
     <div id="quickActions">
       <button type="button" class="chip" data-mode="plan"><svg class="icon"><use href="/icons.svg#i-list"/></svg><span data-l10n="计划">计划</span></button>
       <button type="button" class="chip" data-mode="think"><svg class="icon"><use href="/icons.svg#i-spark"/></svg><span data-l10n="三思">三思</span></button>
@@ -79,13 +81,18 @@
       <button type="button" class="chip" data-action="tasks"><svg class="icon"><use href="/icons.svg#i-clock"/></svg><span data-l10n="查看任务">查看任务</span></button>
       <button type="button" class="chip" data-action="abilities"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="我的能力">我的能力</span></button>
     </div>
+    <button type="button" id="scrollChips" hidden aria-label="更多" data-l10n-label="更多"><svg class="icon"><use href="/icons.svg#i-chevron-down"/></svg></button>
+    </div>
+    <div id="quotes" hidden></div>
+    <div id="voiceNote" hidden role="status"></div>
     <form id="composer">
-      <div id="quotes" hidden></div>
+        <button id="pick" type="button" aria-label="添加图片或文件" data-l10n-label="添加图片或文件"><svg class="icon"><use href="/icons.svg#i-attachment"/></svg></button>
+        <input id="pictureInput" type="file" accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.tsv,.json,.jsonl,.xml,.yaml,.yml,.log,.ini,.toml,.conf,.srt,.vtt,.tex,.py,.js,.mjs,.ts,.tsx,.swift,.dart,.java,.kt,.c,.h,.cpp,.cs,.go,.rs,.rb,.php,.sh,.sql,.css,.htm,.html,.markdown" multiple hidden>
+
       <div id="modes"></div>
       <div class="field"><textarea id="message" rows="1" placeholder="跟 pupu 说句话…" data-l10n-placeholder="跟 pupu 说句话…" aria-label="消息" data-l10n-label="消息"></textarea></div>
       <div class="actions">
-        <button id="pick" type="button" aria-label="添加图片" data-l10n-label="添加图片"><svg class="icon"><use href="/icons.svg#i-attachment"/></svg></button>
-        <input id="pictureInput" type="file" accept="image/*" multiple hidden>
+        <button type="button" id="voice" hidden aria-label="语音输入" data-l10n-label="语音输入"><svg class="icon"><use href="/icons.svg#i-mic"/></svg></button>
         <button id="send" aria-label="发送" data-l10n-label="发送"><svg class="icon"><use href="/icons.svg#i-send"/></svg></button>
         <button id="stop" type="button" hidden aria-label="停止" data-l10n-label="停止"><svg class="icon"><use href="/icons.svg#i-stop"/></svg></button>
       </div>
@@ -148,22 +155,50 @@
   <div id="permissionList"></div>
   <button id="closePermissions"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
+<dialog id="spacesDialog">
+  <div class="space-top">
+    <strong id="spaceTitle" data-l10n="空间">空间</strong>
+    <button id="refreshSpaces" data-l10n="刷新">刷新</button>
+    <button id="closeSpaces" data-l10n="关闭">关闭</button>
+  </div>
+  <div class="space-content">
+    <nav id="spaceList"></nav>
+    <section id="spacePage" aria-live="polite"></section>
+  </div>
+</dialog>
 <dialog id="settingsDialog">
   <h2><span data-l10n="设置">设置</span></h2>
   <div class="settings-list">
-    <button id="settingsAbilities"><span data-l10n="我的能力">我的能力</span></button>
-    <button id="settingsFolders"><span data-l10n="文件夹">文件夹</span></button>
-    <button id="settingsPermissions"><span data-l10n="授权">授权</span></button>
+    <button id="mobileSpaces" data-l10n="空间">空间</button>
+    <button id="refresh" data-l10n="刷新">刷新</button>
+    <button id="hubBack" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
+    <button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button>
+    <button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button>
+    <button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button>
   </div>
+  <label for="uiLanguage" data-l10n="语言">语言</label>
+  <select id="uiLanguage">
+    <option value="" data-l10n="跟随系统">跟随系统</option>
+    <option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option>
+    <option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option>
+    <option value="es">Español</option><option value="pt">Português</option>
+  </select>
+  <h3 data-l10n="模型">模型</h3>
+  <div id="modelList"></div>
   <button id="closeSettings"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
 <dialog id="memoryDialog">
   <h2><span data-l10n="查看记忆">查看记忆</span></h2>
+  <div class="record-actions">
+    <input id="memorySearch" type="search" maxlength="500" autocomplete="off" placeholder="查找记忆或项目" data-l10n-placeholder="查找记忆或项目">
+    <button id="refreshMemory" data-l10n="刷新">刷新</button>
+  </div>
   <div id="memoryList" class="memory-list"></div>
   <button id="closeMemory"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
 <dialog id="tasksDialog">
   <h2><span data-l10n="查看任务">查看任务</span></h2>
+  <button id="refreshTasks" data-l10n="刷新">刷新</button>
   <div id="taskList" class="memory-list"></div>
   <button id="closeTasks"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>

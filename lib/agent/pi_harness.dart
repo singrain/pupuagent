@@ -557,6 +557,8 @@ class PiHarness extends CompanionHarness {
         'codexPresentThread',
         'fileOp',
         'remoteGrantFolder',
+        'remoteDocumentText',
+        'remoteSpaceSnapshot',
         'requestFolder',
         'operationTrust',
         'commandTrust',

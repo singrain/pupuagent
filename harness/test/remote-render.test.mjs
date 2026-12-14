@@ -106,3 +106,23 @@ test('a fenced code block still wins over table detection', () => {
   assert.equal(el.all('pre').length, 1);
   assert.equal(el.all('pre')[0].textContent, '| a | b |\n| --- | --- |\n');
 });
+
+test('web links are isolated and unsafe or credential-bearing destinations stay text', () => {
+  const el = draw('[source](https://example.org/a) [bad](javascript:alert) [private](http://user:pass@example.org/) [file](file:///tmp/file)');
+  const links = el.all('a');
+  assert.equal(links.length, 1);
+  assert.equal(links[0].textContent, 'source');
+  assert.equal(links[0].href, 'https://example.org/a');
+  assert.equal(links[0].rel, 'noopener noreferrer');
+  assert.equal(links[0].target, '_blank');
+  assert.equal(draw('`[source](https://example.org)`').all('a').length, 0);
+});
+
+test('headings, quotes and nested list levels preserve their structure', () => {
+  const el = draw('## Title\n> quote\n- one\n- two\n  - inside\n3. three');
+  assert.equal(el.all('h2')[0].textContent, 'Title');
+  assert.equal(el.all('blockquote')[0].textContent, 'quote');
+  assert.equal(el.all('ul')[1].className, 'indent-1');
+  assert.equal(el.all('ol')[0].start, 3);
+  assert.equal(el.all('li').length, 4);
+});

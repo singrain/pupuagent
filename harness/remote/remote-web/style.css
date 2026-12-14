@@ -371,3 +371,131 @@ body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; pa
 .queued-row.failed { border-color:var(--error); color:var(--error) }
 .queued-retry { padding:3px 8px; min-height:28px; font-size:12px }
 .queued-box[hidden] { display:none }
+
+#runStatus, #roundTimes { color:var(--secondary); font-size:var(--t-label); padding:5px 2px; overflow-wrap:anywhere }
+.bubble .who { display:flex; align-items:center; gap:6px; min-height:24px }
+.message-copy { margin-left:auto; min-height:24px; padding:2px 7px; font-size:12px; color:var(--secondary); background:transparent }
+@media (hover:hover) and (pointer:fine) {
+  .bubble:not(:hover) .message-copy:not(:focus-visible) { opacity:0 }
+}
+@media (pointer:coarse) { .message-copy { min-height:34px; min-width:44px } }
+.message-body a { color:light-dark(#1460a4,#87c6ff); text-underline-offset:3px }
+.message-body :is(h1,h2,h3,h4,h5,h6) { margin:.7em 0 .35em; line-height:1.4; font-size:1em }
+.message-body h1 { font-size:1.28em }
+.message-body h2 { font-size:1.14em }
+.message-body :first-child { margin-top:0 }
+.message-body :is(ol,ul) { padding-left:1.5em; margin:.2em 0 }
+.message-body .indent-1 { margin-left:1em }
+.message-body .indent-2 { margin-left:2em }
+.message-body .indent-3 { margin-left:3em }
+.message-body blockquote { margin:0; border-left:3px solid var(--border); padding-left:12px; color:var(--secondary) }
+.bubble .code-block pre { white-space:pre; overflow:auto; overflow-wrap:normal; max-width:100% }
+.reasoning { font-size:var(--t-label); color:var(--secondary); margin:4px 0 10px }
+.reasoning > div { max-height:32vh; overflow:auto; padding:8px 10px; border-left:2px solid var(--border) }
+.reasoning summary, .past-tasks summary { cursor:pointer; padding:6px 0 }
+.record { display:grid; gap:7px; padding:14px 2px; border-bottom:1px solid var(--border); font-size:var(--t-body); overflow-wrap:anywhere }
+.record small { color:var(--secondary); line-height:1.5 }
+.record-text { white-space:pre-wrap; line-height:1.6 }
+.record-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center }
+.record-actions :is(input,select) { flex:1; min-width:80px }
+.record-actions button, .record-detail button { min-height:34px; font-size:13px; padding:6px 10px }
+.record-detail :is(input,textarea) { width:100%; margin-bottom:6px; border:1px solid var(--border); border-radius:10px }
+.record-detail button + button { margin-left:6px }
+.feedback { color:var(--error); font-size:var(--t-label) }
+.record-actions:empty, .record-detail:empty, .feedback:empty { display:none }
+.past-tasks summary, #taskList h3 { font-size:var(--t-body); font-weight:600; margin:8px 0 }
+
+/* A single title bar on narrow screens. The same connection state drives both layouts. */
+#pairHeader[hidden], #hubBack[hidden], #hubBackSide[hidden], #voice[hidden], #scrollChips[hidden] { display:none }
+#shell .pet { content:normal; width:38px; height:29px; flex:none }
+.identity { position:relative; display:flex; align-items:center }
+#mobileStatus, #sideConnection::before { display:inline-block; width:7px; height:7px; border-radius:50%; background:#35aa76 }
+#mobileStatus { position:absolute; right:0; bottom:1px; box-shadow:0 0 0 2px var(--bg) }
+#sideConnection { display:inline-flex; align-items:center; justify-content:flex-end; font-size:0 }
+#sideConnection::before { content:"" }
+[data-connection=busy] #mobileStatus, [data-connection=busy] #sideConnection::before { background:#488de8 }
+[data-connection=offline] #mobileStatus, [data-connection=offline] #sideConnection::before { background:var(--error) }
+[data-connection=offline] .pet { opacity:.55 }
+#sidebar .side-head { padding:4px; gap:7px }
+.side-head strong { font-weight:650; font-size:19px; letter-spacing:-.8px }
+#quickBar { position:relative; min-width:0 }
+#quickActions { gap:12px; scrollbar-width:none; scroll-behavior:smooth; overscroll-behavior:contain }
+#quickActions::-webkit-scrollbar { display:none }
+#quickActions .chip.on { color:var(--text); background:var(--selected) }
+#quickActions .chip { padding:5px 7px; border-radius:9px }
+#scrollChips { position:absolute; top:0; bottom:4px; right:0; width:36px; padding:0; min-height:0; background:var(--bg); box-shadow:-12px 0 10px var(--bg); color:var(--secondary) }
+#scrollChips svg { transform:rotate(-90deg) }
+#composer { padding:5px; gap:2px; align-items:flex-end; border-radius:18px }
+#composer:focus-within { box-shadow:0 0 0 3px color-mix(in srgb, var(--focus) 9%, transparent) }
+#composer .field { align-self:center }
+#message { padding:8px 5px; line-height:1.45 }
+#voice { background:transparent; color:var(--secondary); width:34px; height:34px; min-height:0; padding:0; border-radius:50%; display:grid; place-items:center }
+#voice[aria-pressed=true], #voiceNote { background:var(--error-soft); color:var(--error) }
+#voiceNote, #attachmentStatus { border-radius:10px; padding:5px 9px; font-size:13px; overflow-wrap:anywhere; max-height:14dvh; overflow:auto }
+#attachmentStatus { position:relative; padding-right:36px; color:var(--secondary); background:var(--panel) }
+#attachmentStatus span { display:block }
+#attachmentStatus .rejected { color:var(--error) }
+#attachmentStatus button { position:absolute; top:0; right:0; padding:4px 9px; min-height:30px; background:transparent }
+#pictures .staged.document { border-radius:10px; border:1px solid var(--border); width:min(160px,42vw); padding:6px 10px; background:var(--panel); font-size:13px }
+.document strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.document small, .file-name, .space-top small, #spacePage small, .profile-row small, .space-entry small { color:var(--secondary); font-size:12px; line-height:1.5 }
+#pictures { max-height:18dvh; overflow:auto; padding:7px }
+#composer.sending #send { opacity:.55 }
+#composer.sending #send .icon { visibility:hidden }
+#composer.sending #send::after { content:""; position:absolute; width:12px; height:12px; border:2px solid currentColor; border-right-color:transparent; border-radius:50% }
+.user { border-radius:16px; padding:9px 13px; background:color-mix(in srgb,var(--selected) 68%,var(--card)) }
+.bubble .who { min-height:22px; font-weight:500; gap:10px }
+.bubble .message-body { min-width:0 }
+#messages { min-height:0; scrollbar-width:thin; scrollbar-color:var(--border) transparent }
+#modelList { margin-bottom:14px; max-height:25dvh; overflow:auto }
+#uiLanguage { width:100%; margin-top:4px }
+.profile-row, .space-entry { display:flex; flex-direction:column; gap:3px; padding:10px 12px; text-align:left; font-size:14px; overflow-wrap:anywhere }
+#spacesDialog { max-width:1100px; height:85dvh; padding:0; color:var(--text) }
+#spacesDialog[open] { display:flex; flex-direction:column }
+.space-top { display:flex; gap:8px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--border) }
+.space-top strong { flex:1 }
+.space-content { flex:1; min-height:0; display:flex }
+#spaceList { flex-direction:column; gap:4px; width:225px; padding:10px; overflow:auto; background:var(--panel) }
+.space-entry { background:transparent; color:var(--text); flex:none; border:1px solid transparent }
+.space-entry[aria-pressed=true] { background:var(--card); border-color:var(--border) }
+#spacePage { flex:1; min-width:0; padding:20px; overflow:auto; overflow-wrap:anywhere }
+.space-shot { display:block; width:100%; cursor:zoom-in; margin:8px 0 16px; border-radius:10px; border:1px solid var(--border) }
+.space-static { margin-top:14px; line-height:1.65; font-size:15px }
+.space-static table { display:block; overflow:auto; border-collapse:collapse }
+.space-static :is(td,th) { border:1px solid var(--border); padding:6px 10px; white-space:nowrap }
+.space-static pre { overflow:auto; padding:10px; background:var(--panel) }
+@media (min-width:900px) {
+  .bubble { font-size:14px; line-height:1.65; margin-bottom:16px }
+  #messages { padding:12px 6px 0 }
+  #message { font-size:14px }
+  main { padding-top:28px }
+}
+@media (max-width:899px) {
+  #chat { padding:0 14px max(10px,env(safe-area-inset-bottom)) }
+  #mobileNav { display:flex; align-items:center; gap:2px; padding:max(5px,env(safe-area-inset-top)) 0 5px; border-bottom:1px solid var(--border) }
+  #mobileNav button { background:transparent; color:var(--text); padding:0 8px; min-width:0 }
+  #mobileNav button:not(#sessions) { width:42px; display:grid; place-items:center }
+  #mobileNav svg, #voice svg { width:19px; height:19px }
+  #sessions .title { flex:initial; font-size:16px; font-weight:600 }
+  #sessions .arrow { color:var(--muted); padding-bottom:4px }
+  #quickActions { gap:5px; padding:0 0 4px }
+  #quickActions .chip { min-height:38px; flex:none }
+  #pick, #send, #voice, #stop { width:38px; height:38px; flex:none; border-radius:50% }
+  .bubble { font-size:16px; margin-bottom:16px; line-height:1.62 }
+  #spacesDialog { height:90dvh; max-height:90dvh }
+  .space-content { flex-direction:column }
+  #spaceList { width:100%; flex-direction:row; max-height:98px }
+  .space-entry { max-width:190px; overflow:auto }
+  #spacePage { padding:14px }
+}
+@keyframes pupu-send { to { transform:rotate(1turn) } }
+@media (prefers-reduced-motion:no-preference) {
+  [data-connection=online] .pet { animation:pupu-breathe 4s ease-in-out infinite }
+  [data-connection=busy] .pet { animation:pupu-breathe-busy 2.6s ease-in-out infinite }
+  #composer.sending #send::after { animation:pupu-send .8s linear infinite }
+}
+@media (prefers-reduced-motion:reduce) { #quickActions { scroll-behavior:auto } }
+
+.history-file { font-size:13px; margin:6px 0; color:var(--secondary) }
+.history-file summary { cursor:pointer }
+.history-file div { max-height:32dvh; overflow:auto; padding:6px 0 }

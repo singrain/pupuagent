@@ -20,8 +20,14 @@ class Node {
   append(...nodes) { this.children.push(...nodes); }
   appendChild(node) { this.children.push(node); }
   replaceChildren(...nodes) { this.children = nodes; }
-  querySelector() { return null; }
-  querySelectorAll() { return []; }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    if (selector !== '.choices' && selector !== 'button') return [];
+    return this.children.flatMap(child => {
+      const match = child.className === 'choices' && selector === '.choices' || child.tagName === selector;
+      return [...(match ? [child] : []), ...(child.querySelectorAll?.(selector) || [])];
+    });
+  }
   setAttribute(name, value) { this[name] = value; }
   focus() {}
   remove() {}
@@ -63,7 +69,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, status: 200, json: async () => ({}) };
 };
 
-const app = new Function(`${slice}; return { poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon, render, addQuote, compose: composeWithQuotes, quotes: () => quotes };`)();
+const app = new Function(`${slice}; return { hubTarget, poll, history, el: $, pane: () => $('messages'), revision: () => sessionRevision, queued: () => queued, paint: paintQueued, icon: sessionIcon, render, addQuote, compose: composeWithQuotes, quotes: () => quotes };`)();
 const base = () => ({ csrf: 'c', cursor: 1, session: { id: 's1', revision }, gap: false, events: [], approvals: [], folders: [], available: true, receipts: [], active: [] });
 const opens = () => calls.filter(name => name === 'open_session').length;
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -291,7 +297,7 @@ async function page(t) {
     return original(path, options);
   };
   const client = new Function(`${slice}; return { poll, newChat, selectSession, snapshot, restore, submit,
-    openPlan, addQuote, markVisible, items: () => sessionItems, queued: () => queued, current: () => current, row: queuedRow, el: $ };`)();
+    openPlan, addQuote, markVisible, bubble, settleChoices, items: () => sessionItems, queued: () => queued, current: () => current, row: queuedRow, el: $ };`)();
   await client.poll();
   return Object.assign(fixture, client);
 }
@@ -478,4 +484,68 @@ test('a running turn stays attached while another chat is previewed without a re
   assert.equal(f.current(), 's1');
   assert.equal(f.snapshot().text, 'next');
   assert.equal(f.edits, undefined);
+});
+
+test('choices expire after a later user message and a fresh choice sends independently of the draft', async t => {
+  const f = await page(t);
+  const card = () => f.bubble('assistant', 'Choose', { choice: { options: [{ label: 'Go' }] } })
+    .querySelector('.choices').querySelector('button');
+  const old = card();
+  f.bubble('user', 'Already answered');
+  f.settleChoices();
+  assert.equal(old.disabled, true);
+  const current = card();
+  const draft = { sessionId: 's1', text: 'draft', quotes: ['quote'], mode: 'think', pictures: [{ url: 'blob:image' }] };
+  f.restore(draft);
+  await current.onclick();
+  assert.deepEqual(f.snapshot(), draft);
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.sends[0].message, 'Go');
+  assert.equal(f.sends[0].mode, undefined);
+  assert.equal(f.sends[0].attachments, undefined);
+  assert.equal(current.disabled, true);
+});
+
+test('progress displays rounds, helper count and timings and clears on completion', async t => {
+  const f = await page(t);
+  f.state = { ...base(), active: ['r'], available: false, progress: {
+    runId: 'r', round: 2, total: 3, seconds: 4, timings: { 1: 6 }, helpers: 2,
+  } };
+  await f.poll();
+  assert.match(f.el('runStatus').textContent, /2\/3.*4 秒.*分身 2 个/);
+  assert.match(f.el('roundTimes').textContent, /第 1 轮用了 6 秒/);
+  f.state = base();
+  await f.poll();
+  assert.equal(f.el('runStatus').hidden, true);
+  assert.equal(f.el('roundTimes').hidden, true);
+});
+
+test('hub return is limited to an explicit local hub URL', () => {
+  assert.equal(app.hubTarget('http://127.0.0.1:1234/hub'), 'http://127.0.0.1:1234/hub');
+  for (const url of ['https://example.com/hub','http://localhost/hub?next=x','http://localhost@other/hub','http://localhost/admin']) {
+    assert.equal(app.hubTarget(url), null);
+  }
+});
+
+test('dictation only inserts a final draft and ignores late results after editing', () => {
+  let recognizer;
+  const fake = class { start() { recognizer = this; } abort() {} };
+  const voice = new Function('Speech', 'confirm', slice.replace('const Speech = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;', '') +
+    '; current = "voice-session"; return $;')(fake, () => true);
+  const field = voice('message');
+  field.value = 'A B';
+  field.selectionStart = 1; field.selectionEnd = 2;
+  field.setRangeText = (text, start, end) => { field.value = field.value.slice(0,start) + text + field.value.slice(end); };
+  const result = isFinal => recognizer.onresult({ results: [Object.assign([{ transcript: '你好' }], { isFinal })] });
+  calls.length = 0;
+  voice('voice').onclick();
+  result(false);
+  assert.equal(field.value, 'A B');
+  result(true);
+  assert.equal(field.value, 'A你好B');
+  voice('voice').onclick();
+  field.value = 'edited';
+  result(true);
+  assert.equal(field.value, 'edited');
+  assert.deepEqual(calls, []);
 });

@@ -48,11 +48,15 @@ export class Scheduler {
     await this.save();
   }
   // In-memory projection only. Never save/prune/execute while answering a UI query.
-  listTasks({ offset = 0, limit = 50 } = {}) {
+  listTasks({ offset = 0, limit = 50, attentionOnly = false } = {}) {
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('INVALID_TASK_PAGE');
     const group = t => t.status === 'running' ? 0 : t.status === 'pending' ? 1 : 2;
     const date = t => Number.isFinite(Date.parse(t.dueAt)) ? Date.parse(t.dueAt) : Infinity;
-    const tasks = [...this.tasks].sort((a, b) => group(a) - group(b) || (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) || String(a.id).localeCompare(String(b.id)));
+    // Polling needs only actionable cards, including ones beyond the first history page.
+    const tasks = attentionOnly
+      ? this.tasks.filter(t => ['waiting_approval', 'waiting_environment', 'needs_verification', 'budget_exhausted'].includes(t.status))
+      : [...this.tasks];
+    tasks.sort((a, b) => group(a) - group(b) || (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) || String(a.id).localeCompare(String(b.id)));
     const fields = ['approvalDeviceId', 'revision', 'id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'runs', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
     return { now: new Date(this.now()).toISOString(), scope: 'current', total: tasks.length,
       nextOffset: offset + limit < tasks.length ? offset + limit : null,
@@ -151,16 +155,23 @@ export class Scheduler {
   /// 可选目标 = 本机 + 所有已绑定过的渠道会话。这样用户能把 Mac 上设的提醒
   /// 改到手机上，也能把手机设的改回本机，不必只能“改回原始渠道”。
   /// 没绑定过的渠道不给选：没有会话 id 就只能靠猜，猜错就是发给别人。
-  async setChannel(id, channelId, chatKey) {
+  async setChannel(id, channelId, chatKey, { pendingReminderOnly = false } = {}) {
     const task = this.tasks.find(t => t.id === id);
     if (!task) throw new Error('TASK_NOT_FOUND');
     if (!['local', 'wecom', 'feishu'].includes(channelId)) throw new Error('INVALID_CHANNEL');
     if (task.kind === 'codex_notify') throw new Error('TASK_KIND_FIXED');
+    const checkTarget = () => {
+      if (pendingReminderOnly && (task.kind !== 'reminder' || task.status !== 'pending' || !this.tasks.includes(task))) {
+        throw new Error('TASK_CHANGED');
+      }
+    };
+    checkTarget();
     if (channelId === 'local') task.target = { channelId: 'local' };
     else {
       const key = chatKey || (task.origin?.channelId === channelId ? task.origin.chatKey : '');
       const binding = this.findBinding ? await this.findBinding(channelId, key) : null;
       if (!binding) throw new Error('NO_SESSION_FOR_CHANNEL');
+      checkTarget();
       task.target = { channelId, chatKey: binding.chatKey, chatType: String(binding.chatKey).startsWith('group:') ? 'group' : 'single' };
     }
     task.revision = (task.revision || 1) + 1;

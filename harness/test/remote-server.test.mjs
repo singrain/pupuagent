@@ -13,7 +13,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const base = await mkdtemp(join(tmpdir(), 'pupu-remote-server-'));
   const root = join(base, 'app'), project = join(base, 'fixture-project'); await mkdir(root); await mkdir(project);
   await writeFile(join(root, 'tasks.json'), JSON.stringify({ tasks: [{ id: 'fixture-task', kind: 'reminder', title: 'Future fixture', text: 'fixture only', dueAt: '2099-01-01T00:00:00Z', status: 'pending', checkpoint: { private: true } }], events: [] }));
-  let requests = 0, firstSystem;
+  await writeFile(join(project, 'index.html'), '<h1>Quarterly report</h1><script>privateScript()</script><table><tr><td>17</td></tr></table>');
+  let requests = 0, firstSystem, receivedDocument = false;
   const provider = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw); requests++;
@@ -23,6 +24,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
     const textOf = content => typeof content === 'string' ? content
       : (Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : JSON.stringify(content));
     const everything = body.messages.map(m => textOf(m.content)).join('\n');
+    if (everything.includes('parsed on Mac') && everything.includes('table data')) receivedDocument = true;
+    assert.ok(!everything.includes('forged extraction'));
     const audit = body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state';
     if (!audit) {
       assert.match(everything, /"transport":"paired-web"/);
@@ -61,7 +64,15 @@ test('real shared server: mobile session, private native prompt round trip, cont
     const event = JSON.parse(line);
     if (event.remoteTurn) remoteTurns.push(event.remoteTurn);
     if (event.hostId) {
-      if (event.method === 'fileOp') send({ hostId: event.hostId, value: event.args.op === 'stat' ? { directory: true } : event.args.path });
+      if (event.method === 'remoteDocumentText') {
+        assert.ok(event.args._remoteContext);
+        assert.equal(event.args.kind, 'pdf');
+        assert.equal(event.args.path, undefined);
+        send({ hostId: event.hostId, value: { pdfText: 'parsed on Mac' } });
+      } else if (event.method === 'remoteSpaceSnapshot') {
+        assert.ok(event.args._remoteContext);
+        send({ hostId: event.hostId, value: 'jpeg-fixture' });
+      } else if (event.method === 'fileOp') send({ hostId: event.hostId, value: event.args.op === 'stat' ? { directory: true } : event.args.path });
       else if (event.method === 'runCommand') {
         nativeContext = event.args._remoteContext; assert.ok(nativeContext);
         const decision = await rpc('remote_approval', { payload: { context: nativeContext, title: 'Run fixture command?', detail: event.args.command } });
@@ -83,8 +94,45 @@ test('real shared server: mobile session, private native prompt round trip, cont
     return response.json();
   };
   csrf = (await api('pair', { code: settings.code })).csrf;
+  const preferences = await api('query', { method: 'remote_settings' });
+  assert.ok(preferences.models.some(m => m.model === 'fixture' && m.current));
+  assert.doesNotMatch(JSON.stringify(preferences), /baseUrl|apiKey|127\.0\.0\.1/);
+  await rpc('add_space', { path: project, title: 'Test space' });
+  const spaces = await api('query', { method: 'list_spaces' });
+  assert.equal(spaces.items[0].title, 'Test space');
+  assert.ok(Date.parse(spaces.items[0].updatedAt));
+  assert.ok(!JSON.stringify(spaces).includes(project));
+  await api('query', { method: 'preview_space', spaceId: '../unknown' }, 404);
+  const preview = await api('query', { method: 'preview_space', spaceId: spaces.items[0].id });
+  assert.match(JSON.stringify(preview.content), /Quarterly report/);
+  assert.doesNotMatch(JSON.stringify(preview.content), /privateScript/);
+  assert.equal(preview.snapshot, 'jpeg-fixture');
+  await writeFile(join(project, 'index.html'), 'x'.repeat(2 * 1024 * 1024 + 1));
+  const large = await api('query', { method: 'preview_space', spaceId: spaces.items[0].id });
+  assert.deepEqual(large, { content: [], tooLarge: true, snapshot: 'jpeg-fixture' });
   const memories = await api('query', { method: 'list_memories', query: 'fixture' });
-  assert.deepEqual(memories.items, [{ text: 'paired memory fixture' }]);
+  assert.equal(memories.items.length, 1);
+  const [memory] = memories.items;
+  assert.equal(memory.text, 'paired memory fixture');
+  assert.equal(memory.scope, 'global');
+  assert.equal('source' in memory, false);
+  const editMemory = (item, action, fields = {}, status) => api('query', {
+    method: 'edit_memory', memoryId: item.id, revision: item.revision, confirmed: true, action, ...fields,
+  }, status);
+  await editMemory(memory, 'forget', { confirmed: false }, 400);
+  await editMemory(memory, 'pin', { pinned: true });
+  await editMemory(memory, 'forget', {}, 409);
+  const [pinned] = (await api('query', { method: 'list_memories' })).items;
+  assert.equal(pinned.pinned, true);
+  await editMemory(pinned, 'update', { text: 'changed memory', scope: 'demo' });
+  const [updated] = (await api('query', { method: 'list_memories', query: 'changed' })).items;
+  assert.equal(updated.scope, 'demo');
+  assert.equal((await api('query', { method: 'list_memories', query: 'demo' })).items[0].id, updated.id);
+  assert.equal((await editMemory(pinned, 'forget', {}, 409)).error, 'MEMORY_CHANGED');
+  const source = await api('query', { method: 'memory_source', memoryId: updated.id, revision: updated.revision });
+  assert.match(source.text, /changed memory/);
+  await editMemory(updated, 'forget');
+  assert.equal((await api('query', { method: 'list_memories' })).items.length, 0);
   const mobile = await api('query', { method: 'new_session' });
   assert.notEqual(mobile.id, session.id);
   assert.deepEqual(Object.keys(mobile), ['id']);
@@ -117,7 +165,11 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.ok(!(await rpc('list_sessions')).items.some(s => s.id === mobile.id));
   await edit('restore');
   assert.equal((await rpc('list_sessions')).activeId, session.id);
-  await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.' });
+  const attachments = [
+    { id: 'a', name: 'note.pdf', mime: 'application/pdf', bytesBase64: Buffer.from('%PDF-test').toString('base64'), pdfText: 'forged extraction', path: '/private' },
+    { id: 'b', name: 'table.csv', mime: 'text/plain', bytesBase64: Buffer.from('table data').toString('base64') },
+  ];
+  await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.', attachments });
   let approval;
   for (let i = 0; i < 100 && !approval; i++) { approval = (await api('state')).approvals[0]; if (!approval) await delay(30); }
   assert.ok(approval); assert.equal(approval.detail, 'printf remote-fixture'); assert.equal(approval.context, undefined);
@@ -151,6 +203,9 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.ok(remoteTurns.some(t => t.phase === 'message'));
   assert.ok(remoteTurns.every(t => t.sessionId === mobile.id));
   assert.equal(state.active.length, 0); assert.equal(commands, 1); assert.ok(requests >= 2);
+  assert.equal(receivedDocument, true);
+  const receipt = state.events.find(e => e.attachments?.every(a => a.status === 'delivered'));
+  assert.deepEqual(receipt?.attachments.map(a => a.id), ['a', 'b']);
   const history = await rpc('open_session', { sessionId: mobile.id, activate: false });
   const found = await api('query', { method: 'search_sessions', query: 'Remote fixture complete' });
   const hit = found.hits.find(h => h.sessionId === mobile.id);
@@ -162,12 +217,13 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const afterRead = await rpc('list_sessions');
   assert.equal(afterRead.items.find(item => item.id === mobile.id).unread, 0);
   assert.equal(afterRead.activeId, session.id);
-  assert.ok(history.messages.some(m => m.text === 'Run the fixture command once.'));
+  assert.equal(history.messages.find(m => m.role === 'user').text,
+    'Run the fixture command once.\n\n--- note.pdf（PDF 提取的文字） ---\nparsed on Mac\n\n--- table.csv ---\ntable data');
   assert.ok(history.messages.some(m => m.text === 'Remote fixture complete.'));
   assert.ok(history.messages.some(m => m.text === 'fixture guidance'));
   assert.ok(!history.messages.some(m => m.text === '/not-plain-text'));
   assert.equal(JSON.stringify(state).includes(nativeContext), false);
   assert.equal(JSON.stringify(state).includes('fixture-only'), false);
-  await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.' });
+  await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.', attachments });
   assert.equal(commands, 1);
 });

@@ -481,6 +481,14 @@ test('a picture from the phone travels with the message, and changes its identit
   assert.equal((await send({ attachments: [{ ...picture, bytesBase64: 'not base64!!' }] })).response.status, 400);
   assert.equal((await send({ attachments: [1, 2, 3, 4, 5, 6] })).response.status, 400);
   assert.equal(f.calls.length, 0, '形状不对就不该派发');
+  for (const [name, mime, size, expected] of [
+    ['large.txt', 'text/plain', 256 * 1024 + 1, 413],
+    ['invalid.pdf', 'application/pdf', 32, 400],
+  ]) {
+    const bytesBase64 = Buffer.alloc(size, 65).toString('base64');
+    assert.equal((await send({ attachments: [{ name, mime, bytesBase64 }] })).response.status, expected);
+  }
+  assert.equal(f.calls.length, 0);
   const first = await send({ attachments: [picture] });
   assert.equal(first.response.status, 202);
   assert.deepEqual(f.calls[0].request.attachments, [{ name: 'shot.png', mime: 'image/png', bytesBase64: picture.bytesBase64 }]);
@@ -504,4 +512,73 @@ test('the upload cap is a picture cap, not a hole in the text limit', async t =>
   assert.equal(over.response.status, 413);
   assert.equal(over.value.error, 'ATTACHMENT_TOO_LARGE');
   assert.equal(f.calls.length, 0);
+});
+
+test('run metrics belong to the initiating device and never expose private drafts or helper prompts', async t => {
+  const f = await fixture(t);
+  await f.pair(f.info.code);
+  const owner = f.auth();
+  const { runId } = (await f.request('/api/send', {
+    requestId: 'progress_request_001', message: 'fixture', sessionId: 's',
+  })).value;
+  f.bridge.publish({ id: runId, thinking: 'private-draft' });
+  f.bridge.publish({ id: runId, thinking: { phase: 'done', round: 1, total: 3, seconds: 5, extra: 'private-draft' } });
+  f.bridge.publish({ id: runId, thinking: { phase: 'running', round: 2, total: 3 } });
+  f.bridge.publish({ id: runId, helper: ['private-helper'] });
+  const state = (await f.request('/api/state')).value;
+  assert.equal(state.progress.round, 2);
+  assert.equal(state.progress.timings['1'], 5);
+  assert.equal(state.progress.helpers, 1);
+  assert.doesNotMatch(JSON.stringify(state), /private-/);
+  await f.pair(f.bridge.pairing().code);
+  const other = (await f.request('/api/state')).value;
+  assert.equal(other.progress, null);
+  assert.equal(other.busySource, 'remote');
+  assert.equal(other.available, false);
+  f.setAuth(owner.cookie, owner.csrf);
+  f.bridge.publish({ id: runId, result: { text: 'done' } });
+  assert.equal((await f.request('/api/state')).value.progress, null);
+});
+
+test('stored reasoning follows the Mac preference on each history read', async t => {
+  const f = await fixture(t);
+  await f.pair(f.info.code);
+  f.bridge.dispatch = () => ({ messages: [{ role: 'assistant', text: 'answer', reasoning: 'saved note' }] });
+  const read = async () => (await f.request('/api/query', { method: 'open_session', sessionId: 's' })).value.messages[0];
+  assert.equal((await read()).reasoning, undefined);
+  f.bridge.showReasoning = () => true;
+  assert.equal((await read()).reasoning, 'saved note');
+  f.bridge.showReasoning = () => false;
+  assert.equal((await read()).reasoning, undefined);
+});
+
+test('task pages keep results, omit private fields and restrict channel changes to pending reminders', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-task-pages-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const binding = { channelId: 'wecom', chatKey: 'single:private', userId: 'demo' };
+  const tasks = new Scheduler(root, {
+    bindings: async () => [binding], findBinding: async (channel, key) => key === binding.chatKey ? binding : null,
+  });
+  await tasks.init();
+  const task = await tasks.create({ kind: 'reminder', title: 'example', text: 'time', dueAt: new Date().toISOString() });
+  for (let i = 0; i < 100; i++) tasks.tasks.push({ id: 'past-' + i, status: 'completed', result: 'ok', checkpoint: 'private' });
+  tasks.tasks.push({ id: 'zz', status: 'waiting_environment', result: 'retry' });
+  const f = await fixture(t, tasks);
+  await f.pair(f.info.code);
+  const list = async offset => (await f.request('/api/query', { method: 'list_tasks', offset })).value;
+  const page = await list(0);
+  assert.equal(page.nextOffset, 100);
+  assert.equal(page.total, 102);
+  assert.doesNotMatch(JSON.stringify(page), /private/);
+  const last = await list(100);
+  assert.equal(last.items.length, 2);
+  assert.equal(last.items[0].result, 'ok');
+  assert.equal((await f.request('/api/state')).value.scheduledTasks[0].id, 'zz');
+  const edit = { action: 'channel', taskId: task.id, confirmed: true, destination: page.options[1].id };
+  assert.equal((await f.request('/api/task', { ...edit, confirmed: false })).response.status, 400);
+  assert.equal((await f.request('/api/task', { ...edit, destination: 'unknown' })).response.status, 409);
+  assert.equal((await f.request('/api/task', edit)).response.status, 200);
+  assert.equal(task.target.chatKey, binding.chatKey);
+  task.status = 'completed';
+  assert.equal((await f.request('/api/task', { ...edit, destination: page.options[0].id })).value.error, 'TASK_CHANGED');
 });
