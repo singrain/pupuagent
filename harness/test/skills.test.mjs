@@ -98,3 +98,9 @@ test('命令、电脑、定时都能读到各自的说明', async () => {
     assert.match(guide, needle, reason);
   }
 });
+
+test('codex 说明里写了它是怎么找到 Codex 的', async () => {
+  const guide = await engine().skillFor('codex_task');
+  assert.match(guide, /ChatGPT 桌面版/, '要说明优先用桌面版自带的那份');
+  assert.match(guide, /homebrew/, '要说明 homebrew 那份可能落后');
+});

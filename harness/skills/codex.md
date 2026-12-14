@@ -55,6 +55,20 @@
 
 `codex_task_cancel` 停止任务，但**已经执行的操作不会撤销**，也不会自动重派。
 
+## 它从哪来
+
+派任务前会自己找 Codex，顺序是：
+
+1. **ChatGPT 桌面版里带的那个**（`ChatGPT.app/…/CodexCLI.app/Contents/MacOS/codex`）
+2. Codex 独立 App
+3. `PATH`、`~/.local/bin`、homebrew、`/usr/local/bin`
+
+桌面版排最前，因为它跟着 App 更新，认识新模型。homebrew 那份可能落后很多版本，新模型名它不认识——但报出来的是 `model_not_found`，看起来像账号没权限，容易往错误方向查。（这个坑踩过：同一个 `gpt-6.3-astra`，旧版 CLI 报“账号不支持”，换成桌面版那份一次就通。）
+
+用户用 `codex_configure` 指定过路径的，用他指定的。但那个路径失效时会自动退到后面的候选，而不是直接说“没装”——App 会被删、会换目录。
+
+一份都找不到才报没装，提示装 ChatGPT 桌面版或 Codex CLI 都行。
+
 ## 会失败的地方
 
 - Codex 没装或没登录 → 报明确错误，不内置下载
