@@ -5702,7 +5702,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   borderRadius: BorderRadius.circular(4),
                   child: Padding(
                     padding: const EdgeInsets.all(3),
-                    child: Icon(Icons.open_in_new, size: 11, color: colors.muted),
+                    child: PupuIcon(PupuSymbol.expand, size: 11, color: colors.muted),
                   ),
                 ),
               // 关按钮只在当前 tab 上出现：每个 tab 都挂一个 ×，整排看起来像一堆删除按钮。
@@ -5712,7 +5712,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   borderRadius: BorderRadius.circular(4),
                   child: Padding(
                     padding: const EdgeInsets.all(3),
-                    child: Icon(Icons.close, size: 12, color: colors.muted),
+                    child: PupuIcon(PupuSymbol.close, size: 12, color: colors.muted),
                   ),
                 )
               else

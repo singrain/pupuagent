@@ -202,8 +202,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                leading: Icon(
-                  _deviceIsMobile(device) ? Icons.smartphone : Icons.laptop_mac,
+                leading: PupuIcon(
+                  _deviceIsMobile(device) ? PupuSymbol.phone : PupuSymbol.monitor,
                   size: 18,
                   color: PupuColors.of(context).muted,
                 ),
