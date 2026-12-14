@@ -437,7 +437,7 @@ export function undeliverableAttachments(attachments, imagesSupported) {
 import { readJson, writeJson } from '../store.mjs';
 import { createPausableDeadline } from '../pausable-deadline.mjs';
 import { NetworkAccess } from '../tool/network.mjs';
-import { SearchAccess, nativeSearchProvider } from '../tool/search.mjs';
+import { SearchAccess, nativeSearchProvider, searchFallbacks } from '../tool/search.mjs';
 import { FileAccess, imageMimeOf } from '../store/files.mjs';
 import { CommandAccess } from '../tool/commands.mjs';
 import { CodexOutbox } from '../channels/codex-outbox.mjs';
@@ -1419,7 +1419,7 @@ export class PiEngine {
       mode: capabilityMode(options), interaction: interactionContext(options),
       commands: names.has('run_command') ? ((options.remoteUser === true || options.channel) ? '命令按文件夹授权执行：已选择「始终允许此文件夹」的目录不再逐条询问，手机上也可选择同一项，写入的是 Mac 上同一份信任列表，可随时在 Mac 恢复逐次确认；独立Seatbelt限制与目录校验保持有效' : '按用户设置逐次确认或文件夹始终允许；独立 Seatbelt 执行限制，只允许写入当前授权目录，受保护凭据和 Pupu 数据不可读，不会无限制重试') : false, scheduler: names.has('schedule_task'), execution: 'app 运行时到点执行；退出或睡眠期间不保证准时，重启/唤醒后检查过期任务',
       network: [['weather_query','天气'],['web_read','网页读取'],['web_search','互联网搜索']].filter(([name])=>names.has(name)).map(([,label])=>label),
-      search: names.has('web_search') ? { native: nativeSearchProvider(config)?.name || null, fallback: 'Exa' } : null,
+      search: names.has('web_search') ? { native: nativeSearchProvider(config)?.name || null, fallback: searchFallbacks[0], fallbacks: searchFallbacks } : null,
       tools: tools.map(tool => tool.name), capabilities: capabilitySummary(capabilityCatalog(tools, this.capabilityContext(config, options))) };
 
   }
