@@ -208,6 +208,9 @@ void main() {
     await mouse.moveTo(tester.getCenter(body));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(_affordanceOpacity(tester, icon), inExclusiveRange(0, 1));
+    expect(tester.getTopLeft(body), bodyTopBefore);
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(_affordanceOpacity(tester, icon), 1);
     expect(find.text('09:06'), findsOneWidget);
@@ -224,6 +227,9 @@ void main() {
     await mouse.moveTo(const Offset(5, 5));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(_affordanceOpacity(tester, icon), inExclusiveRange(0, 1));
+    expect(tester.getTopLeft(body), bodyTopBefore);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(_affordanceOpacity(tester, icon), 0);
     expect(tester.getTopLeft(body), bodyTopBefore);
     expect(tester.getSize(body), bodySizeBefore);
@@ -231,8 +237,8 @@ void main() {
 }
 
 double _affordanceOpacity(WidgetTester tester, Finder icon) {
-  final opacity = tester.widget<Opacity>(
-    find.ancestor(of: icon, matching: find.byType(Opacity)).first,
+  final opacity = tester.widget<FadeTransition>(
+    find.ancestor(of: icon, matching: find.byType(FadeTransition)).first,
   );
-  return opacity.opacity;
+  return opacity.opacity.value;
 }

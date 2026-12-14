@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pupu/pupu/pupu_character.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/pupu/pupu_motion.dart';
 
@@ -79,5 +81,62 @@ void main() {
     expect(motion.eyes.dy, lessThan(0));
     expect(motion.eyes.distance, lessThan(10));
     expect(motion.lift.abs(), lessThan(2));
+  });
+  testWidgets('dozing is visual only and wakes for activity across midnight', (
+    tester,
+  ) async {
+    Future<void> frame(
+      double t, {
+      bool listening = false,
+      bool island = false,
+      bool reduced = false,
+      Offset gaze = Offset.zero,
+    }) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: Center(
+            child: PupuCharacter(
+              size: const Size(120, 108),
+              time: t,
+              mood: PupuMood.idle,
+              canDoze: true,
+              listening: listening,
+              island: island,
+              gaze: gaze,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    final asleep = find.byKey(const ValueKey('pupu-state-sleep'));
+    await frame(86395);
+    await frame(1);
+    expect(asleep, findsNothing);
+    await frame(88);
+    expect(asleep, findsOneWidget);
+    await frame(89, gaze: const Offset(1, 0));
+    expect(asleep, findsNothing);
+    await frame(181, listening: true);
+    expect(find.byKey(const ValueKey('pupu-state-listen')), findsOneWidget);
+    await frame(300, island: true);
+    expect(asleep, findsNothing);
+    await frame(400, reduced: true);
+    expect(asleep, findsNothing);
+  });
+
+  test('drag follows direction and reduced motion suppresses inertia', () {
+    PupuMotion sample(double dx, {bool reduced = false}) => PupuMotion.sample(
+      time: 0,
+      mood: PupuMood.idle,
+      drag: Offset(dx, 1),
+      reduced: reduced,
+    );
+    expect(sample(-1).lean, lessThan(0));
+    expect(sample(1).lean, greaterThan(0));
+    expect(sample(1, reduced: true).lean, 0);
+    expect(sample(1, reduced: true).lift, 0);
   });
 }

@@ -66,7 +66,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
   static const light = PupuColors(
     text: Color(0xFF28313A),
     secondary: Color(0xFF6A6E73),
-    muted: Color(0xFF8C9095),
+    muted: Color(0xFF747980),
     disabled: Color(0xFFB0B3B7),
     accent: Color(0xFF2E3338),
     accentSoft: Color(0xFFF0F1F3),
@@ -93,7 +93,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
   static const dark = PupuColors(
     text: Color(0xFFE3E5E7),
     secondary: Color(0xFFA8ACB0),
-    muted: Color(0xFF82868B),
+    muted: Color(0xFF92979D),
     disabled: Color(0xFF5C6064),
     accent: Color(0xFFD5D8DB),
     accentSoft: Color(0xFF2A2D30),
@@ -652,11 +652,11 @@ class _PupuInputSurfaceState extends State<PupuInputSurface> {
         decoration: BoxDecoration(
           color: widget.enabled ? PupuColors.of(context).surface : PupuColors.of(context).panel,
           boxShadow: _focused && widget.enabled
-              ? const [
+              ? [
                   BoxShadow(
-                    color: Color(0x0F000000),
-                    blurRadius: 10,
-                    spreadRadius: 1,
+                    color: PupuColors.of(context).focus.withValues(alpha: 0.10),
+                    blurRadius: 4,
+                    spreadRadius: 2,
                   ),
                 ]
               : null,
@@ -665,7 +665,11 @@ class _PupuInputSurfaceState extends State<PupuInputSurface> {
             color: _focused && widget.enabled
                 ? PupuColors.of(context).focus
                 : _hover && widget.enabled
-                ? const Color(0xFFB6C3CE)
+                ? Color.lerp(
+                    PupuColors.of(context).border,
+                    PupuColors.of(context).focus,
+                    0.35,
+                  )!
                 : PupuColors.of(context).border,
           ),
         ),
@@ -745,15 +749,15 @@ class PupuNavigationTile extends StatelessWidget {
     dense: true,
     visualDensity: const VisualDensity(vertical: -1),
     contentPadding: padding,
-    minLeadingWidth: 16,
-    horizontalTitleGap: 10,
+    minLeadingWidth: 18,
+    horizontalTitleGap: 8,
     shape: PupuTheme.controlShape,
     hoverColor: PupuColors.of(context).hover,
     selectedTileColor: PupuColors.of(context).selected,
     textColor: PupuColors.of(context).secondary,
     selectedColor: PupuColors.of(context).text,
     title: title,
-    leading: leading,
+    leading: SizedBox(width: 18, child: Center(heightFactor: 1, child: leading)),
     subtitle: subtitle,
     trailing: trailing,
     selected: selected,
@@ -832,7 +836,10 @@ class PupuPageHeader extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 6, bottom: 24),
+    padding: EdgeInsets.only(
+      top: 4,
+      bottom: MediaQuery.sizeOf(context).width < 500 ? 12 : 16,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -843,7 +850,7 @@ class PupuPageHeader extends StatelessWidget {
             ?action,
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Text(subtitle, style: PupuType.hint(context)),
       ],
     ),
@@ -851,11 +858,12 @@ class PupuPageHeader extends StatelessWidget {
 }
 
 class PupuSectionLabel extends StatelessWidget {
-  const PupuSectionLabel(this.text, {super.key});
+  const PupuSectionLabel(this.text, {super.key, this.inset = 2});
   final String text;
+  final double inset;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 2, top: 8, bottom: 10),
+    padding: EdgeInsets.only(left: inset, top: 8, bottom: 8),
     child: Text(
       text,
       style: PupuType.caption(context).copyWith(

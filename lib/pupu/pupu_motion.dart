@@ -15,8 +15,9 @@ class PupuMotion {
     required this.eyes,
     required this.blink,
     required this.typing,
+    this.yawn = 0,
   });
-  final double scaleX, scaleY, lift, lean, blink, typing;
+  final double scaleX, scaleY, lift, lean, blink, typing, yawn;
   final Offset eyes;
 
   static double _window(double t, double start, double duration) {
@@ -33,6 +34,10 @@ class PupuMotion {
     double clickAge = double.infinity,
     double happyAge = double.infinity,
     bool reduced = false,
+    double quiet = 0,
+    double wakeAge = double.infinity,
+    Offset drag = Offset.zero,
+    Offset? body,
   }) {
     final p = press.clamp(0.0, 1.0);
     if (reduced) {
@@ -57,18 +62,22 @@ class PupuMotion {
         blink = math.max(blink, _window(phase, start, .20));
       }
     }
+    // Heavy eyelids before drifting off, then a single stretch on waking.
+    final yawn = _window(quiet, 86, 2.8);
+    final stretch = _window(wakeAge, 0, .68);
+
     final wander = t % 23.3;
     final glance = Offset(
       _window(wander, 6.0, 1.9) * 3.6 - _window(wander, 17.1, 2.1) * 3.0,
       -_window(wander, 12.0, 1.6) * 1.8,
     );
-    final target = Offset(gaze.dx.clamp(-1.0, 1.0), gaze.dy.clamp(-1.0, 1.0));
+    final target = gaze / math.max(1.0, gaze.distance);
     final a = attention.clamp(0.0, 1.0);
     final eyeLook = asleep
         ? Offset.zero
         : Offset.lerp(
             mood == PupuMood.think ? const Offset(2.5, -3.5) : glance,
-            target * 7,
+            target * 9,
             a,
           )!;
     // A single damped response after release; never a perpetual happy jump.
@@ -81,14 +90,23 @@ class PupuMotion {
     final settle = math.sin(t * .63) * .006;
     final typingPhase = t % 4.7;
     final typing = typingPhase < .70 ? math.sin(typingPhase * 24) : 0.0;
+    final lean = (body ?? target).dx * a;
+    final landing = _window(clickAge, .15, .26);
+    final squash = landing * .06 + yawn * .055 - stretch * .08;
     return PupuMotion(
-      scaleX: 1 - breathing * .45 + p * .045 - release * .025,
-      scaleY: 1 + breathing - p * .06 + release * .035,
-      lift: -a * 1.4 - math.max(0, release) * 2.5 - celebration * 3,
-      lean: asleep ? 0 : settle + target.dx * a * .025,
+      scaleX: 1 + squash * .6 - breathing * .45 + p * .045 - release * .025,
+      scaleY: 1 - squash + breathing - p * .06 + release * .035,
+      lift:
+          -a * 1.7 -
+          math.max(0, release) * 6 -
+          celebration * 5 +
+          squash * 34 -
+          drag.dy * 3,
+      lean: asleep ? 0 : settle + lean * .085 + drag.dx * .14,
       eyes: eyeLook,
       blink: blink,
       typing: typing,
+      yawn: yawn,
     );
   }
 }

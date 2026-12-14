@@ -2677,10 +2677,35 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     }
   }
 
+  // Reuse the existing pointer poll. Only the pet's relative attention or
+  // drag impulse crosses the channel, never the cursor's screen position.
+  private var lastPetSample = [0, 0, 0]
+  private var previousDragPoint: NSPoint?
+  private func samplePetMotion(_ mouse: NSPoint) {
+    var sample = [0, 0, 0]
+    if !expandedMode && displayMode != "island" {
+      let body = PupuDesktopGeometry.bodyRect(origin: frame.origin, windowHeight: frame.height, pet: petBounds)
+      if dragMoved, let last = previousDragPoint {
+        sample = [2, Int(max(-16, min(16, mouse.x - last.x))), Int(max(-16, min(16, last.y - mouse.y)))]
+      } else if dragOrigin == nil {
+        let dx = mouse.x - body.midX, dy = body.midY - mouse.y
+        if hypot(dx, dy) < 112 && (dockScreen?.visibleFrame.contains(mouse) ?? true) {
+          sample = [1, Int(dx / 4), Int(dy / 4)]
+        }
+      }
+    }
+    previousDragPoint = dragOrigin == nil ? nil : mouse
+    if sample != lastPetSample {
+      lastPetSample = sample
+      channel?.invokeMethod("petMotion", arguments: sample)
+    }
+  }
+
   private func updatePointer() {
     guard isVisible else { return }
-    if expandedMode || displayMode == "island" { ignoresMouseEvents = false; return }
     let mouse = NSEvent.mouseLocation
+    samplePetMotion(mouse)
+    if expandedMode || displayMode == "island" { ignoresMouseEvents = false; return }
     if openingChat { ignoresMouseEvents = false; return }
     if dragOrigin != nil {
       // Native mouse-up owns drag completion. Polling button state can finish a drag too early.

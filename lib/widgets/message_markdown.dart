@@ -167,7 +167,7 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
       blockquoteDecoration: BoxDecoration(
         color: PupuColors.of(context).panel,
       ),
-      blockSpacing: 12,
+      blockSpacing: 8,
     );
     return _styleSheet!;
   }

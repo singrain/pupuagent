@@ -6,7 +6,7 @@ import '../agent/companion_harness.dart';
 import 'pupu_artwork.dart';
 
 /// Original interior texture, clipped by a smooth native cubic silhouette.
-/// Only the existing eye pixels move/squash for the expression animation.
+/// Eye movement and an idle yawn use the original face landmarks.
 /// Adjacent pixels from the SAME image restore the tiny covered skin region.
 /// No alternate body, new face proportions or replacement eye design.
 class PupuFaceSprite extends StatelessWidget {
@@ -16,12 +16,13 @@ class PupuFaceSprite extends StatelessWidget {
     required this.size,
     required this.look,
     required this.blink,
+    this.yawn = 0,
     this.artworkKey,
   });
   final PupuMood mood;
   final Size size;
   final Offset look;
-  final double blink;
+  final double blink, yawn;
   final String? artworkKey;
 
   @override
@@ -38,6 +39,7 @@ class PupuFaceSprite extends StatelessWidget {
           mood: mood,
           look: look,
           blink: blink,
+          yawn: yawn,
         ),
       );
     }
@@ -63,6 +65,7 @@ class PupuFaceSprite extends StatelessWidget {
             mood: mood,
             look: look,
             blink: blink,
+            yawn: yawn,
           ),
         );
       },
@@ -77,13 +80,14 @@ class PupuFacePainter extends CustomPainter {
     required this.mood,
     required this.look,
     required this.blink,
+    this.yawn = 0,
     this.artworkKey,
   });
   final ui.Image image;
   final ui.Path outline;
   final PupuMood mood;
   final Offset look;
-  final double blink;
+  final double blink, yawn;
   final String? artworkKey;
 
   static List<Rect> eyesFor(PupuMood mood) =>
@@ -104,6 +108,17 @@ class PupuFacePainter extends CustomPainter {
     // The texture has opaque bleed, so old pixel alpha cannot reintroduce spikes.
     canvas.clipPath(outline, doAntiAlias: true);
     canvas.drawImage(image, Offset.zero, paint);
+    if (yawn > 0 && mood == PupuMood.sleep && artworkKey == 'sleep') {
+      // Open the middle of the sleepy smile on the registered 480×360 texture.
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: const Offset(241, 166),
+          width: 25 * yawn,
+          height: 23 * yawn,
+        ),
+        Paint()..color = const Color(0xFF051D39),
+      );
+    }
     if (look.distance > .01 || blink > .001) {
       for (final eye in PupuArtwork.eyesForArtwork(artworkKey ?? mood.name)) {
         final cover = eye.inflate(3);
@@ -141,5 +156,6 @@ class PupuFacePainter extends CustomPainter {
       outline != old.outline ||
       mood != old.mood ||
       look != old.look ||
+      yawn != old.yawn ||
       blink != old.blink;
 }

@@ -179,7 +179,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   late final _inputFocus = FocusNode(onKeyEvent: _handleInputKey);
   late final AnimationController _clock;
   PupuMood _mood = PupuMood.idle;
-  Offset _gaze = Offset.zero;
+  // Read by the existing pet AnimatedBuilder, without rebuilding the chat.
+  Offset _approach = Offset.zero;
+  Offset? _dragImpulse;
   Rect? _desktopClip;
   String? _dockSide;
   bool _chat = false;
@@ -776,6 +778,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (call.method == 'setExpanded') {
         await _setExpanded(call.arguments == true, notifyNative: false);
       }
+      if (call.method == 'petMotion') {
+        final sample = (call.arguments as List).cast<int>();
+        final delta = Offset(sample[1].toDouble(), sample[2].toDouble());
+        _approach = sample[0] == 1 ? delta / 13 : Offset.zero;
+        _dragImpulse = sample[0] == 2 ? delta / 16 : null;
+      }
       if (call.method == 'setPaused') {
         if (call.arguments == true) {
           _clock.stop();
@@ -784,7 +792,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       }
       if (call.method == 'releaseDockClip') {
-        setState(() => _desktopClip = null);
+        setState(() {
+          _dockSide = null;
+          _desktopClip = null;
+        });
       }
       if (call.method == 'setDockClip') {
         final clip = call.arguments as Map<Object?, Object?>?;
@@ -3487,15 +3498,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       button: true,
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
-                        onHover: (event) => setState(
-                          () => _gaze = Offset(
-                            (event.localPosition.dx - _petWidth / 2) /
-                                (_petWidth / 2),
-                            (event.localPosition.dy - _petHeight / 2) /
-                                (_petHeight / 2),
-                          ),
-                        ),
-                        onExit: (_) => setState(() => _gaze = Offset.zero),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTapDown: (_) {
@@ -3518,19 +3520,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           },
                           child: AnimatedBuilder(
                             animation: _clock,
-                            builder: (_, _) => AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 160),
-                              child: PupuCharacter(
-                                working: _working,
-                                key: ValueKey(_dockSide),
-                                size: const Size(_petWidth, _petHeight),
-
-                                time: _clock.value * 86400,
-                                mood: _mood,
-                                gaze: _gaze,
-                                press: _press,
-                                dockSide: _dockSide,
-                              ),
+                            builder: (_, _) => PupuCharacter(
+                              working: _working,
+                              key: ValueKey(_dockSide),
+                              size: const Size(_petWidth, _petHeight),
+                              time: _clock.value * 86400,
+                              mood: _mood,
+                              gaze: _approach,
+                              drag: _dragImpulse,
+                              listening: _voiceListening,
+                              completed: _showCompleted,
+                              canDoze: !_chat && _notice == null,
+                              press: _press,
+                              dockSide: _dockSide,
                             ),
                           ),
                         ),
@@ -3610,10 +3612,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               working: _working,
                               key: const ValueKey('island-face'),
                               size: Size(
-                                _islandBarHeight * .85,
-                                _islandBarHeight * .8,
+                                (_islandBarHeight * 1.35).clamp(0.0, 40.0),
+                                _islandBarHeight,
                               ),
-
+                              island: true,
+                              listening: _voiceListening,
+                              completed: _showCompleted,
                               time: _clock.value * 86400,
                               mood: _mood,
                               gaze: Offset.zero,
@@ -5230,19 +5234,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       subtitle: session.isDefault
           ? Text(
               tr("默认会话"),
-              style: TextStyle(
-                fontSize: 10,
-                color: PupuColors.of(context).muted,
-              ),
+              style: PupuType.caption(context),
             )
           : session.sourceLabel.isNotEmpty
           ? Text(
               // Comes from the backend, which already knows which channel owns this session.
               session.sourceLabel,
-              style: TextStyle(
-                fontSize: 10,
-                color: PupuColors.of(context).muted,
-              ),
+              style: PupuType.caption(context),
             )
           : session.kind == 'project'
           ? Text(
@@ -5254,10 +5252,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         : session.projectRoot),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                color: PupuColors.of(context).muted,
-              ),
+              style: PupuType.caption(context),
             )
           : null,
       onTap: () => _tapSession(session),
@@ -5288,7 +5283,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 44, 16, 22),
+                  padding: const EdgeInsets.fromLTRB(20, 36, 16, 16),
                   child: Row(
                     children: [
                       // 标题旁的静态图标：只保留呼吸和眨眼，不跟情绪、视线、工作态跑。
@@ -5979,7 +5974,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           final message = messages[messages.length - 1 - row];
           final user = message.role == 'user';
           return Padding(
-            padding: const EdgeInsets.only(bottom: 26),
+            // The copy row already reserves 20 logical pixels below the text.
+            padding: EdgeInsets.only(bottom: _expanded ? 12 : 6),
             child: Align(
               alignment: user ? Alignment.centerRight : Alignment.centerLeft,
               child: _MessageMeta(
@@ -5997,15 +5993,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       _modeBadge(context, message.mode!),
                     Text(
                       user ? tr("你") : 'Pupu',
-                      style: TextStyle(
-                        fontSize: 11,
+                      style: PupuType.caption(context).copyWith(
                         fontWeight: FontWeight.w500,
-                        color: user
-                            ? PupuColors.of(context).muted
-                            : PupuColors.of(context).secondary,
+                        color: PupuColors.of(context).secondary,
                       ),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     // 思考链放在答案上面，默认收着：它是过程，不是结论。
                     //
                     // 这里一定要看开关：历史消息里的 reasoning 是落盘过的，
@@ -6040,11 +6033,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         ),
                         child: SelectableText(
                           message.text,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: PupuColors.of(context).text,
-                            height: 1.65,
-                          ),
+                          style: PupuType.chat(context),
                         ),
                       )
                     else if (message.choice != null)
@@ -6992,28 +6981,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               // 否则输入框会直接抵到窗口边缘。
               22,
             )
-          : const EdgeInsets.fromLTRB(18, 10, 14, 14),
+          : const EdgeInsets.fromLTRB(16, 10, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!_expanded)
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    'pupu',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: PupuColors.of(context).secondary,
-                    ),
+                Text(
+                  'pupu',
+                  style: PupuType.label(context).copyWith(
+                    color: PupuColors.of(context).secondary,
                   ),
                 ),
-                const SizedBox(width: 16),
-                Text(
-                  _notice == null
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _notice == null
                       ? ((_detailTitle == null ? null : tr(_detailTitle!)) ??
                             (_previewSession != null
                                 ? tr("浏览中 · 任务继续运行")
@@ -7026,7 +7010,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                       : tr("任务记录"))
                                 : _headerLabel))
                       : (_notice!.kind == 'reminder' ? tr("到点提醒") : tr("任务结果")),
-                  style: PupuType.caption(context),
+                    style: PupuType.caption(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                  ),
                 ),
                 IconButton(
                   tooltip: tr("设置"),
@@ -7213,7 +7201,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   _previewSession == null && !_viewingTask && !_historyLoading,
               radius: 18,
               child: Padding(
-                padding: const EdgeInsets.only(left: 12, right: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(
                   children: [
                     // Attachment entry sits with the composer controls. Choosing happens through
@@ -7319,7 +7307,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                             color: PupuColors.of(context).muted,
                           ),
                           contentPadding: EdgeInsets.symmetric(
-                            vertical: _expanded ? 19 : 12,
+                            vertical: _expanded ? 16 : 12,
                           ),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -7478,7 +7466,10 @@ class _MessageMetaState extends State<_MessageMeta> {
               excluding: !_hover,
               child: IgnorePointer(
                 ignoring: !_hover,
-                child: Opacity(
+                child: AnimatedOpacity(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 120),
                   opacity: _hover ? 1 : 0,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -7506,7 +7497,7 @@ class _MessageMetaState extends State<_MessageMeta> {
                         const SizedBox(width: 6),
                         Text(
                           time,
-                          style: TextStyle(fontSize: 10.5, color: muted),
+                          style: PupuType.caption(context),
                         ),
                       ],
                     ],

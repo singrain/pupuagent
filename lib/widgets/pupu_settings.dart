@@ -625,7 +625,7 @@ class PupuSettings extends StatelessWidget {
                         ),
                         subtitle: Text(
                           path,
-                          style: const TextStyle(fontSize: 10),
+                          style: PupuType.caption(context),
                         ),
                         trailing: TextButton(
                           onPressed: onRevokeCommandTrust == null
@@ -898,8 +898,6 @@ class _SettingRow extends StatelessWidget {
                 child: Text(
                   label,
                   style: PupuType.label(context),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 12),
@@ -953,16 +951,7 @@ class _GroupLabel extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 16, top: 8, bottom: 8),
-    child: Text(
-      text,
-      style: PupuType.caption(context).copyWith(
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.3,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => PupuSectionLabel(text, inset: 16);
 }
 
 class _OperationGrants extends StatefulWidget {
