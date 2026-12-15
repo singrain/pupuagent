@@ -1633,6 +1633,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }
           catch { result(FlutterError(code: "folder", message: PupuNative.text("所选文件夹没能全部完成授权，已有授权保持不变。", locale: uiLocale), details: nil)) }
         }
+      case "remoteSpaceStorage":
+        guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
+              let id = args["spaceId"] as? String, let keys = args["keys"] as? [String] else { result(nil); return }
+        PupuSpaceStorageReader().read(id: id, keys: keys, completion: result)
       case "remoteSpaceSnapshot":
         guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
               let id = args["spaceId"] as? String else { result(nil); return }

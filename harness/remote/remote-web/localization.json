@@ -1,4 +1,28 @@
 {
+  "未能读取 Mac 保存的内容。可切换到只读预览。": {
+    "en": "Could not load saved Mac data. Try the read-only preview.",
+    "es": "No se pudieron cargar los datos del Mac. Prueba la vista de solo lectura.",
+    "ja": "Mac の保存データを読み込めません。読み取り専用プレビューをお試しください。",
+    "ko": "Mac에 저장된 데이터를 불러오지 못했습니다. 읽기 전용 미리보기를 사용해 보세요.",
+    "pt": "Não foi possível carregar os dados do Mac. Tente a prévia somente leitura.",
+    "zh-Hant": "未能讀取 Mac 儲存的內容。可切換到唯讀預覽。"
+  },
+  "来自 Mac 的副本，修改仅在当前标签内有效，刷新后重置。": {
+    "en": "Copy from your Mac. Changes stay in this tab until you reload.",
+    "es": "Copia del Mac. Los cambios duran hasta que recargues esta pestaña.",
+    "ja": "Mac のコピーです。変更はこのタブで再読み込みするまで有効です。",
+    "ko": "Mac의 사본입니다. 변경 사항은 새로고침할 때까지 이 탭에만 유지됩니다.",
+    "pt": "Cópia do Mac. As alterações duram até recarregar esta aba.",
+    "zh-Hant": "來自 Mac 的副本，修改僅在目前分頁內有效，重新整理後重設。"
+  },
+  "部分资源不可用": {
+    "en": "Some resources are unavailable",
+    "es": "Faltan algunos recursos",
+    "ja": "一部のリソースが利用できません",
+    "ko": "일부 리소스를 사용할 수 없습니다",
+    "pt": "Alguns recursos estão indisponíveis",
+    "zh-Hant": "部分資源無法使用"
+  },
   "\n\n即将执行的整段脚本：\n": {
     "en": "\n\nEntire script to execute:\n",
     "es": "\n\nScript completo que se ejecutará:\n",

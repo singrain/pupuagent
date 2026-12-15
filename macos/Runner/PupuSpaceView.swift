@@ -373,3 +373,68 @@ final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
     return view
   }
 }
+
+/// Read only the keys used by this registered page. A blank document in the
+/// same WebKit origin avoids running the dashboard or exposing a native bridge.
+final class PupuSpaceStorageReader: NSObject, WKURLSchemeHandler, WKNavigationDelegate {
+  private var webView: WKWebView?
+  private var completion: ((Any?) -> Void)?
+  private var keys: [String] = []
+
+  func read(id: String, keys: [String], store: WKWebsiteDataStore = .default(),
+            completion: @escaping (Any?) -> Void) {
+    guard UUID(uuidString: id) != nil, !keys.isEmpty, keys.count <= 32,
+          keys.allSatisfy({ $0.utf8.count <= 512 }),
+          let url = URL(string: "pupu-space://\(id.lowercased())/index.html")
+    else { completion(nil); return }
+    self.completion = completion
+    self.keys = keys
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = store
+    config.setURLSchemeHandler(self, forURLScheme: "pupu-space")
+    let view = WKWebView(frame: .zero, configuration: config)
+    webView = view
+    view.navigationDelegate = self
+    view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.finish(nil) }
+  }
+
+  private func finish(_ value: Any?) {
+    let callback = completion
+    completion = nil
+    webView?.navigationDelegate = nil
+    webView?.stopLoading()
+    webView = nil
+    callback?(value)
+  }
+
+  func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+    guard let url = task.request.url else { finish(nil); return }
+    let body = Data("<!doctype html><title></title>".utf8)
+    task.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: body.count, textEncodingName: "utf-8"))
+    task.didReceive(body)
+    task.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    webView.callAsyncJavaScript("""
+      const values = [];
+      let size = 0;
+      for (const key of keys) {
+        const value = localStorage.getItem(key);
+        if (value === null) continue;
+        size += value.length;
+        if (size > 2000000) return null;
+        values.push([key, value]);
+      }
+      return values;
+      """, arguments: ["keys": keys], in: nil, in: .defaultClient) { [weak self] response in
+        self?.finish(try? response.get())
+      }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(nil) }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(nil) }
+}

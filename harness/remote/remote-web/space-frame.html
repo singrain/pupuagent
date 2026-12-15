@@ -1,0 +1,84 @@
+<!doctype html><meta charset="utf-8">
+<script>
+'use strict';
+// This document has its own response CSP and an opaque origin. No bridge to
+// host commands, cookies, or the control page is exposed to space scripts.
+window.addEventListener('message', function receive(event) {
+  if (event.source !== parent || !event.ports[0]) return;
+  window.removeEventListener('message', receive);
+  const port = event.ports[0];
+  try {
+    const files = new Map();
+    const root = 'https://space.invalid/';
+    const text = file => new TextDecoder().decode(file.bytes);
+    for (const { path, mime, base64 } of event.data.files) {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      files.set(root + path, { bytes, mime });
+    }
+    function key(raw, base = root) {
+      try { return decodeURIComponent(new URL(raw, base).href.split(/[?#]/)[0]); }
+      catch { return ''; }
+    }
+    function asset(raw, base = root) {
+      const file = files.get(key(raw, base));
+      if (!file) return raw;
+      return file.url + (raw.includes('#') ? raw.slice(raw.indexOf('#')) : '');
+    }
+    function css(source, base) {
+      return source.replace(/(url\(\s*|@import\s+)(["']?)([^"')\s]+)/gi,
+        (_, prefix, quote, url) => prefix + quote + asset(url, base));
+    }
+    function moduleSource(source, base) {
+      return source.replace(/(\b(?:import\s*(?:\(\s*)?|from\s+))(['"])([^'"\n]+)\2/g,
+        (all, prefix, q, name) => files.has(key(name, base)) ? prefix + q + key(name, base) + q : all);
+    }
+    const imports = Object.create(null);
+    for (const [name, file] of files) {
+      let body = file.bytes;
+      if (file.mime === 'text/javascript') body = moduleSource(text(file), name);
+      file.url = URL.createObjectURL(new Blob([body], { type: file.mime }));
+      if (file.mime === 'text/javascript') imports[name] = file.url;
+    }
+    for (const [name, file] of [...files].reverse()) {
+      if (file.mime === 'text/css') file.url = URL.createObjectURL(new Blob([css(text(file), name)], { type:file.mime }));
+    }
+    const doc = new DOMParser().parseFromString(text(files.get(root + 'index.html')), 'text/html');
+    doc.querySelectorAll('base,meta[http-equiv],iframe,object,embed').forEach(n => n.remove());
+    for (const el of doc.querySelectorAll('img,script,source,link,image')) {
+      for (const attr of ['src','href']) {
+        if (el.hasAttribute(attr)) el.setAttribute(attr, asset(el.getAttribute(attr)));
+      }
+      el.removeAttribute('srcset');
+      if (el.type === 'module' && !el.src) el.textContent = moduleSource(el.textContent, root);
+    }
+    for (const el of doc.querySelectorAll('style')) el.textContent = css(el.textContent, root);
+    for (const el of doc.querySelectorAll('[style]')) el.setAttribute('style', css(el.getAttribute('style'), root));
+    const map = doc.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports }).replaceAll('<', '\\u003c');
+    doc.head.prepend(map);
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input, options) => {
+      const url = input?.url || String(input);
+      if (/^(data|blob):/.test(url)) return nativeFetch(input, options);
+      const file = files.get(key(url));
+      if (!file || (options?.method || input?.method || 'GET').toUpperCase() !== 'GET') throw TypeError('Offline space');
+      return new Response(file.bytes, {headers:{'Content-Type':file.mime}});
+    };
+    // Some dashboards use localStorage for transient filters. Never share the
+    // host browser's storage or claim to write the Mac's WebKit state.
+    for (const name of ['localStorage','sessionStorage']) {
+      const data = new Map(name === 'localStorage' ? event.data.storage || [] : []);
+      Object.defineProperty(window, name, { value: {
+        get length() { return data.size; }, key: i => [...data.keys()][i] ?? null,
+        getItem: k => data.get(String(k)) ?? null, setItem: (k,v) => data.set(String(k), String(v)),
+        removeItem: k => data.delete(String(k)), clear: () => data.clear(),
+      } });
+    }
+    document.open();
+    window.addEventListener('load', () => { port.postMessage('loaded'); port.close(); }, { once:true });
+    document.write('<!doctype html>' + doc.documentElement.outerHTML);
+    document.close();
+  } catch { port.postMessage('failed'); port.close(); }
+});
+</script>

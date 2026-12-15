@@ -582,3 +582,21 @@ test('task pages keep results, omit private fields and restrict channel changes 
   task.status = 'completed';
   assert.equal((await f.request('/api/task', { ...edit, destination: page.options[0].id })).value.error, 'TASK_CHANGED');
 });
+
+test('space frames are opaque and content requires pairing and CSRF', async t => {
+  const f = await fixture(t);
+  const request = { method: 'space_bundle', spaceId: 'dashboard' };
+  assert.equal((await f.request('/api/query', request)).response.status, 401);
+  await f.pair(f.info.code);
+  assert.equal((await f.request('/api/query', request, { 'X-Pupu-CSRF': 'invalid' })).response.status, 403);
+  assert.equal(f.calls.length, 0);
+  const frame = await fetch(f.base + '/space-frame');
+  const policy = frame.headers.get('Content-Security-Policy');
+  assert.match(policy, /sandbox allow-scripts;/);
+  assert.match(policy, /default-src 'none'/);
+  assert.match(policy, /connect-src blob: data:/);
+  assert.doesNotMatch(policy, /allow-same-origin|allow-top-navigation/);
+  assert.doesNotMatch(await frame.text(), /pupu_remote|\/api\//);
+  const shell = await fetch(f.base + '/');
+  assert.match(shell.headers.get('Content-Security-Policy'), /script-src 'self';/);
+});
