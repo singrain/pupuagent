@@ -66,3 +66,22 @@ test('a rate limited tunnel says so instead of looking like a random failure', a
   ));
   await assert.rejects(pending, /TUNNEL_RATE_LIMITED/);
 });
+
+test('failed temporary switch keeps the fixed origin, clearing temporary stops the tunnel', async () => {
+  const bridge = new RemoteBridge({port:0});
+  bridge.enabled = true;
+  bridge.setURL('https://mac.example');
+  const tunnel = bridge.tunnel;
+  tunnel.start = async () => { tunnel.stop(); throw Error('TUNNEL_RATE_LIMITED'); };
+  await assert.rejects(bridge.temporaryURL({ renew:true }), /TUNNEL_RATE_LIMITED/);
+  assert.equal(bridge.status().publicURL,'https://mac.example');
+  tunnel.start = async () => { tunnel.onURL('https://test.trycloudflare.com'); };
+  await bridge.temporaryURL();
+  assert.equal(bridge.status().temporary,true);
+  let stopped = false;
+  tunnel.stop = () => { stopped = true; tunnel.onURL(null); };
+  bridge.setURL('');
+  assert.equal(stopped,true);
+  assert.equal(bridge.status().temporary,false);
+  assert.equal(bridge.status().publicURL,null);
+});

@@ -600,3 +600,35 @@ test('space frames are opaque and content requires pairing and CSRF', async t =>
   const shell = await fetch(f.base + '/');
   assert.match(shell.headers.get('Content-Security-Policy'), /script-src 'self';/);
 });
+
+test('fixed origin survives restart and disable; devices and pairing codes do not survive disable', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-origin-'));
+  const make = () => new RemoteBridge({root, port:0, folders:()=>[], available:()=>true});
+  const first = make(), next = make();
+  t.after(async () => { first.close(); next.close(); await rm(root,{recursive:true,force:true}); });
+  const { code } = await first.enable();
+  first.setURL('https://Pupu.Example/');
+  await first.persist();
+  const origin = 'https://pupu.example';
+  for (const invalid of ['http://pupu.example','https://pupu.example/path','https://pupu.example:8443',
+    'https://pupu.example/?query','https://name@pupu.example','https://demo.trycloudflare.com','not a URL']) {
+    assert.throws(() => first.setURL(invalid), /INVALID_PUBLIC_URL/);
+    assert.equal(first.status().publicURL, origin);
+  }
+  assert.ok(first.status().codeExpires);
+  assert.equal(first.status().code, undefined);
+  const paired = await fetch(first.status().localURL + '/api/pair', {method:'POST',
+    headers:{Origin:first.status().localURL,'Content-Type':'application/json'},body:JSON.stringify({code})});
+  assert.equal(paired.status,200);
+  assert.equal(first.status().codeExpires,null);
+  first.close();
+  await next.restore();
+  assert.equal(next.status().temporary,false);
+  assert.equal(next.status().publicURL,origin);
+  assert.equal(next.status().devices.length,1);
+  await next.disable();
+  const status = await next.enable();
+  assert.equal(status.publicURL,origin);
+  assert.equal(status.devices.length,0);
+  assert.equal(next.setURL('').publicURL,null);
+});

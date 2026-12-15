@@ -1,4 +1,124 @@
 {
+  "固定域名": {
+    "en": "Fixed domain",
+    "es": "Dominio fijo",
+    "ja": "固定ドメイン",
+    "ko": "고정 도메인",
+    "pt": "Domínio fixo",
+    "zh-Hant": "固定網域"
+  },
+  "临时链接": {
+    "en": "Temporary link",
+    "es": "Enlace temporal",
+    "ja": "一時リンク",
+    "ko": "임시 링크",
+    "pt": "Link temporário",
+    "zh-Hant": "臨時連結"
+  },
+  "使用固定域名": {
+    "en": "Use a fixed domain",
+    "es": "Usar un dominio fijo",
+    "ja": "固定ドメインを使う",
+    "ko": "고정 도메인 사용",
+    "pt": "Usar domínio fixo",
+    "zh-Hant": "使用固定網域"
+  },
+  "编辑固定域名": {
+    "en": "Edit domain",
+    "es": "Editar dominio",
+    "ja": "固定ドメインを編集",
+    "ko": "고정 도메인 편집",
+    "pt": "Editar domínio",
+    "zh-Hant": "編輯固定網域"
+  },
+  "移除固定域名": {
+    "en": "Remove domain",
+    "es": "Eliminar dominio",
+    "ja": "固定ドメインを削除",
+    "ko": "고정 도메인 삭제",
+    "pt": "Remover domínio",
+    "zh-Hant": "移除固定網域"
+  },
+  "关闭网页连接": {
+    "en": "Turn off web access",
+    "es": "Desactivar acceso web",
+    "ja": "ウェブ接続をオフにする",
+    "ko": "웹 연결 끄기",
+    "pt": "Desativar acesso web",
+    "zh-Hant": "關閉網頁連線"
+  },
+  "复制配对码": {
+    "en": "Copy pairing code",
+    "es": "Copiar código de vinculación",
+    "ja": "ペアリングコードをコピー",
+    "ko": "페어링 코드 복사",
+    "pt": "Copiar código de pareamento",
+    "zh-Hant": "複製配對碼"
+  },
+  "临时链接可能在重启后变化。用浏览器打开链接，再输入配对码。": {
+    "en": "Temporary links may change after a restart. Open the link in a browser and enter the pairing code.",
+    "es": "El enlace puede cambiar al reiniciar. Ábrelo en un navegador e introduce el código de vinculación.",
+    "ja": "再起動後に一時リンクが変わる場合があります。ブラウザで開き、ペアリングコードを入力してください。",
+    "ko": "재시작하면 임시 링크가 바뀔 수 있습니다. 브라우저에서 링크를 열고 페어링 코드를 입력하세요.",
+    "pt": "O link pode mudar ao reiniciar. Abra-o no navegador e digite o código de pareamento.",
+    "zh-Hant": "臨時連結可能在重新啟動後變更。用瀏覽器開啟連結，再輸入配對碼。"
+  },
+  "先将域名的 HTTPS 流量转发到下方本机地址，保留原始 Host。Pupu 不会自动创建隧道。": {
+    "en": "Forward HTTPS traffic for the domain to the local address below, preserving the original Host header. Pupu does not create the tunnel for you.",
+    "es": "Redirige el tráfico HTTPS a la dirección local indicada y conserva el encabezado Host original. Pupu no crea el túnel automáticamente.",
+    "ja": "元の Host ヘッダーを保持してドメインの HTTPS 通信を下記のローカルアドレスに転送してください。Pupu はトンネルを自動作成しません。",
+    "ko": "원래 Host 헤더를 유지한 채 도메인의 HTTPS 트래픽을 아래 로컬 주소로 전달하세요. Pupu는 터널을 자동으로 만들지 않습니다.",
+    "pt": "Encaminhe o tráfego HTTPS para o endereço local abaixo, mantendo o cabeçalho Host original. O Pupu não cria o túnel automaticamente.",
+    "zh-Hant": "先將網域的 HTTPS 流量轉送到下方本機位址，保留原始 Host。Pupu 不會自動建立通道。"
+  },
+  "请输入固定的 HTTPS 域名，不含路径、参数或自定义端口。": {
+    "en": "Enter a fixed HTTPS domain without a path, parameters or custom port.",
+    "es": "Introduce un dominio HTTPS fijo sin ruta, parámetros ni puerto personalizado.",
+    "ja": "パス、パラメータ、独自のポートを含まない固定 HTTPS ドメインを入力してください。",
+    "ko": "경로, 매개변수, 사용자 지정 포트 없이 고정 HTTPS 도메인을 입력하세요.",
+    "pt": "Insira um domínio HTTPS fixo sem caminho, parâmetros ou porta personalizada.",
+    "zh-Hant": "請輸入固定的 HTTPS 網域，不含路徑、參數或自訂連接埠。"
+  },
+  "已保存。请打开网页检查域名是否已转发到这台 Mac。": {
+    "en": "Saved. Open the page to check that the domain points to this Mac.",
+    "es": "Guardado. Abre la página para comprobar que el dominio apunta a este Mac.",
+    "ja": "保存しました。ページを開いてこの Mac に転送されることを確認してください。",
+    "ko": "저장했습니다. 웹페이지를 열어 이 Mac으로 연결되는지 확인하세요.",
+    "pt": "Salvo. Abra a página para verificar se o domínio aponta para este Mac.",
+    "zh-Hant": "已儲存。請開啟網頁檢查網域是否已轉送到這台 Mac。"
+  },
+  "旧地址将停止使用，已连接的设备会断开。": {
+    "en": "The old address will stop working and connected devices will disconnect.",
+    "es": "La dirección anterior dejará de funcionar y los dispositivos se desconectarán.",
+    "ja": "以前のアドレスは使えなくなり、デバイスの接続が切れます。",
+    "ko": "이전 주소는 더 이상 사용할 수 없으며 기기 연결이 끊어집니다.",
+    "pt": "O endereço antigo deixará de funcionar e os dispositivos serão desconectados.",
+    "zh-Hant": "舊位址將停止使用，已連線的裝置會中斷連線。"
+  },
+  "现有配对码将失效，所有设备都需要重新配对。": {
+    "en": "The current code will expire. All devices will need to pair again.",
+    "es": "El código actual caducará. Tendrás que volver a vincular todos los dispositivos.",
+    "ja": "現在のコードは無効になり、すべてのデバイスで再ペアリングが必要です。",
+    "ko": "기존 코드가 만료되며 모든 기기를 다시 페어링해야 합니다.",
+    "pt": "O código atual vai expirar. Todos os dispositivos precisarão ser pareados novamente.",
+    "zh-Hant": "現有配對碼將失效，所有裝置都需要重新配對。"
+  },
+  "所有设备都需要重新配对。": {
+    "en": "All devices will need to pair again.",
+    "es": "Tendrás que volver a vincular todos los dispositivos.",
+    "ja": "すべてのデバイスで再ペアリングが必要です。",
+    "ko": "모든 기기를 다시 페어링해야 합니다.",
+    "pt": "Todos os dispositivos precisarão ser pareados novamente.",
+    "zh-Hant": "所有裝置都需要重新配對。"
+  },
+  "撤销后，{0} 需要重新配对。": {
+    "en": "After revocation, {0} will need to pair again.",
+    "es": "Tras revocar el acceso, tendrás que volver a vincular {0}.",
+    "ja": "取り消すと、{0} の再ペアリングが必要です。",
+    "ko": "해제 후 {0} 기기를 다시 페어링해야 합니다.",
+    "pt": "Após revogar o acesso, será preciso parear {0} novamente.",
+    "zh-Hant": "撤銷後，{0} 需要重新配對。"
+  },
   "未能读取 Mac 保存的内容。可切换到只读预览。": {
     "en": "Could not load saved Mac data. Try the read-only preview.",
     "es": "No se pudieron cargar los datos del Mac. Prueba la vista de solo lectura.",
