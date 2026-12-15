@@ -168,7 +168,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('会话已隐藏'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
+      // 这条带「撤销」，_toast 的时长是 6 秒（带操作或长文本都算）。
+      await tester.pump(const Duration(seconds: 6));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('会话已隐藏'), findsNothing);
       expect(find.text('撤销'), findsNothing);
