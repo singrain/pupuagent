@@ -99,8 +99,17 @@ textarea { resize:none; flex:1; max-height:140px; border:0; background:transpare
 #stop { background:var(--error-soft); color:var(--error) }
 /* 带 hidden 的控件必须真的消失：上面几条按 id 写了 display，会盖掉浏览器默认的 [hidden]。 */
 #stop[hidden], #pictureInput[hidden] { display:none }
-#error { position:fixed; bottom:100px; left:5%; max-width:90%; background:var(--error-soft); color:var(--error); padding:10px 16px; border-radius:10px; pointer-events:none }
-#error:empty { display:none }
+.toast:not([hidden]) {
+  position:fixed; z-index:1000; left:50%; transform:translateX(-50%);
+  bottom:calc(16px + env(safe-area-inset-bottom, 0px)); width:min(420px, calc(100vw - 32px));
+  margin:0; padding:6px 8px 6px 16px; display:flex; align-items:center; gap:8px;
+  background:#28313a; color:#f4f5f6; border-radius:10px; box-shadow:0 3px 12px #0002;
+  font-size:13px; line-height:1.45; text-align:left;
+}
+.toast span { flex:1; overflow-wrap:anywhere; max-height:30dvh; overflow:auto }
+.toast button { flex:none; width:36px; min-height:36px; padding:0; background:transparent; color:#dbdfe3; font-size:20px }
+.toast button:hover { background:#ffffff14 }
+@media(prefers-color-scheme:dark) { .toast:not([hidden]) { background:#35393d } }
 #approvals { max-height:53vh; overflow:auto }
 .approval { border:1px solid var(--border); border-radius:14px; background:var(--accent-soft); padding:17px; margin:12px 0 }
 .approval pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px ui-monospace,monospace; max-height:210px; overflow:auto; user-select:text }

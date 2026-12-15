@@ -318,6 +318,10 @@ void main() {
     // attachment: the composer cleared, nothing arrived, and it read as a message that silently
     // went nowhere. Nothing goes out now, and the reason sits on the chip it belongs to.
     expect(harness.sent, isEmpty, reason: 'an empty turn must not be sent');
+    final toast = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(toast.showCloseIcon, isTrue);
+    expect(toast.width, lessThanOrEqualTo(420));
+    expect(toast.duration, const Duration(seconds: 4));
     expect(find.textContaining('当前模型不支持图片'), findsWidgets,
         reason: 'the user is told why, instead of watching a message vanish');
     expect(find.textContaining('photo.png'), findsOneWidget,

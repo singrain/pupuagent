@@ -260,3 +260,30 @@ test('space packages exclude links, dot files, manifests, remote URLs and parent
   await assert.rejects(spaces.bundle(item.id));
   await assert.rejects(spaces.bundle('../private.json'));
 });
+
+test('remote news thumbnails are bundled once from local JSON and fall back without rewriting the space', async () => {
+  const { spaceBundle } = await import('../store/space-bundle.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { root } = await sandbox();
+  const dir = await makeSpace(root, 'news', "<script>fetch('data.json')</script>");
+  const image = 'https://images.example.org/photo.jpg';
+  const url = 'https://example.org/story';
+  const original = JSON.stringify({ news: [
+    { image, url }, { image }, { image: '' }, { image: 'https://images.example.org/missing.jpg' },
+    { image: 'local.png' },
+  ], other: { image: 'https://ignored.example.org/' } });
+  const path = join(dir, 'data.json');
+  await writeFile(path, original);
+  const calls = [];
+  const bundle = await spaceBundle(dir, async src => {
+    calls.push(src);
+    if (src !== image) throw Error('offline');
+    return { mime: 'image/jpeg', bytes: Buffer.from('thumbnail') };
+  });
+  const data = JSON.parse(Buffer.from(bundle.files.find(f => f.path === 'data.json').base64, 'base64'));
+  assert.deepEqual(calls, [image, 'https://images.example.org/missing.jpg']);
+  const inline = 'data:image/jpeg;base64,' + Buffer.from('thumbnail').toString('base64');
+  assert.deepEqual(data.news.map(n => n.image), [inline, inline, '', '', 'local.png']);
+  assert.equal(data.news[0].url, url);
+  assert.equal(await readFile(path, 'utf8'), original);
+});

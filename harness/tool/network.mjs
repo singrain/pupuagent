@@ -20,7 +20,7 @@ export function decodeWebText(bytes, type = '') {
   try { return new TextDecoder(charset).decode(bytes); }
   catch { throw new Error(`网页使用了暂不支持的编码：${charset}`); }
 }
-export async function readPublicUrl(value, redirects = 0) {
+async function publicEndpoint(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.port && url.port !== '443') throw new Error('仅支持公开 HTTPS 网页');
   let records = await lookup(url.hostname, { family: 4, all: true });
@@ -33,10 +33,47 @@ export async function readPublicUrl(value, redirects = 0) {
     records = (JSON.parse(dns.body).Answer || []).filter(r => r.type === 1).map(r => ({address:r.data,family:4}));
   }
   if (!records.length || records.some(r => !publicIPv4(r.address) && !(trustedService && fakeIP(r.address)))) throw new Error('不能访问本机或内网地址');
+  return { url, address: records[0] };
+}
+
+// The browser never supplies a URL. Only fetch raster images named in a local
+// space's data, without cookies, credentials, redirects or shared connections.
+export async function readPublicImage(value, signal) {
+  const { url, address } = await publicEndpoint(value);
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const req = request(url, {
+      signal, agent: false, family: 4,
+      headers: { Accept: 'image/jpeg,image/png,image/webp,image/gif,image/avif' },
+      lookup: (_host, _options, done) => done(null, address.address, 4),
+    }, res => {
+      const mime = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (res.statusCode !== 200 || !/^image\/(jpeg|png|webp|gif|avif)$/.test(mime)) {
+        res.destroy();
+        reject(Error('SPACE_IMAGE_UNAVAILABLE'));
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('error', reject);
+      res.on('data', chunk => {
+        size += chunk.length;
+        if (size > 2 * 1024 * 1024) res.destroy(Error('SPACE_IMAGE_TOO_LARGE'));
+        else chunks.push(chunk);
+      });
+      res.on('end', () => size ? resolve({ mime, bytes: Buffer.concat(chunks) }) : reject(Error('SPACE_IMAGE_EMPTY')));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+export async function readPublicUrl(value, redirects = 0) {
+  const { url, address } = await publicEndpoint(value);
   // Pin the checked address for this connection, including each redirect.
   const response = await new Promise((resolve,reject) => {
     const req = request(url, { headers: { 'User-Agent': 'Pupu/0.1', Accept: url.hostname === 'cloudflare-dns.com' ? 'application/dns-json' : 'application/json,text/html,text/plain' },
-      lookup: (_host,options,callback) => callback(null, options?.all ? [records[0]] : records[0].address, 4) }, res => {
+      lookup: (_host,options,callback) => callback(null, options?.all ? [address] : address.address, 4) }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume(); resolve({ redirect: new URL(res.headers.location,url).href }); return;
       }

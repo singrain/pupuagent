@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // hub.js 是浏览器脚本，这里照着 remote-poll 的做法：真实源码 + 小 DOM + 脚本化 fetch，
 // 验证的是页面自己的渲染和点击，不是复制一份逻辑再测。
-const source = readFileSync(new URL('../remote/remote-web/hub.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../remote/remote-web/toast.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../remote/remote-web/hub.js', import.meta.url), 'utf8');
 
 class Node {
   constructor(tag = 'div') {
@@ -34,7 +34,7 @@ globalThis.document = {
 };
 globalThis.location = { href: '', search: '' };
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-globalThis.alert = message => { globalThis.alerted = message; };
+
 
 const machines = [
   { id: 'a', name: '开发机', url: 'https://dev.example', online: true, busy: true, checkedAt: Date.now() },
@@ -86,8 +86,10 @@ test('an offline cell explains itself instead of navigating', async () => {
   const list = element('list');
   const offline = cell('b', 'offline');
   location.href = '';
-  globalThis.alerted = '';
   list.fire('click', { target: { closest: selector => (selector === '.hub-cell' ? offline : null) } });
   assert.equal(location.href, '', 'a dead page is not opened');
-  assert.match(globalThis.alerted, /连不上/);
+  const toast = element('error');
+  assert.match(toast.children[0].textContent, /连不上/);
+  toast.children[1].onclick();
+  assert.equal(toast.hidden, true);
 });

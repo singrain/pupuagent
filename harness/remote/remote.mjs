@@ -444,9 +444,10 @@ export class RemoteBridge {
     const local = `http://127.0.0.1:${this.port}`;
     const url = new URL(req.url, local);
     // 总控页只跑在本机：它跟「这台机器能不能被远程连接」无关，
-    // 所以远程关着也放行，但只放行 127.0.0.1 上的这三条路径。
+    // 所以远程关着也放行，只放行 127.0.0.1 上的总控及其依赖资源。
     const onLoopback = req.headers.host === new URL(local).host;
     const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js'
+      || url.pathname === '/style.css' || url.pathname === '/toast.js'
       || url.pathname === '/pupu-idle.png' || url.pathname === '/pupu-working.png'
       || url.pathname.startsWith('/api/hub');
     if (!this.enabled && !(onLoopback && hubRoute)) throw failure('REMOTE_DISABLED', 503);
@@ -474,6 +475,7 @@ export class RemoteBridge {
     // Only the public shell and approved icon assets are available before pairing.
     const staticFiles = {
       '/': ['index.html', 'text/html; charset=utf-8'],
+      '/toast.js': ['toast.js', 'text/javascript; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
       '/localization.json': ['localization.json', 'application/json; charset=utf-8'],
       '/style.css': ['style.css', 'text/css; charset=utf-8'],

@@ -47,3 +47,40 @@ test('the same workbook is never both delivered and refused', () => {
   const refused = undeliverableAttachments([item], false);
   assert.equal(inline.length + refused.length, 1);
 });
+
+test('Mac picker and paired web read prefixed, default and sparse worksheet XML alike',
+  {skip: process.platform !== 'darwin'}, async t => {
+    const {execFileSync} = await import('node:child_process');
+    const {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} = await import('node:fs');
+    const {tmpdir} = await import('node:os');
+    const {join} = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'pupu-xlsx-'));
+    t.after(() => rmSync(dir, {recursive: true, force: true}));
+    mkdirSync(join(dir, 'xl/worksheets'), {recursive: true});
+    const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    writeFileSync(join(dir, 'xl/sharedStrings.xml'),
+      `<x:sst xmlns:x="${ns}"><x:si><x:r><x:t>应</x:t></x:r><x:r><x:t>用</x:t></x:r></x:si></x:sst>`);
+    writeFileSync(join(dir, 'xl/worksheets/sheet1.xml'),
+      `<x:worksheet xmlns:x="${ns}"><x:sheetData><x:row><x:c r="A1" t="s"><x:v>0</x:v></x:c>
+      <x:c r="C1"><x:v>42</x:v></x:c></x:row></x:sheetData></x:worksheet>`);
+    writeFileSync(join(dir, 'xl/worksheets/sheet2.xml'),
+      `<worksheet xmlns="${ns}"><sheetData><row><c t="inlineStr"><is><t>备注</t></is></c></row></sheetData></worksheet>`);
+    execFileSync('/usr/bin/zip', ['-qr', 'book.xlsx', 'xl'], {cwd: dir});
+
+    // Run the production readers without launching Flutter or requiring a signing identity.
+    const source = readFileSync(new URL('../../macos/Runner/MainFlutterWindow.swift', import.meta.url), 'utf8');
+    const readers = source.slice(source.indexOf('  static func spreadsheetExtraction('), source.indexOf('  /// PDF text'));
+    writeFileSync(join(dir, 'read.swift'), `import Foundation
+enum PupuNative { static func text(_ s: String) -> String { s } }
+enum Reader {
+  static let maxPdfTextBytes = 8388608
+  ${readers}
+}
+let data = try Data(contentsOf: URL(fileURLWithPath: "book.xlsx"))
+let results = [Reader.spreadsheetExtraction(data), Reader.remoteWorkbook(data)]
+FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: results))
+`);
+    const results = JSON.parse(execFileSync('/usr/bin/swift', ['read.swift'], {cwd: dir}));
+    const expected = {xlsxText: '=== sheet1 ===\n应用\t\t42\n=== sheet2 ===\n备注'};
+    assert.deepEqual(results, [expected, expected]);
+  });

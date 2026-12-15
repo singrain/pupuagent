@@ -53,10 +53,9 @@ function persistPending() {
 let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
-let errorAt = 0;
+let offline = false;
 function error(message) {
-  if (message) errorAt = Date.now();
-  $('error').textContent = message;
+  showToast(message, tr('关闭'));
 }
 const errors = {
   SESSION_ACTIVE: tr('请先在 Mac 上切换到其他会话'),
@@ -761,7 +760,7 @@ async function poll() {
     $('pairHeader').hidden = true;
     if (wideWindow?.matches && (wasPaired || Date.now() - lastSpaceList > 60000) && !$('sideSpaceList').hidden) void loadSpaceList();
     connectionStatus(state.active.length || (state.busySource && state.busySource !== 'setup') ? 'busy' : 'online');
-    if ($('sidebar')) $('sidebar').hidden = false; if (Date.now() - errorAt > 6000) error('');
+    if ($('sidebar')) $('sidebar').hidden = false; offline = false;
     if (current && state.session?.id === current) {
       const plan = state.session.plan;
       renderPlan(plan && plan.sessionId === current ? plan : null);
@@ -824,7 +823,11 @@ async function poll() {
       lastCatalog = state.catalogVersion;
     }
     void markVisible();
-  } catch(e) { connectionStatus('offline'); if (!$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。")); }
+  } catch(e) {
+    connectionStatus('offline');
+    if (!offline && !$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。"));
+    offline = true;
+  }
   finally { polling = false; settleChoices(); }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };

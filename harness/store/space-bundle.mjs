@@ -1,6 +1,7 @@
 import { constants, lstat, open, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parse } from 'parse5';
+import { readPublicImage } from '../tool/network.mjs';
 
 // A registered directory may also be a project checkout. Only follow local web
 // dependencies of its entry, never a path requested by the browser.
@@ -31,7 +32,66 @@ async function readAsset(root, path, budget) {
   } finally { await file.close(); }
 }
 
-export async function spaceBundle(directory) {
+// Only the copy sent to the paired device changes. News cards use these
+// values as dynamic CSS backgrounds, beyond the static HTML asset pass.
+async function newsImages(files, remaining, loadImage) {
+  const targets = [];
+  const urls = new Set();
+  for (const file of files) {
+    if (file.mime !== 'application/json' || file.base64.length > 1024 * 1024) continue;
+    const original = Buffer.from(file.base64, 'base64');
+    let data;
+    try { data = JSON.parse(original); } catch { continue; }
+    if (!Array.isArray(data?.news)) continue;
+    const cards = data.news.filter(n => typeof n?.image === 'string' && /^https:\/\//i.test(n.image));
+    if (!cards.length) continue;
+    for (const card of cards) {
+      if (urls.size < 12 && card.image.length <= 2048) urls.add(card.image);
+    }
+    targets.push({ file, original, data, cards });
+  }
+  if (!targets.length) return;
+
+  const images = new Map();
+  let downloadBudget = remaining;
+  const signal = AbortSignal.timeout(5000);
+  const queue = [...urls];
+  async function worker() {
+    while (queue.length && !signal.aborted && downloadBudget > 0) {
+      const url = queue.shift();
+      try {
+        const { mime, bytes } = await loadImage(url, signal);
+        if (signal.aborted || bytes.length > downloadBudget) continue;
+        const image = 'data:' + mime + ';base64,' + bytes.toString('base64');
+        if (image.length <= downloadBudget) {
+          images.set(url, image);
+          downloadBudget -= image.length;
+        }
+      } catch { /* The space supplies its normal no-image placeholder. */ }
+    }
+  }
+  await Promise.race([
+    Promise.all(Array.from({ length: 4 }, worker)),
+    new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })),
+  ]);
+  for (const { file, original, data, cards } of targets) {
+    // A repeated URL is fetched once but costs space for every inline copy.
+    let available = remaining;
+    for (const card of cards) {
+      const image = images.get(card.image);
+      card.image = image && image.length <= available ? image : '';
+      available -= card.image.length;
+    }
+    try {
+      const copy = Buffer.from(JSON.stringify(data));
+      if (copy.length > original.length + remaining) continue;
+      file.base64 = copy.toString('base64');
+      remaining -= copy.length - original.length;
+    } catch { /* Keep the original JSON if it cannot be serialized. */ }
+  }
+}
+
+export async function spaceBundle(directory, loadImage = readPublicImage) {
   if (!(await lstat(directory)).isDirectory()) throw Error('SPACE_UNAVAILABLE');
   const root = await realpath(directory);
   const storageKeys = new Set();
@@ -97,5 +157,6 @@ export async function spaceBundle(directory) {
     if (mime === 'text/css') styles(data.toString('utf8'), path);
     if (mime === 'text/javascript') scripts(data.toString('utf8'), path);
   }
+  await newsImages(files, remaining, loadImage);
   return { files, incomplete, storageKeys: [...storageKeys] };
 }
