@@ -52,7 +52,7 @@ function persistPending() {
 }
 let earlierBefore = null;
 let permissionsFromAbilities = false, foldersFromAbilities = false;
-let csrf = '', cursor = 0, runId = null, ownRunId = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
+let csrf = '', cursor = 0, runId = null, ownRunId = null, activeRunSession = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
 let offline = false;
 function error(message) {
   showToast(message, tr('关闭'));
@@ -295,14 +295,14 @@ function viewer(src) {
   layer.onclick = () => layer.remove(); ($('spacesDialog').open ? $('spacesDialog') : $('previewDialog').open ? $('previewDialog') : document.body).append(layer);
 }
 async function history(older = false, force = false, follow = false) {
-  if (!current || (runId && !force)) return;
+  if (!current || (runId && !force && !browsing())) return;
   const selected = current;
   // Every read supersedes the previous one, and so does anything that takes over the pane (a
   // send, a switch). A response that comes back after that is stale: rendering it would wipe the
   // message the phone just sent. Dropped renders only; nothing is re-sent or undone here.
   const generation = ++viewGeneration;
   const data = await api('query', { method: 'open_session', sessionId: selected, ...(older ? { before: earlierBefore } : {}) });
-  if (generation !== viewGeneration || selected !== current || (runId && !force) || streaming || sending) return;
+  if (generation !== viewGeneration || selected !== current || (runId && !force && !browsing()) || streaming || sending) return;
   // An automatic refresh is only useful if the reader is still at the bottom. If they scrolled up
   // while the answer was in flight, the read is dropped whole: no DOM change, no baseline move, so
   // the next poll still sees the change and syncs again once they come back down. Manual refreshes
@@ -406,7 +406,9 @@ function renderSessionList() {
     button.onclick = () => {
       if ($('sessionPicker').open) $('sessionPicker').close();
       returnToChat();
-      if (hit || runId || sending || !available) return preview(item, hit?.messageId);
+      // 搜索命中还是弹预览去定位那一条；其余情况直接切过去。
+      // 任务在跑时也能切（跟 Mac 一样），只是那边只能看不能发。
+      if (hit) return preview(item, hit?.messageId);
       return selectSession(item.id);
     };
     line.append(button);
@@ -439,7 +441,7 @@ async function preview(item, anchor) {
     dialog.close();
     void selectSession(item.id);
   };
-  $('previewOpen').hidden = !!runId || sending || !available || current === item.id;
+  $('previewOpen').hidden = sending || creating || current === item.id;
   pane.replaceChildren();
   dialog.showModal();
   async function load(before) {
@@ -602,8 +604,13 @@ function switchTo(id) {
   restore(draft);
   paintQueued();
 }
+// 任务在跑、而你看的是另一个会话：只能看，不能在那里发（和 Mac 一样）。
+function browsing() {
+  return !!runId && !!activeRunSession && current !== activeRunSession;
+}
 function canSwitch() {
-  if (!runId && !sending && !creating) return true;
+  // 任务在跑也能切过去看（只是不能在那边发）——和 Mac 一样。
+  if (!sending && !creating) return true;
   error(tr('先等待当前任务完成，再切换对话。'));
   return false;
 }
@@ -612,7 +619,9 @@ async function selectSession(id) {
   ++listVersion;
   switchTo(id);
   renderSessionList();
-  await history().catch(e => error(e.message));
+  paintSend();
+  // 任务在跑时切回正在工作的那个会话：上面已经清空了消息，这次得强读一次。
+  await history(false, !!runId).catch(e => error(e.message));
 }
 let lastList = 0, lastCatalog, reading = false;
 async function sessions(preferred, background = false) {
@@ -740,7 +749,7 @@ function progressStatus(state) {
     if (info.round && !info.replying) parts.push(tr('第 {0}/{1} 轮思考中 · {2} 秒', [info.round, info.total, info.seconds]));
     else parts.push(info.replying ? tr('正在回复') : tr('执行任务中'), info.seconds + ' s');
     if (info.helpers) parts.push(tr('分身 {0} 个 · {1}', [info.helpers, tr('工作中')]));
-    parts.push(tr('可排队发送'));
+    parts.push(browsing() ? tr('浏览中 · 任务继续运行') : tr('可排队发送'));
   } else if (state.busySource) {
     parts.push(state.busySource === 'remote' ? tr('另一台设备正在使用 Pupu') : state.busySource === 'scheduler' ? tr('定时任务') : state.busySource === 'approval'
       ? tr('等待你的确认') : state.busySource === 'setup' ? tr('请在 Mac 上检查模型设置') : tr('Mac 正在工作'), tr('可只读浏览'));
@@ -767,13 +776,14 @@ async function poll() {
     }
     // A poll started before admission must not release a newer send.
     if (beforeSend === deliveryVersion && !sending) {
-      const previousRun = runId, wasAvailable = available;
+      const previousRun = runId, wasAvailable = available, previousRunSession = activeRunSession;
       available = state.available;
       runId = state.active[0] || null;
+      activeRunSession = state.activeSession || null;
       $('stop').hidden = !runId;
-      $('send').disabled = creating || (!available && !runId);
+      paintSend();
       reconcile(state.receipts);
-      if (previousRun !== runId || wasAvailable !== available) paintQueued();
+      if (previousRun !== runId || wasAvailable !== available || previousRunSession !== activeRunSession) paintQueued();
       if (!runId) {
         ownRunId = null;
         if (guidance.length) { guidance.length = 0; paintGuidance(); }
@@ -1192,12 +1202,19 @@ function paintQueued() {
     box.append(more);
   }
   // 有排队时提示怎么插话，和客户端同一句话。
+  // 任务在跑、而你看的是另一段会话：这段是只读的（跟 Mac 一样）。
   const field = $('message');
   if (field) {
-    field.placeholder = queued.length
-      ? tr("已排队 {0} 条，⌘回车可当场引导", [queued.length])
-      : tr("跟 pupu 说句话…");
+    field.placeholder = browsing()
+      ? tr("正在浏览；任务仍在进行，完成后可在此继续对话")
+      : queued.length
+        ? tr("已排队 {0} 条，⌘回车可当场引导", [queued.length])
+        : tr("跟 pupu 说句话…");
   }
+}
+
+function paintSend() {
+  $('send').disabled = creating || (!available && !runId) || browsing();
 }
 
 let deliveryVersion = 0;
@@ -1275,6 +1292,7 @@ async function deliver(job, targetRunId = null) {
     } else {
       if (!response.runId || response.steered) throw Error(tr('发送失败'));
       runId = ownRunId = response.runId;
+      activeRunSession = job.sessionId;
       if (!response.duplicate) {
         const row = bubble('user', body, { images: job.pictures.filter(p => p.url).map((item, index) => ({ index, url: item.url })), mode: job.mode });
         for (const item of job.pictures) if (!item.url) row.append(node('div', 'file-name', item.file.name));
@@ -1294,13 +1312,15 @@ async function deliver(job, targetRunId = null) {
     $('composer').classList.toggle('sending', false);
     ++deliveryVersion;
     settleChoices();
-    $('send').disabled = !available && !runId;
+    paintSend();
     paintQueued();
   }
 }
 
 function submit(steer = false) {
   if (!current || creating || (!runId && !available && !sending)) return;
+  // 任务在跑、你看的是别的会话：只能看，不能在那里发（和 Mac 一样）。
+  if (browsing()) { error(tr('正在浏览；任务仍在进行，完成后可在此继续对话')); return; }
   endDictation(true);
   const job = snapshot();
   if (!job.text.trim() && !job.pictures.length) return;
@@ -1614,6 +1634,17 @@ function mountSpace(panel, space, bundle) {
   });
 }
 
+// 看过就算看过了：跟 Mac 一样记下此刻的内容指纹，列表里的「有更新」才会灭。
+// 记不上也不打扰正在看的内容，下次打开还会再试。
+async function markSpaceSeen(space) {
+  try {
+    const result = await api('query', { method: 'touch_space', spaceId: space.id });
+    if (!result?.ok) return;
+    space.updated = false;
+    paintSpaces();
+  } catch { /* 下次再记 */ }
+}
+
 async function showSpace(space, mode = 'open') {
   openPanel('spacesDialog');
   selectedSpace = space.id;
@@ -1630,7 +1661,7 @@ async function showSpace(space, mode = 'open') {
     try {
       const bundle = await api('query', { method:'space_bundle', spaceId:space.id }, 45000);
       if (!currentPanel()) return;
-      if (bundle.files?.length) { await mountSpace(panel, space, bundle); return; }
+      if (bundle.files?.length) { await mountSpace(panel, space, bundle); await markSpaceSeen(space); return; }
     } catch { /* Retain the read-only preview for unsupported dashboards. */ }
   }
   if (!currentPanel()) return;
@@ -1655,6 +1686,7 @@ async function showSpace(space, mode = 'open') {
       if (article.textContent.trim()) panel.append(article);
     }
     panel.scrollTop = 0;
+    await markSpaceSeen(space);
   } catch { if (currentPanel()) panel.textContent = tr('空间暂时无法预览'); }
 }
 async function openSpaces() {
@@ -1746,7 +1778,7 @@ async function newChat() {
   finally {
     creating = false;
     $('mobileNewChat').disabled = $('newChat').disabled = false;
-    $('send').disabled = !available;
+    paintSend();
     paintQueued();
   }
 }

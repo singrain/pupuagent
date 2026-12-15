@@ -666,6 +666,12 @@ export class RemoteBridge {
         catch { throw failure('SPACE_UNAVAILABLE', 404); }
         return;
       }
+      if (body.method === 'touch_space' && typeof body.spaceId === 'string') {
+        // 看过之后记下指纹，否则「有更新」在手机上永远不会消失。
+        const result = await this.dispatch({ method: 'touch_space', spaceId: body.spaceId }, true);
+        if (!result?.ok) throw failure('SPACE_UNAVAILABLE', 404);
+        this.json(res, 200, { ok: true }); return;
+      }
       if (body.method === 'search_sessions' && typeof body.query === 'string') {
         const result = await withLocale(body.locale, () => this.dispatch({
           method: 'search_sessions', query: body.query.slice(0, 200),

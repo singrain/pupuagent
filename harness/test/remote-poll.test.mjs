@@ -11,7 +11,7 @@ assert.ok(slice.includes('async function poll()') && slice.includes("$('composer
 
 class Node {
   constructor(tag = 'div') {
-    this.classList = { toggle() {} };
+    this.classList = { toggle() {}, add() {}, remove() {} };
     this.tagName = tag; this.dataset = {}; this.children = []; this.style = {};
     this.hidden = true; this.value = ''; this.textContent = ''; this.disabled = false;
     this.scrollHeight = 1000; this.scrollTop = 900; this.clientHeight = 100;
@@ -294,10 +294,17 @@ async function page(t) {
       return { ok: true, json: async () => ({ ok: true }) };
     }
     if (body.method === 'new_session') return { ok: true, json: async () => ({ id: 's2' }) };
+    if (body.method === 'space_bundle') return { ok: true, json: async () => ({}) };
+    if (body.method === 'preview_space') return { ok: true, json: async () => ({ content: [] }) };
+    if (body.method === 'touch_space') {
+      (fixture.touched ||= []).push(body.spaceId);
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
     return original(path, options);
   };
   const client = new Function(`${slice}; return { poll, newChat, selectSession, snapshot, restore, submit,
-    openPlan, addQuote, markVisible, bubble, settleChoices, items: () => sessionItems, queued: () => queued, current: () => current, row: queuedRow, el: $ };`)();
+    openPlan, addQuote, markVisible, bubble, settleChoices, showSpace, markSpaceSeen,
+    items: () => sessionItems, queued: () => queued, current: () => current, row: queuedRow, el: $ };`)();
   await client.poll();
   return Object.assign(fixture, client);
 }
@@ -470,20 +477,37 @@ test('catalog changes preserve reading position and drafts, hide tasks and disti
   assert.equal(f.snapshot().text, 'unsent');
 });
 
-test('a running turn stays attached while another chat is previewed without a read receipt', async t => {
+test('a running turn lets you switch to another chat read-only, like the Mac', async t => {
   const f = await page(t);
   f.state.active = ['live'];
+  f.state.activeSession = 's1';
   f.state.available = false;
   f.state.catalogVersion = 2;
   f.catalog = { items: [{ id: 's1', title: 'One' }, { id: 's2', title: 'Two', unread: 1 }] };
   f.el('message').value = 'next';
   await f.poll();
+  // 之前这里会弹 previewDialog；跟 Mac 一样，直接切过去看，只是不能在那里发。
   await f.el('sessionList').children[1].children[0].onclick();
-  assert.equal(f.el('previewDialog').open, true);
-  assert.equal(f.el('previewOpen').hidden, true);
+  assert.equal(f.el('previewDialog').open, undefined);
+  assert.equal(f.current(), 's2');
+  assert.equal(f.el('send').disabled, true, 'while browsing another chat the send button is disabled');
+  f.el('message').value = 'not now';
+  await f.submit();
+  assert.equal(f.sends.length, 0, 'nothing can be sent from the browsed chat while the turn runs');
+  assert.equal(f.edits, undefined, 'browsing is not reading: no read receipt');
+  // 切回正在跑的那个会话，草稿还在，消息重新读得到。
+  await f.selectSession('s1');
   assert.equal(f.current(), 's1');
   assert.equal(f.snapshot().text, 'next');
   assert.equal(f.edits, undefined);
+});
+
+test('opening a space on the web marks it seen, so its 有更新 badge clears', async t => {
+  const f = await page(t);
+  const space = { id: 'sp1', title: 'Board', updated: true };
+  await f.showSpace(space);
+  assert.deepEqual(f.touched, ['sp1'], 'opening a space tells the Mac it has been seen');
+  assert.equal(space.updated, false, 'the badge clears once the fingerprint is recorded');
 });
 
 test('choices expire after a later user message and a fresh choice sends independently of the draft', async t => {

@@ -1013,6 +1013,9 @@ remote = new RemoteBridge({
         case 'list_spaces': return spaces.remoteList().then(items => ({ items }));
         case 'space_bundle': return spaces.bundle(request.spaceId);
         case 'preview_space': return spaces.preview(request.spaceId);
+        // 远程看过就算看过：跟 Mac 一样记下此刻的指纹，列表里的「有更新」才会灭。
+        // 只回 ok，不回 item——里面有本机路径。
+        case 'touch_space': return spaces.touch(request.spaceId).then(result => ({ ok: result?.ok === true }));
         case 'remote_settings': return {
           models: store.modelProfiles.profiles.map(({ model, provider, current }) => ({ model, provider, current })),
           imageInput: !!store.config && engine.supportsImages(store.config),

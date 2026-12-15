@@ -120,6 +120,15 @@ test('real shared server: mobile session, private native prompt round trip, cont
   await writeFile(join(project, 'index.html'), 'x'.repeat(2 * 1024 * 1024 + 1));
   const large = await api('query', { method: 'preview_space', spaceId: spaces.items[0].id });
   assert.deepEqual(large, { content: [], tooLarge: true, snapshot: 'jpeg-fixture' });
+  // 手机上看过也要算「看过」：touch_space 记下指纹，列表里的「有更新」才会灭。
+  await api('query', { method: 'touch_space', spaceId: '../unknown' }, 404);
+  const spaceId = spaces.items[0].id;
+  assert.deepEqual(await api('query', { method: 'touch_space', spaceId }), { ok: true });
+  assert.equal((await api('query', { method: 'list_spaces' })).items[0].updated, false);
+  await writeFile(join(project, 'extra.txt'), 'changed');
+  assert.equal((await api('query', { method: 'list_spaces' })).items[0].updated, true, 'a change after viewing lights the badge');
+  await api('query', { method: 'touch_space', spaceId });
+  assert.equal((await api('query', { method: 'list_spaces' })).items[0].updated, false, 'opening it on the web clears the badge');
   const memories = await api('query', { method: 'list_memories', query: 'fixture' });
   assert.equal(memories.items.length, 1);
   const [memory] = memories.items;
