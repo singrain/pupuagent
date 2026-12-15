@@ -9,7 +9,7 @@ test('权限弹窗说的是 pupu，不是用户没装过的那个驱动', async 
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
   // 权限现在记在宿主名下，再把用户引去添加 CuaDriver.app 就是错的：
   // 那个条目即使开着也不会让 pupu 拿到授权。
-  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  const block = swift.slice(swift.indexOf('private func presentPermissionHelp'), swift.indexOf('private func showDesktopAlert'));
   assert.ok(!block.includes('Cua Driver'), '权限弹窗仍在提 Cua Driver');
   assert.match(block, /pupu 需要辅助功能权限/);
 });
@@ -17,7 +17,7 @@ test('权限弹窗说的是 pupu，不是用户没装过的那个驱动', async 
 test('点“去授权”要真的把系统授权框叫出来', async () => {
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
   // 断言限定在弹窗那段里：只看整个文件的话，注释或别处的提及就能让测试白过。
-  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  const block = swift.slice(swift.indexOf('private func presentPermissionHelp'), swift.indexOf('private func showDesktopAlert'));
   // 只打开设置列表是不够的：开关显示开着、实际对不上，正是这次踩的坑。
   assert.match(block, /AXIsProcessTrustedWithOptions\(/);
 });
@@ -129,7 +129,7 @@ test('正常读到窗口时不会弹授权框', async () => {
 
 test('权限说明框不会给自己留一个“始终允许”', async () => {
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
-  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  const block = swift.slice(swift.indexOf('private func presentPermissionHelp'), swift.indexOf('private func showDesktopAlert'));
   // 记下来只会让下次不再提醒，权限却一点没给——这次就是这么被绕过去的。
   assert.match(block, /args\["_notice"\]\s*=\s*true/);
   // 通知类弹窗不读已有信任，否则被缓存过一次就再也不弹。
@@ -139,7 +139,7 @@ test('权限说明框不会给自己留一个“始终允许”', async () => {
 
 test('“去授权”会先清掉旧授权，再叫系统框、开设置', async () => {
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
-  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  const block = swift.slice(swift.indexOf('private func presentPermissionHelp'), swift.indexOf('private func showDesktopAlert'));
   // ad-hoc 下每次构建都换身份：旧记录留着，系统就以为已授权而不弹框，
   // 列表里那个开关看着是开的却对不上当前二进制。
   assert.match(block, /resetGrant/);
@@ -160,7 +160,7 @@ test('“去授权”会先清掉旧授权，再叫系统框、开设置', async
 
 test('系统授权提示必须在主线程发起', async () => {
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
-  const block = swift.slice(swift.indexOf('case "desktopPermissionHelp"'), swift.indexOf('case "desktopApplications"'));
+  const block = swift.slice(swift.indexOf('private func presentPermissionHelp'), swift.indexOf('private func showDesktopAlert'));
   // 弹窗回调不在主线程。不在主线程发起的话，系统提示框不发也不报错：
   // 设置页开了，pupu 还是关的，用户只能自己找。
   const promptAt = block.indexOf('AXIsProcessTrustedWithOptions');
