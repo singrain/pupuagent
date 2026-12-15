@@ -82,7 +82,7 @@ form.addEventListener('submit', async event => {
   addErr.hidden = true;
   const name = document.getElementById('fName').value.trim();
   const url = document.getElementById('fUrl').value.trim();
-  const code = document.getElementById('fCode').value.trim();
+  const code = document.getElementById('fCode').value.replace(/\s/g, '');
   if (!url || !code) {
     addErr.textContent = '地址和配对码都要填。';
     addErr.hidden = false;

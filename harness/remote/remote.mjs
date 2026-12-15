@@ -93,7 +93,11 @@ export class RemoteBridge {
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
   constructor({ dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
     Object.assign(this, { dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
-    this.tunnel = new TemporaryTunnel(url => { this.publicURL = url; });
+    this.tunnel = new TemporaryTunnel(url => {
+      // TemporaryTunnel.stop() also notifies on an idle tunnel. It must never
+      // erase a fixed reverse-proxy origin, including during a failed switch.
+      if (url || this.temporary) this.publicURL = url;
+    });
   }
   async persist() {
     if (this.root) await writeJson(join(this.root, 'remote-access.json'), { enabled: this.enabled, temporary: this.temporary === true, publicURL: this.temporary ? null : this.publicURL, devices: [...this.devices], operations: [...this.operations].map(([key, op]) => [key, { ...op, context: undefined }]) });
@@ -164,7 +168,13 @@ export class RemoteBridge {
     this.enabled = true;
     await this.persist(); return this.pairing();
   }
-  async temporaryURL({ renew = false } = {}) { if (!this.enabled) throw failure('REMOTE_DISABLED'); await this.tunnel.start(this.port, { renew }); this.temporary = true; await this.persist(); return this.status(); }
+  async temporaryURL({ renew = false } = {}) {
+    if (!this.enabled) throw failure('REMOTE_DISABLED');
+    await this.tunnel.start(this.port, { renew });
+    this.temporary = true;
+    await this.persist();
+    return this.status();
+  }
   pairing() {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
     this.code = String(randomInt(0, 1000000000)).padStart(9, '0') + String(randomInt(0, 1000)).padStart(3, '0');
@@ -277,13 +287,25 @@ export class RemoteBridge {
     throw failure('UNKNOWN_HUB_ACTION', 404);
   }
   status() {
-    this.pruneIdleDevices();    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL, devices: [...this.devices.values()].map(d => ({ id: d.id, label: d.label || '', createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
+    this.pruneIdleDevices();
+    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL,
+      temporary: this.temporary === true,
+      codeExpires: this.code && this.codeExpires > this.clock() ? this.codeExpires : null,
+      devices: [...this.devices.values()].map(d => ({ id: d.id, label: d.label || '', createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
   }
   setURL(raw) {
-    if (!raw) { this.publicURL = null; return this.status(); }
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash) throw failure('INVALID_PUBLIC_URL');
-    this.tunnel.stop(); this.publicURL = url.origin; this.temporary = false;
+    // Validate first. A mistyped domain must not interrupt a working link.
+    let origin = null;
+    if (raw !== '') {
+      if (typeof raw !== 'string' || !/^https:\/\/[^/\\?#@\s]+\/?$/i.test(raw)) throw failure('INVALID_PUBLIC_URL');
+      let url;
+      try { url = new URL(raw); } catch { throw failure('INVALID_PUBLIC_URL'); }
+      if (url.port || !url.hostname || url.hostname.endsWith('.trycloudflare.com')) throw failure('INVALID_PUBLIC_URL');
+      origin = url.origin;
+    }
+    this.tunnel.stop();
+    this.publicURL = origin;
+    this.temporary = false;
     return this.status();
   }
   async revoke(id) {
@@ -294,7 +316,7 @@ export class RemoteBridge {
     await this.persist(); return this.status();
   }
   async disable() {
-    this.enabled = false; this.code = null; this.tunnel.stop();
+    this.enabled = false; this.code = null; this.tunnel.stop(); this.temporary = false;
     // 关掉远程就真的关掉服务：本机不再留监听端口。总控页也要先开远程才能进。
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();

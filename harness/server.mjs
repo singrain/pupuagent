@@ -605,7 +605,11 @@ function handleLocalizedRequest(request) {
       if (request.action === 'url') { const status = remote.setURL(request.url); await remote.persist(); return status; }
       if (request.action === 'revoke') return remote.revoke(request.deviceId);
       return remote.status();
-    }).then(result => output({ id: request.id, result })).catch(() => output({ id: request.id, error: '远程连接设置失败，请检查端口与地址。' })); return;
+    }).then(result => output({ id: request.id, result })).catch(error => output({
+      id: request.id,
+      error: ['TUNNEL_RATE_LIMITED', 'INVALID_PUBLIC_URL'].includes(error.message)
+        ? error.message : '远程连接设置失败，请检查端口与地址。',
+    })); return;
   }
   if (request.method === 'channel_state') {
     channels.state().then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message })); return;

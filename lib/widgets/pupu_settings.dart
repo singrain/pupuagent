@@ -159,10 +159,6 @@ class PupuSettings extends StatelessWidget {
     'commandOption': 'Command + Option',
     'off': '关闭快捷键',
   };
-  /// 远程连接面板自成一个对话框。
-  ///
-  /// 它是按整页宽度写的（开关、地址、配对码、设备列表、高级设置），
-  /// 直接塞进设置页那 720 宽的栏里会横向溢出。给足宽度就好了。
   /// 总控页由本机 harness 提供，只跑在 127.0.0.1 上。用户在 Mac 上打开，默认用 Safari。
   Future<void> _openHub() async {
     const url = 'http://127.0.0.1:39431/hub';
@@ -175,15 +171,7 @@ class PupuSettings extends StatelessWidget {
 
   Future<void> _openRemote(BuildContext context) => showDialog<void>(
         context: context,
-        builder: (dialogContext) => Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-              child: RemoteSettings(harness: harness!),
-            ),
-          ),
-        ),
+        builder: (_) => RemoteSettings.dialog(harness: harness!),
       );
 
   @override
