@@ -53,6 +53,11 @@ export function friendlyError(error) {
 }
 export class Companion {
   constructor(store, engine) { this.store = store; this.engine = engine; this.stage = null; this.pending = null; this.key = ''; }
+  get suggestions() {
+    return this.stage === 'key' || this.stage === 'url' ? ['取消设置'] :
+        this.stage === 'model' || this.stage === 'api' ? ['有哪些模型', '取消设置'] :
+        this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['计划', '三思', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'];
+  }
   view(text, extra = {}) {
     if (this.store.memoryWarnings?.length) {
       text += '\n' + this.store.memoryWarnings.join('\n');
@@ -63,9 +68,7 @@ export class Companion {
       this.store.recoveries = [];
     }
     return { text, mood: 'listen', labelKey: this.stage ? '连接中' : this.store.config && this.key ? '陪着你' : '待连接', label: this.stage ? tr("连接中") : this.store.config && this.key ? tr("陪着你") : tr("待连接"),
-      suggestions: this.stage === 'key' || this.stage === 'url' ? ['取消设置'] :
-        this.stage === 'model' || this.stage === 'api' ? ['有哪些模型', '取消设置'] :
-        this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['计划', '三思', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'],
+      suggestions: this.suggestions,
       sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
   }
   startSetup() { this.stage = 'provider'; this.pending = {}; return this.view(tr("我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。\n\n不想一句句答？[用表单一次填完](pupu://model-setup)"), { stage: 'provider' }); }

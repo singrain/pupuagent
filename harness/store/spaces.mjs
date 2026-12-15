@@ -143,6 +143,13 @@ export class Spaces {
     }));
   }
 
+  async bundle(id) {
+    const item = this.items.find(entry => entry.id === id);
+    if (!item) throw Error('SPACE_UNAVAILABLE');
+    const { spaceBundle } = await import('./space-bundle.mjs');
+    return spaceBundle(item.path);
+  }
+
   async preview(id) {
     const item = this.items.find(entry => entry.id === id);
     if (!item || !(await lstat(item.path)).isDirectory()) throw Error('SPACE_UNAVAILABLE');

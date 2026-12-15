@@ -213,3 +213,50 @@ test('remote space preview is inert and cannot follow substituted entry links', 
   await assert.rejects(spaces.preview(item.id));
   await assert.rejects(spaces.preview('../spaces.json'));
 });
+
+test('interactive spaces follow local dependencies without browsing unrelated files', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'interactive', `<!doctype html>
+    <link rel="stylesheet" href="./assets/app.css?v=2">
+    <script type="module" src="./assets/app.js"></script>
+    <img src="banner%20blue.png"><script>fetch('data.json?rev=42')</script>`);
+  await mkdir(join(dir, 'assets'));
+  for (const [path, value] of Object.entries({
+    'assets/app.css': '@import "type.css"; body { background: url(../tile.png) }',
+    'assets/type.css': '@font-face { src:url(font.woff2) }',
+    'assets/font.woff2': 'font', 'tile.png': 'img', 'banner blue.png': 'img',
+    'assets/app.js': "import { series } from './series.mjs'; fetch('./data.json');",
+    'assets/series.mjs': 'export const series = [10,20];',
+    'data.json': '{"total":84}', 'unreferenced.json': 'private',
+  })) await writeFile(join(dir, path), value);
+  const { item } = await spaces.add({ path: dir });
+  const bundle = await spaces.bundle(item.id);
+  assert.equal(bundle.incomplete, false);
+  assert.deepEqual(bundle.files.map(f => f.path).sort(), [
+    'assets/app.css','assets/app.js','assets/font.woff2','assets/series.mjs','assets/type.css',
+    'banner blue.png','data.json','index.html','tile.png',
+  ]);
+  await writeFile(join(dir, 'data.json'), '{"total":99}');
+  const updated = await spaces.bundle(item.id);
+  assert.equal(Buffer.from(updated.files.find(f => f.path === 'data.json').base64, 'base64').toString(), '{"total":99}');
+});
+
+test('space packages exclude links, dot files, manifests, remote URLs and parent directories', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root, 'restricted', `<script>
+    fetch('../private.json');fetch('%2e%2e/private.json');fetch('.secret.json');fetch('pupu.json');
+    fetch('https://example.org/data.json');fetch('linked.json');fetch('other/private.json')
+    </script>`);
+  await writeFile(join(root, 'private.json'), 'no');
+  for (const name of ['.secret.json','pupu.json','data.json']) await writeFile(join(dir, name), '{}');
+  await symlink(join(root, 'private.json'), join(dir, 'linked.json'));
+  await symlink(root, join(dir, 'other'));
+  const { item } = await spaces.add({ path: dir });
+  const bundle = await spaces.bundle(item.id);
+  assert.equal(bundle.incomplete, true);
+  assert.deepEqual(bundle.files.map(f => f.path), ['index.html']);
+  await unlink(join(dir, 'index.html'));
+  await symlink(join(root, 'private.json'), join(dir, 'index.html'));
+  await assert.rejects(spaces.bundle(item.id));
+  await assert.rejects(spaces.bundle('../private.json'));
+});

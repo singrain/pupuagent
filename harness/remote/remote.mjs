@@ -433,6 +433,22 @@ export class RemoteBridge {
     const expected = origins.find(origin => new URL(origin).host === req.headers.host);
     if (!expected) throw failure('INVALID_HOST', 403);
     if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
+    // Contains only the renderer. Space data is delivered separately via a
+    // paired POST, never interpolated into the control page or a navigable URL.
+    if (req.method === 'GET' && url.pathname === '/space-frame') {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Content-Security-Policy', [
+        "sandbox allow-scripts", "default-src 'none'", "frame-ancestors 'self'",
+        "script-src 'unsafe-inline' blob: data:", "style-src 'unsafe-inline' blob: data:",
+        "img-src blob: data:", "font-src blob: data:", "connect-src blob: data:",
+        "base-uri 'none'", "form-action 'none'", "worker-src 'none'",
+      ].join('; '));
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=()');
+      res.setHeader('X-DNS-Prefetch-Control', 'off');
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(await readFile(new URL('./remote-web/space-frame.html', import.meta.url)));
+      return;
+    }
     // Only the public shell and approved icon assets are available before pairing.
     const staticFiles = {
       '/': ['index.html', 'text/html; charset=utf-8'],
@@ -594,6 +610,23 @@ export class RemoteBridge {
     if (url.pathname === '/api/query') {
       if (body.method === 'remote_settings' || body.method === 'list_spaces') {
         this.json(res, 200, await this.dispatch({ method: body.method }, true)); return;
+      }
+      if (body.method === 'space_bundle' && typeof body.spaceId === 'string') {
+        let bundle;
+        try { bundle = await this.dispatch({ method: 'space_bundle', spaceId: body.spaceId }, true); }
+        catch { throw failure('SPACE_UNAVAILABLE', 404); }
+        const { storageKeys, ...page } = bundle;
+        if (storageKeys?.length) {
+          const context = this.newContext(device, null, resolveLocale(body.locale));
+          try {
+            const pairs = await this.context.run(context, async () => this.host('remoteSpaceStorage',
+              { spaceId:body.spaceId, keys:storageKeys })).catch(() => null);
+            page.storage = Array.isArray(pairs) ? pairs.filter(pair => Array.isArray(pair) &&
+              storageKeys.includes(pair[0]) && typeof pair[1] === 'string') : null;
+          } finally { this.cancelContext(context); }
+        }
+        if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED', 401);
+        this.json(res, 200, page); return;
       }
       if (body.method === 'preview_space' && typeof body.spaceId === 'string') {
         try {

@@ -1007,12 +1007,14 @@ remote = new RemoteBridge({
     if (query) {
       switch (request.method) {
         case 'list_spaces': return spaces.remoteList().then(items => ({ items }));
+        case 'space_bundle': return spaces.bundle(request.spaceId);
         case 'preview_space': return spaces.preview(request.spaceId);
         case 'remote_settings': return {
           models: store.modelProfiles.profiles.map(({ model, provider, current }) => ({ model, provider, current })),
           imageInput: !!store.config && engine.supportsImages(store.config),
         };
-        case 'list_sessions': return history.list();
+        case 'list_sessions': return history.list().then(list => ({ ...list,
+          suggestions: companion.suggestions.filter(label => ['计划', '三思', '查看记忆', '查看任务', '我的能力'].includes(label)) }));
         case 'search_sessions': return history.search(request.query, { includeTitles: false, excludeTasks: true });
         case 'edit_session': return editRemoteSession(request);
         case 'new_session': {

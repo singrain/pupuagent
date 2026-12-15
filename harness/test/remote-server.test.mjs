@@ -13,7 +13,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const base = await mkdtemp(join(tmpdir(), 'pupu-remote-server-'));
   const root = join(base, 'app'), project = join(base, 'fixture-project'); await mkdir(root); await mkdir(project);
   await writeFile(join(root, 'tasks.json'), JSON.stringify({ tasks: [{ id: 'fixture-task', kind: 'reminder', title: 'Future fixture', text: 'fixture only', dueAt: '2099-01-01T00:00:00Z', status: 'pending', checkpoint: { private: true } }], events: [] }));
-  await writeFile(join(project, 'index.html'), '<h1>Quarterly report</h1><script>privateScript()</script><table><tr><td>17</td></tr></table>');
+  await writeFile(join(project, 'index.html'), '<h1>Quarterly report</h1><script>const KEY="stats";localStorage.getItem(KEY);privateScript()</script><table><tr><td>17</td></tr></table>');
   let requests = 0, firstSystem, receivedDocument = false;
   const provider = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -69,6 +69,10 @@ test('real shared server: mobile session, private native prompt round trip, cont
         assert.equal(event.args.kind, 'pdf');
         assert.equal(event.args.path, undefined);
         send({ hostId: event.hostId, value: { pdfText: 'parsed on Mac' } });
+      } else if (event.method === 'remoteSpaceStorage') {
+        assert.ok(event.args._remoteContext);
+        assert.deepEqual(event.args.keys, ['stats']);
+        send({ hostId: event.hostId, value: [['stats', '42'], ['other', 'unrelated']] });
       } else if (event.method === 'remoteSpaceSnapshot') {
         assert.ok(event.args._remoteContext);
         send({ hostId: event.hostId, value: 'jpeg-fixture' });
@@ -103,6 +107,12 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.ok(Date.parse(spaces.items[0].updatedAt));
   assert.ok(!JSON.stringify(spaces).includes(project));
   await api('query', { method: 'preview_space', spaceId: '../unknown' }, 404);
+  await api('query', { method: 'space_bundle', spaceId: '../unknown' }, 404);
+  const bundle = await api('query', { method: 'space_bundle', spaceId: spaces.items[0].id, path: '../model.json', keys: ['other'] });
+  assert.deepEqual(bundle.storage, [['stats', '42']]);
+  assert.deepEqual(bundle.files.map(f => f.path), ['index.html']);
+  assert.match(Buffer.from(bundle.files[0].base64, 'base64').toString(), /Quarterly report/);
+  assert.ok(!JSON.stringify(bundle).includes(project));
   const preview = await api('query', { method: 'preview_space', spaceId: spaces.items[0].id });
   assert.match(JSON.stringify(preview.content), /Quarterly report/);
   assert.doesNotMatch(JSON.stringify(preview.content), /privateScript/);

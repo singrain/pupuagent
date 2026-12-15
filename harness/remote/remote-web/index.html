@@ -17,14 +17,17 @@
 <div id="shell">
   <aside id="sidebar" hidden>
     <div class="side-head">
-      <img class="pet" src="/pupu-idle.png" alt="Pupu">
-      <strong>pupu</strong>
-      <span id="sideConnection"></span>
+      <img class="brand-mark" src="/pupu-ink.png" alt="">
+      <!-- Same geometry as PupuWordmarkPainter in lib/pupu/pupu_wordmark.dart. -->
+      <svg width="44" height="15.6" viewBox="0 0 220 78" role="img" aria-label="pupu"
+           fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 30V69 M120 30V69 M66 10V29 C66 53 98 53 98 29 V10 M178 10V29 C178 53 210 53 210 29 V10"/>
+        <circle cx="26" cy="27" r="18"/><circle cx="138" cy="27" r="18"/>
+      </svg>
     </div>
     <button id="newChat" class="side-new"><svg class="icon"><use href="/icons.svg#i-compose"/></svg><span data-l10n="新对话">新对话</span></button>
-    <button id="sideSpaces" class="side-new"><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="空间">空间</span></button>
     <div class="side-group">
-      <span data-l10n="一起聊过的">一起聊过的</span>
+      <button class="fold" id="foldSessions" aria-expanded="true" aria-controls="sessionHost"><svg class="icon"><use href="/icons.svg#i-chevron-down"/></svg><span data-l10n="一起聊过的">一起聊过的</span></button>
       <small id="sideUnread" hidden></small>
       <button id="searchToggle" type="button" aria-label="搜索会话" data-l10n-label="搜索会话"><svg class="icon"><use href="/icons.svg#i-search"/></svg></button>
     </div>
@@ -34,7 +37,12 @@
     </label>
     <nav id="sessionList" aria-label="会话" data-l10n-label="会话"></nav>
     </div>
+    <div class="side-group">
+      <button class="fold" id="sideSpaces" aria-expanded="true" aria-controls="sideSpaceList"><svg class="icon"><use href="/icons.svg#i-chevron-down"/></svg><span data-l10n="空间">空间</span></button>
+    </div>
+    <nav id="sideSpaceList"></nav>
     <div class="side-foot">
+      <button id="sideStatus"><svg class="icon" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span><span data-l10n="随身连接">随身连接</span><small id="sideConnection"></small></span><svg class="icon"><use href="/icons.svg#i-chevron-down"/></svg></button>
       <button id="hubBackSide" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
       <button id="sideSettings"><svg class="icon"><use href="/icons.svg#i-settings"/></svg><span data-l10n="设置">设置</span></button>
     </div>
@@ -98,6 +106,39 @@
       </div>
     </form>
   </main>
+<dialog id="spacesDialog">
+  <div class="space-top">
+    <button id="closeSpaces" data-l10n-label="返回聊天" aria-label="返回聊天"><svg class="icon"><use href="/icons.svg#i-back"/></svg></button>
+    <nav id="spaceTabs"></nav>
+    <button id="spaceFallback" data-l10n="只读预览">只读预览</button>
+    <button id="refreshSpaces" data-l10n="刷新">刷新</button>
+  </div>
+  <div class="space-content">
+    <nav id="spaceList"></nav>
+    <section id="spacePage"></section>
+  </div>
+</dialog>
+<dialog id="settingsDialog">
+  <h2><span data-l10n="设置">设置</span></h2>
+  <div class="settings-list">
+    <button id="mobileSpaces" data-l10n="空间">空间</button>
+    <button id="refresh" data-l10n="刷新">刷新</button>
+    <button id="hubBack" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
+    <button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button>
+    <button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button>
+    <button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button>
+  </div>
+  <label for="uiLanguage" data-l10n="语言">语言</label>
+  <select id="uiLanguage">
+    <option value="" data-l10n="跟随系统">跟随系统</option>
+    <option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option>
+    <option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option>
+    <option value="es">Español</option><option value="pt">Português</option>
+  </select>
+  <h3 data-l10n="模型">模型</h3>
+  <div id="modelList"></div>
+  <button id="closeSettings"><span data-l10n="返回对话">返回对话</span></button>
+</dialog>
 </div>
 
 <dialog id="sessionPicker">
@@ -154,38 +195,6 @@
   <p><span data-l10n="Mac 和手机共用这些授权。取消后，下次操作重新申请。">Mac 和手机共用这些授权。取消后，下次操作重新申请。</span></p>
   <div id="permissionList"></div>
   <button id="closePermissions"><span data-l10n="返回对话">返回对话</span></button>
-</dialog>
-<dialog id="spacesDialog">
-  <div class="space-top">
-    <strong id="spaceTitle" data-l10n="空间">空间</strong>
-    <button id="refreshSpaces" data-l10n="刷新">刷新</button>
-    <button id="closeSpaces" data-l10n="关闭">关闭</button>
-  </div>
-  <div class="space-content">
-    <nav id="spaceList"></nav>
-    <section id="spacePage" aria-live="polite"></section>
-  </div>
-</dialog>
-<dialog id="settingsDialog">
-  <h2><span data-l10n="设置">设置</span></h2>
-  <div class="settings-list">
-    <button id="mobileSpaces" data-l10n="空间">空间</button>
-    <button id="refresh" data-l10n="刷新">刷新</button>
-    <button id="hubBack" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
-    <button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button>
-    <button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button>
-    <button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button>
-  </div>
-  <label for="uiLanguage" data-l10n="语言">语言</label>
-  <select id="uiLanguage">
-    <option value="" data-l10n="跟随系统">跟随系统</option>
-    <option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option>
-    <option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option>
-    <option value="es">Español</option><option value="pt">Português</option>
-  </select>
-  <h3 data-l10n="模型">模型</h3>
-  <div id="modelList"></div>
-  <button id="closeSettings"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
 <dialog id="memoryDialog">
   <h2><span data-l10n="查看记忆">查看记忆</span></h2>

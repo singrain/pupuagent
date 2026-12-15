@@ -75,7 +75,7 @@ async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
+  if (!response.ok) { if (response.status === 401) { clearSpaces(); endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
   return value;
 }
 function inline(parent, source) {
@@ -195,7 +195,7 @@ function render(el, text) {
       }
       const block = document.createElement(heading ? 'h' + heading[1].length : quote ? 'blockquote' : 'div');
       inline(block, line.slice((heading || quote)?.[0].length || 0));
-      if (!line) block.append(document.createElement('br'));
+      if (!line) { block.className = 'paragraph-break'; block.append(document.createElement('br')); }
       el.append(block);
     }
   }
@@ -334,8 +334,9 @@ let sessionItems = [];
 const PROJECT_ICONS = ['code', 'gamepad', 'doc', 'chart', 'brush', 'cube', 'terminal', 'globe', 'monitor', 'spark', 'chat', 'folder'];
 function sessionIcon(item) {
   const icon = item?.project?.icon;
-  const name = item?.kind === 'task' ? 'i-clock'
-    : item?.kind === 'project' ? `i-${PROJECT_ICONS.includes(icon) ? icon : 'folder'}`
+  const name = item?.kind === 'space' && !PROJECT_ICONS.includes(icon) ? 'i-grid'
+    : item?.kind === 'task' ? 'i-clock'
+    : ['project','space'].includes(item?.kind) ? `i-${PROJECT_ICONS.includes(icon) ? icon : 'folder'}`
     : 'i-chat';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'icon');
@@ -405,6 +406,7 @@ function renderSessionList() {
     button.classList.toggle('on', item.id === current && !hit);
     button.onclick = () => {
       if ($('sessionPicker').open) $('sessionPicker').close();
+      returnToChat();
       if (hit || runId || sending || !available) return preview(item, hit?.messageId);
       return selectSession(item.id);
     };
@@ -619,6 +621,12 @@ async function sessions(preferred, background = false) {
   const list = await api('query', { method: 'list_sessions' });
   if (version !== listVersion) return;
   lastList = Date.now();
+  if (list.suggestions?.length) {
+    for (const chip of modeButtons()) {
+      const key = chip.querySelector('[data-l10n]')?.dataset.l10n;
+      if (key) chip.hidden = !list.suggestions.includes(key);
+    }
+  }
   const rank = item => item.pinned ? 0 : item.isDefault ? 1 : item.kind === 'project' ? 2 : 3;
   const next = (list.items || []).filter(s => s.kind !== 'task').sort((a, b) => rank(a) - rank(b));
   const changed = JSON.stringify(next) !== JSON.stringify(sessionItems);
@@ -751,6 +759,7 @@ async function poll() {
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
     $('pairHeader').hidden = true;
+    if (wideWindow?.matches && (wasPaired || Date.now() - lastSpaceList > 60000) && !$('sideSpaceList').hidden) void loadSpaceList();
     connectionStatus(state.active.length || (state.busySource && state.busySource !== 'setup') ? 'busy' : 'online');
     if ($('sidebar')) $('sidebar').hidden = false; if (Date.now() - errorAt > 6000) error('');
     if (current && state.session?.id === current) {
@@ -1428,7 +1437,7 @@ $('scrollChips').onclick = () => $('quickActions').scrollBy({ left: $('quickActi
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(hintChips).observe($('quickActions'));
 
 async function openSettings() {
-  $('settingsDialog').showModal();
+  openPanel('settingsDialog');
   const models = $('modelList');
   models.replaceChildren();
   $('uiLanguage').value = languageOverride;
@@ -1451,10 +1460,9 @@ $('uiLanguage').onchange = async () => {
   renderSessionList(); paintModes(); paintQueued(); hintChips();
   await openSettings();
 };
-$('mobileSettings').onclick = $('sideSettings').onclick = openSettings;
+$('sideStatus').onclick = $('mobileSettings').onclick = $('sideSettings').onclick = openSettings;
 $('closeSettings').onclick = () => $('settingsDialog').close();
 
-let spaceVersion = 0, selectedSpace = null;
 function staticSpace(content, parent) {
   const tags = new Set('article section div p h1 h2 h3 h4 h5 h6 strong b em i small span pre code blockquote ul ol li table thead tbody tr th td br hr'.split(' '));
   function append(parts, target) {
@@ -1469,55 +1477,207 @@ function staticSpace(content, parent) {
   }
   append(content, parent);
 }
-async function showSpace(space) {
-  const version = ++spaceVersion, page = $('spacePage');
-  selectedSpace = space.id;
-  for (const button of $('spaceList').children) button.setAttribute('aria-pressed', String(button.dataset.id === selectedSpace));
-  page.replaceChildren(node('p', 'empty', tr('加载中…')));
+const wideWindow = globalThis.matchMedia?.('(min-width:900px)');
+function returnToChat() {
+  for (const id of ['spacesDialog', 'settingsDialog']) if ($(id).open) $(id).close();
+}
+function openPanel(id) {
+  if ($(id).open) return;
+  returnToChat();
+  endDictation(true);
+  if (wideWindow?.matches) $(id).show();
+  else $(id).showModal();
+}
+wideWindow?.addEventListener?.('change', () => {
+  returnToChat();
+  if (wideWindow.matches && !$('chat').hidden) void loadSpaceList();
+});
+function fold(button, content) {
+  content.hidden = !content.hidden;
+  button.setAttribute('aria-expanded', String(!content.hidden));
+}
+$('foldSessions').onclick = () => fold($('foldSessions'), $('sessionHost'));
+$('sideSpaces').onclick = () => {
+  fold($('sideSpaces'), $('sideSpaceList'));
+  if (!$('sideSpaceList').hidden) void loadSpaceList();
+};
+
+let spaceItems = [], selectedSpace = null, catalogVersion = 0, lastSpaceList = 0;
+const spacePanels = new Map();
+function discardSpace(id) {
+  const panel = spacePanels.get(id);
+  panel?.cancel?.();
+  panel?.remove();
+  spacePanels.delete(id);
+}
+function clearSpaces() {
+  ++catalogVersion;
+  for (const id of spacePanels.keys()) discardSpace(id);
+  spaceItems = [];
+  selectedSpace = null;
+  lastSpaceList = 0;
+  for (const id of ['sideSpaceList', 'spaceList', 'spaceTabs', 'spacePage']) $(id).replaceChildren();
+}
+function paintSpaces() {
+  const side = $('sideSpaceList'), list = $('spaceList'), tabs = $('spaceTabs');
+  for (const container of [side, list, tabs]) container.replaceChildren();
+  if (!spaceItems.length) side.append(node('small', 'empty', tr('还没有空间，导入一个网页即可')));
+  for (const item of spaceItems) {
+    const sub = [item.pinned && tr('置顶'), item.updated && tr('有更新'), localTime(item.updatedAt)].filter(Boolean).join(' · ');
+    for (const target of [side, list]) {
+      const button = node('button', 'space-entry');
+      button.setAttribute('aria-pressed', String(item.id === selectedSpace && $('spacesDialog').open));
+      button.title = sub;
+      if (target === side) button.append(sessionIcon({ kind:'space', project:{ icon:item.icon } }));
+      button.append(node('span', 'title', item.title));
+      if (target === list) button.append(node('small', '', sub));
+      if (item.updated && target === side) button.append(node('span', 'unread', tr('有更新')));
+      button.onclick = () => showSpace(item);
+      target.append(button);
+    }
+  }
+  for (const [id, panel] of spacePanels) {
+    panel.hidden = id !== selectedSpace;
+    const item = spaceItems.find(s => s.id === id);
+    if (!item) continue;
+    const tab = node('div', 'space-tab');
+    const title = node('button', 'title', item.title);
+    title.setAttribute('aria-pressed', String(id === selectedSpace));
+    title.onclick = () => showSpace(item);
+    const close = node('button', 'tab-close', '×');
+    close.setAttribute('aria-label', tr('关闭') + ' ' + item.title);
+    close.onclick = () => {
+      discardSpace(id);
+      if (selectedSpace !== id) return paintSpaces();
+      const next = spaceItems.find(s => spacePanels.has(s.id));
+      if (next) return showSpace(next);
+      selectedSpace = null;
+      returnToChat();
+    };
+    tab.append(title, close); tabs.append(tab);
+    if (id === selectedSpace) title.scrollIntoView?.({ block:'nearest', inline:'nearest' });
+  }
+}
+async function loadSpaceList() {
+  const version = ++catalogVersion;
+  lastSpaceList = Date.now();
   try {
-    const result = await api('query', { method: 'preview_space', spaceId: selectedSpace });
-    if (version !== spaceVersion) return;
-    page.replaceChildren(node('h2', '', space.title));
+    const { items } = await api('query', { method: 'list_spaces' });
+    if (version !== catalogVersion || !Array.isArray(items)) return;
+    spaceItems = items;
+    for (const id of spacePanels.keys()) if (!items.some(s => s.id === id)) discardSpace(id);
+    if (selectedSpace && !items.some(s => s.id === selectedSpace)) selectedSpace = null;
+    paintSpaces();
+    if (!selectedSpace && $('spacesDialog').open) {
+      if (items.length) await showSpace(items[0]);
+      else $('spacePage').textContent = tr('还没有空间，导入一个网页即可');
+    }
+  } catch {
+    if (version !== catalogVersion) return;
+    const retry = node('button', 'space-entry', tr('空间暂时无法预览') + ' · ' + tr('刷新'));
+    retry.onclick = loadSpaceList;
+    $('sideSpaceList').replaceChildren(retry);
+    if (!selectedSpace) $('spacePage').textContent = tr('空间暂时无法预览');
+  }
+}
+
+// The data is sent only once to a fresh, sandboxed, opaque-origin frame. No
+// request or command messages from a dashboard are handled by the parent.
+function mountSpace(panel, space, bundle) {
+  return new Promise((resolve, reject) => {
+    const frame = node('iframe', 'space-frame');
+    frame.title = space.title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.referrerPolicy = 'no-referrer';
+    const channel = new MessageChannel();
+    const finish = ok => {
+      clearTimeout(timer); channel.port1.close(); panel.cancel = null;
+      if (ok) resolve();
+      else { frame.remove(); reject(Error('SPACE_UNAVAILABLE')); }
+    };
+    const timer = setTimeout(() => finish(false), 15000);
+    panel.cancel = () => finish(false);
+    channel.port1.onmessage = event => finish(event.data === 'loaded');
+    frame.onload = () => {
+      frame.onload = null;
+      frame.contentWindow.postMessage({ files:bundle.files, storage:bundle.storage }, '*', [channel.port2]);
+    };
+    frame.src = '/space-frame';
+    panel.replaceChildren(frame);
+    if (bundle.storage !== undefined) panel.append(node('small', 'space-warning', bundle.storage === null
+      ? tr('未能读取 Mac 保存的内容。可切换到只读预览。')
+      : tr('来自 Mac 的副本，修改仅在当前标签内有效，刷新后重置。')));
+    if (bundle.incomplete) panel.append(node('small', 'space-warning', tr('部分资源不可用')));
+  });
+}
+
+async function showSpace(space, mode = 'open') {
+  openPanel('spacesDialog');
+  selectedSpace = space.id;
+  if (mode !== 'open') discardSpace(space.id);
+  if (spacePanels.has(space.id)) { paintSpaces(); return; }
+  const panel = node('div', 'space-panel');
+  if (!spacePanels.size) $('spacePage').replaceChildren();
+  $('spacePage').append(panel);
+  spacePanels.set(space.id, panel);
+  const currentPanel = () => spacePanels.get(space.id) === panel;
+  paintSpaces();
+  panel.append(node('p', 'empty', tr('加载中…')));
+  if (mode !== 'preview') {
+    try {
+      const bundle = await api('query', { method:'space_bundle', spaceId:space.id }, 45000);
+      if (!currentPanel()) return;
+      if (bundle.files?.length) { await mountSpace(panel, space, bundle); return; }
+    } catch { /* Retain the read-only preview for unsupported dashboards. */ }
+  }
+  if (!currentPanel()) return;
+  panel.classList.add('read-only');
+  try {
+    const result = await api('query', { method: 'preview_space', spaceId: space.id });
+    if (!currentPanel()) return;
+    panel.replaceChildren(node('h2', '', space.title));
     if (result.snapshot) {
       const image = node('img', 'space-shot');
       image.alt = space.title;
       image.src = 'data:image/jpeg;base64,' + result.snapshot;
       image.onclick = () => viewer(image.src);
-      page.append(node('small', '', tr('Mac 当前画面 · 只读')), image);
+      panel.append(node('small', '', tr('Mac 当前画面 · 只读')), image);
     }
     const article = node('article', 'space-static');
     staticSpace(result.content, article);
     if (result.tooLarge && !result.snapshot) {
-      page.append(node('small', '', tr('页面过大，请先在 Mac 上打开此空间，再刷新查看快照。')));
+      panel.append(node('small', '', tr('页面过大，请先在 Mac 上打开此空间，再刷新查看快照。')));
     } else if (!result.snapshot || article.textContent.trim()) {
-      page.append(node('small', '', tr('静态预览，不运行脚本。动态内容请先在 Mac 上打开，再刷新。')));
-      if (article.textContent.trim()) page.append(article);
+      panel.append(node('small', '', tr('静态预览，不运行脚本。动态内容请先在 Mac 上打开，再刷新。')));
+      if (article.textContent.trim()) panel.append(article);
     }
-    page.scrollTop = 0;
-  } catch { if (version === spaceVersion) page.textContent = tr('空间暂时无法预览'); }
+    panel.scrollTop = 0;
+  } catch { if (currentPanel()) panel.textContent = tr('空间暂时无法预览'); }
 }
 async function openSpaces() {
-  const list = $('spaceList'), page = $('spacePage'), version = ++spaceVersion;
-  if (!$('spacesDialog').open) $('spacesDialog').showModal();
-  list.replaceChildren(); page.textContent = tr('加载中…');
-  try {
-    const { items } = await api('query', { method: 'list_spaces' });
-    if (version !== spaceVersion) return;
-    if (!items.length) { page.textContent = tr('还没有空间，导入一个网页即可'); return; }
-    for (const item of items) {
-      const button = node('button', 'space-entry');
-      button.dataset.id = item.id;
-      button.append(node('strong', '', item.title), node('small', '',
-        [item.pinned && tr('置顶'), item.updated && tr('有更新'), localTime(item.updatedAt)].filter(Boolean).join(' · ')));
-      button.onclick = () => showSpace(item);
-      list.append(button);
-    }
-    await showSpace(items.find(s => s.id === selectedSpace) || items[0]);
-  } catch { if (version === spaceVersion) page.textContent = tr('空间暂时无法预览'); }
+  openPanel('spacesDialog');
+  if (!selectedSpace) $('spacePage').textContent = tr('加载中…');
+  await loadSpaceList();
 }
-$('closeSpaces').onclick = () => $('spacesDialog').close();
-$('spacesDialog').addEventListener('close', () => { ++spaceVersion; $('spacePage').replaceChildren(); $('spacesDialog').querySelector('#viewer')?.remove(); });
-$('sideSpaces').onclick = $('mobileSpaces').onclick = $('refreshSpaces').onclick = openSpaces;
+$('closeSpaces').onclick = returnToChat;
+$('spacesDialog').addEventListener('close', () => {
+  if ($('spacesDialog').open) return;
+  $('spacesDialog').querySelector('#viewer')?.remove();
+  paintSpaces();
+});
+$('mobileSpaces').onclick = openSpaces;
+$('refreshSpaces').onclick = () => {
+  const active = spaceItems.find(s => s.id === selectedSpace);
+  if (active) void showSpace(active, 'reload');
+  void loadSpaceList();
+};
+$('spaceFallback').onclick = () => {
+  const active = spaceItems.find(s => s.id === selectedSpace);
+  if (active) void showSpace(active, 'preview');
+};
+document.addEventListener?.('keydown', event => {
+  if (event.key === 'Escape' && !document.querySelector('dialog:modal')) returnToChat();
+});
 
 let recognition = null, consented = false;
 const Speech = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -1568,6 +1728,7 @@ document.addEventListener?.('visibilitychange', () => { if (document.hidden) end
 
 $('sessionSearch')?.addEventListener('input', () => searchSessions());
 async function newChat() {
+  returnToChat();
   if (!canSwitch()) return;
   if ($('sessionSearch').value) { $('sessionSearch').value = ''; searchSessions(); }
   creating = true;
@@ -1589,6 +1750,7 @@ async function newChat() {
 $('mobileNewChat')?.addEventListener('click', newChat);
 $('newChat')?.addEventListener('click', newChat);
 $('searchToggle')?.addEventListener('click', () => {
+  if ($('sessionHost').hidden) $('foldSessions').click();
   const label = $('sidebar')?.querySelector('.side-search');
   if (!label) return;
   label.hidden = !label.hidden;

@@ -559,6 +559,7 @@ class PiHarness extends CompanionHarness {
         'remoteGrantFolder',
         'remoteDocumentText',
         'remoteSpaceSnapshot',
+        'remoteSpaceStorage',
         'requestFolder',
         'operationTrust',
         'commandTrust',
