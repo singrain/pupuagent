@@ -1642,6 +1642,9 @@ async function markSpaceSeen(space) {
     if (!result?.ok) return;
     space.updated = false;
     paintSpaces();
+    // 这期间可能有一条早先发出的 list_spaces 响应回来把列表盖回旧样子；
+    // 再向服务端要一次当前列表，保证徽章不会因为竞态又亮回来。
+    void loadSpaceList();
   } catch { /* 下次再记 */ }
 }
 
