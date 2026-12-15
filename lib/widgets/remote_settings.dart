@@ -494,7 +494,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
     final header = Row(
       children: [
         Expanded(
-          child: SwitchListTile.adaptive(
+          child: SwitchListTile(
             dense: true,
             shape: PupuTheme.controlShape,
             contentPadding: EdgeInsets.zero,

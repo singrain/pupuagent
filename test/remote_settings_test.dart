@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -233,4 +235,11 @@ void main() {
       expect(find.textContaining('iPhone'), findsOneWidget);
     },
   );
+
+  test('开关用和设置页一样的样式，不要 adaptive 的 Cupertino 皮', () {
+    // SwitchListTile.adaptive 在 macOS 上会换成 CupertinoSwitch：颜色、开关轨道
+    // 和设置页其他 Switch 都不一致。统一用 Material 的 Switch。
+    final source = File('lib/widgets/remote_settings.dart').readAsStringSync();
+    expect(source.contains('.adaptive'), isFalse);
+  });
 }
