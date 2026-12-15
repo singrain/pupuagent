@@ -30,3 +30,11 @@ test('web text honors charset headers and HTML meta for Chinese legacy encodings
   assert.equal(decodeWebText(Buffer.from('中文'), 'text/plain'), '中文');
   assert.throws(() => decodeWebText(gbk, 'text/plain; charset=unknown-charset'), /暂不支持/);
 });
+
+test('space images require public HTTPS without credentials or custom ports', async () => {
+  const { readPublicImage } = await import('../tool/network.mjs');
+  for (const url of ['https://127.0.0.1/a.jpg', 'https://10.0.0.1/a.jpg', 'http://example.org/a.jpg',
+    'https://user@example.org/a.jpg', 'https://example.org:444/a.jpg', 'file:///tmp/photo.jpg']) {
+    await assert.rejects(readPublicImage(url, AbortSignal.timeout(1000)));
+  }
+});

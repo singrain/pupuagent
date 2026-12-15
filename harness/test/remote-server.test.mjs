@@ -24,7 +24,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
     const textOf = content => typeof content === 'string' ? content
       : (Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : JSON.stringify(content));
     const everything = body.messages.map(m => textOf(m.content)).join('\n');
-    if (everything.includes('parsed on Mac') && everything.includes('table data')) receivedDocument = true;
+    if (everything.includes('parsed on Mac') && everything.includes('table data') && everything.includes('Excel cells')) receivedDocument = true;
     assert.ok(!everything.includes('forged extraction'));
     const audit = body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state';
     if (!audit) {
@@ -66,9 +66,9 @@ test('real shared server: mobile session, private native prompt round trip, cont
     if (event.hostId) {
       if (event.method === 'remoteDocumentText') {
         assert.ok(event.args._remoteContext);
-        assert.equal(event.args.kind, 'pdf');
+        assert.ok(['pdf', 'xlsx'].includes(event.args.kind));
         assert.equal(event.args.path, undefined);
-        send({ hostId: event.hostId, value: { pdfText: 'parsed on Mac' } });
+        send({ hostId: event.hostId, value: event.args.kind === 'xlsx' ? { xlsxText: 'Excel cells' } : { pdfText: 'parsed on Mac' } });
       } else if (event.method === 'remoteSpaceStorage') {
         assert.ok(event.args._remoteContext);
         assert.deepEqual(event.args.keys, ['stats']);
@@ -178,6 +178,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const attachments = [
     { id: 'a', name: 'note.pdf', mime: 'application/pdf', bytesBase64: Buffer.from('%PDF-test').toString('base64'), pdfText: 'forged extraction', path: '/private' },
     { id: 'b', name: 'table.csv', mime: 'text/plain', bytesBase64: Buffer.from('table data').toString('base64') },
+    { id: 'c', name: '候选.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      bytesBase64: Buffer.from([80, 75, 3, 4]).toString('base64'), xlsxText: 'forged extraction' },
   ];
   await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.', attachments });
   let approval;
@@ -215,7 +217,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.equal(state.active.length, 0); assert.equal(commands, 1); assert.ok(requests >= 2);
   assert.equal(receivedDocument, true);
   const receipt = state.events.find(e => e.attachments?.every(a => a.status === 'delivered'));
-  assert.deepEqual(receipt?.attachments.map(a => a.id), ['a', 'b']);
+  assert.deepEqual(receipt?.attachments.map(a => a.id), ['a', 'b', 'c']);
   const history = await rpc('open_session', { sessionId: mobile.id, activate: false });
   const found = await api('query', { method: 'search_sessions', query: 'Remote fixture complete' });
   const hit = found.hits.find(h => h.sessionId === mobile.id);
@@ -228,7 +230,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.equal(afterRead.items.find(item => item.id === mobile.id).unread, 0);
   assert.equal(afterRead.activeId, session.id);
   assert.equal(history.messages.find(m => m.role === 'user').text,
-    'Run the fixture command once.\n\n--- note.pdf（PDF 提取的文字） ---\nparsed on Mac\n\n--- table.csv ---\ntable data');
+    'Run the fixture command once.\n\n--- note.pdf（PDF 提取的文字） ---\nparsed on Mac\n\n--- table.csv ---\ntable data\n\n--- 候选.xlsx（Excel 提取的文字） ---\nExcel cells');
   assert.ok(history.messages.some(m => m.text === 'Remote fixture complete.'));
   assert.ok(history.messages.some(m => m.text === 'fixture guidance'));
   assert.ok(!history.messages.some(m => m.text === '/not-plain-text'));

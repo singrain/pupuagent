@@ -943,7 +943,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       await _harness.setUiPref('notifications', value);
     } catch (_) {
       if (mounted) setState(() => _notificationsEnabled = !value);
-      _showHint(tr('这个设置没能保存，请再试一次。'));
+      _toast(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -958,7 +958,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       await _harness.setUiPref('locale', preference);
     } catch (_) {
-      _showHint(tr('这个设置没能保存，请再试一次。'));
+      _toast(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -969,7 +969,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       // 存不下就把界面改回去，否则下次开又是旧值，用户以为自己设过了。
       if (mounted) setState(() => _showReasoning = !value);
-      _showHint(tr('这个设置没能保存，请再试一次。'));
+      _toast(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -994,7 +994,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       // 存不下不回滚：外观是看着舒服的选择，当场回弹反而更迷惑。告知即可，
       // 下次启动会回到上一次真正存下来的值。
-      if (mounted) _showHint(tr('这个设置没能保存，请再试一次。'));
+      if (mounted) _toast(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
@@ -1335,18 +1335,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final connected = await ModelSetupDialog.show(context, _harness);
     if (!mounted || connected != true) return;
-    _showHint(tr("已经连上并切换到新的模型了。"));
+    _toast(tr("已经连上并切换到新的模型了。"));
     await _loadHistory(loadMessages: false);
   }
 
-  void _toast(String text) {
+  void _toast(String text, {SnackBarAction? action}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
       SnackBar(
         content: Text(text),
-        duration: const Duration(seconds: 3),
+        duration: Duration(seconds: action != null || text.length > 36 ? 6 : 4),
         persist: false,
+        width: (MediaQuery.sizeOf(context).width - 32).clamp(1.0, 420.0),
+        showCloseIcon: action == null,
+        action: action,
       ),
     );
   }
@@ -2548,14 +2552,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           : partial
           ? tr("清除了 {0} 张图片，但有些内容读不出来，可能还有残留。", [cleared])
           : tr("已清除 {0} 张图片。", [cleared]);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      _toast(message);
     } catch (error) {
       if (!mounted) return;
       // The backend distinguishes busy / read-only / not-found, so the reason is shown as-is
       // instead of being flattened into one vague sentence.
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(tr("没能清除：{0}", [error]))));
+      _toast(tr("没能清除：{0}", [error]));
     }
   }
 
@@ -4256,16 +4258,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _showDeletedSnack(CompanionSession session) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话的图片」。")),
-        duration: const Duration(seconds: 3),
-        persist: false,
-        action: SnackBarAction(
-          label: tr("撤销"),
-          onPressed: () => _restoreSession(session.id),
-        ),
+    _toast(
+      tr("会话已隐藏；图片仍在本地，要真正清理请用「清除本会话的图片」。"),
+      action: SnackBarAction(
+        label: tr("撤销"),
+        onPressed: () => _restoreSession(session.id),
       ),
     );
   }
@@ -4807,7 +4804,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       await _harness.taskAction('trigger', taskId: taskId);
     } catch (_) {
-      if (mounted) _showHint(tr("这次没能触发，稍后再试。"));
+      if (mounted) _toast(tr("这次没能触发，稍后再试。"));
     }
   }
 
@@ -4818,14 +4815,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final result = await _harness.addSpace(path: picked);
       if (!mounted) return;
       if (result['ok'] != true) {
-        _showHint(_spaceImportError(result));
+        _toast(_spaceImportError(result));
         return;
       }
       await _loadSpaces();
     } on MissingPluginException {
-      _showHint(tr("这个版本不支持导入空间。"));
+      _toast(tr("这个版本不支持导入空间。"));
     } catch (_) {
-      _showHint(tr("导入失败，稍后再试。"));
+      _toast(tr("导入失败，稍后再试。"));
     }
   }
 
@@ -4882,7 +4879,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         setState(() => _detachedSpaces.add(space.id));
       }
     } catch (_) {
-      if (mounted) _showHint(tr("这个窗口没能打开，稍后再试。"));
+      if (mounted) _toast(tr("这个窗口没能打开，稍后再试。"));
     }
   }
 
@@ -4996,13 +4993,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       // 读不到就沿用旧的那份，不影响打开。
     }
-  }
-
-  void _showHint(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
-    );
   }
 
   Widget _searchToggle() {
@@ -6230,7 +6220,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// 图标字体。那个字体一旦被裁切（--tree-shake-icons 只认我们代码里出现的码点，
   /// 框架内部用的认不到），按钮就变成一个带问号的方框，而代码里看不出任何异常。
   /// 自己画一个，和界面其它图标同一套，不再依赖外部字体。
-  Widget _removableChip(String text, VoidCallback? onRemove) {
+  Widget _removableChip(
+    String text,
+    VoidCallback? onRemove, {
+    bool failed = false,
+  }) {
     final colors = PupuColors.of(context);
     return Container(
       // 测试要找得到哪一条、点得到删除。文本做 key，同一时刻不会有两条一模一样的。
@@ -6238,7 +6232,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       constraints: const BoxConstraints(maxWidth: 320),
       padding: const EdgeInsets.only(left: 9, right: 3, top: 5, bottom: 5),
       decoration: BoxDecoration(
-        color: colors.panel,
+        color: failed ? colors.errorSoft : colors.panel,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -6247,8 +6241,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           Flexible(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 11),
-              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11,
+                color: failed ? colors.error : null,
+              ),
+              maxLines: failed ? 4 : 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -7307,6 +7304,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                           : () => setState(
                               () => _pendingAttachments.remove(draft),
                             ),
+                      failed: draft.isFailed,
                     ),
                 ],
               ),

@@ -329,11 +329,12 @@ enum PupuAttachmentLimits {
     return (nodes ?? []).compactMap { $0.stringValue }.joined()
   }
 
+  // Excel producers can use a default namespace or a prefix such as x: on every element.
   private static func sharedStrings(in root: URL) -> [String] {
     guard let document = xmlDocument(root.appendingPathComponent("xl/sharedStrings.xml")),
-          let items = try? document.nodes(forXPath: "//si") else { return [] }
+          let items = try? document.nodes(forXPath: "//*[local-name()='si']") else { return [] }
     return items.map { item in
-      let runs = (try? item.nodes(forXPath: ".//t")) ?? []
+      let runs = (try? item.nodes(forXPath: ".//*[local-name()='t']")) ?? []
       return joinedText(runs)
     }
   }
@@ -341,31 +342,44 @@ enum PupuAttachmentLimits {
   private static func sheetText(in root: URL, shared: [String]) -> String {
     let sheetsDirectory = root.appendingPathComponent("xl/worksheets")
     guard let names = try? FileManager.default.contentsOfDirectory(atPath: sheetsDirectory.path) else { return "" }
-    let sheets = names.filter { $0.hasSuffix(".xml") }.sorted()
+    let sheets = names.filter { $0.hasSuffix(".xml") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     var lines: [String] = []
     for name in sheets {
       guard let document = xmlDocument(sheetsDirectory.appendingPathComponent(name)),
-            let rows = try? document.nodes(forXPath: "//row"), !rows.isEmpty else { continue }
-      if sheets.count > 1 { lines.append("=== \(name.replacingOccurrences(of: ".xml", with: "")) ===") }
+            let rows = try? document.nodes(forXPath: "//*[local-name()='sheetData']/*[local-name()='row']"), !rows.isEmpty else { continue }
+      var firstRow = true
       for row in rows {
-        guard let cells = try? row.nodes(forXPath: "./c") else { continue }
+        guard let cells = try? row.nodes(forXPath: "./*[local-name()='c']") else { continue }
         var values: [String] = []
         for cell in cells {
           guard let element = cell as? XMLElement else { continue }
           let type = element.attribute(forName: "t")?.stringValue ?? ""
           let raw: String
           if type == "s" {
-            let index = Int(firstString(element, "./v") ?? "") ?? -1
+            let index = Int(firstString(element, "./*[local-name()='v']") ?? "") ?? -1
             raw = shared.indices.contains(index) ? shared[index] : ""
           } else if type == "inlineStr" {
-            raw = joinedText(try? element.nodes(forXPath: ".//t"))
+            raw = joinedText(try? element.nodes(forXPath: ".//*[local-name()='t']"))
           } else {
-            raw = firstString(element, "./v") ?? ""
+            raw = firstString(element, "./*[local-name()='v']") ?? ""
+          }
+          // Sparse rows omit empty cells. Keep values under their original column.
+          if let ref = element.attribute(forName: "r")?.stringValue {
+            let column = ref.utf8.prefix(3).prefix { (65...90).contains($0) }
+              .reduce(0) { $0 * 26 + Int($1) - 64 }
+            if column > values.count + 1 && column <= 16384 {
+              values.append(contentsOf: repeatElement("", count: column - values.count - 1))
+            }
           }
           values.append(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let line = values.joined(separator: "\t")
-        if !line.trimmingCharacters(in: .whitespaces).isEmpty { lines.append(line) }
+        guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+        if firstRow {
+          if sheets.count > 1 { lines.append("=== \(name.replacingOccurrences(of: ".xml", with: "")) ===") }
+          firstRow = false
+        }
+        lines.append(line)
         if lines.count >= 5000 {
           lines.append("=== （表格太长，后面没有再读） ===")
           return lines.joined(separator: "\n")

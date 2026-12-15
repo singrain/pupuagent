@@ -449,9 +449,11 @@ abstract final class PupuTheme {
             : const Color(0xFF35393D),
         contentTextStyle: PupuType.bodyFrom(
           colors,
-        ).copyWith(color: const Color(0xFFF4F5F6)),
+        ).copyWith(color: const Color(0xFFF4F5F6), fontSize: 13, height: 1.45),
+        closeIconColor: const Color(0xFFDBDFE3),
+        actionTextColor: const Color(0xFFB6DEFF),
         shape: shape,
-        elevation: 0,
+        elevation: 3,
       ),
       dividerTheme: DividerThemeData(
         color: colors.border,
