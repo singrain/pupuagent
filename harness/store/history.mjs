@@ -14,15 +14,15 @@ import { cleanProjectIcon } from './project-icons.mjs';
 
 const contentText = content => typeof content === 'string' ? content :
   (Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '');
-/// 一条消息里带的图片块。只认真正有数据的那种，避免把工具输出里的同名结构当图。
+/// Image blocks inside one message. Only blocks with real data count, so look-alike structures in tool output are not taken for images.
 const imageBlocks = content => Array.isArray(content)
   ? content.filter(b => b && b.type === 'image' && typeof b.data === 'string' && b.data)
   : [];
-/// 读-改-写索引必须串行：writeJson 只保证「同一个文件的写入按顺序」，
-/// 它管不到「读」和「写」之间的空隙。两个更新同时在跑时，后写的那个拿着自己
-/// 读到的旧副本，会把对方那一笔抹掉——被删的会话删完之后又冒出来就是这样。
+/// Index read-modify-write must be serial: writeJson only orders writes to one
+/// file, not the gap between a read and a write. With two concurrent updates the
+/// later one overwrites the earlier — which is how a deleted session came back.
 let indexQueue = Promise.resolve();
-/// 导出是为了能直接测它的并发语义：交叠的两次读-改-写，后一次必须看到前一次的结果。
+/// Exported so concurrency can be tested directly: of two overlapping read-modify-writes, the second must see the first.
 export const withIndex = (path, update) => {
   const current = indexQueue.catch(() => {}).then(async () => {
     const index = await readJson(path, { defaultId: null, deleted: [] });
@@ -87,22 +87,22 @@ export class SessionHistory {
     await mkdir(this.directory, { recursive: true });
     const taskPaths = await taskSessionTitles(this.root);
     const active = await readJson(this.activePath, null);
-    // 只读每条会话的首尾两小段，不再把整个文件读一遍。
-    // 以前这里是 SessionManager.list，它为一的标题和条数要把每个会话从头读到尾，
-    // 还顺带拼一份没人用的全文搜索串——主会话上百兆，每次刷列表都要重读一遍。
+    // Reads only the head and tail of each session file instead of the whole file:
+    // SessionManager.list needed title and count, read every session end to end and
+    // built an unused search blob — with a 100MB main session, on every list refresh.
     const items = await sessionSummaries(this.directory);
     const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
     if (!index.defaultId) {
       const first = items.filter(s => !taskPaths.has(resolve(s.path))).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0];
       if (first) {
-        // 同样在锁内写：这里只补一个空的 defaultId，不能拿旧副本盖掉删除记录。
+        // Write inside the lock too: this only fills an empty defaultId, and must not clobber deletions.
         await withIndex(this.indexPath, current => (current.defaultId ? null : { ...current, defaultId: first.id }));
         index.defaultId = first.id;
       }
     }
     const visible = items.filter(s => !index.deleted.includes(s.id) || s.id === index.defaultId);
-    // 置顶的排在最前，顺序就是钉上去的先后；其余里面主会话仍在前。
-    // 同组内不动原顺序：sort 是稳定的，sessionSummaries 给的时间序照旧。
+    // Pinned first, in pin order; then the main session; otherwise keep the order
+    // (sort is stable, so sessionSummaries' time order stays).
     const pinned = Array.isArray(index.pinned) ? index.pinned : [];
     const pinnedRank = new Map(pinned.map((id, at) => [id, at]));
     visible.sort((a, b) => {
@@ -113,16 +113,15 @@ export class SessionHistory {
       if (right != null) return 1;
       return Number(b.id === index.defaultId) - Number(a.id === index.defaultId);
     });
-    // 未读要能报出一个真实条数，所以每个会话都要知道「读到哪里」和「对方写到多少」。
-    // readAt 是用户真的看见过的时间点；没有记录就当作从没见过，按全部未读算。
+    // Unread needs a real count, so each session needs “read up to where” and “written up to where”.
+    // readAt is when the user really saw it; without a record, everything counts unread.
     const readAt = index.readAt || {};
-    // 先并发算好未读条数再拼行：map 回调是同步的，里面不能 await。
-    // 先并发算好哪些会话有未读再拼行：map 回调是同步的，里面不能 await。
-    // 一件事只算 1：一个任务中间可能来回几十轮，按条数会变成几十，而且对不上人心里那个数。
+    // Count unread in parallel before building rows: the map callback is synchronous.
+    // One thing counts as 1: a task can span dozens of turns, which matches no one's idea of "how many".
     const flags = new Map(await Promise.all(
       visible.map(async s => [s.id, await hasUnreadMessages(s.path, readAt[s.id])])));
-    // 项目 = 一条普通会话多一层身份（绑定目录 + 一句职责）。它仍然是能聊、能看的会话，
-    // 唯一的区别是主会话可以往它里面派活。任务会话只读，优先级最高。
+    // Project = an ordinary session plus an identity (a folder + a role). Still talkable
+    // and readable; the difference is the main session can delegate into it. Task sessions are read-only and first.
     const projects = index.projects || {};
     return { defaultId: index.defaultId, activeId: visible.find(s => s.path === active?.path)?.id || null,
       items: visible.map(s => ({ id: s.id, path: s.path, isDefault: s.id === index.defaultId,
@@ -133,26 +132,24 @@ export class SessionHistory {
         // Where the conversation came from. Absent means it was started in this window.
         source: index.sources?.[s.id] || null,
         updatedAt: s.modified.toISOString(), messageCount: s.messageCount,
-        // 未读 = 你看过之后，又有人写进来。会话级，一条也算 1，不管里面几轮。
-        // 未读 = 你看过之后，又有人写进来。会话级，一条也算 1，不管里面几轮。
+        // Unread = somebody wrote after you looked. Per session: 1 regardless of turns.
         //
-        // 任务会话不算：它是只读的（侧栏本就不展示），里面是我干活的中间过程，
-        // 不是有人回你话。算了就会变成——角标亮着、通知弹出来，点进去却是
-        // 一个本来就不该看到的只读页。任务的结果走通知那条路。
+        // Task sessions do not count: read-only, hidden from the sidebar — its turns are
+        // my working steps, not replies to you. Task results take the notice path.
         unread: taskPaths.has(resolve(s.path)) ? 0 : (flags.get(s.id) ? 1 : 0) })) };
   }
-  /// 把某个会话标成「看到了」：记下当前时刻，之后的回复才算新的。
+  /// Mark a session as seen: record now; only later replies are new.
   async markRead(id, at = new Date().toISOString()) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    // 这一步在删除之后经常紧跟着发生。它必须在锁内读-改-写：拿着锁外的旧副本
-    // 写回去，会把刚写进去的 deleted 一起抹掉，被删的那一行过几秒又出现。
+    // Often runs right after delete, so the read-modify-write must hold the lock:
+    // writing an unlocked copy back wipes the fresh `deleted`, and the row reappears.
     await withIndex(this.indexPath, index => ({
       ...index,
       readAt: { ...(index.readAt || {}), [id]: index.readAt?.[id] > at ? index.readAt[id] : at },
     }));
     return at;
   }
-  /// 所有会话的未读总和。Dock 上那个数字只认这个来源。
+  /// Sum of unread across sessions — the only source for the dock badge.
   async unreadTotal() {
     const { items } = await this.inventory();
     return items.reduce((sum, item) => sum + (item.unread || 0), 0);
@@ -161,26 +158,24 @@ export class SessionHistory {
     const result = await this.inventory();
     return { ...result, items: result.items.map(({ path, ...item }) => item) };
   }
-  /// 在「聊过的内容」里找一句话：会话标题和正文一起搜。
+  /// Search what was said: session titles and bodies together.
   ///
-  /// 标题已经在内存里，立刻给；正文在磁盘上，按最近改动的时间从新到旧一段段流式扫。
-  /// 扫描有预算，超出就带着已经找到的结果回来并标 partial：宁可少几条，
-  /// 不能让人盯着一个转圈等十秒。
+  /// Titles are in memory so they come at once; bodies stream from newest to oldest.
+  /// The scan has a budget: overrun returns what it found, marked partial.
   async search(query, { limit = 60, perSession = 3, budgetMs = 2500, includeTitles = true, excludeTasks = false } = {}) {
     const needle = String(query ?? '').trim();
     if (!needle) return { query: '', hits: [], partial: false, truncated: false };
     const { items: all } = await this.inventory();
     const items = excludeTasks ? all.filter(item => item.kind !== 'task') : all;
     const lower = needle.toLowerCase();
-    // 标题是从首条消息截出来的，可能挟着每轮上下文块。标题只有前几十字，
-    // 块尾的闭合标记早就被截掉了，stripTurnContext 清不干净：再按开标记切一刀。
-    // 搜到的和显示的都得是这句干净的，否则搜「secret」会命中用户从没见过的内部文本。
+    // Titles are cut from the first message and may carry a turn-context block; the
+    // closing tag is cut off anyway, so slice at the opening tag. Both search and
+    // display must use the clean text, or searching hits text the user never saw.
     const cleanTitle = value => stripTurnContext(value ?? '').split(CONTEXT_OPEN)[0].trim();
     const hits = [];
     let truncated = false;
-    // 标题命中先出：人给会话起的名字，比任何正文片段都更像他要找的那件事。
-    // 界面自己手里就有刚改过名的那份列表，可以只要正文：标题先出、正文慢慢补，
-    // 不用让人对着空白等两秒。
+    // Title matches first: a name the user gave beats any body fragment.
+    // The client may already have titles after a rename, so scope=body exists.
     if (includeTitles) {
       for (const item of items) {
         const title = cleanTitle(item.title);
@@ -193,7 +188,7 @@ export class SessionHistory {
         }
       }
     }
-    // 正文按最近改动的时间倒序扫：找「上次说的那句」时，先命中的通常就是它。
+    // Bodies scan newest-modified first: looking for "what was last said" hits it early.
     const newest = items.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     const deadline = budgetMs > 0 ? Date.now() + budgetMs : Infinity;
     let partial = false;
@@ -226,9 +221,9 @@ export class SessionHistory {
     if (!item || !/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     if (activate && item.kind === 'task') throw new Error('TASK_SESSION_READ_ONLY');
     if (activate) await writeJson(this.activePath, { path: item.path });
-    // 看到的截止时间必须在读内容之前定下来：读的瞬间可能有新回复正在追加，
-    // 拿读完之后的时间去记，就会把那条没来得及显示的回复当成已看过。
-    // 非激活的读（侧栏预览、后台清理）不算用户看过，不改已读位置。
+    // The seen-cutoff must be taken before reading: a reply may be appended while we
+    // read, and a later timestamp would mark it seen. Non-activate reads (preview,
+    // background cleanup) do not count as seen and leave readAt alone.
     if (activate) await this.markRead(id);
     // Never show
     // thinking, tool arguments/results, system prompts or credentials in history.
@@ -243,19 +238,18 @@ export class SessionHistory {
       // already emitted. appendCustomEntry parents itself to the current leaf, so the entry always
       // comes after that message: "last user message so far" is exactly the right target.
       const projected = [];
-      // 最后一条清单。它是会话状态，不是消息：投影完挂到返回对象上，不进 messages。
+      // The latest checklist. Session state, not a message: attached to the result, not into messages.
       let latestPlan = null;
-      // 这一轮是「计划」还是「三思」，记在紧挨着的那条用户消息上：标签不属于回答，
-      // 也不属于模型看到的内容，它只回答「我那句是用什么方式问的」。
-      // 标记是在 prompt 之前写的，所以它后面紧跟着的就是这条用户消息。
+      // Plan vs triple-think rides on the adjacent user message: the tag belongs to
+      // neither the answer nor the model's view — it answers “how was this asked”.
+      // The mark is written before the prompt, so the user message follows it.
       let pendingMode = null;
-      // 思考链写在回答之前（先想后说），投影时先存着，等后面那条回答出现再挂上去。
-      // 跟 pendingMode 同一个套路：标记本身不成一条消息，它只说“下一条该怎么看”。
+      // Reasoning is written before the answer; hold it and attach it to the answer.
+      // Same pattern as pendingMode: the marker is not a message, just a hint for the next.
       let pendingReasoning = null;
       const project = e => {
       if (e.type === 'custom' && e.customType === 'pupu-reasoning' && typeof e.data?.text === 'string') {
-        // 拼接而不是覆盖：模型常常是「想 → 调工具 → 再想 → 回答」，
-        // 直接赋值会把前面那段抹掉，回看时只剩最后一段。
+        // Append rather than overwrite: think, tool, think, answer; assigning would erase the earlier parts.
         const piece = e.data.text;
         pendingReasoning = pendingReasoning ? `${pendingReasoning}\n\n${piece}` : piece;
         return [];
@@ -272,8 +266,8 @@ export class SessionHistory {
           break;
         }
         if (target < 0) return [];
-        // 同一轮里模型既调了 react、又把表情写成了正文：那条纯表情的助手消息和挂在
-        // 用户消息下的表情是同一个回应。屏幕上应該只出现一次，所以丢掉气泡。
+        // If the model both reacted and wrote the emoji as text, the emoji-only
+        // assistant bubble duplicates the reaction: drop the bubble.
         for (let i = projected.length - 1; i > target; i -= 1) {
           if (!isEmojiOnly(projected[i].text)) break;
           projected.splice(i, 1);
@@ -282,23 +276,22 @@ export class SessionHistory {
         return [];
       }
       if (e.type === 'custom' && e.customType === 'pupu-image' && typeof e.data?.data === 'string') {
-        // 助手发出来的图。跟用户发的图一样，消息里只带「有一张、类型、字节数」，
-        // 图本身按消息 id 单独取；否则每次刷新都要把这张 base64 再传一遍。
+        // Images from the assistant: like user images, the message carries only
+        // type and size; the data is fetched by message id (otherwise re-sent every refresh).
         return [{ id: e.id, role: 'assistant', text: typeof e.data.caption === 'string' ? e.data.caption : '',
           images: [{ index: 0, mimeType: typeof e.data.mimeType === 'string' ? e.data.mimeType : '', bytes: e.data.data.length }],
           createdAt: e.timestamp }];
       }
       if (e.type === 'custom' && e.customType === 'pupu-dream' && typeof e.data?.text === 'string') {
-        // 旧版梦只做展示兼容，不改写历史文件。
+        // Old-format dreams: display compatibility only; the file is not rewritten.
         return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp,
           dream: true }];
       }
       if (e.type === 'custom' && e.customType === interruptionType && typeof e.data?.text === 'string') {
         return [{ id: e.id, role: 'assistant', text: e.data.text, images: [], createdAt: e.timestamp }];
       }
-      // 选择题卡片走同一套投影：问题文本还是 text，选项放在 choice 里，
-      // 前端看到 choice 就渲染成卡片。卡片不是从回答文字里用正则抠出来的——
-      // 抠「A.」「B.」看起来省事，改一句措辞或换个编号就失效了。
+      // Choice cards project the same way: text stays the question, options sit in
+      // choice and the client renders a card — not regex-scraped out of the reply.
       if (e.type === 'custom' && e.customType === 'pupu-choice' && typeof e.data?.question === 'string') {
         const options = Array.isArray(e.data.options) ? e.data.options : [];
         return [{ id: e.id, role: 'assistant', text: e.data.question, images: [], createdAt: e.timestamp,
@@ -309,13 +302,13 @@ export class SessionHistory {
       if (e.type !== 'message' || !['user', 'assistant'].includes(e.message.role)) return [];
       // The per-turn context block rides along in the user message so the request prefix stays
       // cacheable; it is internal, so it must not appear as something the user typed.
-      // 三思的草稿曾经被拼进过用户消息（已在 prompt 那一侧修掉）。已经落盘的那些不该
-      // 变成「用户打的字」，这里按那个固定开头截断，气泡里只留原话。
+      // Drafts were once appended to user messages (fixed at the prompt side). Old
+      // rows must not show them: cut at the marker and keep only what the user typed.
       const raw = stripImageDimensionNote(stripTurnContext(contentText(e.message.content)));
       const text = raw.replace(/\n*前两轮草稿（用户看不到[\s\S]*$/, '').trim() || raw.trim();
-      // 用户发过的图以前只留文字，图直接不见了：历史里看到的和当时发的是两回事。
-      // 这里只带元信息（什么类型、多大），不带 base64——一条图近 1MB，整段塞进消息列表
-      // 会让每次刷新都传几百兆。真要看图时按 id 单独取，见 attachment_image。
+      // Historical user images carry metadata only (type, size), never base64: one
+      // image is near 1MB and would be re-sent on every refresh. The data is fetched
+      // by id on demand — see attachment_image.
       const images = imageBlocks(e.message.content).map((block, index) => ({
         index,
         mimeType: typeof block.mimeType === 'string' ? block.mimeType : '',
@@ -323,26 +316,24 @@ export class SessionHistory {
       }));
       const turnMode = e.message.role === 'user' ? pendingMode : null;
       if (e.message.role === 'user') pendingMode = null;
-      // 思考属于后面那条回答，不属于上面的对话：只有 assistant 消息才领走它。
+      // Reasoning belongs to the next answer, not the chat above: only an assistant message takes it.
       const reasoning = e.message.role === 'assistant' ? pendingReasoning : null;
       if (e.message.role === 'assistant') pendingReasoning = null;
       return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp, ...(turnMode ? { mode: turnMode } : {}), ...(reasoning ? { reasoning } : {}) }];
       };
       manager.getBranch().forEach(e => {
-        // 清单不进消息流：它是给界面看的状态，不是对话内容。
-        // 这里只记下最后一条，投影完挂到返回对象上。
+        // A checklist is UI state, not conversation: record the last one and attach it.
         if (e.type === 'custom' && e.customType === 'pupu-plan' && Array.isArray(e.data?.items)) {
           latestPlan = { items: e.data.items, updatedAt: e.data.updatedAt || '' };
         }
         projected.push(...project(e));
       });
-      // 纯图片消息没有文字，以前被这里整条丢掉，所以历史里连“我发过一张图”都看不到。
-      // 卡片同理：问题文本为空时不能把整张卡片一起丢掉。表情不单独成条，只跟着用户消息走。
+      // Image-only messages have no text and used to be dropped entirely; cards
+      // likewise when the question is empty. Reactions stay attached to the user message.
       const visible = projected.filter(m => m.text.trim() || m.images.length || m.choice || m.react);
-      // 反过来的一种：工具调用先落了盘，那条纯表情的回复才跟着写进来。折叠那一步它还不
-      // 存在，于是会作为一条气泡冒出来，和挂在你说那句话下面的同一个表情重复。
-      // 这一遍必须排在过滤之后：中间那些不显示的条目（只有思考、没有正文的助手消息）
-      // 会挡在中间，看着「下一条」不是那个表情，就白放过去了。
+      // The other order: a tool call lands first, then the emoji-only reply. Folding
+      // missed it. This pass runs after filtering — hidden entries (reasoning-only
+      // assistant messages) sit in between and would break the next-item check.
       for (let i = 0; i < visible.length; i += 1) {
         const message = visible[i];
         if (message.role !== 'user' || !message.react) continue;
@@ -356,15 +347,15 @@ export class SessionHistory {
       }
       return { messages: visible, plan: latestPlan };
     });
-    // 一次只搬一窗。二十年式长的会话整份投影后有 78MB，越进程边界要序列化、要在 UI 线程
-    // 反序列化，打开一个会话就卡住几百毫秒。窗口从最新一端算起：offset 0 是最近的那段，
-    // 往上翻再要 offset 更大的一段。不传窗口就还是老行为。
+    // One window at a time: a big session projects to tens of MB, and serialising
+    // it across the process boundary froze the UI thread for hundreds of ms. The
+    // window counts from the newest end (offset 0 = latest); no window = old behaviour.
     const messages = value.messages;
     const plan = value.plan;
     const total = messages.length;
     if (!window) return { id: item.id, title: item.title, kind: item.kind, messages, total, revision, plan };
-    // 两种指定方式：从最新一端数的 offset（Mac 窗口往上翻），或者一个绝对位置 before
-    // （手机那条链路一直这么算）。两者最终都落到同一段 [start, end)。
+    // Two ways to point: an offset from the newest end (Mac window paging up), or an
+    // absolute `before` position (the phone path). Both resolve to the same [start, end).
     const limit = Math.max(0, window.limit || total);
     const anchor = window.anchor ? messages.findIndex(m => m.id === window.anchor) : -1;
     const end = anchor >= 0 ? Math.min(total, anchor + Math.ceil(limit / 2)) : window.before == null
@@ -373,18 +364,18 @@ export class SessionHistory {
     const start = Math.max(0, end - limit);
     return { id: item.id, title: item.title, kind: item.kind, ...(window.anchor ? { windowEnd: end } : {}), messages: messages.slice(start, end), total, revision, plan };
   }
-  /// 单块的图片数据按需取，不进消息列表。
+  /// A single image block, on demand, outside the message list.
   ///
-  /// 这里限死成「只读已存在的会话文件」，不接受路径：参数是会话 id + 消息 id，
-  /// 两者都要先在清单里验过，否则一个拼出来的 id 就能把整块硬盘当图读出来。
+  /// Locked to existing session files, never a path: the arguments are session id +
+  /// message id, both validated against the index.
   async messageImage(sessionId, messageId, index = 0) {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === sessionId);
     if (!item || !/^[\w-]+$/.test(sessionId)) throw new Error('SESSION_NOT_FOUND');
     const { value } = await boundSnapshot(item.path, async () => {
       const manager = SessionManager.open(item.path, this.directory, this.root);
-      // 图有两个来源：别人发进来的消息，和我发出去的 pupu-image 记录。
-      // 两者必须走同一道门：参数只能是会话 id + 消息 id，拼不出路径。
+      // Two sources: incoming messages and my pupu-image records — both through the
+      // same gate (session id + message id, never a path).
       const entry = manager.getBranch().find(e => e.id === messageId
         && (e.type === 'message' || (e.type === 'custom' && e.customType === 'pupu-image')));
       if (!entry) return [];
@@ -401,24 +392,24 @@ export class SessionHistory {
   // A user-chosen name wins over every derived title (task name / session name / first
   // message). It lives in the same index that already holds the default and hidden ids,
   // so it survives restarts; deleting a session only hides it, so the name comes back
-  /// 把一条已有对话升格为项目，或更新它的绑定目录／职责。历史原封不动：
-  /// 项目身份只是索引里的一条记录，不迁移、不复制会话文件。
+  /// Promote an existing chat to a project, or update its folder/role. History is
+  /// untouched: project identity is an index entry, no session file is moved or copied.
   async setProject(id, { root = '', brief = '', icon = null } = {}) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     const { items } = await this.inventory();
     const item = items.find(entry => entry.id === id);
     if (!item) throw new Error('SESSION_NOT_FOUND');
-    // 主会话只派活，不接活：它若同时是项目，派活就有了一条绕回自己的路。
+    // The main session dispatches, never receives: as a project it would delegate to itself.
     if (item.isDefault) throw new Error('DEFAULT_SESSION_NOT_PROJECT');
     if (item.kind === 'task') throw new Error('TASK_SESSION_READ_ONLY');
     const cleanRoot = String(root ?? '').trim();
-    // 相对路径会被解释到进程的 cwd 上，那取决于谁在跑，不是用户选的那个目录。
+    // A relative path resolves against the process cwd — not the folder the user picked.
     if (cleanRoot && !cleanRoot.startsWith('/')) throw new Error('PROJECT_ROOT_INVALID');
     const entry = { root: cleanRoot ? resolve(cleanRoot) : '', brief: String(brief ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) };
     await withIndex(this.indexPath, index => {
       const projects = { ...(index.projects || {}) };
-      // icon 缺省（老客户端 / 只改目录）就不动它：设置目录不该顺手把图标抹了。
-      // 认得白的才写，认不得的当没选过，免得索引里存着一个这版画不出来的 id。
+      // No icon given (old client, folder-only change): leave it — setting a folder must not wipe an icon.
+      // Only known ids are stored, so the index never holds one this build cannot draw.
       const nextIcon = icon === null
         ? String(projects[id]?.icon || '')
         : cleanProjectIcon(icon);
@@ -428,20 +419,20 @@ export class SessionHistory {
     });
     return { id, project: entry };
   }
-  /// 置顶只是换个位置：不碰内容、更新时间、未读，也不改它的项目身份。
-  /// 取消就把它从名单里拿掉，其余通过者顺序不变。
+  /// Pinning only moves it: content, mtime, unread and project identity stay.
+  /// Unpinning removes it from the list; the rest keep their order.
   async setPinned(id, pinned) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     const { items } = await this.inventory();
     if (!items.some(item => item.id === id)) throw new Error('SESSION_NOT_FOUND');
     await withIndex(this.indexPath, index => {
       const list = (Array.isArray(index.pinned) ? index.pinned : []).filter(each => each !== id);
-      // 新钉的排前面：最近动的那条离手最近。
+      // Newly pinned go first: the most recent is closest at hand.
       return { ...index, pinned: pinned ? [id, ...list] : list };
     });
     return { id, pinned: Boolean(pinned) };
   }
-  /// 取消项目身份，会话本身和它的历史都留着，只是变回普通对话。
+  /// Drop project identity: the session and its history stay, back to a normal chat.
   async clearProject(id) {
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
     await withIndex(this.indexPath, index => {
@@ -452,17 +443,17 @@ export class SessionHistory {
     return { id, project: null };
   }
   // with the session. Task sessions stay read-only: their title belongs to the task.
-  /// 往会话里写一份任务清单。
+  /// Write a task checklist into a session.
   ///
-  /// 清单属于会话，不属于进程：切走、重启、看别的会话都不该把它弄丢。
-  /// 存成 custom entry 而不是消息，是为了让它进不了模型上下文——它是给界面
-  /// 看的状态，不是对话内容，每轮让模型重读一遍纯属烧 token。
+  /// A checklist belongs to the session, not the process: switching, restarting or
+  /// viewing another session must not lose it. Stored as a custom entry, not a
+  /// message, so it never enters model context.
   ///
-  /// 引擎每轮结束时调一次，且只在清单真的变了时调；这里不做去重判断，
-  /// 因为判断要知道“上一次存的是什么”，那属于调用方的上下文。
+  /// Called by the engine at the end of a turn, only when the list actually changed;
+  /// dedupe lives with the caller because it knows what was stored last.
   async appendPlan(sessionId, items) {
-    // 空清单不写：它只说明「这一轮没列清单」，存一条空记录反而会让下次读
-    // 把上一份真的清单盖掉。不写就是不动，读取还是原来那份。
+    // Do not write an empty list: it only means "no list this turn", and would
+    // overwrite the real previous list on the next read.
     const list = Array.isArray(items) ? items : [];
     if (!list.length) return;
     const { items: sessions } = await this.inventory();
@@ -479,10 +470,10 @@ export class SessionHistory {
     });
   }
 
-  /// 往会话里写一段模型的思考链。
+  /// Write a model reasoning chain into a session.
   ///
-  /// 引擎自己写（它手上有 manager），这里给测试和以后的离线工具用——
-  /// 两处必须走同一种 entry，否则投影只认得出其中一处写的。
+  /// The engine writes its own (it has the manager); this is for tests and offline
+  /// tools. Both must use the same entry, or the projection only sees one of them.
   async appendReasoning(sessionId, text) {
     const { items } = await this.inventory();
     const item = items.find(s => s.id === sessionId);
@@ -529,9 +520,8 @@ export class SessionHistory {
   async remove(id, { protectActive = false } = {}) {
     const { items, activeId, defaultId } = await this.inventory();
     if (!/^[\w-]+$/.test(id)) throw new Error('SESSION_NOT_FOUND');
-    // 已经隐起来的再删一次，结果和第一次一样，那就当成功。
-    // 用户在忙碌时点了一下（那时前端拦住不给删）、忙完再点一下，很容易落到这里；
-    // 报一句「没能删除，请重试」只是在说一件已经成了的事。
+    // Deleting an already-hidden session again succeeds: the user clicked while busy
+    // (blocked), then again after — telling them "failed" would be a lie.
     const item = items.find(s => s.id === id);
     if (id === defaultId) throw new Error('DEFAULT_SESSION_PROTECTED');
     // Retain the PI log for undo and for scheduler references. Only remove it
@@ -542,19 +532,19 @@ export class SessionHistory {
       if (!fallback) throw new Error('DEFAULT_SESSION_NOT_FOUND');
       await writeJson(this.activePath, { path: fallback.path });
     }
-    // 已知就幂等：两次点同一个会话，不该报错。
+    // Idempotent: clicking the same session twice must not error.
     let alreadyHidden = false;
     await withIndex(this.indexPath, index => {
       if (index.deleted.includes(id) && id !== index.defaultId) {
         alreadyHidden = true;
         return null;
       }
-      // 在锁内重读、在锁内改：拿着锁外读到的旧副本写回去，会把别人刚写进去的
-      // 删除记录抹掉——那一行过几秒又冒出来。
+      // Re-read and write inside the lock: an unlocked copy would wipe a fresh
+      // deletion record.
       return {
         ...index,
         deleted: [...new Set([...index.deleted, id])],
-        // 删掉的会话不该还占着一个置顶位置：下次建会话时它不在了，名单却还长。
+        // A deleted session must not hold a pin slot.
         pinned: (Array.isArray(index.pinned) ? index.pinned : []).filter(each => each !== id),
       };
     });
@@ -598,7 +588,7 @@ export class SessionHistory {
     await writeJson(this.activePath, { path: manager.getSessionFile() });
     return this.open(manager.getSessionId());
   }
-  /// A conversation started by a channel (企业微信/飞书) must never take over the window:
+  /// A conversation started by a channel (WeCom/Feishu) must never take over the window:
   /// it is created with a title and a source, and it deliberately does not touch the active
   /// pointer, so the person in front of the Mac keeps whichever conversation they had open.
   async createDetached({ title, source } = {}) {
