@@ -178,7 +178,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pump();
     expect(find.text('原来的聊天回复'), findsOneWidget);
-    // 设置页里的模型入口已经并成「连接新模型」，点下去走的仍是同一条设置流程。
+    // The model entry in settings is now Connect a new model, same setup flow.
     for (final entry in ['查看记忆', '查看任务', '连接新模型']) {
       if (entry == '连接新模型') {
         await tester.tap(find.byTooltip('设置'));
@@ -365,9 +365,8 @@ void main() {
       await tester.tap(find.byTooltip('设置'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      // 模型现在只有一个入口：列表末尾的「连接新模型」。
-      // 上面那个「设置模型」导航行已经并进去了——两个入口都叫模型，
-      // 用户分不清哪个是新建、哪个是已有。这条顺便守着它别回来。
+      // Only one model entry now: Connect a new model at the tail; the old settings
+      // row was merged in.
       expect(find.text('设置模型'), findsNothing);
       await tester.ensureVisible(find.text('连接新模型'));
       await tester.tap(find.text('连接新模型'));
@@ -392,16 +391,16 @@ void main() {
 
       await tester.tap(find.text('计划'));
       await tester.pump();
-      // 点一下只是个标记：不该发出去任何东西。
+      // A click only marks: nothing should be sent.
       expect(harness.last, isNull);
       expect(find.text('#计划'), findsOneWidget);
-      // 而且它就在输入框里、光标前面，不是飘在框外的一枚标签。
+      // And it sits inside the composer before the cursor, not outside as a tag.
       final token = tester.getRect(find.text('#计划'));
       final field = tester.getRect(find.byType(TextField));
       expect(token.left, lessThan(field.left));
       expect((token.center.dy - field.center.dy).abs(), lessThan(8));
 
-      // 点一下就把这个标记取消；再点一次才重新挂上。
+      // Click again removes; a second click re-attaches.
       await tester.tap(find.text('#计划'), warnIfMissed: false);
       await tester.pump();
       expect(find.text('#计划'), findsNothing);
@@ -417,7 +416,7 @@ void main() {
       expect(harness.last, '给图片压缩加个缓存');
       expect(harness.planSeen, isTrue);
       expect(harness.thinkSeen, isFalse);
-      // 计划只属于那一句话，发出去就摘下，不会泼到下一轮。
+      // Plan belongs to that sentence: cleared on send.
       expect(find.text('#计划'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
@@ -440,7 +439,7 @@ void main() {
       await tester.pump();
       expect(find.text('#三思'), findsOneWidget);
 
-      // 计划是「只看不动手」，三思是「想三遍再动手」：挂一个就得摘掉另一个。
+      // Plan is look-only, triple-think is think-thrice: one replaces the other.
       await tester.tap(find.text('计划'));
       await tester.pump();
       expect(find.text('#计划'), findsOneWidget);
@@ -459,7 +458,7 @@ void main() {
       expect(harness.last, '存储方案要不要换');
       expect(harness.thinkSeen, isTrue);
       expect(harness.planSeen, isFalse);
-      // 只属于那一句话，发出去就摘下。
+      // Belongs to that sentence only, cleared on send.
       expect(find.text('#三思'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
@@ -478,13 +477,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
 
-      // 第一句先跑着，界面处于忙碌状态。
+      // First sentence running: the UI is busy.
       await tester.enterText(find.byType(TextField), '第一句');
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
       expect(harness.seen, ['第一句']);
 
-      // 忙碌时三思也得能挂：它不是把话插进正在跑的轮，而是挂在下一句上。
+      // Triple-think can attach while busy: it tags the next sentence, not the running turn.
       await tester.tap(find.text('三思'));
       await tester.pump();
       expect(find.text('#三思'), findsOneWidget);
@@ -493,11 +492,11 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
 
-      // 模式跟着这条排队消息走，输入框上的标记要摘下。
+      // The mode rides the queued message; the chip leaves the composer.
       expect(harness.seen, ['第一句']);
       expect(find.text('#三思'), findsOneWidget);
 
-      // 第一轮结束，队头自己发出去——这时才真的三思。
+      // When the first turn ends, the head sends itself — only then does triple-think run.
       harness.release();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
@@ -538,7 +537,7 @@ class _BusyQueueHarness extends CompanionHarness {
   Future<CompanionReply> respond(String message) {
     seen.add(message);
     thinkFlags.add(tripleThink);
-    // 第一句一直跑着，让后面那句进排队。
+    // Keep the first sentence running so the next queues.
     if (seen.length == 1) return _first.future;
     return Future.value(const CompanionReply('收到', PupuMood.idle));
   }

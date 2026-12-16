@@ -6,12 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 排队消息的两件事：
+/// Two things about queued messages:
 ///
-/// 1) 它真的发出去以后，必须在消息流里留下自己这一条。以前从 `_thread` 里被排掉，
-///    回看时只看到回答，找不到自己问过什么，像凭空冒出来的。
-/// 2) 它排队时带的附件，必须跟着它一起发出去。以前排队只带走文字，输入框一清空，
-///    刚贴的图就没了。
+/// 1) once sent they must appear in the stream (used to vanish);
+/// 2) their attachments must go with them (used to be lost on clear).
 class _QueueHarness extends CompanionHarness {
   final received = <String>[];
   final stagedBatches = <List<CompanionAttachmentDraft>>[];
@@ -61,7 +59,7 @@ void main() {
   const desktop = MethodChannel('pupu/desktop');
 
   Future<void> pumpApp(WidgetTester tester, CompanionHarness harness) async {
-    // 先从小窗口启动再点开卡片：输入框只在小卡片弹出来之后才存在。
+    // Start from the small window then open the card: the composer only exists after it opens.
     tester.view.physicalSize = const Size(380, 524);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -128,10 +126,10 @@ void main() {
 
     await send(tester, '第二条');
     expect(harness.received, ['第一条'], reason: '排队中，还没发');
-    // 排队中它不该出现在消息流里（卡片上方那行队列才是它该在的地方）。
+    // While queued it must not be in the stream (the row above the card is its place).
     expect(find.textContaining('已排队'), findsOneWidget);
 
-    // 第一轮结束后队列自动交出第二条。
+    // After the first turn the queue sends the second automatically.
     harness.replies
         .removeAt(0)
         .complete(const CompanionReply('第一条的回复', PupuMood.idle));
@@ -139,7 +137,7 @@ void main() {
     await tester.pump();
 
     expect(harness.received, ['第一条', '第二条']);
-    // 这一条真的发出去了，就必须在对话里能找到它。
+    // Once sent it must be findable in the conversation.
     expect(find.text('第二条'), findsWidgets,
         reason: '发出去了却找不到自己说过什么，回看时就像凭空冒出来');
     expect(tester.takeException(), isNull);
@@ -151,11 +149,11 @@ void main() {
     final harness = _QueueHarness();
     await pumpApp(tester, harness);
 
-    // 先占住这一轮，让后面的消息只能排队。
+    // Occupy this turn so later messages queue.
     await send(tester, '第一条');
     expect(harness.received, ['第一条']);
 
-    // 贴一张图，再说一句：两条要一起排队。
+    // Attach an image and a sentence: both queue together.
     await tester.tap(find.byType(TextField));
     await tester.pump();
     await pasteAttachment(tester);
@@ -165,7 +163,7 @@ void main() {
     await send(tester, '带图的一条');
     expect(harness.received, ['第一条'], reason: '这一条还在排队');
 
-    // 排队期间图已经离开输入框，跟着那条消息走。
+    // While queued the image has left the composer with the message.
     expect(find.textContaining('clip.png'), findsNothing,
         reason: '附件已交给排队消息，不该还挂在输入框上方');
 
@@ -176,7 +174,7 @@ void main() {
     await tester.pump();
 
     expect(harness.received, ['第一条', '带图的一条']);
-    // 队列交出去那一次，附件真的进到了请求里。
+    // On dequeue the attachment really entered the request.
     final lastBatch = harness.stagedBatches.isEmpty
         ? const <CompanionAttachmentDraft>[]
         : harness.stagedBatches.last;
@@ -185,7 +183,7 @@ void main() {
       contains('clip.png'),
       reason: '排队时贴的图必须跟着这条消息发出去，不能凭空消失',
     );
-    // 顺带确认：它自己确实成了一轮对话（不是被默默咽掉）。
+    // Also confirm it became a turn of its own (not swallowed).
     expect(harness.received, ['第一条', '带图的一条']);
     expect(tester.takeException(), isNull);
   });

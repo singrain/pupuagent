@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 
-/// 深色模式不是「把亮色反相」，所以这里不比对色值，而是核对几件能说明问题的性质：
-/// 两套配色确实不同、深色确实比亮色暗、文字和它所在的底之间读得清。
+/// Dark mode is not an inversion: check properties — the palettes differ, dark is
+/// darker, text reads on its ground.
 void main() {
   test('深色和亮色是两套不同的配色，而不是同一个', () {
     expect(PupuColors.dark.surface, isNot(PupuColors.light.surface));
@@ -13,7 +13,7 @@ void main() {
   });
 
   test('深色的底比亮色的底暗，文字比底亮', () {
-    // 深色的几层底都要比亮色对应那层暗，否则「深色」名不副实。
+    // Every dark layer must be darker than the light counterpart.
     expect(
       PupuColors.dark.surface.computeLuminance(),
       lessThan(PupuColors.light.surface.computeLuminance()),
@@ -27,7 +27,7 @@ void main() {
       lessThan(PupuColors.light.sidebar.computeLuminance()),
     );
 
-    // 文字反过来要比底亮——深底深字等于看不见。
+    // Text must be lighter than its ground.
     expect(
       PupuColors.dark.text.computeLuminance(),
       greaterThan(PupuColors.dark.surface.computeLuminance()),
@@ -39,7 +39,7 @@ void main() {
   });
 
   test('深色下的正文和次要文字都还读得清', () {
-    // 用 WCAG 的相对亮度比来算对比度：正文要 4.5:1，次要文字放宽到 3:1。
+    // WCAG contrast: 4.5:1 for body, 3:1 for secondary text.
     double contrast(Color a, Color b) {
       final la = a.computeLuminance();
       final lb = b.computeLuminance();
@@ -77,7 +77,7 @@ void main() {
       PupuColors.light,
       PupuColors.dark,
     ]) {
-      // 错误和成功是仅有的两种彩度色，两个底上都要和背景分得开。
+      // Error and success are the only coloured pairs; they must stand out on both grounds.
       for (final background in [colors.surface, colors.panel]) {
         double contrast(Color a, Color b) {
           final la = a.computeLuminance();
@@ -119,9 +119,8 @@ void main() {
   });
 
   testWidgets('系统切到深色时，界面取到的是深色那一套', (tester) async {
-    // 只验证「按当前主题取色」这条路是通的：同一个 widget 在亮色下和深色下
-    // 取到的必须是不同的值。真正决定跟不跟随系统的是 main.dart 里的
-    // themeMode，那一条由下面的源码断言兜住——两条合起来才是完整的。
+    // Only the per-theme lookup path: same widget, different values in light and dark.
+    // Following the system is asserted in main.dart below.
     late PupuColors seen;
     Widget probe(ThemeMode mode) => MaterialApp(
       theme: PupuTheme.light(),
@@ -144,12 +143,11 @@ void main() {
   });
 
   test('应用本身跟随系统，而不是钉死在某一种外观上', () {
-    // 这条用源码断言是有意的：PupuApp 要拖起整个 harness 才能挂起来，
-    // 而这里要防的是一个非常具体的回归。
+    // Source assertion on purpose: PupuApp drags the whole harness; this guards a
+    // specific regression.
     //
-    // 契约已经变成“默认跟随系统，但用户可以在设置页改”。要防的
-    // 不再是一行常量，而是两个方向：默认值被改成钉死浅色/深色，
-    // 或者 themeMode 又写回常量、让设置页那个选择成了摆设。
+    // Contract is now: follow the system by default, user can change in settings.
+    // Guard both directions.
     final source = File('lib/main.dart').readAsStringSync();
     expect(source, contains('darkTheme: PupuTheme.dark()'));
     expect(source, contains('ThemeMode _themeMode = ThemeMode.system;'));
@@ -158,7 +156,7 @@ void main() {
   });
 
   test('两种外观的字体样式只差颜色，字号和行高不变', () {
-    // 深色下不该因为换色而顺带换了排版。
+    // Dark must not change layout along with colours.
     expect(PupuType.hintFrom(PupuColors.light).fontSize, 12);
     expect(
       PupuType.hintFrom(PupuColors.dark).fontSize,

@@ -6,14 +6,14 @@ import 'package:pupu/main.dart';
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
-/// 会话列表里有一个「大」会话（几千条），用来暴露「删一行却要等整段重读」。
+/// One big session (thousands of messages) to expose deleting a row waiting for a full re-read.
 class _DeleteHarness extends CompanionHarness {
   String active = 'current';
   final opened = <String>[];
   final deleted = <String>[];
   Completer<CompanionReply>? completer;
-  /// 删除请求还卡着的时候，先让一次刷新把旧快照读进去。
-  /// 真机上这就是「删了又出来了」：那次刷新发出得比删除早，拿的是行还在时的列表。
+  /// While the delete is pending, let a refresh read the old snapshot:
+  /// real-world delete-then-reappear.
   Completer<void>? holdDelete;
   bool staleNextList = false;
   bool deleteStarted = false;
@@ -46,7 +46,7 @@ class _DeleteHarness extends CompanionHarness {
   Future<CompanionHistory> listSessions() async {
     if (staleNextList) {
       staleNextList = false;
-      // 删之前的快照：被删的那一行还在。
+      // Snapshot before delete: the row is still there.
       return CompanionHistory([
         ...sessions,
         const CompanionSession(id: 'side', title: '旁支会话'),
@@ -68,13 +68,13 @@ class _DeleteHarness extends CompanionHarness {
   @override
   Future<CompanionHistory?> deleteSession(String id) async {
     deleteStarted = true;
-    // 先让删除卡在半路，好让测试插一次旧快照刷新进去。
+    // Hold the delete half-way so a stale refresh can slip in.
     final gate = holdDelete;
     if (gate != null) await gate.future;
     deleted.add(id);
     sessions.removeWhere((s) => s.id == id);
     messages.remove(id);
-    // 和真后端一样，把删完之后的列表交回去。
+    // Like the real backend, return the list after deletion.
     return CompanionHistory(sessions, active);
   }
 }
@@ -124,7 +124,7 @@ void main() {
     final harness = await _openLarge(tester);
     harness.opened.clear();
 
-    // 默认会话没有删除图标，列表里唯一那个就是「旁支会话」。
+    // The default session has no delete icon; the only other row is the side session.
     await _hoverDelete(tester, 0);
     await tester.tap(find.byTooltip('删除会话').at(0));
     await tester.pump();
@@ -132,7 +132,7 @@ void main() {
 
     expect(harness.deleted, ['side']);
     expect(find.text('旁支会话'), findsNothing);
-    // 当前这段有 400 条，为了删一行把它从头再读一遍就是用户说的「等半天」。
+    // The current session has 400 messages: re-reading all to delete one row is the slow wait users mention.
     expect(
       harness.opened,
       isEmpty,
@@ -145,7 +145,7 @@ void main() {
     tester,
   ) async {
     final harness = await _openLarge(tester);
-    // respond 会返回一个不完成的 future，于是这一轮一直挂着，模拟「Pupu 正在干活」。
+    // respond returns a never-completing future, keeping the turn busy.
 
     await tester.enterText(find.byType(TextField), '跑个长任务');
     await tester.testTextInput.receiveAction(TextInputAction.send);
@@ -161,7 +161,7 @@ void main() {
       ['side'],
       reason: 'work in progress only blocks deleting the session being worked on',
     );
-    // 光调用了不够：那一行必须真的从侧栏上消失，否则看起来就是「点了没反应」。
+    // Calling is not enough: the row must really vanish from the sidebar.
     expect(
       find.text('旁支会话'),
       findsNothing,
@@ -173,8 +173,8 @@ void main() {
   testWidgets('loading history does not swallow a delete aimed at another row', (
     tester,
   ) async {
-    // 装载历史时 _historyLoading 为真。它只该拦住「删当前这条」——那是要把脚下的
-    // 对话抽走；删旁支只是从列表里拿掉一行，跟着被静默丢掉就成了「点了没反应」。
+    // While history loads _historyLoading is true: it must block only deleting the
+    // current session, not side ones.
     final harness = await _openLarge(tester);
     harness.openSession('side');
     await tester.pump();
@@ -197,8 +197,8 @@ void main() {
   testWidgets('a refresh that started before the delete does not restore the row', (
     tester,
   ) async {
-    // 真机上的「删了又出来了」：删除已经发出但还没落地，另一次刷新把行还在时的
-    // 旧快照读了回来。侧栏应该以删除完成后后端确认的列表为准，不是那份旧快照。
+    // Real-world delete-then-reappear: delete sent but not landed; a refresh brought
+    // the old snapshot back.
     final harness = await _openLarge(tester);
     harness.holdDelete = Completer<void>();
     harness.staleNextList = true;
@@ -207,7 +207,7 @@ void main() {
     await tester.tap(find.byTooltip('删除会话').at(0));
     await tester.pump();
 
-    // 删除还在半路：这时插一次刷新，让它拿旧快照（旁支会话仍在）写进侧栏。
+    // Delete still pending: let a refresh write the old snapshot into the sidebar.
     harness.onChannelSessions?.call();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
