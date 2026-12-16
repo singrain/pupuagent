@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { condenseEvidence, parseVerdict, reviewPrompt, Judge } from '../judge.mjs';
 
-/// 判断者的三件事：证据怎么压、结论怎么读、失败怎么算。
+/// Three things about the judge: how evidence is trimmed, how the verdict is read, how failure counts.
 ///
-/// 这里守的是「判断者不会替执行者背书」——读不懂的回答按未达成算，
-/// 判断失败也按未达成算，永远不因为出错而放行。
+/// Guards that the judge never vouches for the doer: unreadable replies and judge failures
+/// both count as not done.
 
 test('没有工具记录时如实说没有，而不是空着', () => {
   assert.match(condenseEvidence([]), /没有任何工具执行记录/);
@@ -20,7 +20,7 @@ test('失败的记录优先保留', () => {
   const text = condenseEvidence(log);
   assert.match(text, /flutterw test/);
   assert.match(text, /3 failing/);
-  // 只有 8 条通过记录被保留，不是全部 20 条。
+  // Only 8 passing records are kept, not all 20.
   assert.ok(!text.includes('read0'));
 });
 
@@ -86,7 +86,7 @@ test('prompt 里带上了原始要求、清单和证据', () => {
   assert.match(prompt, /修一下思考链/);
   assert.match(prompt, /改引擎/);
   assert.match(prompt, /870 pass/);
-  // 必须明确要求挑刺，不是确认。
+  // Must explicitly demand criticism, not confirmation.
   assert.match(prompt, /找出还没完成的地方/);
   assert.match(prompt, /拿不准就判未达成/);
 });
@@ -98,20 +98,20 @@ test('判据不绑定任务类型：换一件完全不相干的活，规则照�
     claim: '做完了',
     evidence: '✔ file_write\n只写了一张',
   });
-  // 四条通用判据都在，而且没有哪条只对写代码生效。
+  // All four general criteria present, none code-only.
   assert.match(prompt, /有对应吗/);
   assert.match(prompt, /数得上吗/);
   assert.match(prompt, /都碰到了吗/);
   assert.match(prompt, /结果是真的吗/);
-  // 不许写死成某一类活的专用判据。
+  // Must not hard-code criteria for one kind of work.
   assert.doesNotMatch(prompt, /测试通过/);
   assert.doesNotMatch(prompt, /npm test/);
 });
 
 test('prompt 不列举具体场景清单，避免把判据框死', () => {
   const prompt = reviewPrompt({ request: 'x', claim: 'y', evidence: 'z' });
-  // 可以举例说明"可能是什么"，但不能变成一份"只覆盖这些"的清单。
+  // May give examples, must not become a closed list.
   assert.match(prompt, /码、一篇文章、一张图、一份表|代码、一篇文章、一张图/);
-  // 关键：明确说了判据与类型无关。
+  // Key: explicitly says criteria are type-independent.
   assert.match(prompt, /判据与任务类型无关/);
 });

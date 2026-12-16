@@ -28,15 +28,15 @@ test('a reaction attaches to the last user message instead of becoming its own l
   assert.deepEqual(opened.messages.map(m => m.text), ['在吗', '在。', '那我先睡了']);
   assert.deepEqual(opened.messages.map(m => m.react?.emoji ?? null), ['👌', null, '🌙']);
   assert.equal(opened.messages[1].role, 'assistant');
-  // 图与表情互不替代：表情不能把上一条用户消息的图顶掉。
+  // Images and reactions don't replace each other: a reaction must not drop the user message's image.
   assert.deepEqual(opened.messages.map(m => m.images.length), [0, 0, 0]);
   manager.appendCustomEntry('pupu-react', { emoji: '' });
   const again = await history.open(id, true);
   assert.deepEqual(again.messages.map(m => m.text), ['在吗', '在。', '那我先睡了']);
 });
 
-// 模型有时会在同一轮里既调 react、又把表情写进正文。存下来就是两条：一条纯表情的
-// 助手消息，加一条挂在用户消息上的 react。屏幕上只应该看见一份。
+// The model sometimes calls react and writes the emoji in the reply: stored as two
+// (emoji-only assistant message + react). Only one should show.
 test('an emoji the model also wrote as text folds into the single reaction', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-react-twice-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -55,7 +55,7 @@ test('an emoji the model also wrote as text folds into the single reaction', asy
   assert.equal(opened.messages[0].react?.emoji, '👌');
 });
 
-// 反过来：真的只回了一个表情、却没有贴 react，那它就是一条普通回复，不能被吞。
+// Reverse: emoji-only reply without a react is an ordinary reply; don't swallow it.
 test('an emoji reply with no reaction stays a message', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-react-plain-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -72,8 +72,8 @@ test('an emoji reply with no reaction stays a message', async t => {
   assert.equal(opened.messages[1].react ?? null, null);
 });
 
-// 另一种顺序：工具先调、表情后写。折叠那一刻那条回复还不存在，于是它作为独立气泡
-// 冒出来，屏幕上同一个表情出现两次——一个挂在你那句话下面，一个顶着「Pupu」。
+// Other order: tool first, emoji later. At fold time the reply doesn't exist yet,
+// then appears as its own bubble — shown twice.
 test('a reaction written before the emoji reply still shows only once', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-react-order-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -92,7 +92,7 @@ test('a reaction written before the emoji reply still shows only once', async t 
   assert.equal(opened.messages[0].react?.emoji, '👌');
 });
 
-// 贴着表情、后面又说了一句真话：那句话不能被顺手删掉。
+// Reaction attached then a real sentence: don't delete the sentence.
 test('a reaction does not swallow a real reply that follows it', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-react-real-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -110,8 +110,8 @@ test('a reaction does not swallow a real reply that follows it', async t => {
   assert.equal(opened.messages[0].react?.emoji, '👌');
 });
 
-// 真实落盘就是这样：贴完表情，先来一条只有思考、没有正文的助手消息，那个表情才写进去。
-// 中间那条不显示，但它会把「紧跟着的下一条」挡歪——扫描必须排在过滤之后。
+// Real storage: after a reaction a reasoning-only message arrives before the emoji text;
+// scanning must happen after filtering.
 test('an empty assistant entry between them does not hide the duplicate', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-react-gap-'));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -6,20 +6,20 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-/// 启动瞬间就发 init，必须有人回答。
+/// Init sent at startup must be answered.
 ///
-/// 曾经出过的事故：读 stdin 的那一行排在异步初始化之前，于是窗口期里到达的请求
-/// 照样被读走、交给还没就绪的处理函数，被末尾的 `if (!ready) return;` 静默吞掉。
-/// 前端等不到回应，界面就一直是「正在准备好和你聊天」，最后超时。
+/// The old bug: reading stdin ran before async init, so early requests were handed
+/// to an unready handler and swallowed by `if (!ready) return;`.
+/// The front end waited on preparing until timeout.
 ///
-/// 这类问题不会报错、不会写日志，只是那一条请求凭空消失。所以测试要卡的是
-/// 「一问必须有一答」，而不是「回答得快」。
+/// No error, no log, the request just vanished. So the test checks one question has
+/// one answer, not speed.
 test('a request written before startup finishes still gets answered', { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-startup-init-'));
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), root], {
     stdio: ['pipe', 'pipe', 'pipe'],
-    // 把启动拉长到能看见窗口的程度。空数据目录几毫秒就绪，
-    // 不拉长的话这条测试对时序回归永远无感（测过了，是假绿）。
+    // Stretch startup to see the window: an empty data dir is ready in ms,
+    // otherwise the test always passes (false green).
     env: { ...process.env, PUPU_REMOTE_PORT: '0', PUPU_STARTUP_DELAY_MS: '800' },
   });
   t.after(async () => {
@@ -28,7 +28,7 @@ test('a request written before startup finishes still gets answered', { timeout:
     await rm(root, { recursive: true, force: true });
   });
 
-  // 先把请求写进去，再去看输出。顺序反过来就测不到「早期请求」这件事了。
+  // Write the request first, then check output; the other order can't catch early requests.
   const id = 1;
   child.stdin.write(JSON.stringify({ id, method: 'init', roots: [], apiKey: '' }) + '\n');
 

@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stripEchoedPrompt, resolveTurnText, sanitizeAssistantText } from '../agent/pi-engine.mjs';
 
-/// 模型偶尔会把注入的 system 提示当成正文复述出来。
+/// Models sometimes echo an injected system prompt as the reply.
 ///
-/// 实测过三次：一次是自查环节注入的 `<system>Your previous response contained
-/// issues...`（三千多字），一次是它自己的内心旁白。用户看到的是一屏没头没尾的
-/// 指令文本。
+/// Seen three times: a <system> self-check block of thousands of words, and its
+/// own asides. Guards: leading echo removed, mid-sentence <system> untouched,
+/// empty after strip doesn't fabricate content.
 ///
-/// 这里守的是：开头的回显删干净、句子中间的 `<system>` 不动、删完为空不硬造内容。
 
 test('开头的 system 块被剥掉，后面的正常回答保留', () => {
   const text = '<system>Your previous response contained issues.</system>\n\n确实是我错了，这就改。';
@@ -53,7 +52,7 @@ test('resolveTurnText 走的是剥过的文本', () => {
 });
 
 test('剥完为空时 resolveTurnText 会退到下一个来源', () => {
-  // 一条回复整段都是回显，等于什么都没说；这时应该退到 settled 文本。
+  // A reply that is all echo says nothing: fall back to settled text.
   const text = resolveTurnText({
     finalText: '<system>全是回显</system>',
     lastSettledText: '上一段能用的回答',
@@ -61,10 +60,10 @@ test('剥完为空时 resolveTurnText 会退到下一个来源', () => {
   assert.equal(text, '上一段能用的回答');
 });
 
-// ---- 特殊 token ----
+// ---- Special tokens ----
 //
-// DeepSeek 的 tokenizer 标记漏进过正文：`<|begin_of_sentence|>` 就那样开在
-// 一句回答前面。它不是词，是编码痕迹，留着没有任何意义。
+// DeepSeek tokenizer markers leaked into replies (<|begin_of_sentence|>):
+// encoding residue, no meaning.
 
 test('特殊 token 被删掉', () => {
   const text = '<|begin_of_sentence|>这轮改好了。';
