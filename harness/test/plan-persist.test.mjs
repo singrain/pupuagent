@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { SessionHistory } from '../store/history.mjs';
 import { planDigest } from '../agent/task-plan.mjs';
 
-/// 清单属于会话，不属于进程。
+/// The plan belongs to the session, not the process.
 ///
-/// 以前它只活在引擎内存里：重启就没了，另一个会话一开跑就被顶掉，看 A 时 B 在跑
-/// A 那边也清成 null。用户看到的是「有时候有、有时候没有」。
+/// It used to live in engine memory only: gone on restart, overwritten when another
+/// session ran.
 ///
-/// 这里守的是：存了能读回来、读的是最后一条、老会话没有就是 null，
-/// 以及最要紧的一条——它绝不能进模型上下文。
+/// This guards: store/read back, last one wins, old sessions null, and most of all —
+/// it must never enter model context.
 
 async function fresh(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-plan-store-'));
@@ -45,7 +45,7 @@ test('清单不进消息流', async t => {
   await history.appendPlan(id, sample());
 
   const page = await history.open(id, false);
-  // 它不是对话内容，不该冒充一条消息出现在气泡里。
+  // Not conversation content: must not appear as a message bubble.
   assert.equal(page.messages.length, 0);
 });
 
@@ -93,7 +93,7 @@ test('空清单不炸', async t => {
   const { id } = await history.create();
   await history.appendPlan(id, []);
   const page = await history.open(id, false);
-  // 空数组是合法的：它说明「这一轮确实没列清单」，读回来不该是半个对象。
+  // An empty array is valid: this turn listed none, not half an object.
   assert.equal(page.plan, null);
 });
 
@@ -112,12 +112,11 @@ test('改一个状态 digest 就变——这是「变了才写」的依据', () 
   assert.notEqual(before, after);
 });
 
-// 这一条守的是「写到对的地方」。
+// Guards writing to the right place.
 //
-// 引擎手上那个 store 是 AppStore（任务、空间、偏好），会话库是另一个对象。
-// 第一版就是调错了：this.store.appendPlan 根本不存在，报错被 catch 吞掉，
-// 界面看着一切正常，实际一条都没存下来。这类错光看行为测不出来，
-// 只能盯着接线本身。
+// this.store is AppStore (tasks, spaces, prefs), the session store is another object.
+// The first version called a missing method and catch swallowed it.
+// Behaviour tests can't see this class of bug; only the wiring.
 test('引擎拿到的是会话库，不是 AppStore', async () => {
   const { readFile } = await import('node:fs/promises');
   const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');

@@ -26,7 +26,7 @@ async function fixture(t) {
   return { root, bridge, base, call };
 }
 
-// 一台永远连不上的机器：用来确认「离线」是探出来的，不是猜的。
+// A machine that never connects: confirms offline is probed, not guessed.
 const unreachable = () => ({ id: 'a1', name: '旧机器', url: 'http://127.0.0.1:1', token: 'deadbeef', addedAt: 1 });
 
 test('the hub page is served even when remote access is off', async t => {
@@ -34,14 +34,14 @@ test('the hub page is served even when remote access is off', async t => {
   const response = await fetch(`${f.base}/hub`);
   assert.equal(response.status, 200);
   assert.match(await response.text(), /Pupu 总控/);
-  // 宫格里的两张角色图也必须在白名单里，否则整片都是破图。
+  // Role images in the grid must be whitelisted too, or they all break.
   for (const name of ['pupu-idle.png', 'pupu-working.png']) {
     const picture = await fetch(`${f.base}/${name}`);
     assert.equal(picture.status, 200, `${name} must be served`);
     assert.equal(picture.headers.get('content-type'), 'image/png');
   }
 
-  // 但远程对话页仍旧不开放：远程关着时直接 503，不会因为总控放行就顺带打开。
+  // Remote chat pages stay closed: 503 when remote is off, despite hub access.
   assert.equal((await f.call('/api/state')).status, 503);
 });
 
@@ -79,11 +79,11 @@ test('a known token becomes a cookie without typing the code again', async t => 
   assert.match(response.headers.get('location'), /^\/(\?hub=.+)?$/);
   assert.match(response.headers.get('set-cookie') || '', /pupu_remote=already-paired-token/);
 
-  // 带了来源就把来源原样带回去，页面才知道「回总控」指向哪。
+  // Bring the origin back so the page knows where back to hub points.
   const back = await fetch(`${f.base}/api/adopt?token=${token}&hub=${encodeURIComponent('http://127.0.0.1:39431/hub')}`, { redirect: 'manual' });
   assert.equal(back.headers.get('location'), '/?hub=http%3A%2F%2F127.0.0.1%3A39431%2Fhub');
 
-  // 不认识的 token 不能换到任何东西。
+  // Unknown tokens get nothing.
   assert.equal((await fetch(`${f.base}/api/adopt?token=nope`, { redirect: 'manual' })).status, 401);
 });
 
@@ -96,7 +96,7 @@ test('clicking a card jumps to that machine with its token', async t => {
   assert.equal(response.status, 302);
   const location = response.headers.get('location');
   assert.match(location, /^http:\/\/127\.0\.0\.1:1\/api\/adopt\?token=abc123&hub=/);
-  // 带上来源，那台页面才知道右上角要放「回总控」。
+  // With the origin, that page knows to show back to hub.
   assert.match(decodeURIComponent(location), /hub=http:\/\/127\.0\.0\.1:\d+\/hub$/);
 });
 
@@ -105,7 +105,7 @@ test('reconnecting swaps the address and token without touching the entry', asyn
   await writeJson(join(f.root, 'hub.json'), {
     machines: [{ id: 'a1', name: '书房那台', url: 'http://127.0.0.1:1', token: 'old', addedAt: 1 }],
   });
-  // 目标是不可达地址：配对会失败，但记录本身不能被删或改坏。
+  // Target is unreachable: pairing fails but the record must not be deleted or corrupted.
   const bad = await f.call('/api/hub/reconnect', { id: 'a1', url: 'https://nope.invalid', code: '123' });
   assert.ok(bad.status >= 400);
   const [machine] = (await f.call('/api/hub')).value.machines;
@@ -121,6 +121,6 @@ test('a forged host cannot reach the hub endpoints', async t => {  const f = awa
     req.on('error', () => resolve(0));
     req.end();
   });
-  // 远程关着时这里是 503，开着会是 403；两种都行，只要求不是放行。
+  // Remote off gives 503, on gives 403; either way not allowed.
   assert.ok(status >= 400, `expected a refusal, got ${status}`);
 });

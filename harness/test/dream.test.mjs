@@ -8,7 +8,7 @@ import { Dreamer } from '../dream.mjs';
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 
-/// 固定时钟：测试不该看真实时间。
+/// Fixed clock: tests must not look at real time.
 function clock(start) {
   let current = new Date(start).getTime();
   return {
@@ -31,7 +31,7 @@ async function makeDreamer({ start = '2026-12-10T09:00:00', generate, history, e
   return { dreamer, clock: c, root };
 }
 
-/// 一个最小的 history：够 dream 读消息、写梦。
+/// A minimal history: enough for dream to read messages and write dreams.
 function fakeHistory({ items = [], messages = {}, writes = [] } = {}) {
   return {
     list: async () => ({ items }),
@@ -62,7 +62,7 @@ test('没有数据时算不出发信时间，也就不发', async () => {
 test('只有一两天数据时用最近一次', async () => {
   const { dreamer } = await makeDreamer();
   dreamer.state.activity = { '2026-12-09': '10:00', '2026-12-10': '14:20' };
-  // 14:20 减 30 分钟 = 13:50
+  // 14:20 minus 30 minutes = 13:50
   const due = dreamer.sendTimeFor('2026-12-11');
   const d = new Date(due);
   assert.equal(d.getHours(), 13);
@@ -73,7 +73,7 @@ test('数据够多时取中位数，不被单日异常带偏', async () => {
   const { dreamer } = await makeDreamer();
   dreamer.state.activity = {
     '2026-12-04': '10:00', '2026-12-05': '10:10', '2026-12-06': '09:50',
-    '2026-12-07': '10:05', '2026-12-08': '23:59', // 这天熬夜，不该把整体拖走
+    '2026-12-07': '10:05', '2026-12-08': '23:59', // a late night; must not drag the median
     '2026-12-09': '10:00', '2026-12-10': '10:00',
   };
   const due = dreamer.sendTimeFor('2026-12-11');
@@ -90,10 +90,10 @@ test('安静够久才生成', async () => {
   });
   dreamer.history = history;
   await dreamer.recordActivity(new Date('2026-12-10T23:00:00').getTime());
-  c.at('2026-12-11T00:30:00');   // 才过 1.5 小时
+  c.at('2026-12-11T00:30:00');   // only 1.5 hours passed
   await dreamer.tick();
   assert.equal(dreamer.state.dreams['2026-12-10'], undefined);
-  c.at('2026-12-11T01:30:00');   // 过了 2.5 小时
+  c.at('2026-12-11T01:30:00');   // 2.5 hours passed
   await dreamer.tick();
   assert.ok(dreamer.state.dreams['2026-12-10']?.text);
 });
@@ -149,10 +149,10 @@ test('当天已经聊过：等对话安静 5 分钟再补发', async () => {
   dreamer.state.activity = { '2026-12-09': '10:00', '2026-12-10': '10:00', '2026-12-11': '09:00' };
   dreamer.state.lastActiveAt = '2026-12-11T09:58:00';
   dreamer.state.dreams = { '2026-12-10': { text: '昨天我们收尾了空间。', sent: false } };
-  c.at('2026-12-11T10:00:00');   // 才安静 2 分钟
+  c.at('2026-12-11T10:00:00');   // only 2 minutes quiet
   await dreamer.tick();
   assert.equal(writes.length, 0);
-  c.at('2026-12-11T10:04:00');   // 安静 6 分钟了
+  c.at('2026-12-11T10:04:00');   // 6 minutes quiet
   await dreamer.tick();
   assert.equal(writes.length, 1);
   assert.equal(dreamer.state.dreams['2026-12-10'].sent, true);
@@ -164,7 +164,7 @@ test('还没到发信时间不发', async () => {
   dreamer.history = fakeHistory({ items: [{ id: 'main', isDefault: true }], writes });
   dreamer.state.activity = { '2026-12-09': '10:00', '2026-12-10': '10:00' };
   dreamer.state.dreams = { '2026-12-10': { text: '昨天我们收尾了空间。', sent: false } };
-  c.at('2026-12-11T09:00:00');   // 9:30 才到
+  c.at('2026-12-11T09:00:00');   // 9:30 not reached yet
   await dreamer.tick();
   assert.equal(writes.length, 0);
 });
@@ -208,7 +208,7 @@ test('老用户升级：从历史回填作息', async () => {
   });
   const filled = await dreamer.backfill();
   assert.ok(filled > 0);
-  // 同一天取最早的：16:00 那条不能顶掉 10:02。
+  // Same day takes the earliest: the 16:00 entry must not override 10:02.
   assert.equal(dreamer.state.activity['2026-12-08'], '10:02');
   assert.equal(dreamer.state.activity['2026-12-09'], '09:58');
 });
@@ -364,15 +364,15 @@ test('生成失败留痕并退避重试，不用每分钟打一次模型', async
   assert.ok(failure.message.includes('MissingSessionID'));
   assert.equal(events.length, 1);
   assert.equal(dreamer.state.dreams['2026-12-10'], undefined);
-  c.at('2026-12-11T01:31:00');   // 退避期内不重试
+  c.at('2026-12-11T01:31:00');   // no retry during backoff
   await dreamer.tick();
   assert.equal(calls, 1);
-  c.at('2026-12-11T01:36:00');   // 5 分钟到了，再试
+  c.at('2026-12-11T01:36:00');   // 5 minutes reached, try again
   await dreamer.tick();
   assert.equal(calls, 2);
   assert.equal(dreamer.state.failures['2026-12-10'].attempts, 2);
   fail = false;
-  c.at('2026-12-11T01:52:00');   // 第二次退避 15 分钟已过
+  c.at('2026-12-11T01:52:00');   // second backoff (15 min) passed
   await dreamer.tick();
   assert.equal(dreamer.state.dreams['2026-12-10']?.text, '昨天我们把活干完了。');
   assert.equal(dreamer.state.failures['2026-12-10'], undefined);

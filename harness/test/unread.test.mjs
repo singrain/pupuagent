@@ -8,7 +8,7 @@ import { SessionHistory } from '../store/history.mjs';
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 
-/// 写一条消息进当前激活的会话文件。timestamp 用真实的 Date，不用放大数：已读时间是墙钟。
+/// Append one message to the active session file. Use a real Date for timestamp: read times are wall clock.
 async function say(root, role, text) {
   const pointer = JSON.parse(await readFile(join(root, 'active-session.json'), 'utf8'));
   const manager = SessionManager.open(pointer.path, join(root, 'sessions'), root);
@@ -21,31 +21,31 @@ test('a conversation with anything new counts once, not once per reply', async t
   const history = new SessionHistory(root);
   const chat = await history.create();
 
-  // 全新会话一条回复都没有，不该凭空有个红点。
+  // A fresh session with no replies must not show a dot.
   assert.equal(await history.unreadTotal(), 0);
   assert.equal((await history.list()).items.find(s => s.id === chat.id).unread, 0);
 
-  // 用户自己说的话不算未读，所以只有那一句回复：1。
+  // The user's own words don't count: only that one reply → 1.
   await say(root, 'user', '你好');
   await say(root, 'assistant', '在的');
   assert.equal(await history.unreadTotal(), 1);
 
-  // 同一个任务又来三条回复。这正是要防的：不能累加成 4，它还是「一件事」。
+  // Three more replies in the same task: must not add up to 4, still one thing.
   await say(root, 'assistant', '第二句');
   await say(root, 'assistant', '第三句');
   await say(root, 'assistant', '第四句');
   assert.equal(await history.unreadTotal(), 1);
   assert.equal((await history.list()).items.find(s => s.id === chat.id).unread, 1);
 
-  // 打开会话 = 看见，归零。
+  // Opening a session = seeing it, resets to zero.
   await history.open(chat.id, true);
   assert.equal(await history.unreadTotal(), 0);
 
-  // 之后只追加用户自己的话，不该重新点亮。
+  // Only the user's own words afterwards must not light it again.
   await say(root, 'user', '嗯');
   assert.equal(await history.unreadTotal(), 0);
 
-  // 回复才重新计数。
+  // A reply counts again.
   await settle();
   await say(root, 'assistant', '新回复');
   assert.equal(await history.unreadTotal(), 1);
@@ -62,15 +62,15 @@ test('unread counts conversations, and the count survives a restart', async t =>
   await say(root, 'assistant', 'b1');
   await history.open(second.id, true);
 
-  // 第二个会话已读，第一个还有内容：两条会话里有一条没看，所以是 1，不是 2 条回复。
+  // Second session read, first still has content: one session unread → 1, not 2 replies.
   assert.equal(await history.unreadTotal(), 1);
 
-  // 再来第三个会话：跨会话累加，两条会话未读 = 2。
+  // A third session: across sessions, two unread sessions = 2.
   const third = await history.create();
   await say(root, 'assistant', 'c1');
   assert.equal(await history.unreadTotal(), 2);
 
-  // 换一个实例读同一个目录：已读位置是落盘的，不是内存里的。
+  // A new instance reads the same dir: read position is on disk, not memory.
   assert.equal(await new SessionHistory(root).unreadTotal(), 2);
   assert.equal((await history.list()).items.find(s => s.id === first.id).unread, 1);
   assert.equal((await history.list()).items.find(s => s.id === third.id).unread, 1);
@@ -83,7 +83,7 @@ test('reading without activating does not mark anything read', async t => {
   const chat = await history.create();
   await say(root, 'assistant', '等着你看');
   assert.equal(await history.unreadTotal(), 1);
-  // 侧栏预览、后台清理都走这条，不能顺手把未读抹掉。
+  // Sidebar previews and background cleanup use this path; must not clear unread.
   await history.open(chat.id, false);
   assert.equal(await history.unreadTotal(), 1);
 });
@@ -93,9 +93,9 @@ test('a conversation that was never opened does not count all of its old history
   t.after(() => rm(root, { recursive: true, force: true }));
   const history = new SessionHistory(root);
   const chat = await history.create();
-  // 模拟升级前就存在的旧会话：没有 readAt 记录，里面几百轮历史。
+  // Simulate an old session from before the upgrade: no readAt, hundreds of turns.
   for (let i = 0; i < 40; i += 1) await say(root, 'assistant', `旧回复 ${i}`);
-  // 没读过就是有未读，但只占一位，不会是 40。
+  // Never read = unread, but one slot, not 40.
   assert.equal(await history.unreadTotal(), 1);
   await history.open(chat.id, true);
   assert.equal(await history.unreadTotal(), 0);

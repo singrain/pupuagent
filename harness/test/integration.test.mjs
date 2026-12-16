@@ -169,8 +169,8 @@ test('failed connection does not replace a working configuration or persist key'
   assert.equal(cancelled.configured, true);
 });
 
-// 用户选的方式必须原样进到 SDK 里。四种协议各有各的路径和认证头，默认成
-// chat/completions 就等于只有一种能用，另外三种连上去只会得到一个 400。
+// The user's chosen protocol must reach the SDK as-is: four protocols, four paths and
+// auth headers; defaulting to chat/completions leaves only one working.
 test('a custom endpoint keeps the protocol the user chose', async t => {
   const { engine } = await fixture(t);
   for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']) {
@@ -192,8 +192,8 @@ test('custom endpoints reject credentials in URL; secret memory is rejected', as
   assert.equal(store.memories.length, 0);
 });
 
-// 一个中转常把这四种写法并排放。只贴根地址、而且根上两种协议都可能的（`/openai/v1`）
-// 必须问一句；能认出来的就别多问。
+// One relay often lists all four. Bare roots where two protocols are possible
+// (/openai/v1) must ask; recognisable ones needn't.
 test('the setup asks about the protocol only when the address cannot say it', async t => {
   const { companion } = await fixture(t);
   await companion.init('');
@@ -530,8 +530,8 @@ for (const scenario of ['retry-exhausted', 'partial-answer', 'cancelled']) {
     t.after(() => { server.closeAllConnections(); server.close(); });
     const answer = await engine.run({ provider: 'pupu-custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` },
       'test-only', 'fixture');
-    // retry-exhausted：工具轮 1 次 + 失败尝试 5 次（agent 层 4 次重试），每次尝试里
-    // provider 层还会为 429/5xx 退避重试 2 次 —— 所以是 1 + 5×3 = 16。
+    // retry-exhausted: 1 tool round + 5 failed attempts, each with 2 provider retries
+    // → 1 + 5×3 = 16.
     assert.equal(commands, 1); assert.equal(calls, scenario === 'retry-exhausted' ? 16 : 2);
     assert.equal(engine.lastRunCompleted, false);
     assert.ok(!answer.includes('PRIVATE_RESULT_FIXTURE'));
@@ -824,7 +824,7 @@ test('failed scheduled model runs mark whole-task retry safe only before any sid
 
 test('an old task tool failure cannot poison a later run of the same persisted task session', async t => {
   const {engine,root}=await fixture(t);const {Type}=await import('@earendil-works/pi-ai');let phase=0,calls=0;
-  // 用写工具：可能已经产生了效果的那种。读工具报错不该让整轮作废，见下一条。
+  // Use a write tool: one that may have taken effect. Read tool errors must not fail the turn (next test).
   engine.files={roots:[],tools:()=>[{name:'file_write',description:'public test fixture',parameters:Type.Object({}),execute:async()=>({content:[{type:'text',text:'fixture write refused'}],details:{},isError:true})}]};
   const server=createServer(async(req,res)=>{
     let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);
@@ -842,8 +842,8 @@ test('an old task tool failure cannot poison a later run of the same persisted t
   assert.equal(JSON.parse(await readFile(join(root,'task-session-retained-tool-error.json'),'utf8')).path,first);
 });
 
-// 多步骤取数任务里，某个文件不存在、某个搜索没命中都是常事，模型看得见错误也会绕开。
-// 以前只要有一次工具报错，整轮就作废：长的动作任务几乎必然失败，短的提醒从不失手。
+// In multi-step data tasks a missing file or missed search is normal; one tool error
+// used to fail the whole long turn.
 test('a read that fails is information for the model, not the end of the task', async t => {
   const {engine}=await fixture(t);const {Type}=await import('@earendil-works/pi-ai');let calls=0;
   engine.files={roots:[],tools:()=>[{name:'file_read',description:'public test fixture',parameters:Type.Object({}),execute:async()=>({content:[{type:'text',text:'没有这个文件'}],details:{},isError:true})}]};
@@ -940,7 +940,7 @@ test('a degenerating stream is stopped instead of flooding the chat', async t =>
     const body = JSON.parse(raw);
     if (completionCheck(body, res)) return;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    // 同一个短句一直往下刷，模拟解码退化。
+    // Same short sentence repeating: simulate decode degradation.
     for (let index = 0; index < 400; index += 1) {
       res.write(`data: ${JSON.stringify({ id: 'loop', object: 'chat.completion.chunk', created: 1, model: 'fixture',
         choices: [{ index: 0, delta: { role: index === 0 ? 'assistant' : undefined, content: '执行。' }, finish_reason: null }] })}\n\n`);
