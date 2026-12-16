@@ -636,6 +636,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (_pendingDream == id) setState(() => _pendingDream = null);
     };
     // 渠道会话在后台新建，当前窗口不会被拊走；只把侧栏列表刷新一下让它可被看见。
+    _harness.onChannelStatus = () => unawaited(_loadChannels());
     _harness.onChannelSessions = () {
       if (!mounted) return;
       if (!_historyLoading) unawaited(_loadHistory(loadMessages: false));
@@ -1174,10 +1175,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (list is List) {
       for (final item in list) {
         if (item is Map &&
-            item['channelId'] == 'wecom' &&
+            (item['channelId'] == 'wecom' || item['channelId'] == 'weixin') &&
             item['configured'] == true &&
             '${item['status']}' == 'online') {
-          parts.add(tr("企业微信"));
+          parts.add(item['channelId'] == 'weixin' ? tr('微信') : tr('企业微信'));
         }
       }
     }
@@ -1335,6 +1336,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final connected = await ModelSetupDialog.show(context, _harness);
     if (!mounted || connected != true) return;
+    unawaited(_loadChannels());
     _toast(tr("已经连上并切换到新的模型了。"));
     await _loadHistory(loadMessages: false);
   }
@@ -5923,6 +5925,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         channelStatus: _channelStatus,
         channelBusy: _channelBusy,
         channelError: _channelError,
+        onWeixin: _harness.weixin,
         onChannelConnect: _connectChannel,
         onChannelDisconnect: _disconnectChannel,
         onChannelRefresh: () => unawaited(_loadChannels()),
@@ -6688,6 +6691,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           switch (task.targetChannelId) {
             'local' => tr("本机"),
             'wecom' => tr("企业微信"),
+            'weixin' => tr('微信'),
             'feishu' => tr("飞书"),
             final other => other,
           },

@@ -33,6 +33,7 @@ enum PupuSymbol {
   list,
   moon,
   wecom,
+  weixin,
   // 项目图标。项目是「事情的分组」，一个图标就该说出它是什么事。
   code,
   gamepad,
@@ -428,6 +429,30 @@ class _LineIcon extends CustomPainter {
             ..lineTo(19, 16),
           p,
         );
+      case PupuSymbol.weixin:
+        canvas.drawPath(
+          Path()
+            ..moveTo(7.5, 16)
+            ..lineTo(3.5, 18)
+            ..lineTo(4.4, 14.4)
+            ..cubicTo(-2, 9, 3, 2.5, 10, 2.5)
+            ..quadraticBezierTo(16, 2.5, 18, 7),
+          p,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(18, 20)
+            ..lineTo(21, 21.5)
+            ..lineTo(20.3, 18.7)
+            ..cubicTo(26, 15, 22, 9, 16, 9)
+            ..cubicTo(7, 9, 7, 20, 16, 20)
+            ..close(),
+          p,
+        );
+        final dot = Paint()..color = color;
+        for (final point in const [Offset(7, 8), Offset(12, 8), Offset(14, 14), Offset(18.5, 14)]) {
+          canvas.drawCircle(point, 1, dot);
+        }
       case PupuSymbol.wecom:
         // 企业微信官方标志（用户从网上取来的 SVG），原样转成 Flutter 路径。
         // 五段子路径用 evenOdd 折叠：这个标志是靠路径自身围出镂空的（大泡里套小泡、
@@ -676,5 +701,6 @@ PupuSymbol sessionSymbol(CompanionSession session) {
   if (session.kind == 'project') return projectSymbol(session.projectIcon);
   if (session.kind == 'task') return PupuSymbol.clock;
   if (session.sourceChannel == 'wecom') return PupuSymbol.wecom;
+  if (session.sourceChannel == 'weixin') return PupuSymbol.weixin;
   return PupuSymbol.chat;
 }

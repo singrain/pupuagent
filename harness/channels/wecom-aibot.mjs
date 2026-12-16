@@ -147,6 +147,7 @@ export class WecomBot {
       const waiter = this.waiters.get(frame.reqId);
       if (waiter) {
         this.waiters.delete(frame.reqId);
+        if (waiter.delivery) { waiter.delivery(frame.errcode === 0); return; }
         if (frame.errcode === 0) {
           this.attempt = 0;
           this.setStatus('online');
@@ -180,7 +181,14 @@ export class WecomBot {
     this.retry = setTimeout(() => {
       this.retry = null;
       if (this.closedByUser) return;
-      this.connect().catch(() => { /* the close path schedules the next attempt */ });
+      this.connect().catch(() => {
+        // A rejected subscription can leave a socket open. Retry only while
+        // the Linux binding still owns this connection.
+        if (!this.current?.() || this.retry) return;
+        this.close();
+        this.closedByUser = false;
+        this._scheduleReconnect();
+      });
     }, delay);
     this.retry.unref?.();
   }
@@ -212,7 +220,29 @@ export class WecomBot {
     return this._send(activeSendFrame(newReqId('send'), { chatId: target, chatType, content: content.slice(-MAX_REPLY_BYTES) }));
   }
 
+  // For scheduled Linux deliveries, a successful socket write is not an acknowledgement.
+  sendConfirmed({chatId, chatType, content}) {
+    if (!chatId || this.status !== 'online' || Buffer.byteLength(content) > MAX_REPLY_BYTES) return false;
+    const reqId = newReqId('send');
+    return new Promise(resolve => {
+      const delivery = ok => {
+        clearTimeout(timer);
+        this.waiters.delete(reqId);
+        this.failed = !ok;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => delivery(false), 10000);
+      this.waiters.set(reqId, {delivery});
+      if (!this._send(activeSendFrame(reqId, {chatId, chatType, content}))) delivery(false);
+    });
+  }
+
   close() {
+    for (const waiter of this.waiters.values()) {
+      if (waiter.delivery) waiter.delivery(false);
+      else waiter.reject(new Error('WECOM_CLOSED'));
+    }
+    this.waiters.clear();
     this.closedByUser = true;
     this._clearRetry();
     this._stopHeartbeat();

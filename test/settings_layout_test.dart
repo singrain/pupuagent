@@ -56,6 +56,12 @@ void main() {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: PupuSettings(
+                    onWeixin: (action, {ticket, verification}) async => {},
+                    channelStatus: const {
+                      'channels': [
+                        {'channelId': 'weixin', 'status': 'disabled'},
+                      ],
+                    },
                     trustedOperations: const [
                       {
                         'id': 'fixture-grant',
@@ -86,6 +92,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        expect(find.text('微信扫码连接'), findsOneWidget);
         // 版本号在折叠组外面：不展开也应该看得见。
         expect(find.text('0.1.0 (1)'), findsOneWidget);
         // 权限与数据默认收起：先展开再看里面的始终允许列表。

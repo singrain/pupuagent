@@ -1,3 +1,4 @@
+import { inboundAttachments, MAX_SEND_BODY } from '../store/inbound-attachments.mjs';
 import { resolveLocale, withLocale } from '../localization.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
 import { createServer } from 'node:http';
@@ -39,45 +40,6 @@ const DEVICE_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 const LAST_SEEN_PERSIST_MS = 60 * 60 * 1000;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
 
-// 手机发图：一条消息最多带 5 张、合计 20MB，和引擎里的 LIMITS 同一个口径。
-// 这里只做粗筛（形状 + 大小），能不能真用由引擎再判一次：它是唯一一处决定
-// 「这张图到底进不进模型」的地方，手机上另写一套判断只会两边不一致。
-const MAX_PICTURES = 5;
-const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
-const MAX_PICTURE_TOTAL = 20 * 1024 * 1024;
-// base64 比原字节多三分之一，再加上文字和 JSON 本身的余量。
-const MAX_SEND_BODY = Math.ceil(MAX_PICTURE_TOTAL * 4 / 3) + 300000;
-
-/// 手机上带上来的是字节，不是路径：那边的文件系统跟这台 Mac 没有关系。
-function phoneAttachments(value) {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.length > MAX_PICTURES) throw failure('ATTACHMENT_INVALID');
-  const accepted = [];
-  let total = 0;
-  for (const item of value) {
-    const name = item && typeof item.name === 'string' ? item.name.replace(/[\u0000-\u001f/\\]/g, '_').slice(-120) : '';
-    const mime = item && typeof item.mime === 'string' ? item.mime : '';
-    const raw = item && typeof item.bytesBase64 === 'string' ? item.bytesBase64 : '';
-    const image = /^image\/[a-z0-9.+-]{1,40}$/i.test(mime);
-    const document = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[name.split('.').pop().toLowerCase()];
-    const text = mime === 'text/plain' && /\.(txt|md|markdown|csv|tsv|jsonl?|xml|ya?ml|log|ini|toml|conf|srt|vtt|tex|py|m?js|tsx?|swift|dart|java|kt|c|h|cpp|cs|go|rs|rb|php|sh|sql|css|html?)$/i.test(name);
-    if ((!image && !text && (!document || document !== mime)) || !raw || raw.length % 4 ||
-        !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) throw failure('ATTACHMENT_INVALID');
-    const size = raw.length * 3 / 4 - (raw.endsWith('==') ? 2 : raw.endsWith('=') ? 1 : 0);
-    if (text && size > 256 * 1024) throw failure('ATTACHMENT_TOO_LARGE', 413);
-    if (!image && document) {
-      const prefix = Buffer.from(raw.slice(0, 12), 'base64');
-      if (!prefix.subarray(0, mime === 'application/pdf' ? 5 : 4).equals(
-        mime === 'application/pdf' ? Buffer.from('%PDF-') : Buffer.from([80, 75, 3, 4]))) throw failure('ATTACHMENT_INVALID');
-    }
-    total += size;
-    if (size > MAX_PICTURE_BYTES || total > MAX_PICTURE_TOTAL) throw failure('ATTACHMENT_TOO_LARGE', 413);
-    accepted.push({ name: name || '照片', mime, bytesBase64: raw,
-      ...(typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(item.id) ? { id: item.id } : {}) });
-  }
-  return accepted;
-}
 /// 手机上一次取多少条。窗口一直就是这个数，只是以前在本机取完整份再切。
 const PAGE = 60;
 // One bridge belongs to the existing harness. There is no second agent or data writer.
@@ -91,8 +53,8 @@ export class RemoteBridge {
   admissions = new Map();
   steering = new WeakMap();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
-    Object.assign(this, { dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
+  constructor({ linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
+    Object.assign(this, { linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
     this.tunnel = new TemporaryTunnel(url => {
       // TemporaryTunnel.stop() also notifies on an idle tunnel. It must never
       // erase a fixed reverse-proxy origin, including during a failed switch.
@@ -108,10 +70,14 @@ export class RemoteBridge {
     // 本机服务总是起来：总控页（/hub）只跑在 127.0.0.1 上，
     // 跟「这台机器能不能被远程连接」是两件事。
     // 起不来也不能拖垮整个应用：对话、记忆、工具都不依赖它。
-    try { await this.listen(); } catch (_) {}
+    if (!this.headless) {
+      try { await this.listen(); } catch (_) {}
+    }
     if (!saved) return;
     this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
     this.operations = new Map((saved.operations || []).map(([key, op]) => [key, { ...op, ended: true }]));
+    // Linux uses the operator's current origin and starts only after restoring devices.
+    if (this.headless) return;
     this.publicURL = saved.publicURL || null;
     if (saved.enabled) {
       this.enabled = true;
@@ -126,11 +92,11 @@ export class RemoteBridge {
     }));
     try {
       await new Promise((resolve, reject) => {
-        this.server.once('error', reject); this.server.listen(this.port, '127.0.0.1', resolve);
+        this.server.once('error', reject); this.server.listen(this.port, this.bind, resolve);
       });
     } catch (error) {
       this.server = null;
-      if (error.code === 'EADDRINUSE') {
+      if (!this.headless && error.code === 'EADDRINUSE') {
         // 上一轮退出时（强退、崩溃、关机）可能留下一个僵死的 harness，
         // 它占着端口却不应答，新的进程就永远起不来。先确认它真的不应答再清掉，
         // 免得误杀一台正在用的实例。
@@ -175,7 +141,8 @@ export class RemoteBridge {
     await this.persist();
     return this.status();
   }
-  pairing() {
+  pairing(admin = false) {
+    this.adminCode = this.headless && admin === true;
     if (!this.enabled) throw failure('REMOTE_DISABLED');
     this.code = String(randomInt(0, 1000000000)).padStart(9, '0') + String(randomInt(0, 1000)).padStart(3, '0');
     this.codeExpires = this.clock() + 300000;
@@ -445,6 +412,9 @@ export class RemoteBridge {
     const url = new URL(req.url, local);
     // 总控页只跑在本机：它跟「这台机器能不能被远程连接」无关，
     // 所以远程关着也放行，只放行 127.0.0.1 上的总控及其依赖资源。
+    // The desktop hub trusts a local operator. A container port must not expose it.
+    if (this.headless && (url.pathname === '/hub' || url.pathname === '/hub.js' ||
+        url.pathname.startsWith('/api/hub'))) throw failure('NOT_FOUND', 404);
     const onLoopback = req.headers.host === new URL(local).host;
     const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js'
       || url.pathname === '/style.css' || url.pathname === '/toast.js'
@@ -498,7 +468,9 @@ export class RemoteBridge {
     if (req.method === 'GET' && asset) {
       const [name, type] = asset;
       res.writeHead(200, { 'Content-Type': type });
-      res.end(await readFile(new URL(`./remote-web/${name}`, import.meta.url))); return;
+      const bytes = await readFile(new URL(`./remote-web/${name}`, import.meta.url));
+      res.end(this.headless && name === 'index.html'
+        ? bytes.toString().replace('<html ', '<html data-host="linux" ') : bytes); return;
     }
     if (url.pathname.startsWith('/api/hub')) return this.handleHub(req, res, url);
     // 别的机器拿总控里的 token 来换 cookie：不带 token 就还是普通配对流程。
@@ -528,6 +500,7 @@ export class RemoteBridge {
       const token = randomBytes(32).toString('base64url');
       const now = this.clock();
       const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: now, lastSeen: now, expires: lifetime === '24h' ? now + 86400000 : null, label: deviceLabel(req.headers['user-agent']) };
+      if (this.headless && this.adminCode) device.admin = true;
       this.devices.set(hash(token).toString('hex'), device); this.code = null;
       await this.persist();
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${device.expires === null ? 34560000 : 86400}${expected.startsWith('https:') ? '; Secure' : ''}`);
@@ -561,6 +534,7 @@ export class RemoteBridge {
     }
     if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
     if (req.method === 'GET' && url.pathname === '/api/state') {
+      if (this.linuxSettings) this.touchDevice(device.id);
       // Browsers cap persistent cookies. Renew on use; the host-side permanent grant
       // has no deadline and is always revocable from the Mac.
       if (device.expires === null) res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${expected.startsWith('https:') ? '; Secure' : ''}`);
@@ -578,7 +552,8 @@ export class RemoteBridge {
       const available = !remoteBusy && this.available();
       const progress = live ? { runId: live.runId, round: live.round, total: live.total, timings: live.timings,
         helpers: live.helpers, replying: live.replying, seconds: Math.max(0, Math.floor((this.clock() - (live.roundStartedAt ?? live.startedAt)) / 1000)) } : null;
-      this.json(res, 200, { progress, busySource: remoteBusy ? 'remote' : !available && !live ? this.busySource() : null,
+      this.json(res, 200, { ...(this.linuxSettings && { linux: { admin:device.admin === true,
+          configured:this.linuxSettings.snapshot().configured } }), progress, busySource: remoteBusy ? 'remote' : !available && !live ? this.busySource() : null,
         showReasoning: this.showReasoning(), csrf: device.csrf, cursor: this.sequence, catalogVersion: this.catalogVersion,
         activeSession: live?.sessionId || null,
         session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.pendingTaskCards(device),
@@ -586,6 +561,32 @@ export class RemoteBridge {
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req, url.pathname === '/api/send' ? MAX_SEND_BODY : 240000);
+    if (this.linuxSettings && ['/api/linux','/api/linux/channels'].includes(url.pathname)) {
+      const authorized = () => this.deviceById(device.id)?.admin === true;
+      if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+      if (url.pathname === '/api/linux/channels') {
+        try {
+          const data = await this.linuxSettings.channels(body, device.id, authorized);
+          if (!authorized()) throw Error('ADMIN_REQUIRED');
+          this.json(res, 200, data);
+        } catch (e) {
+          const safe = ['CHANNEL_BUSY','MODEL_NOT_CONFIGURED','CHANNEL_QR_EXPIRED'].includes(e.message);
+          throw failure(safe ? e.message : 'CHANNEL_FAILED', 400);
+        }
+        return;
+      }
+      if (body.action === 'configure') {
+        await this.linuxSettings.configure(body, authorized);
+      } else if (body.action === 'revoke') {
+        if (!body.id || body.id === device.id || !this.deviceById(body.id)) throw failure('INVALID_DEVICE');
+        await this.revoke(body.id);
+      } else if (body.action !== 'list') throw failure('INVALID_ACTION');
+      const devices = this.status().devices.filter(d => this.deviceById(d.id)).map(d => ({
+        ...d, current:d.id === device.id, admin:this.deviceById(d.id).admin === true,
+      }));
+      this.json(res, 200, { ...this.linuxSettings.snapshot(), devices });
+      return;
+    }
     if (url.pathname === '/api/task') {
       if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');
       if (body.action === 'channel') {
@@ -782,7 +783,8 @@ export class RemoteBridge {
     }
     if (url.pathname === '/api/send' || url.pathname === '/api/folder') {
       if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) throw failure('INVALID_REQUEST_ID');
-      const pictures = url.pathname === '/api/send' ? phoneAttachments(body.attachments) : [];
+      const pictures = url.pathname === '/api/send' ? inboundAttachments(body.attachments) : [];
+      if (this.headless && url.pathname === '/api/folder') throw failure('HOST_UNSUPPORTED', 400);
       const text = typeof body.message === 'string' ? body.message : '';
       if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
       // 图也算这条消息的一部分：同一句文字配上不同的图是两个请求，不能被当成重放。

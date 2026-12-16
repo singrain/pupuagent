@@ -1,4 +1,268 @@
 {
+  "请先在这台 Mac 上连接模型。": {
+    "en": "Connect a model on this Mac first.",
+    "es": "Primero conecta un modelo en esta Mac.",
+    "pt": "Conecte um modelo neste Mac primeiro.",
+    "ja": "先にこの Mac でモデルを接続してください。",
+    "ko": "먼저 이 Mac에서 모델을 연결하세요.",
+    "zh-Hant": "請先在這台 Mac 上連接模型。"
+  },
+  "用微信扫码后，可以私聊这台 Mac 上的 Pupu，发送语音、图片和文件，接收任务提醒。": {
+    "en": "Scan with WeChat to chat privately with Pupu on this Mac, send voice messages, images and files, and receive task reminders.",
+    "es": "Escanea con WeChat para hablar con Pupu en esta Mac, enviar audios, imágenes y archivos y recibir recordatorios.",
+    "pt": "Use o WeChat para ler o código, conversar com o Pupu deste Mac, enviar áudios, imagens e arquivos e receber lembretes.",
+    "ja": "WeChat でスキャンすると、この Mac の Pupu に音声、画像、ファイルを送ったり、リマインダーを受け取ったりできます。",
+    "ko": "WeChat으로 스캔하면 이 Mac의 Pupu에게 음성, 사진, 파일을 보내고 작업 알림을 받을 수 있어요.",
+    "zh-Hant": "用微信掃碼後，可以私聊這台 Mac 上的 Pupu，傳送語音、圖片和檔案，接收任務提醒。"
+  },
+  "这条语音没有收到转写文字，请再说一次或发文字。": {
+    "en": "I didn’t receive a transcript. Please send another voice or text message.",
+    "es": "No recibí la transcripción. Envía otro audio o un mensaje de texto.",
+    "pt": "Não recebi a transcrição. Envie outro áudio ou uma mensagem de texto.",
+    "ja": "文字起こしが届きませんでした。もう一度音声かテキストを送ってください。",
+    "ko": "음성 변환 텍스트가 없어요. 음성이나 문자를 다시 보내 주세요.",
+    "zh-Hant": "這條語音沒有收到轉寫文字，請再說一次或傳文字。"
+  },
+  "「{0}」查询结果（未通过最终核验）\n{1}{2}": {
+    "en": "“{0}” results (final check inconclusive)\n{1}{2}",
+    "es": "Resultados de «{0}» (verificación no concluyente)\n{1}{2}",
+    "pt": "Resultados de “{0}” (verificação inconclusiva)\n{1}{2}",
+    "ja": "「{0}」の結果（最終確認ができませんでした）\n{1}{2}",
+    "ko": "「{0}」 조회 결과 (최종 확인 불가)\n{1}{2}",
+    "zh-Hant": "「{0}」查詢結果（未通過最終核驗）\n{1}{2}"
+  },
+  "查询失败，未能从数据源获取可用结果": {
+    "en": "No usable results from the data sources",
+    "es": "No se obtuvieron resultados útiles de las fuentes",
+    "pt": "As fontes não retornaram resultados úteis",
+    "ja": "データソースから有効な結果を取得できませんでした",
+    "ko": "데이터 소스에서 유효한 결과를 얻지 못했습니다",
+    "zh-Hant": "查詢失敗，未能從資料來源取得可用結果"
+  },
+  "任务未通过完成检查，请查看任务会话": {
+    "en": "The completion check failed. Review the task conversation",
+    "es": "La verificación falló. Revisa la conversación de la tarea",
+    "pt": "A verificação falhou. Confira a conversa da tarefa",
+    "ja": "完了を確認できませんでした。タスクの会話をご確認ください",
+    "ko": "완료 확인에 실패했습니다. 작업 대화를 확인해 주세요",
+    "zh-Hant": "任務未通過完成檢查，請查看任務對話"
+  },
+  "此空间的交互数据仅在当前标签内有效，刷新后重置。": {
+    "en": "Changes inside this space only last in this tab until you reload.",
+    "es": "Los cambios en este espacio solo duran en esta pestaña hasta que se recargue.",
+    "ja": "このスペースの変更はこのタブ内のみで有効です。再読み込みでリセットされます。",
+    "ko": "이 공간의 변경 내용은 현재 탭에서만 유지되며 새로고침하면 초기화됩니다.",
+    "pt": "As alterações neste espaço duram apenas nesta aba até a página ser recarregada.",
+    "zh-Hant": "這個空間的互動資料只在目前分頁有效，重新整理後重設。"
+  },
+  "静态预览，不运行脚本。": {
+    "en": "Static preview. Scripts are disabled.",
+    "es": "Vista previa estática sin scripts.",
+    "ja": "静的プレビューです。スクリプトは実行されません。",
+    "ko": "정적 미리보기에서는 스크립트를 실행하지 않습니다.",
+    "pt": "Visualização estática sem scripts.",
+    "zh-Hant": "靜態預覽，不執行指令碼。"
+  },
+  "Linux 仅允许访问服务器指定的工作目录。命令每次执行前都会请求确认。": {
+    "en": "Access is limited to the Linux workspace set on the server. Each command requires confirmation.",
+    "es": "Solo se puede acceder al directorio de trabajo de Linux definido en el servidor. Cada comando requiere confirmación.",
+    "ja": "サーバーで指定した Linux 作業ディレクトリだけにアクセスできます。コマンドは毎回確認が必要です。",
+    "ko": "서버에 지정된 Linux 작업 폴더에만 접근할 수 있습니다. 명령을 실행할 때마다 확인이 필요합니다.",
+    "pt": "O acesso é limitado à pasta de trabalho Linux definida no servidor. Cada comando exige confirmação.",
+    "zh-Hant": "Linux 僅允許存取伺服器指定的工作目錄。每次執行命令前都會要求確認。"
+  },
+  "微信": {
+    "en": "WeChat",
+    "es": "WeChat",
+    "ja": "WeChat",
+    "ko": "WeChat",
+    "pt": "WeChat",
+    "zh-Hant": "微信"
+  },
+  "继续": {
+    "en": "Continue",
+    "es": "Continuar",
+    "ja": "続ける",
+    "ko": "계속",
+    "pt": "Continuar",
+    "zh-Hant": "繼續"
+  },
+  "微信扫码连接": {
+    "en": "Scan with WeChat",
+    "es": "Escanear con WeChat",
+    "ja": "WeChat でスキャン",
+    "ko": "WeChat으로 스캔",
+    "pt": "Escanear com WeChat",
+    "zh-Hant": "微信掃碼連線"
+  },
+  "你的企业微信成员 ID": {
+    "en": "Your WeCom member ID",
+    "es": "Tu ID de miembro de WeCom",
+    "ja": "あなたの WeCom メンバー ID",
+    "ko": "본인의 WeCom 멤버 ID",
+    "pt": "Seu ID de membro do WeCom",
+    "zh-Hant": "你的企業微信成員 ID"
+  },
+  "仅接受绑定用户的私聊。每个渠道都有独立会话。": {
+    "en": "Only private messages from the linked user are accepted. Each channel has its own chat.",
+    "es": "Solo se aceptan mensajes privados del usuario vinculado. Cada canal tiene su propio chat.",
+    "ja": "連携したユーザーの個別メッセージのみ受信します。会話はチャネルごとに独立しています。",
+    "ko": "연결된 사용자의 개인 메시지만 받습니다. 채널마다 대화가 분리됩니다.",
+    "pt": "Apenas mensagens privadas do usuário vinculado são aceitas. Cada canal tem sua própria conversa.",
+    "zh-Hant": "僅接受綁定使用者的私訊。每個管道都有獨立對話。"
+  },
+  "输入手机微信显示的数字": {
+    "en": "Enter the digits shown in WeChat on your phone",
+    "es": "Introduce los dígitos que muestra WeChat en tu teléfono",
+    "ja": "スマホの WeChat に表示された数字を入力",
+    "ko": "휴대폰 WeChat에 표시된 숫자를 입력하세요",
+    "pt": "Insira os números exibidos no WeChat do celular",
+    "zh-Hant": "輸入手機微信顯示的數字"
+  },
+  "登录已过期，请忘记后重新扫码。": {
+    "en": "Session expired. Forget this account and scan again.",
+    "es": "Sesión caducada. Olvida esta cuenta y vuelve a escanear.",
+    "ja": "期限切れです。アカウントを解除し、再スキャンしてください。",
+    "ko": "로그인이 만료되었습니다. 계정을 삭제하고 다시 스캔하세요.",
+    "pt": "Sessão expirada. Esqueça esta conta e escaneie novamente.",
+    "zh-Hant": "登入已過期，請忘記後重新掃碼。"
+  },
+  "二维码已失效，请刷新后重试。": {
+    "en": "QR code expired. Refresh and retry.",
+    "es": "El código QR ha caducado. Actualiza e inténtalo de nuevo.",
+    "ja": "QR コードが失効しました。更新して再試行してください。",
+    "ko": "QR 코드가 만료되었습니다. 새로고침 후 다시 시도하세요.",
+    "pt": "Código QR expirado. Atualize e tente novamente.",
+    "zh-Hant": "QR 碼已失效，請重新整理後再試。"
+  },
+  "忘记后需重新绑定，原会话和提醒不会转到新账号。": {
+    "en": "You will need to link again. Existing chats and reminders will not transfer to the new account.",
+    "es": "Tendrás que volver a vincular. Los chats y recordatorios no se transferirán a la nueva cuenta.",
+    "ja": "再連携が必要です。以前の会話やリマインダーは新しいアカウントに移行されません。",
+    "ko": "다시 연결해야 합니다. 이전 대화와 알림은 새 계정으로 이전되지 않습니다.",
+    "pt": "Será necessário vincular novamente. Conversas e lembretes não serão transferidos para a nova conta.",
+    "zh-Hant": "忘記後需重新綁定，原對話和提醒不會轉到新帳號。"
+  },
+  "模型与设备": {
+    "en": "Model and devices",
+    "es": "Modelo y dispositivos",
+    "ja": "モデルと端末",
+    "ko": "모델 및 기기",
+    "pt": "Modelo e dispositivos",
+    "zh-Hant": "模型與裝置"
+  },
+  "服务地址": {
+    "en": "API endpoint",
+    "es": "Dirección de la API",
+    "ja": "API エンドポイント",
+    "ko": "API 주소",
+    "pt": "Endereço da API",
+    "zh-Hant": "服務位址"
+  },
+  "验证会发送一条测试请求。密钥仅保存在这台 Linux 设备上。": {
+    "en": "Verification sends a test request. The key is stored only on this Linux device.",
+    "es": "Se enviará una solicitud de prueba. La clave solo se guarda en este equipo Linux.",
+    "ja": "確認用のリクエストを送信します。キーはこの Linux 端末にのみ保存されます。",
+    "ko": "테스트 요청을 보냅니다. 키는 이 Linux 기기에만 저장됩니다.",
+    "pt": "Uma solicitação de teste será enviada. A chave fica salva apenas neste dispositivo Linux.",
+    "zh-Hant": "驗證會送出一則測試請求。金鑰僅儲存在這台 Linux 裝置上。"
+  },
+  "验证并保存": {
+    "en": "Verify and save",
+    "es": "Verificar y guardar",
+    "ja": "確認して保存",
+    "ko": "확인 후 저장",
+    "pt": "Verificar e salvar",
+    "zh-Hant": "驗證並儲存"
+  },
+  "连接第一个模型": {
+    "en": "Connect your first model",
+    "es": "Conecta tu primer modelo",
+    "ja": "最初のモデルを接続",
+    "ko": "첫 모델 연결",
+    "pt": "Conecte seu primeiro modelo",
+    "zh-Hant": "連接第一個模型"
+  },
+  "模型由服务器环境变量管理。": {
+    "en": "Server environment variables control this model.",
+    "es": "Las variables de entorno del servidor controlan este modelo.",
+    "ja": "モデルはサーバーの環境変数で管理されています。",
+    "ko": "서버 환경 변수로 모델을 관리합니다.",
+    "pt": "As variáveis de ambiente do servidor controlam este modelo.",
+    "zh-Hant": "模型由伺服器環境變數管理。"
+  },
+  "当前设备": {
+    "en": "This device",
+    "es": "Este dispositivo",
+    "ja": "この端末",
+    "ko": "이 기기",
+    "pt": "Este dispositivo",
+    "zh-Hant": "目前裝置"
+  },
+  "管理员": {
+    "en": "Admin",
+    "es": "Administrador",
+    "ja": "管理者",
+    "ko": "관리자",
+    "pt": "Administrador",
+    "zh-Hant": "管理員"
+  },
+  "最近访问 {0}": {
+    "en": "Last seen {0}",
+    "es": "Último acceso {0}",
+    "ja": "最終アクセス {0}",
+    "ko": "최근 접속 {0}",
+    "pt": "Último acesso {0}",
+    "zh-Hant": "最近存取 {0}"
+  },
+  "模型已连接": {
+    "en": "Model connected",
+    "es": "Modelo conectado",
+    "ja": "モデルに接続しました",
+    "ko": "모델이 연결되었습니다",
+    "pt": "Modelo conectado",
+    "zh-Hant": "模型已連線"
+  },
+  "验证失败，请检查地址、模型和密钥。": {
+    "en": "Check the API endpoint, model and key, then retry.",
+    "es": "Revisa la dirección, el modelo y la clave e inténtalo de nuevo.",
+    "ja": "接続先、モデル、キーを確認して再試行してください。",
+    "ko": "주소, 모델 및 키를 확인하고 다시 시도하세요.",
+    "pt": "Verifique o endereço, o modelo e a chave e tente novamente.",
+    "zh-Hant": "驗證失敗，請檢查位址、模型和金鑰。"
+  },
+  "请填写有效的 HTTPS 服务地址。": {
+    "en": "Enter a valid HTTPS endpoint.",
+    "es": "Introduce una dirección HTTPS válida.",
+    "ja": "有効な HTTPS アドレスを入力してください。",
+    "ko": "올바른 HTTPS 주소를 입력하세요.",
+    "pt": "Insira um endereço HTTPS válido.",
+    "zh-Hant": "請填寫有效的 HTTPS 服務位址。"
+  },
+  "请用管理员配对码登录并配置模型。": {
+    "en": "Use an admin pairing code to sign in and configure a model.",
+    "es": "Usa un código de administrador para iniciar sesión y configurar el modelo.",
+    "ja": "管理者用ペアリングコードでログインし、モデルを設定してください。",
+    "ko": "관리자 페어링 코드로 로그인하여 모델을 설정하세요.",
+    "pt": "Entre com um código de administrador e configure o modelo.",
+    "zh-Hant": "請使用管理員配對碼登入並設定模型。"
+  },
+  "输入 Linux 服务器生成的一次性配对码，即可连接这台 Pupu。": {
+    "en": "Enter the one-time code generated on the Linux server to connect to this Pupu.",
+    "es": "Introduce el código de un solo uso generado en el servidor Linux para conectar con este Pupu.",
+    "ja": "Linux サーバーで生成したワンタイムコードを入力して、この Pupu に接続します。",
+    "ko": "Linux 서버에서 생성한 일회용 코드를 입력해 이 Pupu에 연결하세요.",
+    "pt": "Digite o código de uso único gerado no servidor Linux para conectar a este Pupu.",
+    "zh-Hant": "輸入 Linux 伺服器產生的一次性配對碼，即可連接這台 Pupu。"
+  },
+  "配对码 5 分钟内有效，仅可使用一次。可在服务器上撤销登录。": {
+    "en": "The code works once within 5 minutes. You can revoke access on the server.",
+    "es": "El código es de un solo uso y caduca en 5 minutos. Puedes revocar el acceso en el servidor.",
+    "ja": "コードは 5 分間、1 回だけ有効です。サーバーでアクセスを取り消せます。",
+    "ko": "코드는 5분 동안 한 번만 사용할 수 있습니다. 서버에서 접근 권한을 취소할 수 있습니다.",
+    "pt": "O código é de uso único e vale por 5 minutos. Você pode revogar o acesso no servidor.",
+    "zh-Hant": "配對碼 5 分鐘內有效，僅可使用一次。可在伺服器上撤銷登入。"
+  },
   "固定域名": {
     "en": "Fixed domain",
     "es": "Dominio fijo",

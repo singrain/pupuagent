@@ -8,7 +8,8 @@ const ordered = value => Array.isArray(value) ? value.map(ordered) : value && ty
 export const digest = value => createHash('sha256').update(JSON.stringify(ordered(value))).digest('hex');
 export const taskVersion = task => digest([task.id, task.kind, task.text, task.dueAt, task.repeatMinutes, task.revision || 1, task.ownerSessionId || null]);
 const setup = new Set(['desktopAuthorize', 'desktopSelectWindow', 'desktopApplications']);
-const readTools = new Set(['file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state', 'capability_help', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
+export const isNetworkQuery = name => ['weather_query', 'web_read', 'web_search'].includes(name);
+const readTools = new Set(['file_read', 'file_ls', 'file_search', 'current_time', 'report_task_state', 'capability_help', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
 export function scheduledAuthority(options) { return options.taskRuntime instanceof ScheduledExecution && options.taskRuntime === scheduledContext.getStore() && options.taskId === options.taskRuntime.task.id && taskVersion(options.taskRuntime.task) === options.taskRuntime.version; }
 export function suspension(kind, pending) {
   const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending }; return error;
@@ -115,7 +116,7 @@ export class ScheduledExecution {
   async executeTool(tool, id, args, invoke) {
     this.check();
     // Fresh observations are never replayed from the journal.
-    const read = readTools.has(tool.name) || tool.name === 'desktop_call' && catalogReadOnly(args.name) || tool.name === 'desktop_control_step' && ['read','end'].includes(args.action);
+    const read = isNetworkQuery(tool.name) || readTools.has(tool.name) || tool.name === 'desktop_call' && catalogReadOnly(args.name) || tool.name === 'desktop_control_step' && ['read','end'].includes(args.action);
     if (tool.name === 'report_task_state' && args.state === 'completed') this.requireVerified();
     const fingerprint = digest([this.task.dueAt, tool.name, args]);
     const old = this.data.records[fingerprint];
@@ -126,7 +127,23 @@ export class ScheduledExecution {
     this.data.calls++; await this.save();
     if (!read) { this.data.records[fingerprint] = { callId: id, tool: tool.name, state: 'started' }; await this.save(); }
     try {
-      const result = await invoke();
+      let result;
+      try {
+        result = await invoke();
+        if (tool.name === 'web_read' && !result?.isError) {
+          const body = result?.content?.[0]?.text;
+          if (!body?.trim()) throw new Error('网页没有可读取的正文');
+          let page;
+          try { page = JSON.parse(body); } catch { /* Plain text is also valid. */ }
+          if (typeof page?.text === 'string' && !page.text.trim()) throw new Error('网页没有可读取的正文');
+        }
+      }
+      catch (error) {
+        // Only a failed lookup is recoverable. Never swallow a checkpoint, approval or cancellation error.
+        if (!isNetworkQuery(tool.name) || taskSuspension(error) || error?.name === 'AbortError' || error?.message === 'SEARCH_CANCELLED' || this.sliceScopes.size) throw error;
+        this.check();
+        result = { isError: true, content: [{ type: 'text', text: String(error.message || error) + '。请换用其他可用来源或已有可靠结果，无法核实时请说明。' }] };
+      }
       for (const scope of this.sliceScopes) this.data.actionScopes[scope] = result?.isError ? 'unknown' : 'returned';
       this.sliceScopes.clear(); await this.save();
       if (this.halted) throw this.halted;

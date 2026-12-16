@@ -56,13 +56,13 @@
 
   <section id="pair">
     <h1><span data-l10n="把 Pupu 带在身边">把 Pupu 带在身边</span></h1>
-    <p><span data-l10n="在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。">在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。</span></p>
+    <p><span data-linux-l10n="输入 Linux 服务器生成的一次性配对码，即可连接这台 Pupu。" data-l10n="在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。">在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。</span></p>
     <form id="pairForm">
       <label><span data-l10n="配对码">配对码</span><input id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="20" required placeholder="12 位数字" data-l10n-placeholder="12 位数字"></label>
       <label><span data-l10n="保持登录">保持登录</span><select id="lifetime"><option value="permanent" selected data-l10n="永久（直到主动撤销）">永久（直到主动撤销）</option><option value="24h" data-l10n="24 小时">24 小时</option></select></label>
       <button><span data-l10n="连接 Pupu">连接 Pupu</span></button>
     </form>
-    <small><span data-l10n="配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。">配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。</span></small>
+    <small><span data-linux-l10n="配对码 5 分钟内有效，仅可使用一次。可在服务器上撤销登录。" data-l10n="配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。">配对码 5 分钟有效，仅可使用一次。默认永久登录，也可选择 24 小时；可在 Mac 随时撤销设备。清除浏览器数据后需重新配对。</span></small>
   </section>
 
   <main id="chat" hidden>
@@ -122,6 +122,8 @@
 <dialog id="settingsDialog">
   <h2><span data-l10n="设置">设置</span></h2>
   <div class="settings-list">
+    <button id="channelOpen" hidden data-l10n="随身连接">随身连接</button>
+    <button id="linuxManage" hidden data-l10n="模型与设备">模型与设备</button>
     <button id="mobileSpaces" data-l10n="空间">空间</button>
     <button id="refresh" data-l10n="刷新">刷新</button>
     <button id="hubBack" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
@@ -141,6 +143,68 @@
   <button id="closeSettings"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
 </div>
+
+<dialog id="channelDialog" aria-labelledby="channelTitle">
+  <div class="linux-heading">
+    <h2 id="channelTitle" data-l10n="随身连接">随身连接</h2>
+    <button id="channelClose" data-l10n-label="关闭">×</button>
+  </div>
+  <p data-l10n="仅接受绑定用户的私聊。每个渠道都有独立会话。"></p>
+  <section id="wecomCard">
+    <div class="linux-heading"><h3 data-l10n="企业微信">企业微信</h3><small id="wecomStatus"></small></div>
+    <div id="wecomActions"></div>
+    <form id="wecomForm" hidden autocomplete="off">
+      <label>Bot ID<input id="wecomId" required maxlength="256" autocapitalize="off" spellcheck="false"></label>
+      <label>Secret<input id="wecomSecret" type="password" autocomplete="new-password" required maxlength="4096"></label>
+      <label><span data-l10n="你的企业微信成员 ID"></span><input id="wecomOwner" required maxlength="256" autocapitalize="off" spellcheck="false"></label>
+      <button data-l10n="连接企业微信"></button>
+    </form>
+  </section>
+  <section id="weixinCard">
+    <div class="linux-heading"><h3 data-l10n="微信">微信</h3><small id="weixinStatus"></small></div>
+    <div id="weixinActions"></div>
+    <div id="weixinScan" hidden>
+      <img id="weixinQr" alt="Weixin QR" width="196" height="196">
+      <p role="status" id="weixinPrompt"></p>
+      <form id="weixinVerify" hidden autocomplete="off">
+        <label><span data-l10n="输入手机微信显示的数字"></span>
+          <input id="weixinDigits" required inputmode="numeric" pattern="[0-9]{1,12}" maxlength="12" autocomplete="off"></label>
+        <button data-l10n="继续"></button>
+      </form>
+    </div>
+  </section>
+  <p id="channelError" role="alert"></p>
+  <button id="channelRefresh" data-l10n="刷新"></button>
+</dialog>
+
+<dialog id="linuxDialog" aria-labelledby="linuxTitle">
+  <div class="linux-heading">
+    <h2 id="linuxTitle">Pupu · Linux</h2>
+    <button type="button" id="linuxClose" data-l10n-label="关闭" aria-label="关闭">×</button>
+  </div>
+  <p id="linuxNotice" role="status"></p>
+  <form id="linuxModel" hidden autocomplete="off">
+    <label><span data-l10n="服务地址">服务地址</span>
+      <input id="linuxUrl" type="url" required placeholder="https://api.openai.com/v1" autocapitalize="off" spellcheck="false">
+    </label>
+    <label><span data-l10n="模型">模型</span>
+      <input id="linuxName" required maxlength="256" placeholder="gpt-4.1-mini" autocapitalize="off" spellcheck="false">
+    </label>
+    <label id="linuxKeyLabel"><span data-l10n="API 密钥">API 密钥</span>
+      <input id="linuxKey" type="password" required autocomplete="new-password" maxlength="8192">
+    </label>
+    <small id="linuxHint" data-l10n="验证会发送一条测试请求。密钥仅保存在这台 Linux 设备上。"></small>
+    <button id="linuxSave" type="submit" data-l10n="验证并保存">验证并保存</button>
+  </form>
+  <p id="linuxError" role="alert"></p>
+  <section id="linuxAccess" hidden>
+    <div class="linux-heading">
+      <h3 data-l10n="已连接的设备">已连接的设备</h3>
+      <button type="button" id="linuxRefresh" data-l10n="刷新">刷新</button>
+    </div>
+    <div id="linuxDevices"></div>
+  </section>
+</dialog>
 
 <dialog id="sessionPicker">
   <button id="closePicker" data-l10n="返回对话">返回对话</button>
@@ -181,9 +245,9 @@
   <button id="closeAbilities"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
 <dialog id="folders">
-  <h2><span data-l10n="这台 Mac 的授权文件夹">这台 Mac 的授权文件夹</span></h2>
+  <h2><span data-linux-l10n="已授权文件夹" data-l10n="这台 Mac 的授权文件夹">这台 Mac 的授权文件夹</span></h2>
   <div id="folderList"></div>
-  <p><span data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
+  <p><span data-linux-l10n="Linux 仅允许访问服务器指定的工作目录。命令每次执行前都会请求确认。" data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
   <form id="folderForm">
     <label><span data-l10n="Mac 文件夹路径">Mac 文件夹路径</span><input id="folderPath" placeholder="/Users/your-name/Projects" required></label>
     <button><span data-l10n="添加授权">添加授权</span></button>

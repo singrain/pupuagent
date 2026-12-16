@@ -50,7 +50,8 @@ export const abilityForTool = (tool, external = []) => {
 };
 
 export class AbilityCenter {
-  constructor(root) {
+  constructor(root, unsupported = new Set()) {
+    this.unsupported = unsupported;
     this.path = join(root, 'abilities.json');
     this.state = { revision: 0, disabled: [] };
     this.queue = Promise.resolve();
@@ -75,7 +76,7 @@ export class AbilityCenter {
       : [];
   }
 
-  enabled(id) { return !this.state.disabled.includes(id); }
+  enabled(id) { return !this.unsupported.has(id) && !this.state.disabled.includes(id); }
 
   abilityFor(tool) { return abilityForTool(tool, this.external); }
 
@@ -100,7 +101,7 @@ export class AbilityCenter {
     });
     // hidden 的组不出现在列表里：它们是「怎么装」，不是「能做什么」。
     // 但工具本身照常给模型，否则对话里就装不了东西了。
-    const builtinItems = abilities.filter(item => !item.hidden).map(({ match, hidden, ...item }) => {
+    const builtinItems = abilities.filter(item => !item.hidden && !this.unsupported.has(item.id)).map(({ match, hidden, ...item }) => {
       const enabled = this.enabled(item.id);
       const status = !enabled ? '已关闭' : item.id === 'files' && !authorizedFolders ? '待授权文件夹' : item.id === 'desktop' && !desktopAvailable ? '待连接' : !modelConfigured ? '待连接模型' : '已开启 · 使用时检查权限';
       return { ...item, enabled, status, source: 'Pupu 内置', removable: false, impact: item.id === 'scheduler' ? `关闭后暂停 ${pendingTasks} 项待执行任务。重新开启后会按原调度规则检查过期任务。` : '关闭后停止提供这项能力，已有数据、配置和授权会保留。' };
@@ -121,7 +122,7 @@ export class AbilityCenter {
     this.changing = (this.changing || 0) + 1;
     const run = this.queue.catch(() => {}).then(async () => {
       const known = builtinIds.has(id) || this.external.some(item => item.id === id);
-      if (!known || typeof enabled !== 'boolean') throw Error('ABILITY_INVALID');
+      if (!known || this.unsupported.has(id) || typeof enabled !== 'boolean') throw Error('ABILITY_INVALID');
       if (revision !== this.state.revision) throw Error('ABILITY_STATE_CHANGED');
       if (this.enabled(id) === enabled) return;
       if (typeof busy === 'function' ? busy() : busy) throw Error('ABILITY_BUSY');

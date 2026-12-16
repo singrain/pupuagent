@@ -1,0 +1,17 @@
+*
+!*.mjs
+!package.json
+!package-lock.json
+!character.json
+!agent/
+!channels/
+!computer/
+!licenses/
+!remote/
+!scheduler/
+!skills/
+!store/
+!tool/
+**/.DS_Store
+**/.env*
+**/node_modules
