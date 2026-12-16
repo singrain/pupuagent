@@ -167,7 +167,7 @@ class PiHarness extends CompanionHarness {
     'confirmImpact': confirmImpact,
   });
 
-  /// 界面偏好：只影响怎么显示，不影响模型怎么回答。
+  /// UI preferences: display only, model behaviour unaffected.
   @override
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
 
@@ -235,8 +235,8 @@ class PiHarness extends CompanionHarness {
       if (api != null && api.isNotEmpty) 'api': api,
     });
     if (result['switched'] != true) return result;
-    // 和 switch 一样写两个槽：活动槽供下次启动读，服务槽供以后切回来用。
-    // 只写活动槽的话，这个服务在列表里就在、密钥却已经丢了。
+    // Two slots like switch: active for the next launch, service for switching back;
+    // writing only active loses the key.
     await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
     final account = result['keyAccount'] as String?;
     if (account != null && account.isNotEmpty) {
@@ -338,15 +338,14 @@ class PiHarness extends CompanionHarness {
                   );
                   onActivity?.call();
                 } else if (event['helper'] is List) {
-                  // 分身派出去了 / 回来了。只报「几个、在干什么」，过程不进这里——
-                  // 那正是分身要替主对话挡掉的东西。
+                  // Helpers dispatched / returned: count and what they do only; the process
+                  // stays out.
                   onHelper?.call([
                     for (final item in event['helper'] as List)
                       if (item is String && item.trim().isNotEmpty) item.trim(),
                   ]);
                 } else if (event['plan'] is Map) {
-                  // 清单每变一次就报一次。以前只能等轮次结束、历史刷新才看得到，
-                  // 表现就是「长时间不动，再出现全粉勾」。
+                  // Plan pushed on every change; before it only showed after the turn ended.
                   final items = (event['plan'] as Map)['items'];
                   if (items is List) {
                     onPlan?.call(CompanionPlan(null, [
@@ -403,7 +402,7 @@ class PiHarness extends CompanionHarness {
                     ),
                   );
                 } else if (event['thinking'] is Map) {
-                  // 「三思」跑到第几轮。不带内容：中间两轮是草稿，一个字都不上屏幕。
+                  // Triple-think round number, no content: drafts never show.
                   final step = Map<String, dynamic>.from(
                     event['thinking'] as Map,
                   );
@@ -416,8 +415,8 @@ class PiHarness extends CompanionHarness {
                     ),
                   );
                 } else if (event['react'] is Map) {
-                  // 表情已经挂在用户那条消息上了。这是实时事件，不是一条消息：
-                  // 模型把表情也写成了正文时，那一条气泡在这里被收回。
+                  // The reaction is attached to the user message — a live event that drops
+                  // an emoji-only bubble.
                   final react = CompanionReact.fromJson(
                     Map<String, dynamic>.from(event['react'] as Map),
                   );
@@ -442,7 +441,7 @@ class PiHarness extends CompanionHarness {
                     ),
                   );
                 } else if (event['channel'] is Map) {
-                  // 渠道里来了新对话，或者连接状态变了。侧栏需要重读列表，否则用户会以为消息没到。
+                  // A new channel conversation or a status change: the sidebar must re-read the list.
                   final read = event['channel']['remoteRead'];
                   if (read is String) onRemoteRead?.call(read);
                   if (event['channel']['status'] != null) {
@@ -477,11 +476,10 @@ class PiHarness extends CompanionHarness {
                     onPartial?.call(event['delta'] as String);
                   }
                 } else if (event['thinking'] is String) {
-                  // 模型的推理过程。单独一条通道：它不是回答的一部分，
-                  // 混进正文会让用户分不清哪句是答案。
+                  // Model reasoning on its own channel: not part of the answer, or nobody
+                  // knows which sentence counts.
                   //
-                  // 叫 onReasoning 不叫 onThinking：后者已经用掉了，指「三思跑到第几轮」，
-                  // 两件事不是一个东西，共用一个名字以后一定会搞混。
+                  // Named onReasoning, not onThinking (that one is the triple-think round notice).
                   if (_pending.containsKey(event['id'])) {
                     onReasoning?.call(event['thinking'] as String);
                   }
@@ -878,7 +876,7 @@ class PiHarness extends CompanionHarness {
     return roots;
   }
 
-  /// 页面报上来的空间上下文，随下一条消息发出，用完即清。
+  /// Space context reported by the page: sent with the next message, cleared after.
   Map<String, dynamic>? _spaceContext;
 
   @override
@@ -911,9 +909,9 @@ class PiHarness extends CompanionHarness {
       }
       final result = await _request('send', {
         'message': message,
-        // 计划模式只对下面这一条消息有效：读完就关，免得下一轮不知不觉变成只读。
+        // Plan mode applies to this one message only: cleared after reading.
         if (planMode) 'plan': true,
-        // 三思同理：这一句真的跑三轮，下一句回到正常。
+        // Same for triple-think: this sentence runs three passes, the next is back to normal.
         if (tripleThink) 'think': 3,
         // Attachments ride the same request as the text so the two cannot drift apart. They go
         // as they came; whether they can be used is the backend's decision, taken against the
@@ -922,8 +920,8 @@ class PiHarness extends CompanionHarness {
           'attachments': [
             for (final draft in _stagedAttachments) draft.toJson(),
           ],
-        // 空间页面的自述状态：用户在看什么。只这一轮有效，
-        // 跟计划、三思一样读完就丢——下次没再报就是没在看。
+        // Space page's self-reported state: this turn only, dropped after use like
+        // plan and triple-think.
         if (_spaceContext != null) 'spaceContext': _spaceContext,
       });
       _spaceContext = null;
@@ -1209,7 +1207,7 @@ class PiHarness extends CompanionHarness {
       'offset': offset,
     });
     final messages = _parseMessages(result['messages'] as List);
-    // 老版本后端不带 total，那就当它把全部给了我，不假装还有更早的。
+    // Old backends lack total: treat as everything, don't pretend earlier pages exist.
     final total = result['total'] is int
         ? result['total'] as int
         : offset + messages.length;
@@ -1217,7 +1215,7 @@ class PiHarness extends CompanionHarness {
       revision: result['revision']?.toString(),
       messages: messages,
       total: total,
-      // 清单跟历史一起来：它是这个会话的状态，不是全局的。
+      // The plan travels with history: session state, not global.
       plan: result['plan'] is Map
           ? CompanionPlan.fromJson(Map<String, dynamic>.from(result['plan'] as Map))
           : null,
@@ -1273,7 +1271,7 @@ class PiHarness extends CompanionHarness {
         result['mimeType'] as String? ?? 'image/png',
       );
     } catch (_) {
-      // 取不到就当没有。界面会显示“这张图暂时打不开”，而不是画个空框充数。
+      // Missing counts as absent; the UI says it cannot open rather than drawing an empty box.
       return null;
     }
   }
@@ -1287,8 +1285,8 @@ class PiHarness extends CompanionHarness {
   @override
   Future<CompanionHistory?> deleteSession(String id) async {
     final result = await _request('delete_session', {'sessionId': id});
-    // delete_session 回的就是删完之后的列表（服务端已经把它隐起来了）。
-    // 拿这份覆盖侧栏，比本地刨一行稳：一次发出得早、回来得晚的刷新不会把行拽回来。
+    // delete_session returns the list after deletion; overwrite the sidebar rather than
+    // removing a row locally.
     final items = result['items'];
     if (items is! List) return null;
     return CompanionHistory([
@@ -1334,7 +1332,7 @@ class PiHarness extends CompanionHarness {
 
   @override
   Future<CompanionSearchResult> searchSessions(String query) async {
-    // 只要正文：标题那份列表界面手里就有，能立刻显示，不必等扫描。
+    // Body only: titles are already in the list for instant display.
     final result = await _request('search_sessions', {
       'query': query,
       'scope': 'body',

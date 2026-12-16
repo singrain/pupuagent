@@ -6,10 +6,10 @@ import '../agent/companion_harness.dart';
 import '../l10n/pupu_localizations.dart';
 import '../ui/pupu_ui.dart';
 
-/// 历史消息里的一张图。
+/// An image in a history message.
 ///
-/// 图片正文不在消息列表里（一条近 1MB，跟着每次轮询传会把列表拖死），所以这里自己按需取：
-/// 只在这一行真的被建出来时才请求，取过一次就记住。取不到就说取不到，不画空框充数。
+/// Bytes are not in the list; fetched on demand when this row is built, cached once
+/// fetched. Missing says so.
 class CompanionImage extends StatefulWidget {
   const CompanionImage({
     super.key,
@@ -24,10 +24,10 @@ class CompanionImage extends StatefulWidget {
   final String messageId;
   final int index;
 
-  /// 刚发出去的那张图本身。有就直接用，不必先去后端取一遍。
+  /// The just-sent local image; use it directly.
   final Uint8List? initialBytes;
 
-  /// 点开看大图。为空时整块不可点。
+  /// Open full size; null = not clickable.
   final void Function(Uint8List bytes)? onOpen;
 
   @override
@@ -40,16 +40,15 @@ class _CompanionImageState extends State<CompanionImage> {
   bool _loading = false;
   int _attempt = 0;
 
-  /// 一次请求最多等这么久。
+  /// Max wait per request.
   ///
-  /// 后端以前把取图排在一整轮回答后面，那一轮跑多久，屏幕上就是多久的灰块；
-  /// 万一应答还会丢，那个灰块就是永久的。等不到就当这次没取到，给人一个能重点的地方。
+  /// Image fetch used to queue behind a whole turn; a lost reply made it permanent.
+  /// On timeout, show retry.
   static const _loadTimeout = Duration(seconds: 15);
 
-  /// 没取到就先自己再试一次，不用等人去滑动或切会话。
+  /// One automatic retry: a miss is usually the image just written and the index
   ///
-  /// 第一次落空多半是赶上了：图片刚写进会话，索引或文件还没跟上。
-  /// 以前这种一次性的失败会一直挂在屏幕上，非得把这一行重建一次才会重新取。
+  /// not yet caught up.
   static const _retryDelay = Duration(milliseconds: 1200);
   static const _attempts = 2;
 
@@ -71,16 +70,15 @@ class _CompanionImageState extends State<CompanionImage> {
         oldWidget.index != widget.index ||
         oldWidget.sessionId != widget.sessionId;
     if (!changed) return;
-    // 同一条消息刚从本地版换成后端版：本地带字节、id 还是空的，后端版有了真 id
-    // 但不带字节。那张图已经在屏上了，重取就是白白闪一下。
+    // Same message swapping from local (bytes, empty id) to stored (id, no bytes):
+    // already on screen.
     final adopted = oldWidget.initialBytes != null &&
         widget.initialBytes == null &&
         oldWidget.messageId.isEmpty &&
         widget.messageId.isNotEmpty &&
         _bytes != null;
     if (adopted) return;
-    // 其余情况一律当成了另一张图。列表会复用这个 State，旧图要是不清，
-    // 新消息就会先显示上一张，得等重建一次才换过来。
+    // Otherwise it is another image: the list reuses this State, so clear the old one.
     _bytes = widget.initialBytes;
     _failed = false;
     _attempt = 0;
@@ -90,9 +88,8 @@ class _CompanionImageState extends State<CompanionImage> {
 
   Future<void> _load() async {
     if (_loading || _bytes != null) return;
-    // 刚发出的消息还没有 id——id 要等落盘后才有。拿空 id 去要图必然落空，
-    // 而一旦落空就会被当成「取不到」写死，屏幕上就先跳一句"暂时打不开"，
-    // 等真 id 到了再消失。看不清的东西就继续占位，不要去问一个问不出答案的问题。
+    // A fresh message has no id yet; asking with an empty id would fail and flash
+    // cannot-open. Keep the placeholder.
     if (widget.messageId.isEmpty) return;
     _loading = true;
     _attempt += 1;
@@ -104,7 +101,7 @@ class _CompanionImageState extends State<CompanionImage> {
     _loading = false;
     if (!mounted) return;
     if (data == null && _attempt < _attempts) {
-      // 一次落空不是定论：隔一小会儿自己再问一遍。
+      // One miss is not final: retry shortly.
       await Future<void>.delayed(_retryDelay);
       if (!mounted || _bytes != null) return;
       return _load();
@@ -121,7 +118,7 @@ class _CompanionImageState extends State<CompanionImage> {
   @override
   Widget build(BuildContext context) {
     if (_failed) {
-      // 取不到不是终局：点一下重试。网络、忙、文件正在写都可能是一次性的。
+      // Not final: tap to retry (network, busy, file still being written).
       return GestureDetector(
         onTap: () => setState(() {
           _failed = false;
@@ -144,7 +141,7 @@ class _CompanionImageState extends State<CompanionImage> {
     }
     final bytes = _bytes;
     if (bytes == null) {
-      // 占位保持固定尺寸，图到了不会把下面的文字顶下去。
+      // Placeholder keeps a fixed size so text does not jump when the image arrives.
       return Container(
         margin: const EdgeInsets.only(bottom: 6),
         width: 220,
@@ -182,10 +179,9 @@ class _CompanionImageState extends State<CompanionImage> {
   }
 }
 
-/// 取图这件事交给真正的 harness。
+/// Image fetching is delegated to the real harness, registered once at startup
 ///
-/// 消息气泡是深在树里的普通组件，不想为了一张图把整个 harness 一路传下去，
-/// 所以开屏时注册一次。没注册时说“取不到”，不会抛。
+/// (deep widgets shouldn't take a harness param).
 class CompanionImageLoader {
   static Future<CompanionImageData?> Function(
     String sessionId,
