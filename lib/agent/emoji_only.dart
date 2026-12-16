@@ -2,7 +2,7 @@
 ///
 /// React is stored as a react field on the user message, not a message; but a live
 /// reply is the emoji itself and would show twice. So if the reply is blank plus one
-/// emoji, treat it as already reacted. Only when there is no text — "好的 👍" still shows.
+/// emoji, treat it as already reacted. Only when there is no text — "ok 👍" still shows.
 ///
 bool isEmojiOnlyReply(String text) {
   final trimmed = text.trim();
@@ -34,7 +34,7 @@ bool isEmojiOnlyReply(String text) {
   }
   if (count != 1) return false;
 
-  // Emoji ranges only, so 好 / a / 1 are not swallowed as emoji.
+  // Emoji ranges only, so "ok", "a", "1" are not swallowed as emoji.
   for (final rune in trimmed.runes) {
     if (_isEmoji(rune)) return true;
   }

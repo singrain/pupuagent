@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 
-// 企业微信智能机器人 · 长连接（官方文档 developer.work.weixin.qq.com/document/path/101463）
-// 纯 JSON 文本帧，无消息级加解密：连接后发 aibot_subscribe（bot_id + secret），
-// 之后靠 ping 保活，收到 aibot_msg_callback 后必须用回调里的 req_id 回复。
+// WeCom smart-bot long connection (docs developer.work.weixin.qq.com/document/path/101463):
+// plain JSON text frames, no per-message crypto. After connecting send aibot_subscribe
+// (bot_id + secret), keep alive with ping, and reply with the callback's req_id.
 export const WECOM_WS_URL = 'wss://openws.work.weixin.qq.com';
 export const HEARTBEAT_MS = 30_000;
-/// 官方限制单条流式消息正文与回复体量；超过就分条发，不能截断用户可见内容。
+/// The platform caps a single streamed reply; split into several messages, never truncate visible text.
 export const MAX_REPLY_BYTES = 20_000;
 export const RECONNECT_CEILING_MS = 30_000;
 
@@ -19,8 +19,7 @@ export const streamReplyFrame = (reqId, streamId, content, finish) =>
   ({ cmd: 'aibot_respond_msg', headers: { req_id: reqId }, body: { msgtype: 'stream', stream: { id: streamId, finish, content } } });
 export const activeSendFrame = (reqId, { chatId, chatType, content }) =>
   ({ cmd: 'aibot_send_msg', headers: { req_id: reqId },
-    // 主动推送不是 stream，就是一次性的 markdown。
-    // 沿用 stream 会在服务端被当成非法内容类型拒掉。
+    // Proactive push is one-shot markdown, not stream — the server rejects stream there.
     body: { chatid: chatId, chat_type: chatType === 'group' ? 2 : 1,
       msgtype: 'markdown', markdown: { content } } });
 
@@ -46,20 +45,20 @@ const textOf = body => {
   return '';
 };
 
-/// 群聊按 chatid 归并，单聊按发送人归并：这样同一个人在群里和私聊是两条独立会话。
+/// Group chats key by chatid, single chats by sender: one person in group and DM is two sessions.
 export const chatKeyOf = body => {
   const chatType = body?.chattype === 'group' ? 'group' : 'single';
   const key = chatType === 'group' ? body?.chatid : body?.from?.userid;
   return key ? `${chatType}:${key}` : null;
 };
 
-/// 只把「谁在哪个会话说了什么」交给上层，平台帧细节不出这个模块。
+/// Hand up only who said what where; platform frames stay inside this module.
 export function incomingMessage(frame) {
   if (frame?.cmd !== 'aibot_msg_callback' || !frame.body) return null;
   const body = frame.body;
   const chatKey = chatKeyOf(body);
   if (!chatKey || !frame.reqId) return null;
-  // 群聊里 @机器人 的文本带前缀标记，去掉后再交给模型。
+  // Group messages carry an @bot prefix marker: strip it before handing to the model.
   const text = textOf(body).replace(/^\s*@\S+\s*/, '').trim();
   return { messageId: String(body.msgid ?? frame.reqId), reqId: frame.reqId, chatKey,
     chatType: body.chattype === 'group' ? 'group' : 'single',
@@ -109,7 +108,7 @@ export class WecomBot {
       socket.on?.('open', () => {
         if (this.socket !== socket) return;
         const reqId = newReqId('subscribe');
-        // 订阅回执是唯一需要同步等一下的响应；登记后 ack 到达时才能解除 connect() 的挂起。
+        // The subscribe ack is the one response to await; its arrival releases connect().
         this.waiters.set(reqId, { resolve: () => {}, reject: error => finish(error) });
         this._send(subscribeFrame(this.botId, this.secret, reqId));
       });
@@ -142,7 +141,7 @@ export class WecomBot {
       return;
     }
     if (frame.cmd === 'aibot_event_callback') { this.onEvent(frame); return; }
-    // 订阅回执既是连接可用的证据，也是唯一需要同步等待的响应。
+    // The subscribe ack proves the connection and is the one response awaited.
     if (frame.reqId && !frame.cmd) {
       const waiter = this.waiters.get(frame.reqId);
       if (waiter) {
@@ -202,18 +201,16 @@ export class WecomBot {
     catch (error) { this.onError(error); return false; }
   }
 
-  /// 回复必须透传触发回调的 req_id，否则企业微信不认这条消息。
+  /// Replies must echo the callback's req_id or WeCom ignores them.
   replyStream(reqId, streamId, content, finish) {
     return this._send(streamReplyFrame(reqId, streamId, content.slice(-MAX_REPLY_BYTES), finish));
   }
 
-  /// 主动推送。单聊和群聊都支持，只是目标字段来源不同：
-  /// 群聊用回调里的 chatid，单聊没有 chatid，用发送人的 userid 充当 chatid，
-  /// 并显式写明 chat_type = 1（不写会按群聊解析，返回 93006 invalid chatid）。
+  /// Proactive push for group and single chats: group uses the callback's chatid,
+  /// single uses the sender's userid as chatid with chat_type = 1 (else 93006 invalid chatid).
+  /// Platform limit: the user must have messaged the bot first; otherwise errcode 846607
   ///
-  /// 另有一条平台硬限制：用户必须先在会话里给机器人发过消息，后续才能主动推。
-  /// 没发过会返回 errcode 846607，而它的 errmsg 写的是“频率超限”，
-  /// 极容易让人误以为是限流去重试。重试不会成功，所以这里直接报出真实原因。
+  /// whose errmsg says rate limit — retrying never works, so report the real cause.
   sendActive({ chatId, chatType, content }) {
     const target = chatId || '';
     if (!target) return false;

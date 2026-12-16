@@ -9,22 +9,21 @@ import { CodexClient, codexExecutable, finalAnswer } from './codex-client.mjs';
 import { DesktopIPC } from './codex-desktop-ipc.mjs';
 const idOK = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 
-/// 模型名原样透传，不做归一化。
+/// Model name passed through verbatim, no normalisation.
 ///
-/// 写错就让 Codex 报错。猜一个近似的反而更糟：用户以为在跑 A，实际跑的是 B，
-/// 而且从结果里看不出来。空字符串当成没指定。
+/// A wrong name should fail in Codex; guessing is worse (user thinks A, runs B,
+/// invisible in results). Empty = unspecified.
 const normalizeModel = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
-/// 失败时把 Codex 说的原话带出来。
+/// Pass Codex's own words on failure.
 ///
-/// 以前只写「未成功完成，已保留实际结果」，用户拿着这句话无从下手：
-/// 到底是模型名不对、额度不够、还是网络断了？真正的理由就在 turn.error 里，
-/// 模型名不对时它甚至直接写了「model_not_found」。不转述就只好去翻 Codex 的 rollout。
+/// Previously failed, result kept told the user nothing — the real reason is in
+/// turn.error (model_not_found etc.). Without it you must read the rollout.
 const failureNote = turn => {
   const raw = turn?.error?.message ?? turn?.error;
   const text = (typeof raw === 'string' ? raw : JSON.stringify(raw || '')).trim();
   if (!text) return 'Codex本轮未成功完成，已保留实际结果。';
-  // 错误体常是嵌一层 JSON 的字符串，能解开就把里面的 message 拿出来。
+  // The error body is often a JSON-encoded string; unwrap its message if possible.
   let detail = text;
   try {
     const parsed = JSON.parse(text);
@@ -34,10 +33,9 @@ const failureNote = turn => {
   return `Codex本轮未成功完成：${detail.slice(0, 800)}`;
 };
 
-/// 任务指纹：用来判断「同一个 request_id 是不是同一件事」。
+/// Task fingerprint: is the same request_id the same job?
 ///
-/// 写入和重复提交各算一次，**必须用同一个函数**。之前两者是两段手写的相同代码，
-/// 加字段时只改了一处，结果每次重复提交都判成冲突。
+/// One function for write and duplicate check — two hand-written copies drifted once.
 const fingerprintOf = (input, cwd) => createHash('sha256')
   .update(JSON.stringify([input.backend, input.target, input.thread_id || null, cwd, input.message.trim(), normalizeModel(input.model)]))
   .digest('hex');
@@ -180,8 +178,8 @@ export class CodexTasks {
         }
         signal.throwIfAborted();await this.update(job,{status:'dispatching'});uncertain=true;
         const params={cwd:job.cwd,approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:'workspace-write',
-          // 只在新建会话时带模型。往已有会话里塞 model 会让 Codex 在下一轮插入一段
-          // 「模型已切换」的说明，把别人的会话改了，而这通常不是调用方想要的。
+          // Model only on a new thread: adding model to an existing one makes Codex insert a
+          // model-switched note, altering someone else's session.
           ...(job.model&&job.target==='new'?{model:job.model}:{})};
         const loaded=await client.request(job.target==='new'?'thread/start':'thread/resume',{...params,...(job.target==='existing'?{threadId:job.threadId,excludeTurns:true}:{})});
         if(!threadOK(loaded.thread?.id))throw Error('CODEX_BAD_THREAD_ID');
