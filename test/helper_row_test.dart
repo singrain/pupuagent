@@ -3,10 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-// 用户要看得见分身：像「三思」报第几轮那样，聊天里要有「分身 1 个 · 正在…」。
-// 否则分身在跑的时候，主对话就是一个半天不动的窗口，人只能猜。
+// The user must see helpers: a line like triple-think's.
+// This goes through real wiring: backend helper event -> PiHarness.onHelper -> UI row.
 //
-// 这个测试走的是真实的接线：后端的 helper 事件 → PiHarness.onHelper → 界面那一行。
 
 class _HelperHarness extends CompanionHarness {
   @override
@@ -46,7 +45,7 @@ Future<void> openChat(WidgetTester tester, CompanionHarness harness) async {
   await tester.tapAt(const Offset(190, 464));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 240));
-  // 进到对话视图：卡片展开之后才有列表，状态行是列表里的一行。
+  // Enter the chat view: the list exists after the card opens; the status line is a row.
   final expand = find.byTooltip('展开窗口');
   if (expand.evaluate().isNotEmpty) {
     await tester.tap(expand);
@@ -62,7 +61,7 @@ void main() {
 
     expect(find.textContaining('分身'), findsNothing, reason: '没派就没有这一行');
 
-    // 后端：派出去了一个。
+    // Backend: one dispatched.
     harness.onHelper?.call(['查这个仓库的鉴权实现']);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -72,7 +71,7 @@ void main() {
     expect(find.textContaining('查这个仓库的鉴权实现'), findsOneWidget,
         reason: '要说清在干什么，不能只报个数');
 
-    // 后端：回来了。
+    // Backend: it returned.
     harness.onHelper?.call([]);
     await tester.pump();
     expect(find.textContaining('分身 1 个'), findsNothing, reason: '回来了就收掉');

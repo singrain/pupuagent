@@ -12,7 +12,7 @@ const make = (extra = {}) => {
 
 const due = '2026-11-09T10:05:00Z';
 
-// 默认：从哪儿设的就发回哪儿。
+// Default: goes back where it was created.
 test('a reminder created from WeCom goes back to that chat by default', async () => {
   const sent = [];
   const scheduler = make({ sendToChat: async args => { sent.push(args); return { ok: true }; } });
@@ -39,7 +39,7 @@ test('a reminder created on the Mac stays local and pushes nothing', async () =>
   assert.match(text, /到时间啦/);
 });
 
-// 推不出去不能假装发了：要退回本机，并说清原因。
+// A failed push must not pretend: fall back locally and say why.
 test('a failed push falls back to the Mac and says why', async () => {
   const scheduler = make({ sendToChat: async () => ({ ok: false, reason: 'CHANNEL_OFFLINE' }) });
   const task = await scheduler.create(
@@ -52,7 +52,7 @@ test('a failed push falls back to the Mac and says why', async () => {
   assert.match(text, /改在本机提醒/);
 });
 
-// 用户能改渠道：Mac 上设的任务改到手机上。
+// User can change the channel: a Mac-created task to the phone.
 test('a local reminder can be redirected to a bound channel', async () => {
   const binding = { channelId: 'wecom', chatKey: 'single:DengYuXing', userId: 'DengYuXing' };
   const scheduler = make({ findBinding: async () => binding });
@@ -68,14 +68,14 @@ test('a local reminder can be redirected to a bound channel', async () => {
   assert.equal(task.target.channelId, 'local');
 });
 
-// 没有绑定就不能选：没有会话 id 只能靠猜，猜错就发给别人。
+// Unbound channels can't be chosen: no session id means guessing who to send to.
 test('a channel without a binding is refused instead of guessed', async () => {
   const scheduler = make({ findBinding: async () => null });
   const task = await scheduler.create({ kind: 'reminder', title: '喝水', text: '喝水', dueAt: due }, { sessionId: 's1' });
   await assert.rejects(() => scheduler.setChannel(task.id, 'wecom', 'single:Nobody'), /NO_SESSION_FOR_CHANNEL/);
 });
 
-// 候选列表只列真能送达的。
+// Candidate list only deliverable ones.
 test('delivery options list local plus real bound chats', async () => {
   const scheduler = make({
     bindings: async () => [{ channelId: 'wecom', chatKey: 'single:DengYuXing', userId: 'DengYuXing' }],

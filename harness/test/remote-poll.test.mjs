@@ -166,19 +166,19 @@ test('a malformed or foreign session id never triggers a read', async () => {
   assert.equal(opens(), 0);
 });
 
-// --- 输入框键盘与排队 -------------------------------------------------------
+// --- Composer keyboard and queue ---
 
 test('Enter sends, and a busy turn makes it wait above the composer instead of in the transcript', async () => {
   await sync();
   app.el('message').value = '第一句';
   state = base();
   await app.poll();
-  // 不忙：回车直接发。
+  // Not busy: Enter sends directly.
   await app.el('composer').onsubmit({ preventDefault() {} });
   assert.ok(calls.includes('send'), 'Enter sends when idle');
   calls.length = 0;
 
-  // 忙：回车进队列，排队行出现在输入框上方，消息流里没有它。
+  // Busy: Enter queues; the row appears above the composer, not in the stream.
   const bubblesBefore = app.pane().children.filter(node => String(node.className).startsWith('bubble')).length;
   state = { ...base(), active: ['run-1'] };
   await app.poll();
@@ -486,7 +486,7 @@ test('a running turn lets you switch to another chat read-only, like the Mac', a
   f.catalog = { items: [{ id: 's1', title: 'One' }, { id: 's2', title: 'Two', unread: 1 }] };
   f.el('message').value = 'next';
   await f.poll();
-  // 之前这里会弹 previewDialog；跟 Mac 一样，直接切过去看，只是不能在那里发。
+  // Used to open previewDialog; like the Mac, switch straight in read-only.
   await f.el('sessionList').children[1].children[0].onclick();
   assert.equal(f.el('previewDialog').open, undefined);
   assert.equal(f.current(), 's2');
@@ -495,7 +495,7 @@ test('a running turn lets you switch to another chat read-only, like the Mac', a
   await f.submit();
   assert.equal(f.sends.length, 0, 'nothing can be sent from the browsed chat while the turn runs');
   assert.equal(f.edits, undefined, 'browsing is not reading: no read receipt');
-  // 切回正在跑的那个会话，草稿还在，消息重新读得到。
+  // Back to the running session: draft still there, messages readable again.
   await f.selectSession('s1');
   assert.equal(f.current(), 's1');
   assert.equal(f.snapshot().text, 'next');

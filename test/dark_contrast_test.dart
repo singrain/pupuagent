@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 
-/// 把界面主要积木在深色下摆一遍，看有没有哪块还是浅底深字（或反过来）。
+/// Lay out the main widgets in dark mode and check none is light-on-dark (or vice versa).
 ///
-/// 这里不断言「颜色等于某个常量」——那样只能证明常量没写错。要证明的是换个主题
-/// 之后，同一段 widget 树画出来的颜色真的跟着变了，且文字在它自己的底上读得清。
+/// Asserts built colours change with theme and text reads on its ground, not constants.
 void main() {
   Future<void> pumpIn(WidgetTester tester, ThemeData theme) async {
     await tester.pumpWidget(
@@ -54,7 +53,7 @@ void main() {
     await pumpIn(tester, PupuTheme.dark());
     final darkText = bodyColor();
 
-    // 同一段文字，深色主题下必须换成一个更亮的颜色——否则就是没跟着主题走。
+    // Same text must be lighter in dark — otherwise it doesn't follow the theme.
     expect(lightText, isNotNull);
     expect(darkText, isNotNull);
     expect(
@@ -71,7 +70,7 @@ void main() {
       final textColor = rich.text.style?.color;
       if (textColor == null || textColor.a == 0) continue;
 
-      // 往上找第一个有实底的祖先，那才是这段字真正压着的东西。
+      // Walk up to the first ancestor with a solid background.
       Color? background;
       element.visitAncestorElements((ancestor) {
         final widget = ancestor.widget;
@@ -102,7 +101,7 @@ void main() {
   });
 
   testWidgets('切主题不会改变布局尺寸', (tester) async {
-    // 深色只该换颜色。如果换了之后字变大、块变宽，说明有地方把颜色和排版混在一起了。
+    // Dark should change colours only; sizes changing means layout mixed in.
     await pumpIn(tester, PupuTheme.light());
     final lightSizes = {
       for (final text in ['标题', '正文内容', '提示文字'])

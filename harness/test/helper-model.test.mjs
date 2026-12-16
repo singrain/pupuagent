@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PiEngine } from '../agent/pi-engine.mjs';
 
-// 分身可以选别的服务上的模型，那时候必须用那个服务自己的钥匙。
-// 只带主对话这把的话，请求不会报错——它会安静地打到别人家，结果全错。
+// Helper may pick a model on another service and must use that service's key;
+// otherwise the request silently hits the wrong place.
 
 const engineWith = (override) => ({
   helperModelOverride: () => override,
@@ -39,8 +39,8 @@ test('分身模型用不了就退回主对话，而不是整个跑不起来', as
 
 
 test('分身注册 provider 时用自己的名字，不会盖掉主对话那套', async () => {
-  // registerProvider 是全局的。分身要是也用 pupu-custom，它一建模型就把主对话的
-  // 地址和密钥换成了另一家——主对话下一个请求就 401，而报错看起来跟分身无关。
+  // registerProvider is global: a helper sharing pupu-custom overwrites the main chat's
+  // endpoint and key — 401 next turn.
   const calls = [];
   const engine = {
     helperModelOverride: () => ({ config: { model: '默认', baseUrl: 'http://127.0.0.1:8399' }, key: 'k2' }),

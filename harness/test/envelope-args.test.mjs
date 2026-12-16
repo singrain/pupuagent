@@ -6,13 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/// 请求信封长这样：`{ ...args, id: 序号, method, locale }`。
+/// Request envelope: `{ ...args, id: seq, method, locale }`.
 ///
-/// 所以业务参数一旦叫 `id`，就会被请求序号无声覆盖，服务端拿到的是一个数字。
-/// 空间那批操作（改名、移除、置顶、记录打开时间）就是这么一起失效的：
-/// 每个都返回 NOT_FOUND，界面只能说"没成功"，看不出是参数根本没送到。
+/// So a business arg named `id` is overwritten by the sequence number — space ops all
+/// failed with NOT_FOUND this way.
+/// This scans source: no `_request` call may name an argument `id`.
 ///
-/// 这条测试扫源码，不允许任何 `_request` 调用把参数命名成 `id`。
 test('请求参数里不能叫 id，会被信封的请求序号覆盖', async () => {
   const source = await readFile(join(root, 'lib/agent/pi_harness.dart'), 'utf8');
   const lines = source.split('\n');

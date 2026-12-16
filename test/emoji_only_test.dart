@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/emoji_only.dart';
 
-/// 贴表情那一轮，收尾事件里的 reply 就是那个表情。它已经挂在用户那条消息下了，
-/// 再铺一条气泡就成了同一个回应出现两次（用户截图里就是这样）。
+/// In a react turn the reply is the emoji, already attached; another bubble shows it
+/// twice (as in the user's screenshot).
 ///
-/// 这条判断要足够窄：只吞「整条回复就是一个表情」，不能顺手把短回复吞掉。
+/// The check must be narrow: only a reply that is exactly one emoji.
 void main() {
   test('整条回复只有一个表情时判定为纯表情', () {
     for (final emoji in ['😄', '👌', '🙏', '🌙', '❤️', '👍🏻', '👨‍💻', '🇨🇳']) {
@@ -46,9 +46,8 @@ void main() {
     expect(isEmojiOnlyReply('+'), isFalse);
   });
 
-  // 光把函数写对不够——得确认它真的被用上了。这条读源码，因为那段收尾逻辑要求
-  // 整个应用跑起来、还要吐一轮真实的流，代价太大；而漏掉的后果又正好是用户见到
-  // 的那个现象（同一个表情出现两次）。
+  // Writing the function right isn't enough — confirm it's used: this reads source
+  // since running that path needs the whole app; a miss is exactly what the user saw.
   test('收尾时确实拿它拦了一下', () {
     final source = File('lib/main.dart').readAsStringSync();
     expect(

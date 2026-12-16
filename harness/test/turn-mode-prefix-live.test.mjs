@@ -9,8 +9,8 @@ import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// 手机和微信没有模式开关，句首的 #计划 就是入口。这条测试走真实 harness：
-// 前缀要被认成模式（工具表真收窄），且不能留在发给模型的正文里。
+// The phone and WeChat have no mode switch; a leading #plan is the entry. Real harness:
+// prefix recognised (tools narrowed), not in the text sent to the model.
 
 test('a #计划 prefix on a remote turn becomes a real plan turn', { timeout: 30000 }, async t => {
   const base = await mkdtemp(join(tmpdir(), 'pupu-mode-prefix-'));
@@ -81,17 +81,17 @@ test('a #计划 prefix on a remote turn becomes a real plan turn', { timeout: 30
   assert.equal(state.active.length, 0);
   assert.equal(seen.length, 1, '计划只该跑一轮');
 
-  // 前缀被认成模式：这一轮拿到的是只读工具表。
+  // Prefix recognised: read-only tool set this turn.
   const tools = seen[0].tools;
   assert.equal(tools.includes('run_command'), false, 'plan turn must not carry run_command');
   assert.equal(tools.includes('file_read'), true);
   assert.ok(tools.length < 20, `plan tool table should be narrow, got ${tools.length}`);
 
-  // 前缀不进正文：模型看到的是去掉标记的那句话。
+  // Prefix not in the body: the model sees the sentence without it.
   assert.ok(seen[0].users.some(text => text.includes('帮我看看这个方案要改哪里')));
   assert.equal(seen[0].users.some(text => text.includes('#计划')), false, 'the marker must not reach the model');
 
-  // 手机那头看到的气泡也是干净的那句。
+  // The phone sees the clean sentence too.
   assert.equal(remoteTurns[0].phase, 'start');
   assert.equal(remoteTurns[0].text, '帮我看看这个方案要改哪里');
   assert.equal(remoteTurns.at(-1).phase, 'done');

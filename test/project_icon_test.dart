@@ -4,8 +4,8 @@ import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/widgets/project_dialog.dart';
 import 'package:pupu/widgets/pupu_icon.dart';
 
-// 图标存的是 id，不是画法：旧版本存下的 id 新版本可能不认识，那时必须回到默认，
-// 而不是留个空白格。
+// Icons store ids, not drawings: an old id may be unknown to a new version and must
+// fall back to default, never a blank.
 void main() {
   final saved = <(String, String, String)?>[];
 
@@ -14,7 +14,7 @@ void main() {
   test('an icon id this build cannot draw falls back to the default', () {
     expect(projectSymbol('gamepad'), PupuSymbol.gamepad);
     expect(projectSymbol(''), PupuSymbol.folder);
-    // 这个符号存在，只是不是项目图标。
+    // This symbol exists, just isn't a project icon.
     expect(projectSymbol('settings'), PupuSymbol.folder);
     expect(projectSymbol('no-such-icon'), PupuSymbol.folder);
     expect(projectIconIds, contains(defaultProjectIcon));
@@ -33,7 +33,7 @@ void main() {
       sourceChannel: channel,
     );
     expect(sessionSymbol(make(kind: 'project', icon: 'gamepad')), PupuSymbol.gamepad);
-    // 项目没选过图标：给默认的那个，不能跟普通对话混成一排。
+    // No icon chosen for the project: give the default, not mixed in with ordinary chats.
     expect(sessionSymbol(make(kind: 'project')), PupuSymbol.folder);
     expect(sessionSymbol(make(kind: 'task')), PupuSymbol.clock);
     expect(
@@ -43,7 +43,7 @@ void main() {
     expect(sessionSymbol(make()), PupuSymbol.chat);
   });
 
-  /// 打开一次项目弹层；保存时给出的三元组会落到 saved 里。
+  /// Open the project dialog once; the triplet passed to save lands in saved.
   Future<void> openDialog(WidgetTester tester, {String icon = ''}) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('picking an icon and saving hands it back', (tester) async {
     await openDialog(tester);
-    // 选择器里全是 PupuIcon，顺序就是 projectIconIds 的顺序。
+    // The picker is all PupuIcon, in projectIconIds order.
     await tester.tap(
       find.byType(PupuIcon).at(projectIconIds.indexOf('gamepad')),
     );
