@@ -2,18 +2,18 @@ import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stripTurnContext, stripImageDimensionNote } from '../agent/turn-context.mjs';
 
-/// 一段消息内容里的纯文字。和会话投影用的是同一套取法：只要 text 块，
-/// 工具调用、思考、图片块都不算「聊过的话」。
+/// Plain text in a message. Same extraction as projection: text blocks only;
+/// tool calls, reasoning and images are not said.
 const textOf = content => (typeof content === 'string' ? content
   : Array.isArray(content)
     ? content.filter(block => block && block.type === 'text').map(block => String(block.text ?? '')).join('\n')
     : '');
 
-/// 屏幕上那条气泡里真正显示的字。用户消息里塞着的每轮上下文块是内部的东西，
-/// 搜到它等于搜到一串用户没打过的字。
+/// What the bubble actually shows: the per-turn context blocks in user messages
+/// are internal; searching them matches words the user never typed.
 const bubbleText = text => stripImageDimensionNote(stripTurnContext(text));
 
-/// 命中处前后各取一点：太短看不出上下文，太长会把侧栏那一行撑满。
+/// A little around the hit: too short loses context, too long fills the row.
 export function snippetAround(text, at, length) {
   const start = Math.max(0, at - 40);
   const end = Math.min(text.length, at + length + 60);
@@ -34,7 +34,7 @@ export function snippetAround(text, at, length) {
 /// returning a short list.
 export async function searchSessionFile(path, needle, { limit = 3, deadline = Infinity } = {}) {
   const lower = needle.toLowerCase();
-  // 只有带拉丁字母时才需要大小写不敏感的那一遍；中文查询直接字面比较。
+  // Case-insensitive pass only when latin letters are present; Chinese compares literally.
   const caseFold = /[a-z]/i.test(needle);
   const mentions = raw => (caseFold ? raw.toLowerCase().includes(lower) : raw.includes(needle));
   const hits = [];
@@ -58,8 +58,8 @@ export async function searchSessionFile(path, needle, { limit = 3, deadline = In
       if (entry?.type !== 'message') continue;
       const role = entry.message?.role;
       if (role !== 'user' && role !== 'assistant') continue;
-      // 换行压成空格再做位置计算：气泡里显示的本来就是一行摘要，
-      // 而且在压缩后的字符串上算偏移，片段才不会跨着 \n 断开。
+      // Collapse newlines to spaces before computing offsets so snippets never break
+      // on \n.
       const flat = bubbleText(textOf(entry.message.content)).replace(/\s+/g, ' ').trim();
       const at = flat.toLowerCase().indexOf(lower);
       if (at < 0) continue;

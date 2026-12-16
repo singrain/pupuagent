@@ -15,7 +15,7 @@ const groups = [
 ];
 export function interactionContext(options = {}, platform) {
   // A channel turn carries its own transport label so the model — and the audit trail — can tell
-  // "typed at this Mac" from "arrived from 企业微信".
+  // "typed at this Mac" from "arrived from WeCom".
   const channel = options.channel ? `${options.channel.channelId}-bot` : null;
   if (platform === 'linux') return {
     transport: channel || (options.taskId ? 'scheduled-task' : options.remoteUser ? 'paired-web' : 'linux-server'),
@@ -69,8 +69,8 @@ const routes = [
   ['mcp_list', '用户问“装了哪些 MCP”“有没有某个能力”时先 mcp_list 看实际清单，不要凭印象回答。'],
   ['mcp_install', '用户明确要求安装 MCP 时才 mcp_install；远程地址可直接装，本地命令必须先把它给出的 needsConfirmation 和完整命令行原样展示给用户，得到明确同意后才带 confirmed=true 重调，不得自行决定运行第三方代码。装完的能力默认关闭，告诉用户去能力中心开启，不要说已经可用。'],
   ['mcp_remove', '移除 MCP 前先说清楚会断开连接、工具立刻不可用；用户确认后再调 mcp_remove。'],
-  // 这两个功能用户会用“空间”“装个技能”这样的词提，而工具名是 spaces_*、skill_*。
-  // 不写这一步，模型得靠猜才能把它们对上。
+  // Users say space and install a skill, while tools are spaces_*, skill_*.
+  // Without this the model has to guess.
   ['spaces_import', '用户说「放进空间」「迁移到空间」「做个看板/小工具」时走 spaces_*：先 spaces_list 看现状；不知道目录在哪就 file_search 找 index.html，找不到就问。目录里没有 index.html 时不要擅自改名或复制用户文件，先问。只注册不复制。'],
   ['skill_install', '用户说要装某个 Skill 时才装：第一次调用只返回文件清单、不落盘，把清单（特别标出带脚本的）原样给他看，同意后再带 confirmed=true 调一次。装完默认关闭，说清要去能力中心开。'],
 ];
@@ -111,8 +111,8 @@ export function capabilityHelp(getTools, getContext, getSkill) {
         if (!tool) {
           return { content: [{ type: 'text', text: JSON.stringify({ ...base, error: '本回合未提供此工具。请查询本回合目录与模式；不能因此声称产品永远没有该能力。' }) }], isError: true, details: {} };
         }
-        // 详细步骤（如果有）—— 工具定义只说“是什么”，这里说“怎么做”。
-        // 不放在工具描述里：那段每轮都在上下文，而这段只在真的要动手时才读。
+        // Detailed steps (if any): tool descriptions say what; this says how.
+        // Kept out of the description since this is read only when acting.
         const guide = typeof getSkill === 'function' ? await getSkill(tool.name) : null;
         return { content: [{ type: 'text', text: JSON.stringify({
           ...base, tool,
@@ -120,8 +120,8 @@ export function capabilityHelp(getTools, getContext, getSkill) {
           exampleNotice: '示例仅说明参数格式；占位符须替换为真实授权目录、ID、时间或内容，不能直接当作执行授权。',
         }) }], details: {} };
       }
-      // 用户装的 Skill：不是工具，查不到工具目录里，得单独一条路。
-      // 正文里的脚本路径已经在读取时换成了实际目录，拿到就能用。
+      // User-installed skills: not tools; a separate path.
+      // Script paths in the body are already resolved to real directories.
       if (args.skill) {
         const guide = typeof getSkill === 'function' ? await getSkill(args.skill) : null;
         if (!guide) {

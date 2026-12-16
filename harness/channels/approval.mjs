@@ -1,6 +1,6 @@
-/// 聊天渠道里没有弹窗可以点，确认只能靠回一句话。这里只处理命令这一项：
-/// 文件读写本来就被文件夹授权管着，不需要在聊天里再问一遍。
-/// 选项顺序固定，因为解析回来的就是下标。
+/// Chat channels have no dialogs; confirmation is a reply. Only commands here —
+/// file access is already governed by folder grants.
+/// Option order is fixed because answers are indexes.
 export const commandOptions = outside => outside
   ? ['允许这一次', '拒绝']
   : ['允许这一次', '始终允许这个文件夹', '拒绝'];
@@ -13,10 +13,10 @@ export function commandQuestion(args) {
     options: commandOptions(outside) };
 }
 
-/// 返回要交给原生层的参数。批准时带 `_channelApproved`，原生层据此不再弹窗：
-/// 否则弹窗没人点，命令会一直挂到超时，用户以为批了、其实没执行。
-/// `isTrusted` 先问原生这个文件夹是否已经“始终允许”：已经允许过的就不该再在聊天里问一遍，
-/// 否则选的“始终允许”等于没生效。沙箱外命令永远不算已信任。
+/// Args for the native layer. Approved carries `_channelApproved` so native doesn't pop
+/// a dialog nobody would click.
+/// `isTrusted` asks native whether the folder is already always-allowed;
+/// sandbox-external commands are never trusted.
 export async function approveCommand({ ask }, args, runDirect, isTrusted = async () => false) {
   if (args?.execution !== 'host' && await isTrusted(args)) return runDirect('runCommand', args);
   const { outside, title, detail, options } = commandQuestion(args);

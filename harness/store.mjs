@@ -82,9 +82,9 @@ export class AppStore {
     // what the model page offers, so it is read eagerly and kept in memory alongside the config.
     this.modelHistory = await readJson(join(this.root, 'models.json'), [], { recover: true, onRecovery: path => this.recoveries.push(path) });
     if (!Array.isArray(this.modelHistory)) this.modelHistory = [];
-    // 这台机器上本来就已经配好的那个，不能因为它早于这份清单而消失。只在内存里合并显示是
-    // 不够的：用户看到一条、点不下去，实际上他确实还用过别的。启动时补写一次，以后就
-    // 不用再靠“当时正好保存过”这种运气。
+    // The profile already configured on this machine must not vanish for predating the list.
+    // Merging in memory is not enough — merge once at startup instead of relying on
+    // saved-at-the-time luck.
     await this.adoptCurrentModel();
     this.memory = new MemoryRepository(this.root);
     await this.memory.init(async () => {
@@ -123,11 +123,10 @@ export class AppStore {
     }
   }
   /**
-   * 把已经配好的那个补进清单。
+   * Add the already-configured profile into the list.
    *
-   * 清单只记「保存时顺手记一笔」，而这份配置可能早于清单存在——升级上来的人就是这种。
-   * 结果是他明明用过两个服务，列表里只有一条，也就无从切回去。启动时补一次，之后正常
-   * 走保存那条路。
+   * The list only records saves, and this config may predate it (upgraders).
+   * Merge once at startup, then saving takes over.
    */
   async adoptCurrentModel() {
     if (!this.config?.model) return;
@@ -188,7 +187,7 @@ export class AppStore {
     }
     const { SessionManager } = await import('@earendil-works/pi-coding-agent');
     const sessions = join(this.root, 'sessions');
-    // 只需要知道路径，不必把每个会话从头读到尾。
+    // Only the path is needed; no reading every session end to end.
     const item = (await sessionSummaries(sessions)).find(s => s.id === source.sessionId);
     if (!item) return { available: false, reason: '来源对话已删除或不可用' };
     const manager = SessionManager.open(item.path, sessions, this.root);

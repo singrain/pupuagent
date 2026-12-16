@@ -1,4 +1,4 @@
-// 总控页：一宫格一台机器。状态由本机服务端探测（见 remote.mjs 的 /api/hub）。
+// Hub page: one machine per card. Status is probed by the local server (/api/hub in remote.mjs).
 
 const list = document.getElementById('list');
 const empty = document.getElementById('empty');
@@ -24,7 +24,7 @@ function render(machines) {
   empty.hidden = machines.length > 0;
   list.innerHTML = machines.map(machine => {
     const state = machine.online ? 'online' : machine.needsPair ? 'stale' : 'offline';
-    // 在线且手上有一轮没结束：显示工作的形象，其余用待机的。
+    // Online with a turn running: working mascot; otherwise idle.
     const working = machine.online && machine.busy;
     const picture = working ? 'pupu-working.png' : 'pupu-idle.png';
     const note = machine.online
@@ -75,7 +75,7 @@ async function post(path, body) {
   return response.json().catch(() => ({}));
 }
 
-let editing = null;   // 正在重新连接的那台；null 表示新增
+let editing = null;   // the machine being reconnected; null = add new
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -128,7 +128,7 @@ list.addEventListener('click', async event => {
   const cell = event.target.closest('.hub-cell');
   if (!cell) return;
   const id = cell.dataset.id;
-  // 点到的是图片或文字也算；只有明确标了 role 的按钮才走别的分支。
+  // Clicks on the image or text count too; only explicitly role'd buttons take other paths.
   const role = event.target.closest('[data-role]')?.dataset.role || 'open';
   if (role === 'rename') {
     const current = cell.querySelector('[data-role="name"]').textContent;
@@ -150,12 +150,12 @@ list.addEventListener('click', async event => {
     return;
   }
   if (role === 'open') {
-    // 离线的那台跳过去也是打不开，先把话说清楚，别让人对着错误页发獴。
+    // An offline machine would open to an error anyway: say so first.
     if (cell.classList.contains('offline') || cell.classList.contains('stale')) {
       showToast('这台现在连不上。去那台机器上把远程连接重新打开，再回这里点刷新。', '关闭');
       return;
     }
-    // 当成应用的一个层级：就在当前标签进去，不在新窗口里再开一层。
+    // Treat as an app level: navigate in this tab, not a new window.
     location.href = `/api/hub/open?id=${encodeURIComponent(id)}`;
   }
 });
