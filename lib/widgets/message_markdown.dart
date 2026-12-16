@@ -73,8 +73,7 @@ class _CopyableCodeBlockState extends State<CopyableCodeBlock> {
       ),
       Positioned(
         top: 2,
-        // 不能贴着右边缘：代码块旁边就是滚动条，按到滚动条上会变成拖动而不是复制。
-        // 12pt 把它让开一个鼠标指针的宽度，视觉上也不会散。
+        // Keep off the right edge: the scrollbar sits there and would drag. 12pt clearance.
         right: 12,
         child: IconButton(
           tooltip: _copied ? tr("已复制") : tr("复制代码"),
@@ -108,10 +107,10 @@ class _CodeBlockBuilder extends MarkdownElementBuilder {
 }
 
 /// Content never loads model-supplied local files or remote images automatically.
-/// 这个链接是不是应用自己的动作（`pupu://`）。
+/// Whether a link is an app action (`pupu://`).
 ///
-/// 单独抽出来是为了让“哪种链接归谁管”只有一个判据：外部链接给浏览器，
-/// 应用内动作给宿主。两处各写一份的话，新加一种链接时总会漏掉一边。
+/// One rule: external links to the browser, app actions to the host — written twice,
+/// one side would be missed.
 bool isInAppLink(String url) => Uri.tryParse(url)?.scheme == 'pupu';
 
 class MessageMarkdown extends StatefulWidget {
@@ -134,11 +133,9 @@ class MessageMarkdown extends StatefulWidget {
 }
 
 class _MessageMarkdownState extends State<MessageMarkdown> {
-  /// 样式表只跟当前主题有关，不必每帧重算。
+  /// The stylesheet only depends on the theme, not per frame.
   ///
-  /// 以前是在 build 里 MarkdownStyleSheet.fromTheme(...).copyWith(...)：每一帧都
-  /// 现造一份带十几个 TextStyle 的样式表，而流式输出时一秒钟要重建很多次，
-  /// 其中大部分没人看得见。主题不变就只算一次。
+  /// Built inline before, streaming rebuilt dozens of TextStyles a second for nothing.
   MarkdownStyleSheet? _styleSheet;
   ThemeData? _styleSheetTheme;
 
@@ -258,9 +255,8 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
               onTapLink: (text, href, title) {
                 final uri = Uri.tryParse(href ?? '');
                 if (uri == null) return;
-                // 应用自己的入口：设置模型表单这类「点了就在客户端里做事」的动作。
-                // 它和外部链接走不同通道：打不开浏览器，也不该打——
-                // 交给宿主自己处理，处理不了就什么都不发生。
+                // App actions (like the model setup form) go to the host, not the browser;
+                // if unhandled, nothing happens.
                 if (uri.scheme == 'pupu') {
                   widget.onOpenLink?.call(uri.toString());
                   return;
@@ -284,7 +280,7 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
   }
 }
 
-/// The small "引用" pill that follows a text selection.
+/// The small Quote pill that follows a text selection.
 class _QuoteAffordance extends StatelessWidget {
   const _QuoteAffordance({required this.onPressed});
 

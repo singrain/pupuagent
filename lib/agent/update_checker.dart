@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// 一个新版本，来自 GitHub Releases。
+/// A new version from GitHub Releases.
 class PupuUpdate {
   const PupuUpdate({
     required this.version,
@@ -11,24 +11,24 @@ class PupuUpdate {
     required this.size,
   });
 
-  /// 形如 `0.1.2`，不带 v。
+  /// Like `0.1.2`, no v.
   final String version;
   final String url;
 
-  /// 发布说明里写的 SHA-256；没写就是空串，校验时跳过。
+  /// SHA-256 from release notes; empty = skip verification.
   final String sha256;
   final int size;
 }
 
-/// 检查、下载、安装。只由用户手动触发，不做后台轮询。
+/// Check, download, install — manual only, no background polling.
 ///
-/// 只认 GitHub 上的公开 Release：仓库公开，不需要令牌。
+/// Public GitHub releases only; no token.
 class UpdateChecker {
   UpdateChecker({this.repo = 'singrain/pupuagent'});
 
   final String repo;
 
-  /// 有新版本就返回它，已是最新返回 null。[current] 形如 `0.1.1`。
+  /// New version, or null if current. [current] like `0.1.1`.
   Future<PupuUpdate?> latest({required String current}) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
@@ -52,7 +52,7 @@ class UpdateChecker {
     }
   }
 
-  /// 从 Release JSON 里挑出当前平台那一个包。公开出来是为了单测。
+  /// Pick the asset for this platform from the release JSON (public for tests).
   PupuUpdate? parse(Map<String, dynamic> json, String current) {
     final tag = '${json['tag_name'] ?? ''}'.replaceFirst(RegExp('^v'), '');
     if (tag.isEmpty) throw UpdateFailure('NO_TAG');
@@ -63,8 +63,8 @@ class UpdateChecker {
         .toList();
     if (assets.isEmpty) throw UpdateFailure('NO_DMG');
     final asset = assets.first;
-    // GitHub 自己在 asset 上带着摘要，优先用它：发布说明可以留空，校验照旧。
-    // 早期上传的包没有这个字段，再回退到说明里的那一行。
+    // GitHub's asset digest first (notes may be empty); old uploads lack it,
+    // fall back to the notes line.
     final digest = '${asset['digest'] ?? ''}';
     final fromAsset = digest.startsWith('sha256:')
         ? digest.substring('sha256:'.length).toLowerCase()
@@ -81,7 +81,7 @@ class UpdateChecker {
     );
   }
 
-  /// 下载到缓存目录，边下边报进度（0–1），大小未知时回调 -1。
+  /// Download to the cache dir reporting progress (0–1); -1 when size unknown.
   Future<File> download(
     PupuUpdate update, {
     void Function(double progress)? onProgress,
@@ -124,7 +124,7 @@ class UpdateChecker {
     }
   }
 
-  /// 用系统自带的 shasum，省一个依赖；取不到就返回 null，调用方跳过校验。
+  /// Use the system shasum (one less dependency); null = skip verification.
   Future<String?> sha256Of(File file) async {
     try {
       final result = await Process.run('shasum', ['-a', '256', file.path]);
@@ -136,8 +136,8 @@ class UpdateChecker {
     }
   }
 
-  /// 真正替换由一段独立脚本完成：它等本进程退出，再挂载 DMG、换掉 .app、重新打开。
-  /// 主进程不自己覆盖自己——运行中的 bundle 改不了。
+  /// A separate script swaps the app after this process exits; a running bundle
+  /// cannot replace itself.
   Future<void> install(File dmg, String appPath) async {
     final work = Directory.systemTemp.createTempSync('pupu-update-');
     final script = File('${work.path}/install.sh');
@@ -179,7 +179,7 @@ class UpdateFailure implements Exception {
   String toString() => 'UpdateFailure($code)';
 }
 
-/// 逐段比数字：`0.1.10` 大于 `0.1.9`。缺的段按 0 算。
+/// Compare numbers per segment: `0.1.10` > `0.1.9`; missing segments count as 0.
 int compareVersions(String a, String b) {
   List<int> parts(String v) =>
       v.split(RegExp(r'[.+-]')).map((piece) => int.tryParse(piece) ?? 0).toList();
