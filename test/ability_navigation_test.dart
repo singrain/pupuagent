@@ -175,7 +175,7 @@ void main() {
         final h = await boot(tester, expanded: expanded);
         await tester.tap(expanded ? find.text('设置') : find.byTooltip('设置'));
         await settlePage(tester);
-        // 陪伴方式排到了最前面，「能力中心」不一定还在首屏。
+        // Companionship moved to the top; the ability centre may be off-screen.
         final ability = find.text('能力中心');
         await tester.ensureVisible(ability);
         await settlePage(tester);
@@ -268,7 +268,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 240));
       await tester.tap(find.text('用网页继续聊天'));
       await settlePage(tester);
-      // 就地展开：不再跳进能力中心绕一圈。
+      // Expand in place: no detour through the ability centre.
       expect(find.byType(AbilityCenter), findsNothing);
       expect(find.byType(PupuSettings), findsOneWidget);
       expect(find.byType(RemoteSettings), findsOneWidget);

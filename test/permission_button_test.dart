@@ -32,7 +32,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 权限与数据默认收起，先展开。
+    // Permissions & data collapsed by default: expand first.
     await tester.ensureVisible(find.text('权限与数据'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('权限与数据'));

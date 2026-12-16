@@ -98,10 +98,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 卡片必须自己说清楚：还写「等待授权」，用户就会一直等一个不会来的执行。
+    // The card must say so itself: still showing waiting for approval leaves the user waiting forever.
     expect(find.text('授权已过期'), findsOneWidget);
     expect(find.text('等待授权'), findsNothing);
-    // 旧的那张审批单已经签不了了，点开只会撞 TASK_APPROVAL_EXPIRED。
+    // The old approval is already void; opening hits TASK_APPROVAL_EXPIRED.
     expect(
       tester
           .widget<TextButton>(find.widgetWithText(TextButton, '查看并确认'))

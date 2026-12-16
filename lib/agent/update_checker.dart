@@ -151,7 +151,7 @@ class UpdateChecker {
 
   static const _installScript = '''
 #!/bin/sh
-# 等主进程退出，最多 30 秒；超时就放弃，别把用户的旧版本删了。
+# Wait for the main process to exit, up to 30s; on timeout give up rather than delete the old version.
 pid=\$1
 i=0
 while kill -0 "\$pid" 2>/dev/null; do

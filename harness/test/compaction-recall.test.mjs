@@ -6,7 +6,7 @@ const fileOf = (lines, name = 'line') => Array.from({ length: lines }, (_, index
 
 test('the working set dedupes and keeps the last few files', () => {
   const picked = pickWorkingSet(['/a.dart', '/b.dart', '/a.dart', '/c.dart', '/d.dart']);
-  // 倒着取最近三个（/d、/c、/a），再按原来的先后顺序还回去。
+  // Take the latest three backwards (/d, /c, /a), then restore original order.
   assert.deepEqual(picked, ['/a.dart', '/c.dart', '/d.dart']);
 });
 

@@ -41,7 +41,7 @@ test('localized onboarding and setup actions keep their protocol identifiers and
     assert.ok(setup.suggestions.includes('自定义服务'));
     await companion.send(messages['自定义服务'][locale]);
     assert.equal(companion.stage, 'url');
-    // 地址里带上了协议家族，就不用多答一问，流程仍是一路到底。
+    // The address carries the protocol family, no extra question; the flow still runs through.
     await companion.send('https://example.invalid/anthropic/v1');
     await companion.send('fixture-model');
     assert.equal(companion.stage, 'key');

@@ -34,7 +34,7 @@ async function dartSources() {
 // sites count toward pupu/desktop too.
 function dartCalls(sources) {
   const varToChannel = new Map();
-  const calls = new Map(); // `${channel}|${method}` -> Set(文件)
+  const calls = new Map(); // `${channel}|${method}` -> Set(file)
   const add = (channel, method, file) => {
     const key = `${channel}|${method}`;
     if (!calls.has(key)) calls.set(key, new Set());

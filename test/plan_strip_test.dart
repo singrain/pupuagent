@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 清单要看得见：用户不必再问「做完没」，扫一眼顶部那行就知道进度。
+/// The plan must be visible: one glance at the top row shows progress.
 class _PlanBook extends CompanionHarness {
   @override
   Future<CompanionReply> respond(String message) async =>
@@ -65,7 +65,7 @@ void main() {
   ) async {
     await pumpApp(tester);
     await tester.tap(find.textContaining('清单 1/3'));
-    // 桌面上那个小表情一直在呼吸，pumpAndSettle 永远不会静止，这里只推两帧。
+    // The desktop mascot keeps breathing; pumpAndSettle never settles, so pump two frames.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('任务清单'), findsOneWidget);

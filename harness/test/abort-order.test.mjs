@@ -20,7 +20,7 @@ test('stopping a turn does not wait for desktop control to close', async t => {
   const instance = await engine(t);
   let aborted = false;
   instance.session = { abort: async () => { aborted = true; } };
-  // 驱动退出或窗口确认卡住时，这个 Promise 永不 resolve。以前 abort 会一直挂在这。
+  // When driver exit or window confirm stalls, this Promise never resolves; previously abort hung here forever.
   instance.desktop = { closeControl: () => new Promise(() => {}) };
   const started = Date.now();
   await instance.abort();

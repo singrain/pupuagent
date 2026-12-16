@@ -43,7 +43,7 @@ test('ninety idle days halve the strength, and it never sinks below the floor', 
   const floor = await store.remember('地板测试', { kind: 'event' });
   age(store, floor.id, 0.05, 3650);
   store.recallMemories('地板测试');
-  // 沉到地板 0.2 再加 0.12
+  // Floor 0.2 then +0.12
   assert.ok(Math.abs(store.memory.get(floor.id).strength - 0.32) < 0.02);
 });
 

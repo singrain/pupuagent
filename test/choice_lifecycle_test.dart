@@ -28,7 +28,7 @@ void main() {
     });
 
     test('重启后读回的历史里，旧卡不会重新变得可点', () {
-      // “已经答过”只记在内存里，重启就没了；靠位置判，几轮前的卡全部翻篇。
+      // answered is memory-only, gone on restart; position decides: old cards are all past.
       final thread = [
         const CompanionMessage('user', '第一件事'),
         _card('old'),

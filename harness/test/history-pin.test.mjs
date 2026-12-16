@@ -28,7 +28,7 @@ async function threeSessions(t) {
 test('a pinned session jumps the queue and goes back when unpinned', async t => {
   const { history, first, second, third } = await threeSessions(t);
   const before = (await history.inventory()).items.map(s => s.id);
-  // 主会话先，其余新的在前。
+  // Main session first, the rest newest first.
   assert.deepEqual(before, [first.id, third.id, second.id]);
 
   await history.setPinned(second.id, true);

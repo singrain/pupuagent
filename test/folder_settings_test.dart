@@ -51,7 +51,7 @@ void main() {
     await tester.tap(find.byTooltip('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    // 权限与数据默认收起，先展开。
+    // Permissions & data collapsed by default: expand first.
     await tester.ensureVisible(find.text('权限与数据'));
     await tester.pump();
     await tester.tap(find.text('权限与数据'));
@@ -169,7 +169,7 @@ void main() {
     final fold = find.text('权限与数据');
     await tester.ensureVisible(fold);
     await tester.pump();
-    // 收起时只留一句摘要，具体设置在下面。
+    // Collapsed shows only a summary; the actual settings are below.
     expect(find.text('文件夹、命令权限、项目、附件'), findsOneWidget);
     expect(find.text('已授权文件夹'), findsNothing);
 

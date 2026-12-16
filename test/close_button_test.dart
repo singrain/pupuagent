@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 极简的底本：这一轮只关心「点 X 之后问了什么、回了什么」，不需要真的聊起来。
+/// Minimal harness: only what X asks and answers; no real chat needed.
 class _QuietHarness extends CompanionHarness {
   @override
   Future<CompanionReply> respond(String message) async =>
@@ -42,7 +42,7 @@ void main() {
     await tester.pump();
   }
 
-  /// 原生那边按了一下 X：它不知道该怎么办，把问题交过来。
+  /// Native pressed X: it doesn't know what to do and hands the question here.
   Future<void> pressClose(WidgetTester tester) async {
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       'pupu/desktop',

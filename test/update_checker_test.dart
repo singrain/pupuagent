@@ -32,7 +32,7 @@ void main() {
       expect(compareVersions('0.1.2', '0.1.1'), 1);
       expect(compareVersions('0.1.1', '0.1.1'), 0);
       expect(compareVersions('0.1.0', '0.1.1'), -1);
-      // 直接比字符串会在这里翻车：字典序里 '0.1.10' < '0.1.9'。
+      // String compare fails here: '0.1.10' < '0.1.9' lexicographically.
       expect(compareVersions('0.1.10', '0.1.9'), 1);
       expect(compareVersions('1.0', '0.9.9'), 1);
     });

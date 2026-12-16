@@ -68,7 +68,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // 代码块右边就是横向滚动条：按钮贴边时，想拖动滚动条会先打到按钮上。
+  // The horizontal scrollbar is at the code block's right edge: a flush button would steal drags.
   testWidgets('the copy button keeps clear of the scroll edge', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RemoteBridge } from '../remote/remote.mjs';
 
-// 网页上的「查看任务」要能看到全部定时任务，而不是只看到等你处理的那几条。
+// The web Tasks page must show all scheduled tasks, not only those waiting for you.
 async function fixture(t, tasks) {
   const root = await mkdtemp(join(tmpdir(), 'tasks-'));
   const bridge = new RemoteBridge({

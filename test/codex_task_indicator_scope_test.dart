@@ -27,7 +27,7 @@ Future<HistoryHarness> setup(WidgetTester tester) async {
 }
 
 void main() {
-  // 任务记录只在「查看任务」里看。侧栏再列一遍是重复，也把列表挤得乱。
+  // Task records live on the Tasks page; repeating them in the sidebar is noise.
   testWidgets('task records stay out of the session sidebar', (tester) async {
     await setup(tester);
     expect(find.text('当前会话'), findsOneWidget);

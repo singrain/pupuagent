@@ -26,8 +26,8 @@ class _BusyHarness extends CompanionHarness {
   @override
   Future<CompanionHistory> listSessions() async => CompanionHistory(const [
     CompanionSession(id: 'live', title: '当前会话', isDefault: true),
-    // 侧栏不再单独列任务记录（只在「查看任务」里看），这里用一条普通历史会话
-    // 验同一件事：忙的时候翻历史，不能把正在跑的那一轮顶掉。
+    // Sidebar no longer lists task records (Tasks page only); use an ordinary history
+    // session to check that browsing history while busy must not clobber the running turn.
     CompanionSession(id: 'task', title: '任务记录样本'),
   ], 'live');
 

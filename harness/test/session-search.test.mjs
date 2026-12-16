@@ -80,7 +80,7 @@ test('one session contributes at most a few hits', async t => {
   await history.create();
   for (let i = 0; i < 5; i += 1) await say(root, 'user', `第 ${i} 次说打水漂`);
   const { hits } = await history.search('打水漂');
-  // 标题命中单独算一条，正文命中受 perSession 限制。
+  // Title hits count separately; body hits are capped per session.
   assert.equal(hits.filter(hit => hit.messageId != null).length, 3);
 });
 

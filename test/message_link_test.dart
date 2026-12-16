@@ -3,7 +3,7 @@ import 'package:pupu/widgets/message_markdown.dart';
 
 void main() {
   test('pupu:// 是应用内动作，不是外部链接', () {
-    // 判错的后果很具体：点击会被交给浏览器，然后什么都不会发生。
+    // A wrong judgement means the click goes to the browser and nothing happens.
     expect(isInAppLink('pupu://model-setup'), isTrue);
     expect(isInAppLink('pupu://anything'), isTrue);
   });

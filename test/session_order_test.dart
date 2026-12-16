@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/agent/session_order.dart';
 
-/// 项目只是会话多一层身份：模型上要读得出目录与职责，侧栏上要排在随手开的对话前面。
+/// A project is extra identity: the model reads folder and role; the sidebar puts it before casual chats.
 void main() {
   CompanionSession session(
     String id, {

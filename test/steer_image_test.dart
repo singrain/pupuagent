@@ -185,7 +185,7 @@ void main() {
     tester,
   ) async {
     final harness = await pumpChat(tester);
-    // 消息本体要大窗口才看得到，先把窗口展开。
+    // The message body needs the big window: expand first.
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(desktop, (call) async {
           if (call.method == 'setMode' || call.method == 'setRegions') {
@@ -213,7 +213,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    // 图已经离开输入框了，那它得到消息上去；否则看起来就是「图发出去就没了」。
+    // The image left the composer, so it must reach the message — or it looks lost.
     expect(find.text('插一句'), findsOneWidget);
     expect(
       find.byType(CompanionImage),

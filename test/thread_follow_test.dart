@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 长会话 + 一条不断追加的消息，用来看「新消息来了，画面有没有跟到底」。
+/// Long session plus an endlessly appended message, to see whether the view follows new messages.
 class _LongHarness extends CompanionHarness {
   String active = 'main';
   final messages = <String, List<CompanionMessage>>{};
@@ -72,7 +72,7 @@ void main() {
     tester,
   ) async {
     await _openLong(tester);
-    // 列表是 reverse 的：最新的在最下面。直接看滚动偏移为 0 就是跟到底了。
+    // The list is reversed (newest at bottom): scroll offset 0 means followed to the end.
     final scrollable = find.byType(Scrollable).last;
     final position = tester.state<ScrollableState>(scrollable).position;
     expect(

@@ -90,7 +90,7 @@ export class AbilityCenter {
         enabled,
         status: !enabled ? '已关闭' : item.error ? item.error : item.status === 'ready' ? `已连接 · ${item.tools?.length ?? 0} 个工具` : '待连接',
         // Source is a weak label: users needn't know MCP from skill, but must tell two installs apart.
-        // 但装了两个东西总得能分清哪个是哪个。
+        // But with two installed you still need to tell them apart.
         source: item.kind === 'skill' ? 'Skill' : 'MCP',
         removable: true,
         serverId: item.serverId,
