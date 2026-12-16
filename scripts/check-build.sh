@@ -1,12 +1,11 @@
 #!/bin/bash
-# 构建自检：qr 包里的 Dart 产物必须比 lib/ 下的源码新。
+# Build self-check: Dart output inside the app must be newer than lib/ sources.
 #
-# 为什么要它：`flutter build` 有时只重新链接原生部分，命令返回 0、横幅写着 Built，
-# Dart 那层却沿用上次的——于是改了代码、重启、看到的还是旧界面，然后开始怀疑
-# 改动本身没生效（我就这么白查过一轮）。
+# Why: flutter build sometimes only relinks the native part and exits 0 with Built,
+# while the Dart layer stays at the last build — old UI after a rebuild and restart.
 #
-# 要注意看的是 app 包里面那份，不是 Build/Products/Release/App.framework：
-# 前者是最后装进包里的，后者是中间产物，两者会不同步。
+# Check the copy inside the app bundle, not Build/Products/Release/App.framework
+# (an intermediate that drifts).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/macos/Build/Products/Release/pupu.app/Contents/Frameworks/App.framework/Versions/A/App"
@@ -23,12 +22,11 @@ if [ -n "$NEWER" ]; then
 fi
 echo "✓ Dart 产物是最新的（$(date -r "$APP" '+%H:%M')）"
 
-# Material 图标字体不能被裁。
+# The Material icon font must not be tree-shaken.
 #
-# `--tree-shake-icons` 只扫我们自己代码里出现的码点，框架内部用的图标（Chip 的
-# 删除按钮是 Icons.cancel）不在扫描范围——栽完之后那些图标全部变成“?”方框，
-# 而代码里看着一切正常。所以构建一律带 --no-tree-shake-icons，字体应该接近
-# 1.6MB；几 KB 就是又裁过了。
+# --tree-shake-icons only scans code points in our code; framework icons (Chip's
+# delete button is Icons.cancel) get cut into ? boxes. Always build with
+# --no-tree-shake-icons; the font should be near 1.6MB.
 FONT="$ROOT/build/macos/Build/Products/Release/pupu.app/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/fonts/MaterialIcons-Regular.otf"
 if [ -f "$FONT" ]; then
   SIZE=$(stat -f%z "$FONT")

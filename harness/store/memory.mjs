@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 export const memoryLimits = Object.freeze({ pinnedCharacters: 2000, characters: 6000, entries: 12, coreEntries: 4 });
-// 记忆强度只影响排序，不决定存亡：被真正用上就升一点，闲置按半衰期回落，有地板。
+// Strength affects ranking only, not survival: used raises it slightly, idle decays with a floor.
 export const memoryStrength = Object.freeze({ initial: 0.5, pinned: 0.8, floor: 0.2, halfLifeDays: 90, gain: 0.12 });
 
 const strengthAt = (entry, now = Date.now()) => {
@@ -31,7 +31,7 @@ const aliases = text => normalize(text).replace(/噗噗|普普|pupu/g, ' pupu �
 const validateMeta = (options = {}) => {
   const kind = options.kind ?? 'preference', scope = options.scope?.trim() || 'global';
   if (!['preference', 'profile', 'project', 'event'].includes(kind) || scope.length > 120 || /[\r\n]/.test(scope)) throw new Error('记忆类型或适用项目不正确。');
-  // 项目用会话 id 锚定：名字会改、会重名，id 不会。scope 仍存名字，只给人看。
+  // Projects anchor by session id: names change and clash; scope stores names for display.
   const project = String(options.project ?? '').trim() || null;
   if (project && !/^[\w-]{1,64}$/.test(project)) throw new Error('记忆归属的项目不正确。');
   return { kind, scope, project, pinned: options.pinned === true ? 1 : 0 };
@@ -115,10 +115,10 @@ export class MemoryRepository {
     const schema = this.db.prepare("SELECT value FROM meta WHERE key='schema'").get();
     const version = Number(schema?.value || 1);
     if (schema && ![1, 2, 3].includes(version)) throw new Error('MEMORY_VERSION_UNSUPPORTED');
-    // 老库的 facts 表是 CREATE TABLE IF NOT EXISTS 建出来的，不会自动长出新列。
+    // Old DBs: facts created with IF NOT EXISTS won't grow new columns.
     const columns = this.db.prepare('PRAGMA table_info(facts)').all().map(column => column.name);
     if (!columns.includes('scope_project')) this.db.exec('ALTER TABLE facts ADD COLUMN scope_project TEXT');
-    // 强度只决定排序位置：被用到就升一点，闲置就慢慢降，永远不删。
+    // Strength only affects ranking: use raises, idle lowers, never deletes.
     if (!columns.includes('strength')) this.db.exec('ALTER TABLE facts ADD COLUMN strength REAL NOT NULL DEFAULT 0.5');
     if (!columns.includes('last_used_at')) this.db.exec('ALTER TABLE facts ADD COLUMN last_used_at TEXT');
     if (!schema) {
@@ -213,7 +213,7 @@ export class MemoryRepository {
   }
   add(text, options = {}) { return this.transaction(() => {
     let meta = factMeta(text, options);
-    // 同名不同项目的两句一样的话不是同一条记忆。老数据还没 project 时按名字认领，顺手补上 id。
+    // Same sentence under two projects is not the same memory; old data without project matches by name.
     const duplicate = this.list().find(e => e.text === text && e.scope === meta.scope && (e.project || null) === meta.project)
       || this.list().find(e => e.text === text && e.scope === meta.scope && !e.project && meta.project);
     if (duplicate) {
@@ -284,9 +284,9 @@ export class MemoryRepository {
     const escaped = text => [...text].map(char => '.*+?^${}()|[]\\'.includes(char) ? '\\' + char : char).join('');
     const inScope = e => {
       if (e.scope === 'global') return true;
-      // 当前所处的项目优先：会话 id 一匹配就算命中，名字改了、重名都不影响。
+      // Current project wins: session id match counts, regardless of rename.
       if (project && e.project === project) return true;
-      // 同名项目靠名字区分不开：已经有主了就不是你的，不能当通行证。
+      // Same-named projects can't be told apart by name: owned means not yours.
       if (project && e.project && e.project !== project) return false;
       if (scope && canonical(scope) === canonical(e.scope)) return true;
       const name = canonical(e.scope);
@@ -305,7 +305,7 @@ export class MemoryRepository {
     const core = this.list().reverse().filter(e => inScope(e) && (e.pinned || (e.kind === 'preference' && e.scope === 'global')))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || latest(a, b));
     const now = Date.now();
-    // 相关性仍是主轴，强度只在同量级里挪一点位置：最多 ±20%，不会让老记忆压过切题的新记忆。
+    // Relevance is primary; strength only nudges within the same magnitude (max ±20%).
     const relevant = this.search(query, { limit: Number.MAX_SAFE_INTEGER }).filter(inScope)
       .map(e => ({ entry: e, weighted: e.score * (0.8 + 0.4 * strengthAt(e, now)) }))
       .sort((a, b) => b.weighted - a.weighted || latest(a.entry, b.entry))
@@ -328,7 +328,7 @@ export class MemoryRepository {
     return result;
   }
 
-  /** 被真正放进上下文才算用过：搜索命中但没进预算的不加分。 */
+  /** Counts as used only when actually in context: search hits outside budget don't score. */
   touch(ids, now = Date.now()) {
     const read = this.db.prepare('SELECT strength,last_used_at FROM facts WHERE id=?');
     const write = this.db.prepare('UPDATE facts SET strength=?,last_used_at=? WHERE id=?');

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// 检查「能力 ↔ 说明」是否对得上。
+// Check that abilities and guides match up.
 //
-// 为什么要有这个：规则写进记忆也会忘，我就在写下规则的同一次会话里漏做过一次。
-// 让构建直接报错，比提醒自己「别忘了」可靠。
+// Why: I forgot the rule once in the same session I wrote it.
+// A build error beats a reminder.
 //
-// 规则：能力中心里每一个能力，要么在 skills/ 有对应说明，要么在 EXEMPT 里
-// 写明为什么不需要。新增能力不在这两边，这条就红。
+// Rule: every ability in the ability centre has a guide in skills/ or an EXEMPT
+// entry with a reason; otherwise red.
 
 import { readFile, readdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -13,8 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// 不需要独立说明的能力：一句话就能说清怎么用。
-// 加进来要写理由，不能只是列个名字——否则这个清单会变成绕过检查的后门。
+// Abilities needing no separate guide: one sentence covers them.
+// Reasons required in EXEMPT, or it becomes a backdoor.
 const EXEMPT = new Map([
   ['memory', '四个工具的名字和参数已经说明了用途，没有跨步骤流程'],
   ['files', '读写改搜各自独立，参数 schema 够用'],
@@ -54,7 +54,7 @@ const referenced = new Set(mappedFiles);
 const problems = [];
 for (const id of abilityIds) {
   if (EXEMPT.has(id)) {
-    // 声明了说明的，必须真的有文件，而且必须在 skillFor 里挂上。
+    // Declared guides must exist and be wired in skillFor.
     const declared = EXEMPT.get(id);
     if (declared.startsWith('有 skills/')) {
       const file = declared.replace('有 skills/', '');
@@ -66,7 +66,7 @@ for (const id of abilityIds) {
   problems.push(`能力 ${id} 既没有说明，也没有在 check-skills.mjs 的 EXEMPT 里写理由`);
 }
 
-// 反过来：有文件但没人引用的，多半是改名或删能力时忘了清。
+// Conversely, a file nobody references is probably a leftover rename.
 for (const file of skillFiles) {
   if (!referenced.has(file)) problems.push(`skills/${file} 没有任何工具映射到它，读了也是白读`);
 }
