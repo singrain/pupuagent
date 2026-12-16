@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 
-/// 侧栏当前会话那一行：选中底色和标题必须是同一套配色里的两个值，不能被写死。
+/// Selected sidebar row: selected background and title come from the same palette, never hard-coded.
 ///
-/// 这条测试是有来历的：深色下曾经是白底压浅字，标题整个看不见——因为选中底色
-/// 硬编码成亮色的 0xFFE9EDF1。只看常量发现不了，得看真正画出来的颜色。
+/// Real history: dark once had white-on-light text because the background was fixed
+/// at 0xFFE9EDF1. Only drawn colours reveal that.
 void main() {
   Future<void> pumpTile(
     WidgetTester tester,
@@ -49,11 +49,11 @@ void main() {
     ) async {
       await pumpTile(tester, entry.value, selected: true);
 
-      // 选中行实际用的底色。
+      // The actual background of the selected row.
       final tile = tester.widget<ListTile>(find.byType(ListTile));
       expect(tile.selectedTileColor, isNotNull);
 
-      // 标题真正画出来的颜色。
+      // The actual drawn title colour.
       final title = tester.widget<RichText>(
         find.descendant(
           of: find.text('默认会话'),
@@ -72,7 +72,7 @@ void main() {
   }
 
   testWidgets('深色下选中的行不能是亮色底', (tester) async {
-    // 这条专门盯住那个写死的 0xFFE9EDF1：它比深色主题的任何一层都亮得多。
+    // Guard that hard-coded 0xFFE9EDF1: far brighter than any dark layer.
     await pumpTile(tester, PupuTheme.dark(), selected: true);
     final tile = tester.widget<ListTile>(find.byType(ListTile));
     final color = tile.selectedTileColor!;
@@ -86,7 +86,7 @@ void main() {
   });
 
   testWidgets('两种外观下选中态都和悬停态分得开', (tester) async {
-    // 选中是「停在这一行」，悬停是「鼠标划过」，两件事不该看起来一样。
+    // Selected is staying on a row, hover is the mouse passing over — they must not look the same.
     for (final theme in [PupuTheme.light(), PupuTheme.dark()]) {
       await pumpTile(tester, theme, selected: true);
       final tile = tester.widget<ListTile>(find.byType(ListTile));

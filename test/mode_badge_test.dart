@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 一句话是「计划轮」还是「三思轮」，落盘以后靠一行标记还原；
-/// 可刚发出去那几秒它还没落盘，气泡上要是没有标签，看着就跟普通提问一模一样——
-/// 计划轮尤其容易被当成「没说清就动手了」。
+/// Whether a sentence was a plan turn or a triple-think turn is restored from one marker
+/// after storage; in the seconds before, the bubble needs its tag or it looks like an
+/// ordinary question.
 class _BadgeBook extends CompanionHarness {
   String? last;
 
@@ -64,8 +64,7 @@ void main() {
 
     await tester.tap(find.text('计划'), warnIfMissed: false);
     await tester.pump();
-    // 先确认这一下真把模式挂上了：chip 的命中区比文字大，点偏一格也会落到父级，
-    // 所以不许拿“没报错”当挂上了。
+    // Confirm the tap really attached the mode: the chip hit area is bigger than the text.
     expect(find.text('#计划'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '看看这个方案');
     await tester.testTextInput.receiveAction(TextInputAction.send);
@@ -73,10 +72,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 240));
 
     expect(harness.last, '看看这个方案');
-    // 还没重读历史，这一句就得自己带着标签。
+    // Before any history re-read, this sentence must carry its own tag.
     expect(find.byKey(const ValueKey('mode-badge-plan')), findsOneWidget);
     expect(find.byKey(const ValueKey('mode-badge-think')), findsNothing);
-    // 输入框里那枚照规矩摘下，只留下气泡上这一枚。
+    // The composer chip is removed as usual; only the bubble one stays.
     expect(find.text('#计划'), findsOneWidget);
   });
 
@@ -94,7 +93,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 240));
 
     expect(harness.last, '这个方案再想想');
-    // 两种轮各自贴自己的：三思轮不能被当成计划轮，反过来也不行。
+    // Each turn wears its own: triple-think is not plan and vice versa.
     expect(find.byKey(const ValueKey('mode-badge-think')), findsOneWidget);
     expect(find.byKey(const ValueKey('mode-badge-plan')), findsNothing);
     expect(find.text('#三思'), findsOneWidget);

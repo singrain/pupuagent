@@ -2,13 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/agent/notice_queue.dart';
 
-/// 通知队列的上限。
+/// The notice queue cap.
 ///
-/// 背景：这个窗口的正常用法是人在电脑前——弹一条、点掉、继续。但在一台不常用的
-/// 机器上，用户只通过远程方式聊天，人不在，一条也点不掉，队列就会一直长。
+/// On a rarely used machine nobody clicks notices away, so the queue needs a ceiling.
 ///
-/// 这里测的是真的 `NoticeQueue`，不是另写一份逻辑：上一版测试把入队规则抄了一遍，
-/// 测的是抄件，源码怎么改它都是绿的。
+/// Tests the real NoticeQueue, not a copy — the previous test copied the rules and
+/// stayed green regardless.
 
 CompanionNotice notice(String id) => CompanionNotice(
   id: id,
@@ -32,7 +31,7 @@ void main() {
     for (final id in ['a', 'b', 'c', 'd']) {
       queue.add(notice(id));
     }
-    // 第四条进来了，最旧的 a 被挤走。
+    // The fourth arrives: the oldest a is pushed out.
     expect(queue.items.map((n) => n.id), ['b', 'c', 'd']);
     expect(queue.overflowed, 1);
   });
@@ -62,7 +61,7 @@ void main() {
       queue.add(notice(id));
     }
     expect(queue.items.map((n) => n.id), ['b', 'c', 'd']);
-    // a 被挤掉了，但它不是“已读”，重新到达应该照常显示。
+    // a was dropped but is not read; a new arrival should show normally.
     expect(queue.add(notice('a')), isTrue);
     expect(queue.items.map((n) => n.id), ['c', 'd', 'a']);
   });
@@ -74,7 +73,7 @@ void main() {
     }
     queue.removeFirst();
     queue.add(notice('d'));
-    // 有人点掉了 a，d 进来不需要挤任何人。
+    // Someone acknowledged a, so d needs to push nobody out.
     expect(queue.items.map((n) => n.id), ['b', 'c', 'd']);
     expect(queue.overflowed, 0);
   });
@@ -95,7 +94,7 @@ void main() {
     expect(queue.overflowed, 2);
     queue.clear();
     expect(queue.isEmpty, isTrue);
-    // 计数是“当前这批里被挤走了几条”，队列空了它就没有指向了。
+    // The count is dropped among the current queue; empty means it points at nothing.
     expect(queue.overflowed, 0);
   });
 }

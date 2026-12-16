@@ -3,11 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 后台正忙的时候，刷新会话列表不能发起「激活读」。
+/// While the backend is busy, refreshing the session list must not do an activate read.
 ///
-/// 激活读要写「当前会话 / 已读位置」，后端故意不让它插队——那份状态运行中的那一轮也在读。
-/// 于是它会排到模型跑完为止，长回答下直接超时，界面上就是「会话列表更新失败」。
-/// 这里把 activate 的取值钉住：忙的时候只能是 false。
+/// It queues behind the running turn and times out (session list update failed).
+/// Pin activate to false when busy.
 class _RecordingHarness extends CompanionHarness {
   final activates = <bool>[];
   bool working = false;
@@ -45,7 +44,7 @@ void main() {
     addTearDown(tester.view.reset);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(desktop, (call) async {
-          // 展开时原生层会把窗口变大；这层变化是 UI 判「到大窗口了」的依据。
+          // On expand the native layer makes the window large; the UI reads that as big window.
           if (call.method == 'setMode' || call.method == 'setRegions') {
             tester.view.physicalSize = const Size(1280, 900);
           }
@@ -53,7 +52,7 @@ void main() {
         });
     await tester.pumpWidget(PupuApp(harness: harness));
     await tester.pump();
-    // 点一下宠物，把输入卡片打开。
+    // Click the pet to open the input card.
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
@@ -81,7 +80,7 @@ void main() {
   testWidgets('busy: opening the window never activates the session', (tester) async {
     await pumpApp(tester);
 
-    // 从这一刻起后台有活，之后每一次刷新都只能只读。
+    // From here on work is running; every refresh must be read-only.
     harness.working = true;
     harness.activates.clear();
 
@@ -97,8 +96,8 @@ void main() {
       (tester) async {
     await pumpApp(tester);
 
-    // 后台任务（不是聊天那一轮）也占着后端同一条单例。
-    // 只堵聊天那一轮的话，这种时候刷新照样会超时。
+    // Background tasks (not chat turns) hold the same backend queue;
+    // blocking only chat still times out.
     harness.working = true;
     harness.activates.clear();
 

@@ -4,13 +4,13 @@ import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 
-/// 切到一条「项目」会话，必须真的切过去。
+/// Switching to a project session must really switch.
 ///
-/// 项目以前不是 `chat`，于是打开它时 `activate` 是 false：后端没把当前会话换过去，
-/// 紧接着那次刷新读到还是旧的 activeId，就把选中状态拽回上一条。屏幕上是新会话的内容，
-/// 脚下却已经是旧会话——输入框的草稿、下一句话发给谁，全跟着错。
+/// Projects used to not be chat, so activate was false and the next refresh dragged
+/// the selection back.
+/// Draft and next-message target all followed the wrong session.
 class _ProjectHarness extends CompanionHarness {
-  /// 记下「哪条会话被真正激活过」。空的就说明这次切换没有落到后端。
+  /// Record which sessions were really activated; empty means the switch never reached the backend.
   final activated = <String>[];
 
   String activeId = 'main';
@@ -62,7 +62,7 @@ void main() {
         });
     await tester.pumpWidget(PupuApp(harness: harness));
     await tester.pump();
-    // 点一下宠物，把小窗的输入卡片打开，「展开窗口」在那里。
+    // Click the pet to open the small input card where Expand lives.
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
@@ -117,7 +117,7 @@ void main() {
       reason: '刷新回来不能把选中行拽回上一条会话',
     );
 
-    // 内容也要跟着是这一条的：屏幕上那句只能来自项目会话。
+    // Content must be this one's: the shown sentence comes only from the project session.
     expect(find.text('去改玩法'), findsOneWidget);
     expect(find.text('你好'), findsNothing);
   });

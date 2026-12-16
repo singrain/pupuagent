@@ -1,14 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/space_schedule.dart';
 
-/// 空间关联的定时任务，要说成人话。
+/// Space-linked scheduled tasks in plain words.
 ///
-/// 任务里存的是分钟数（1440 = 每天），直接显示「每 1440 分钟」没人看得懂。
-/// 用户在空间页面上要回答的问题是“它什么时候会自己更新”，所以这里把周期
-/// 和到点时间合起来说。
+/// Minutes like 1440 aren't readable; combine period and due time.
+/// The space page answers when it will update itself.
 
 void main() {
-  // 用固定的本地时间，避免测试随运行时刻变化。
+  // Fixed local time so the test doesn't vary by run time.
   final at9 = DateTime(2026, 12, 11, 9, 0);
 
   test('每天 9 点说成「每天 09:00」', () {
@@ -20,7 +19,7 @@ void main() {
   });
 
   test('每周带上星期几', () {
-    // 2026-12-11 是周五。
+    // 2026-12-11 is a Friday.
     expect(repeatScheduleLabel(10080, at9), '每周五 09:00');
   });
 
@@ -44,7 +43,7 @@ void main() {
   });
 
   test('零或负数不崩，按分钟照实说', () {
-    // 不该出现，但真出现了也不能抛异常把整个界面带下去。
+    // Shouldn't happen, but if it does it must not throw and take the UI down.
     expect(repeatScheduleLabel(0, at9), isNotEmpty);
     expect(repeatScheduleLabel(-5, at9), isNotEmpty);
   });
