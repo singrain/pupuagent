@@ -48,16 +48,16 @@ class PupuApp extends StatefulWidget {
 }
 
 class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
-  /// 外观：跟随系统 / 浅色 / 深色。
+  /// Appearance: system / light / dark.
   ///
-  /// 存在这里而不是设置页里：themeMode 是 MaterialApp 的参数，只有根组件能改它。
-  /// 设置页通过 PupuThemeScope 把这个 setter 拿过去，改完立即生效，再异步存下来。
+  /// Here, not in settings: themeMode is a MaterialApp parameter; settings grab
+  /// this setter via PupuThemeScope.
   ThemeMode _themeMode = ThemeMode.system;
 
-  /// 语言偏好：`system` 跟随系统，其余是指定语言。
+  /// Language preference: `system`, or a specific language.
   ///
-  /// 存的是偏好（可能是 system），不是解析后的语言：两者混在一起的话，
-  /// 用户改成“跟随系统”之后就没法跟真实的语言选择区分开。
+  /// The preference (maybe system), not the resolved language — mixing them makes
+  /// follow-system indistinguishable from a real choice.
   String _localePreference = 'system';
 
   void _applyThemeMode(ThemeMode mode) {
@@ -65,7 +65,7 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
     setState(() => _themeMode = mode);
   }
 
-  /// 切语言：在根上改，才能同时改掉 MaterialApp 的 locale 和所有 tr()。
+  /// Switch language at the root, so MaterialApp locale and tr() change together.
   void _applyLocale(String preference) {
     if (preference == _localePreference) return;
     PupuL10n.applyPreference(preference, PlatformDispatcher.instance.locales);
@@ -95,7 +95,7 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
     title: 'pupu',
     theme: PupuTheme.light(),
     darkTheme: PupuTheme.dark(),
-    // 用户选的，读不到就跟随系统。
+    // User's choice; unreadable falls back to system.
     themeMode: _themeMode,
     locale: switch (PupuL10n.locale) {
       'zh-Hans' => const Locale.fromSubtags(
@@ -128,10 +128,9 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
   );
 }
 
-/// 把当前外观和它的 setter 往下传。
+/// Pass the current appearance and its setter down — its own InheritedWidget, since
 ///
-/// 单独一个 InheritedWidget 而不是塞进某个已有的：主题只在设置页用一次，
-/// 而它会重建整棵树——挂在通用的 context 上会把无关的部件也一起重建。
+/// a rebuild would touch the whole tree.
 class PupuThemeScope extends InheritedWidget {
   const PupuThemeScope({
     super.key,
@@ -145,8 +144,8 @@ class PupuThemeScope extends InheritedWidget {
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onMode;
 
-  /// 当前语言偏好（可能是 `system`）。切语言要从上往下改：
-  /// MaterialApp 的 locale 在根上，子组件自己 setState 改不到它。
+  /// Current language preference (maybe `system`); changing it must happen at the root.
+  /// MaterialApp locale lives there; a child setState cannot reach it.
   final String locale;
   final ValueChanged<String> onLocale;
 
@@ -186,27 +185,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _dockSide;
   bool _chat = false;
 
-  /// 下一条消息走「计划模式」：输入框里挂着 #计划 标签时才为真，发出去就摘下。
+  /// Next message runs plan mode: true while the #plan chip is attached, cleared on send.
   bool _planMode = false;
 
-  /// 下一条消息走「三思」：真的想三轮，只有第三轮的内容算回答。与 [_planMode] 互斥。
+  /// Next message runs triple-think (three real passes). Mutually exclusive with [_planMode].
   bool _tripleThink = false;
 
-  /// 三思现在跑到第几轮。只给轮次和秒数，草稿内容一个字不上屏幕。
+  /// Current triple-think round: round and seconds only, no draft text.
   CompanionThinkRound? _think;
   DateTime? _thinkStartedAt;
   Timer? _thinkTicker;
 
-  /// Dock 上那个数字：没读的回复总条数，由后端算。
+  /// Dock badge: unread count from the backend.
   int _unreadCount = 0;
 
-  /// 有未读时要不要发系统通知。用户在设置里关掉后不再打扰。
+  /// System notifications for unread; off in settings means quiet.
   bool _notificationsEnabled = true;
 
-  /// 已经为哪些会话发过通知。
+  /// Sessions already notified.
   ///
-  /// 靠它区分“新到的”和“本来就没读的”：每次刷新都对所有未读发一遍，
-  /// 那个人就会每几秒收到一条同样的提醒。
+  /// Distinguishes new arrivals from old unread; otherwise every refresh would
+  /// re-notify.
   Set<String> _notifiedSessions = {};
   bool _expanded = false;
   String _displayMode = 'desktop';
@@ -215,15 +214,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// the user turns the Dock icon off.
   bool _dockIcon = true;
 
-  /// 窗口左上角那个 X 该干什么：'' 还没问过 / 'collapse' 收起 / 'close' 只留 Dock 图标。
-  /// 第一次点 X 的时候问一句，选完就存在原生那边，下次直接照做。
+  /// What the top-left X does: '' unset / 'collapse' collapse / 'close' dock only;
+  /// asked once, then stored natively.
   String _closeAction = '';
   bool _closeAsking = false;
 
-  /// 渠道绑定状态。null 表示还没读到，界面会显示「未连接」而不是假装已知。
+  /// Channel bindings; null = not loaded yet, shown as not connected rather than assumed.
   Map<String, dynamic>? _channelStatus;
-  /// 手机远程连接是否开着。侧栏那行摘要要和企业微信一起算，
-  /// 所以这里单独存一份，不依赖用户先点开设置页。
+  /// Whether remote access is on; the sidebar summary needs it without opening
+  /// settings.
   bool _remoteOnline = false;
   bool _channelBusy = false;
   String? _channelError;
@@ -245,10 +244,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _voiceSuffix = '';
   bool _historyLoading = false;
   int _historyRevision = 0;
-  // 一窗历史的大小。长会话整份搬过进程边界要序列化 78MB、再在 UI 线程反序列化，
-  // 打开一下卡几百毫秒；只取最近这一段，更早的按需再要。
+  // One window of history: whole sessions mean serialising 78MB across the process
+  // boundary; older pages fetched on demand.
   static const _historyWindow = 300;
-  // 会话里一共多少条（不含还没取的更早部分），用来判断要不要给「载入更早」。
+  // Total messages in the session (excluding earlier pages) for the load-earlier button.
   int _historyTotal = 0;
   bool _historyLoadingEarlier = false;
   String? _historyError;
@@ -262,38 +261,33 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // never show up as staged input in another one.
   final _sessionQuotes = <String, List<_Quote>>{};
   List<CompanionSession> _sessions = [];
-  // 空间：侧边栏里那一组本地 H5 小应用。列表只存目录与显示信息，
-  // 真正的页面在空间视图里加载。
+  // Spaces: local H5 mini-apps listed in the sidebar; pages load in the space view.
   List<CompanionSpace> _spaces = [];
   bool _spacesLoading = false;
-  // 两个分组都能折起来。默认展开，用户动过才记——
-  // 所以缺省值就是 false，不替用户猜一个偏好。
+  // Both groups collapse; default false until the user toggles.
   bool _sessionsCollapsed = false;
   bool _spacesCollapsed = false;
-  // 当前打开的空间。非空时右侧主区域换成空间视图，聊天让位。
-  /// 打开着的空间 tab，存的是 id 不是对象。
+  // Open space; when set the main area shows the space view.
+  /// Open space tab as an id, not an object.
   ///
-  /// 存对象的话，空间改名、改刷新脚本、或者被移除之后，tab 里还抱着一份旧副本：
-  /// 标题不更新，点「立即更新」还会拿着已经过时的脚本路径去跑。存 id，每次从
-  /// [_spaces] 里取最新那份，这类不一致就不可能发生。
+  /// An object would leave a stale copy after rename or removal: store the id and look
+  /// it up in [_spaces] every time.
   final List<String> _spaceTabs = [];
   int _spaceTabIndex = -1;
 
-  /// 当前 tab 对应的空间。每次现取，不缓存。
+  /// The space for the current tab, looked up fresh.
   ///
-  /// -1 表示「正在看聊天，空间视图收起来了」：tab 还在，只是不显示。
-  /// 这是「返回聊天」和「关掉 tab」的区别——前者收起视图，后者真的关。
+  /// -1 = viewing chat with the space tab hidden (back to chat), not closed.
   CompanionSpace? get _activeSpace {
     if (_spaceTabIndex < 0 || _spaceTabIndex >= _spaceTabs.length) return null;
     final id = _spaceTabs[_spaceTabIndex];
     return _spaces.where((item) => item.id == id).firstOrNull;
   }
-  // 空间页面发来的消息：页面用 window.webkit.messageHandlers.pupu 发，
-  // 原生转到一个全局通道，这里按 kind 白名单处理。
+  // Messages from space pages arrive via window.webkit.messageHandlers.pupu;
+  // handle by kind whitelist.
   final _spaceEvents = MethodChannel('pupu/space-events');
-  // 侧栏搜索：输入框只在要用的才展开，展开后列表换成结果。
-  // 标题本地立刻过（这份列表手里就有，而且是刚改过名的那份），
-  // 正文交给后端扫，扫不完会带着 partial 回来。
+  // Sidebar search: titles filtered locally at once, bodies scanned by the backend
+  // (may return partial).
   bool _searchOpen = false;
   String _searchQuery = '';
   CompanionSearchResult _searchResult = CompanionSearchResult.empty;
@@ -310,22 +304,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// hidden so revealing it cannot move the title — the UI contract forbids hover changing layout.
   final Set<String> _hoveredSessions = {};
 
-  /// 刚删掉的会话。删除请求还在路上时，一次早出发的刷新可能带回行还在的旧快照；
-  /// 那一行会重新冒出来（「删了又出来了」）。这里记一笔，刷新应用它。
+  /// Recently deleted sessions: an in-flight refresh can bring the row back; keep a
+  /// note and apply it.
   final Set<String> _deletedSessions = {};
 
-  /// 每一行自己的离开延迟。
+  /// Per-row leave delay: a shared Timer let a later row cancel an earlier one, leaving
   ///
-  /// 以前全页共用一个 Timer 和一个“待离开的 id”：鼠标划过好几行时，后一行的
-  /// enter 会把前一行的定时器 cancel 掉，那一行就再也没人把它从 _hoveredSessions
-  /// 里拿走了——图标就一直亮着。每行各管自己的，互不干扰。
+  /// its icon lit. Each row now owns its own.
   final Map<String, Timer> _hoverReset = {};
   final TextEditingController _renameController = TextEditingController();
   // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
   // single tap wait for the double-tap timeout, which delays ordinary row selection.
   ({DateTime at, String id})? _lastRowTap;
-  /// 空间行的双击改名。和会话同一套手动检测：GestureDetector(onDoubleTap)
-  /// 会让每一次单击都等一个双击超时，普通选中就变迟了。
+  /// Double-click rename for space rows, manual detection like sessions (onDoubleTap
+  /// delays single clicks).
   ({DateTime at, String id})? _lastSpaceTap;
   String? _renamingSpace;
   final TextEditingController _spaceRenameController = TextEditingController();
@@ -335,28 +327,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _openingChat = false;
   bool _busy = false;
 
-  /// 窗口是否在前台。通知靠它判断「人到底在不在看」。
+  /// Is the window active — decides whether to notify.
   bool _appActive = true;
-  /// 当前这轮的任务清单。只在有清单时显示；跑完保留最后一次快照。
+  /// Current turn's plan; keeps the last snapshot after the turn.
   CompanionPlan? _plan;
 
-  /// 现在在跑的分身，每一项是它在做什么。空表示没有分身。
+  /// Running helpers, one label each; empty = none.
   ///
-  /// 像三思那行「思考了第几轮」一样：用户得看得见有人在替他干活，
-  /// 否则对着一个半天不动的主对话只能猜。
+  /// Like the triple-think line: the user must see work happening.
   List<String> _helperTasks = const [];
 
-  /// 每几秒问一句「会话变了没」。后端没有推送通道，我另一头（派出去的活、
-  /// 定时任务）干完会自己往会话里写一轮，界面不给它一条主动发现的路，人就
-  /// 得等到自己下次说话才看得到。
+  /// Poll did sessions change every few seconds: no push channel, so finished work
+  /// would otherwise wait for the next message.
   Timer? _idleWatch;
 
-  /// 上一次看到的修订号。只拿它比对，所以不变就不重读。
+  /// Last seen revision; unchanged means no reload.
   String? _seenRevision;
   String? _pendingDream;
 
-  /// 这一轮开始的时间，给「让我想一下」算已跑多久用。
-  /// 不能交给那个组件自己记：界面一重建就重新计时，跑五分钟会变回 0:00。
+  /// Turn start time for the elapsed indicator; the widget can't track it (a rebuild
+  /// resets it).
   DateTime? _turnStartedAt;
   bool get _working => _busy || _collaborationBusy || _harness.backgroundBusy;
   bool _showCompleted = false;
@@ -372,31 +362,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   String _partial = '';
 
-  /// 还没交给界面的流式片段。
+  /// Streamed pieces not yet handed to the UI.
   ///
-  /// 一段回复里模型每秒能吐上百个 token，而屏幕一秒只刷得到几十帧；每个 token
-  /// 都 setState 一次，多出来的重建没人看得见，只是把整页反复拆了重搭。这里先攒着，
-  /// 每帧一次性交出去，文字不会少一个，重建次数却只跟帧率走。
+  /// Batch streamed tokens per frame: a setState per token rebuilt the whole page for
+  /// nothing visible.
   final _pendingPartial = _PartialBuffer();
 
-  /// 模型的思考链。跟正文分开：它不是回答的一部分，混在一起用户分不清哪句是答案。
+  /// Model reasoning, separate from the answer.
   final _pendingReasoning = _PartialBuffer();
   String _reasoningText = '';
   bool _reasoningOpen = false;
-  /// 设置里的开关。默认关——默认打开会凭空多出很多字，反而干扰阅读。
+  /// The settings switch; off by default.
   bool _showReasoning = false;
   bool _partialFlushScheduled = false;
   final _turnMessages = <String>[];
   // Messages typed while a turn is running. They are sent in order once the current
   // turn finishes instead of being dropped on the floor.
-  /// 排队等这一轮结束后再发的消息。
+  /// Messages queued for after this turn — not in the stream until sent.
   ///
-  /// 它们不进消息流：还没轮到你说话的时候，气泡里就不应该出现你还没发出去的话。
-  /// 每一条都带 id，因为编辑和删除要按条定位，而且删一条不能动到别条。
+  /// Each has an id for edit/delete.
   final _queued = <_QueuedMessage>[];
 
-  /// 输入框上方最多铺几条排队消息。超过这个数就只给一个入口，
-  /// 否则队列一长，输入框会被顶出屏幕。
+  /// Max queued rows above the composer; more collapses into one entry.
   static const _visibleQueued = 3;
 
   /// Text the user pulled out of earlier messages with the quote affordance.
@@ -419,8 +406,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// the attachments it actually belongs to. Matching by name used to rewrite same-named drafts that
   /// were never part of this send.
   final _sendingIds = <String>{};
-  // 已经交出去、但还可能要报回结果的附件。发出时就从输入框拿掉了，
-  // 后端随后报“拒绝”时得找得到原件才能把它放回去。
+  // Attachments already sent but possibly rejected: keep the file to restore on refusal.
   final _dispatched = <CompanionAttachmentDraft>[];
   // The collaboration turn currently on screen, and the session this card is showing.
   // The CLI may target another chat without activating it, so both are needed to keep
@@ -441,7 +427,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // sending the text as an ordinary message.
   String? _steerRefusal;
 
-  /// 拒绝是从排队条点出来的，还是从输入框发出去的：两种情况下文字留在哪里不一样。
+  /// Whether a refusal came from a queued row or the composer — the text returns to different places.
   bool _steerRefusalFromQueue = false;
   // Collaboration events arrive faster than a catalog answer returns, and separate
   // queries may answer out of order. One shared in-flight query plus a serial chain
@@ -456,13 +442,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String? _lastMessage;
   ({String reply, String? message})? _conversation;
 
-  /// 哪些选择题已经选过了：卡片消息 id → 选中项的 label。
+  /// Chosen options per card id, for card display only.
   ///
-  /// 存在这里而不是写回 _thread，是因为它只决定卡片长什么样，不是对话内容：
-  /// 真正选了什么，会在下面作为一条普通用户消息发出去、并落盘。
+  /// The real choice is sent as a user message and stored.
   final Map<String?, String> _choicesMade = {};
 
-  /// The 查看任务 page. It is not a conversation: no message is sent and no turn is started, so
+  /// The Tasks page. It is not a conversation: no message is sent and no turn is started, so
   /// it keeps its own state instead of borrowing the reply text.
   bool _taskView = false;
   bool _memoryView = false;
@@ -487,8 +472,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   int _replyEpoch = 0;
   final _notices = NoticeQueue();
   CompanionNotice? get _notice => _notices.first;
-  /// 排队的上限与挤掉计数都在 NoticeQueue 里。它是个单独的类，因为这段规则
-  /// 值得被真的测到——写在 State 里就只能靠点界面验，抄一份到测试里测的是抄件。
+  /// Queue cap and drop count live in NoticeQueue, a separate class so the rules can be
+  /// tested.
   Timer? _moodTimer;
 
   @override
@@ -496,13 +481,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _harness = widget.harness ?? PiHarness();
-    // 消息气泡自己不知道 harness 在哪，开屏时把取图这件事交出去一次。
+    // Bubbles don't know the harness: hand over image fetching at startup.
     CompanionImageLoader.register(
       (sessionId, messageId, index) =>
           _harness.messageImage(sessionId, messageId, index: index),
     );
     _reply = _harness.initialReply;
-    // 三秒一次轻查询，只问修订号。忙的时候不问（那一轮结束时本来就会重读）。
+    // Light poll every 3s for the revision; not while busy.
     _idleWatch = Timer.periodic(
       const Duration(seconds: 3),
       (_) => unawaited(_watchForExternalWords()),
@@ -510,7 +495,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.onReasoning = (delta) {
       if (!mounted || !_busy || !_showReasoning) return;
       _pendingReasoning.write(delta);
-      // 跟正文一样攒到下一帧：思考时 token 更密，每个都 setState 会把整页反复重建。
+      // Batch to the next frame like the body: reasoning tokens are denser.
       scheduleMicrotask(() {
         if (!mounted) return;
         final text = _pendingReasoning.take();
@@ -523,9 +508,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     };
     _harness.onPartial = (delta) {
       if (mounted && _busy) {
-        // 正文开始了，思考到此为止。把它收起来：读者接下来要看的是答案。
+        // The answer started: stop reasoning and collapse it.
         if (_reasoningOpen) setState(() => _reasoningOpen = false);
-        // 定稿轮开始吐字了：轮次状态行到此为止，接下来是回答本身。
+        // Final round streaming: round status ends, the answer begins.
         if (_think != null) {
           _thinkTicker?.cancel();
           setState(() => _think = null);
@@ -535,18 +520,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final followThread =
             _threadScroll.hasClients && _threadScroll.offset < 80;
         final followCompact = _nearCompactBottom();
-        // 一段回复里模型每秒能吐几十上百个 token，屏幕一秒只刷得到几十帧。
-        // 每个 token 都 setState 一次，多出来的那些重建根本没人看得见，只是
-        // 把整页（消息列表、侧栏、输入框）反复拆了重搭——这就是边打边卡的原因。
-        // 先攒着，到下一帧再一次性交给界面。
+        // Batch per frame: a setState per token rebuilt everything and made typing
+        // laggy.
         _pendingPartial.write(delta);
         if (!_partialFlushScheduled) {
           _partialFlushScheduled = true;
-          // 一个微任务挡在中间：同一批送到的 token 只重建一次。
+          // One microtask coalesces the batch into a single rebuild.
           //
-          // 这里不放 16ms 的定时器：那会把文字最晚压后一帧才上屏，看似没人
-          // 看得出来，但滚动跟随、选中、测试都得跟着猜时机；微任务足够把
-          // 同一批里冲进来的 token 合掉，又不会让内容迟到。
+          // No 16ms timer: it delays text by a frame and makes scroll, selection and
+          // tests race; a microtask is enough.
           scheduleMicrotask(() {
             _partialFlushScheduled = false;
             if (!mounted) return;
@@ -571,21 +553,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _threadScroll.hasClients && _threadScroll.offset < 80;
       final followCompact = _nearCompactBottom();
       setState(() {
-        // 空串只表示「这一段洗完了，什么也没剩」：它唯一的用处是把屏幕上
-        // 已经流式显示出来的脏内容抹掉，不能当成一条空回复加到对话里。
+        // Empty means this piece cleaned to nothing: only used to wipe dirty streamed
+        // text, never added as a reply.
         if (text.trim().isEmpty) {
           _partial = '';
           _pendingPartial.take();
           return;
         }
-        // 贴表情那一轮：这段话就是那个表情。它已经挂在你说的话下面了，不能再拿它
-        // 铺一条正文（小窗读的是 _turnMessages，两边得同时处理）。
+        // A react turn: this text is the emoji, already attached — don't draw a bubble
+        // (the mini window reads _turnMessages too).
         final echo = isReactionEcho(_thread, text);
         if (!echo) _turnMessages.add(text);
         _partial = '';
         _reasoningText = '';
         _reasoningOpen = false;
-        // 这一段已经完整落地在 text 里了，窗口里残留的片段不能再带进下一段。
+        // This piece landed in text; clear the leftover buffer before the next.
         _pendingPartial.take();
         if (_conversation == null && !_harness.sensitiveInput && !echo) {
           _thread = [..._thread, CompanionMessage('assistant', text)];
@@ -614,18 +596,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A collaboration turn (Codex bridge) starts outside the app, so the card follows
     // its events instead of a send.
     _harness.onCollaboration = _queueCollaboration;
-    // 清单实时刷新。模型每勾一条就重画一次，用户能看到进度在走；
-    // 历史里那份仍是切会话、重启后的权威，这里只影响眼前这个窗口。
+    // Plan pushed live; history remains authoritative after switching or restart.
     _harness.onPlan = (plan) {
       if (!mounted) return;
-      // 历史已经被当前会话锁定过的话，别让一条旧事件把它抢回去。
+      // Don't let an old event steal a session already locked by history.
       final current = _plan;
       if (current != null && current.sessionId != null && current.sessionId != _activeSessionId) {
         return;
       }
       setState(() => _plan = CompanionPlan(_activeSessionId, plan.steps));
     };
-    // 分身派出去了 / 回来了。和后端保持一致：一个空列表就是都回来了。
+    // Helpers dispatched / returned; empty list means all back.
     _harness.onHelper = (tasks) {
       if (!mounted) return;
       setState(() => _helperTasks = tasks);
@@ -635,12 +616,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _notifiedSessions.remove(id);
       if (_pendingDream == id) setState(() => _pendingDream = null);
     };
-    // 渠道会话在后台新建，当前窗口不会被拊走；只把侧栏列表刷新一下让它可被看见。
+    // A channel chat was created in the background: refresh the sidebar list only.
     _harness.onChannelStatus = () => unawaited(_loadChannels());
     _harness.onChannelSessions = () {
       if (!mounted) return;
       if (!_historyLoading) unawaited(_loadHistory(loadMessages: false));
-      // 企微/飞书里来了新对话：重新数一下，而不是自己加一。
+      // A new channel conversation: recount rather than incrementing.
       unawaited(_refreshUnread());
     };
     _harness.onRun = (run) {
@@ -652,8 +633,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _harness.onReact = _onReact;
     _harness.onThinking = (step) {
       if (!mounted) return;
-      // 只上轮次，不带草稿内容：中间两轮的字一个都不上屏幕。
-      // 秒表在本地跑，每轮重新计时——它量的是「这一轮想了多久」，不是总共。
+      // Rounds only, no draft text; the timer measures this round, restarted each round.
       _thinkTicker?.cancel();
       if (step.phase == 'done') {
         setState(() => _think = step);
@@ -678,7 +658,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           final delivered = entry['delivered'] == true;
           // "prepared" means the request has been built but the provider has not been observed
           // accepting it yet — a long prompt can pre-fill for a while. Painting that as a failure
-          // put "没有确认送达" on screen before the reply had even started. It stays a neutral
+          // put not-confirmed-delivered on screen before the reply had even started. It stays a neutral
           // in-flight state instead; only a real per-item refusal fails here, and the fallback at
           // the end of the turn still catches a run that ends with no confirmation at all.
           final status = entry['status'];
@@ -710,15 +690,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_ensureActiveSession());
     _harness.onNotice = (notice) {
       if (!mounted) return;
-      // 重复的由队列自己挡掉；挤掉最旧的与计数也在那里。
+      // Duplicates are blocked by the queue; dropping oldest and counting happen there too.
       if (!_notices.add(notice)) return;
       setState(() {});
       if (notice.completed) _completed();
-      // 后台跑完、或者需要人过目的事：重算一次未读数。
+      // Background finishes or items needing review: recount unread.
       unawaited(_refreshUnread());
       unawaited(_revealNotice());
     };
-    // 启动时后端可能立即投递。等显示模式恢复后再决定是否展开。
+    // The backend may deliver on launch: decide whether to expand after the display mode restores.
     late final Future<List<void>> startup;
     _harness.onDream = (id) async {
       if (!mounted) return;
@@ -735,12 +715,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadVoiceSettings());
     unawaited(_loadDockIcon());
     unawaited(_loadCloseAction());
-    // 侧栏那行要报当前连了哪些渠道，所以开屏就取一次，不等用户点开设置。
+    // The sidebar summary lists connected channels: fetch at startup.
     unawaited(_loadChannels());
-    // 侧栏两个分组的折叠状态与空间列表：开屏就取，打开窗口就看清有哪些。
+    // Collapse state and space list fetched at startup.
     unawaited(_loadSidebarSections());
     unawaited(_loadSpaces());
-    // 开屏就把界面偏好拉一次：思考开关默认关，但用户设过就得从第一轮开始算数。
+    // Load UI preferences at startup: the reasoning switch must apply from the first turn.
     unawaited(_loadUiPrefs());
     _spaceEvents.setMethodCallHandler(_onSpaceMessage);
     unawaited(_refreshUnread());
@@ -748,7 +728,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ..repeat();
     _desktop.setMethodCallHandler((call) async {
       if (call.method == 'closeRequested') {
-        // 第一次按 X：原生不知道该怎么办，交给这里的弹窗问一句。
+        // First X: ask here which action.
         unawaited(_askCloseAction());
       }
       if (call.method == 'islandGeometry') {
@@ -759,12 +739,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         await _onSleepLifecycle(call.arguments);
       }
       if (call.method == 'badgeCleared') {
-        // 窗口真拿到焦点了：当前开着的那段会话就算看过了，然后重算总数。
-        // 别的会话里的未读不受影响，所以这里不能直接清角标。
+        // Window focused: the open session is seen, recount total (other sessions
+        // unaffected).
         unawaited(_markCurrentSeen());
       }
       if (call.method == 'notificationClicked') {
-        // 点通知就是“我要看这条”：直接打开那个会话。
+        // Clicking a notification opens that session.
         final sessionId = call.arguments as String?;
         if (sessionId != null && sessionId.isNotEmpty) {
           unawaited(_openSessionById(sessionId));
@@ -872,7 +852,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _spacesCollapsed = info['spacesCollapsed'] == true;
       });
     } on MissingPluginException {
-      /* Widget preview：默认都展开。 */
+      /* Widget preview: expanded by default. */
     }
   }
 
@@ -890,17 +870,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         'collapsed': collapsed,
       });
     } on MissingPluginException {
-      /* Widget preview：状态只活在本次运行。 */
+      /* Widget preview: state lives in this run only. */
     } catch (_) {
-      // 存不进去不影响这次折叠，下次启动可能忘掉，但不阻塞用户。
+      // A failed save doesn't block the collapse.
     }
   }
 
-  /// 读一次界面偏好。
+  /// Read UI preferences once.
   ///
-  /// 不能开屏就直接发请求：harness 进程那时可能还没起来，`_request` 会直接抛
-  /// `harness unavailable`，而这里又只能默默退回默认值——表现就是「明明开着，
-  /// 重启后自己关了」。所以先等会话就绪，再不行就重试几次。
+  /// Not at startup: the harness may not be ready, and silently falling back looks like
+  /// was on, now off. Wait for session then retry.
   Future<void> _loadUiPrefs() async {
     try { await _ensureActiveSession(); } catch (_) { /* 拿不到身份也不影响读偏好 */ }
     for (var attempt = 0; attempt < 3; attempt += 1) {
@@ -909,34 +888,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         if (!mounted) return;
         final next = values['showReasoning'] == true;
         if (next != _showReasoning) setState(() => _showReasoning = next);
-        // 外观跟着一起读：存在同一个文件里，分两次请求只是多走一趟。
-        // 认不出的值当跟随系统，不让一个脏字段把界面锁死在某个模式。
+        // Appearance comes along from the same file.
+        // Unknown values fall back to system; a dirty field must not lock the appearance.
         final mode = switch (values['themeMode']) {
           'light' => ThemeMode.light,
           'dark' => ThemeMode.dark,
           _ => ThemeMode.system,
         };
         PupuThemeScope.maybeOf(context)?.onMode(mode);
-        // 语言和外观一起读：同一次请求里已经拿到了。
-        // 认不出的值当跟随系统，不让一个脏字段把界面锁在某种语言上。
+        // Language comes with appearance in one request; unknown values fall back to
+        // system.
         PupuThemeScope.maybeOf(context)?.onLocale(values['locale'] as String? ?? 'system');
-        // 通知开关：没存过就是开（DEFAULTS 也定的开）。
+        // Notifications: unset means on (DEFAULTS says on too).
         if (values['notifications'] is bool && values['notifications'] != _notificationsEnabled) {
           setState(() => _notificationsEnabled = values['notifications'] as bool);
         }
-        // 开关是开的时候要真的拥有系统授权，否则通知会静静地发不出去，
-        // 而设置里显示着“已开启”。重复调用是安全的：系统已经问过就不再弹。
+        // When on, the system permission must really be held, or notifications fail
+        // silently while settings say on. Repeating is safe.
         if (_notificationsEnabled) unawaited(_native('requestNotificationAuth'));
         return;
       } catch (_) {
-        // 读不到就过一会儿再试：进程刚起来的头几百毫秒会失败。
+        // Unreadable retries shortly: the first few hundred ms after launch fail.
         await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
       }
     }
   }
 
-  /// 通知开关。打开时顺带问一次系统权限——不问的话，
-  /// 通知会静默地发不出去，而用户以为自己开了。
+  /// Notification toggle: turning it on also asks for system permission, or
+  /// notifications would fail silently.
   Future<void> _setNotifications(bool value) async {
     setState(() => _notificationsEnabled = value);
     if (value) unawaited(_native('requestNotificationAuth'));
@@ -948,13 +927,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 切语言：先让根上改界面，再存盘；存不下就只提醒，不回滚。
+  /// Switch language: change the root UI first, then save; a failed save only warns.
   ///
-  /// 不回滚是因为语言和外观一样：用户已经看到界面变了，突然跳回去更让人困惑。
-  /// 下次启动读到旧值，他再改一次就好。
+  /// No rollback: the user already saw the change; the next launch reads the old value
+  /// and they can set it again.
   Future<void> _changeLocale(String preference) async {
     PupuThemeScope.maybeOf(context)?.onLocale(preference);
-    // 原生弹框（确认、权限、文件选择）有自己的一份文案，也要跟上。
+    // Native dialogs (confirm, permission, file picker) have their own copy: keep them in step.
     unawaited(_native('setUiLocale', PupuL10n.locale));
     try {
       await _harness.setUiPref('locale', preference);
@@ -968,13 +947,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       await _harness.setUiPref('showReasoning', value);
     } catch (_) {
-      // 存不下就把界面改回去，否则下次开又是旧值，用户以为自己设过了。
+      // A failed save reverts the UI, or the next launch shows the old value.
       if (mounted) setState(() => _showReasoning = !value);
       _toast(tr('这个设置没能保存，请再试一次。'));
     }
   }
 
-  /// 当前外观，转成存盘用的字符串。
+  /// Current appearance as the stored string.
   String get _themeModeValue =>
       switch (PupuThemeScope.maybeOf(context)?.mode ?? ThemeMode.system) {
         ThemeMode.light => 'light',
@@ -988,13 +967,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
-    // 先改界面：选完就应该立刻看到效果，不等存盘往返。
+    // Change the UI first; no wait for the save round trip.
     PupuThemeScope.maybeOf(context)?.onMode(mode);
     try {
       await _harness.setUiPref('themeMode', value);
     } catch (_) {
-      // 存不下不回滚：外观是看着舒服的选择，当场回弹反而更迷惑。告知即可，
-      // 下次启动会回到上一次真正存下来的值。
+      // No rollback on a failed save: it would confuse; just tell them.
       if (mounted) _toast(tr('这个设置没能保存，请再试一次。'));
     }
   }
@@ -1005,20 +983,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       final items = await _harness.listSpaces();
       if (!mounted) return;
-      // 每轮对话结束都会来查一次（Agent 可能在对话里装了空间），
-      // 没变化就别 setState——侧栏整块重建会打断正在看的滚动位置。
+      // Checked after every turn (the agent may have imported a space);
+      // no setState if unchanged — a full sidebar rebuild breaks scroll.
       //
-      // 指纹必须包含 pinned：置顶不改 id 也不改标题，只比这两样的话
-      // 置顶会被当成“没变化”直接丢掉，右键点了像没反应。
+      // The fingerprint must include pinned: pinning changes neither id nor title.
       String fingerprint(List<CompanionSpace> list) => list
           .map((item) => '${item.id}\u0000${item.title}\u0000${item.pinned}\u0000${item.icon}\u0000${item.updated}')
           .join('|');
       if (fingerprint(items) == fingerprint(_spaces)) return;
       setState(() => _spaces = items);
-      // 列表变了就把已经不在里面的 tab 摘掉，否则会留一个点开是空白的 tab。
+      // Drop tabs whose space is gone, or they open blank.
       setState(_pruneSpaceTabs);
     } catch (_) {
-      // 空间列表读不到时保持现状，不用一个错误条占掉侧栏。
+      // Unreadable list keeps the current state; no error bar taking over the sidebar.
     } finally {
       _spacesLoading = false;
     }
@@ -1036,16 +1013,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
       _syncRegions();
       if (info['expanded'] == true && !_expanded) {
-        // 状态先定，原生通知异步发：等它就绪才展开的话，用户会先看到岛、
-        // 输完密钥才突然变大窗。历史在 harness 就绪后统一加载。
+        // Set state first, notify natively async; history loads once the harness is ready.
         setState(() {
           _expanded = true;
           _chat = true;
         });
         _syncRegions();
         unawaited(_native('setExpanded', true));
-        // 这里也试一次：harness 可能已经就绪（只是显示设置读得晚），
-        // 没有就等 _initializeHarness 那边再补。
+        // Try once here too (the harness may already be ready); otherwise
+        // _initializeHarness catches up.
         unawaited(_loadHistory());
       }
     } on MissingPluginException {
@@ -1082,8 +1058,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// X 的去处也存在 UserDefaults 里：原生在按 X 的那一刻就要知道该怎么办，
-  /// 所以只能由那一侧读，这里只跟着它跑。
+  /// The X action also lives in UserDefaults: native reads it at click time, this
+  /// side follows.
   Future<void> _loadCloseAction() async {
     try {
       final action = await _desktop.invokeMethod<String>('getCloseAction');
@@ -1113,7 +1089,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 第一次按 X：问一句是收起还是关掉。答案交给原生执行，并记下来以后不再问。
+  /// First X: ask collapse or close; the answer goes natively and is remembered.
   Future<void> _askCloseAction() async {
     if (_closeAsking) return;
     _closeAsking = true;
@@ -1142,7 +1118,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
     _closeAsking = false;
     if (!mounted) return;
-    // 取消没有选，原生那边什么都不做、也不记，下次按 X 仍旧问。
+    // Cancel chooses nothing: native does nothing and remembers nothing.
     try {
       await _desktop.invokeMethod('resolveClose', choice ?? 'cancel');
     } on MissingPluginException {
@@ -1157,18 +1133,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted) return;
       setState(() => _channelStatus = value);
     } catch (_) {
-      // 读不到就保持原状：不要在界面上编一个状态。
+      // Unreadable keeps the current state; don't invent one.
     }
     try {
       final remote = await _harness.remoteControl('status');
       if (!mounted) return;
       setState(() => _remoteOnline = remote['enabled'] == true);
     } catch (_) {
-      // 同上：读不到就不改，侧栏宁可少报一个渠道，也不编一个。
+      // Same here: unreadable leaves it; the sidebar would rather under-report.
     }
   }
 
-  /// 侧栏那行的摘要：只列真的连上的渠道。
+  /// Sidebar summary: connected channels only.
   String get _connectionSummary {
     final parts = <String>[];
     final list = _channelStatus?['channels'];
@@ -1182,8 +1158,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       }
     }
-    // 侧栏只写“网页”：连上来的可能是手机、平板或另一台电脑，
-    // 写“手机”会让用 iPad 或笔电连的人觉得说的不是自己。
+    // Sidebar says web: it may be a phone, tablet or another computer.
     if (_remoteOnline) parts.add(tr("网页"));
     return parts.isEmpty ? tr("未连接") : parts.join(' · ');
   }
@@ -1287,17 +1262,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 把队头那条发出去，连同它排队时带的附件。
+  /// Send the queue head with its attachments.
   ///
-  /// 出队和取附件必须是同一个动作：先 removeAt 再另去读 _pendingAttachments，
-  /// 那份早就不是它的了（排队时就交出去了）。
+  /// Dequeue and take attachments in one step: removing first would leave the wrong ones.
   Future<void> _sendQueuedHead() async {
     if (_queued.isEmpty) return;
     final head = _queued.removeAt(0);
     await _send(head.text, true, head.attachments, head.plan, head.think);
   }
 
-  /// 点开看大图。做成就地一个弹层，不另开窗口也不写临时文件。
+  /// Open full size in a local overlay; no window, no temp file.
   void _openImage(Uint8List bytes) {
     if (!mounted) return;
     showDialog<void>(
@@ -1315,10 +1289,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 消息里的链接：外部的走浏览器，`pupu://` 的交给我们自己。
+  /// Links: external to the browser, `pupu://` to us.
   ///
-  /// 应用内动作走链接而不是另造一种消息类型，是因为 Markdown 链接本来就存在、
-  /// 本来就可点。多一种消息结构就多一处渲染和一处历史兼容。
+  /// App actions use links because Markdown links already exist and render.
+  /// A new message type would be one more renderer and history conversion.
   Future<void> _openPupuLink(String url) async {
     if (isInAppLink(url)) {
       final uri = Uri.parse(url);
@@ -1329,7 +1303,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _openModelSetupForm() async {
-    // 和切换模型同一条规矩：干活的时候不能换大脑。
+    // Same rule as switching model: no brain swap while working.
     if (_working) {
       _toast(tr("正在工作，等这一轮结束再换模型。"));
       return;
@@ -1558,8 +1532,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _settingsAction(String text) {
-    // 两个词都认：改名前用户习惯说「手机远程连接」，改名后说「网页连接」。
-    // 已经形成习惯的叫法不能因为文案改了就不管用。
+    // Accept both names: the old phone remote and the new web connection.
     if (text == '能力中心' || text == '手机远程连接' || text == '网页连接') {
       _openAbilityCenter(
         connection: text == '手机远程连接' || text == '网页连接',
@@ -1578,10 +1551,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_send(text));
   }
 
-  /// 启动后把分身选的模型接回来。
+  /// Restore the helper model after launch.
   ///
-  /// 选择本身存在偏好文件里，会活过重启；那把密钥没有——它在钥匙串里，只能现取。
-  /// 不补这一步，重启后设置看着没变、实际已经退回主模型了。
+  /// The id persists in prefs, but the key must be taken from Keychain now;
+  /// otherwise it silently falls back to the main model.
   Future<void> _restoreHelperProfile() async {
     try {
       final prefs = await _harness.uiPrefs();
@@ -1600,23 +1573,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         return;
       }
     } catch (_) {
-      // 拿不到就让它跟主对话一样，不影响启动。
+      // Unavailable falls back to main, never blocks launch.
     }
   }
 
   Future<void> _initializeHarness() async {
     await _harness.initialize();
     if (mounted) await _native('notificationHandlerReady');
-    // 分身的密钥只存在后端内存里，重启就没了。不补这一次，设置里写着「默认」
-    // 而分身实际用主模型——又一次「设了没生效」。
+    // The helper key lives in backend memory only; without this it reverts to
+    // main again.
     unawaited(_restoreHelperProfile());
-    // harness 就绪后补一次完整加载：开局那次只拿列表不拿消息（见 initState），
-    // 所以恢复出来的大窗要在这里才能拿到历史。
+    // Full load once the harness is ready: the startup call fetched lists only, so
+    // the restored window gets history here.
     if (mounted && _expanded) {
       try {
         await _loadHistory();
       } catch (_) {
-        // 失败就让下一轮活动/刷新重试。
+        // Failure: retry on the next activity/refresh.
       }
     }
     if (mounted && !_busy && _lastMessage == null) {
@@ -1648,8 +1621,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _setChat(bool open, {bool focus = true}) async {
-    // 收卡片是「用户明确要求」：即使 Dart 侧已经认为是关的，也得把
-    // closeChat 发下去，否则原生窗口会留下来变成一张无主的卡片。
+    // Closing the card is an explicit request: always send closeChat, or the native
+    // window stays as an orphan.
     if (_openingChat || (open == _chat && open)) {
       return;
     }
@@ -1714,51 +1687,51 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (mounted) await _setChat(true, focus: false);
   }
 
-  /// 窗口拿到焦点：把当前这段会话标成看过，再重算角标。
+  /// Window focused: mark the open session seen, then recount badge.
   Future<void> _markCurrentSeen() async {
     final id = _selectedSession;
     if (id != null && id != _pendingDream && !_viewingTask && !_island) {
       try {
         await _harness.markSessionRead(id);
       } catch (_) {
-        // 标不上就下一次再来，不影响重算。
+        // A failed mark retries next time.
       }
     }
     await _refreshUnread();
   }
 
-  /// 重算 Dock 上的未读数字。数字只有一个来源：后端算出的「有未读的会话」条数。
-  /// 不在这里自己累加，也不按回复条数算——一个任务里来回几十轮，也只算一件事。
+  /// Recount the dock badge: only from the backend's unread-session count,
+  /// never summed locally.
   Future<void> _refreshUnread() async {
     if (!mounted) return;
     int total;
     try {
       total = await _harness.unreadTotal();
     } catch (_) {
-      // 后端没起来（启动中、崩溃重拉）时不要清掉已显示的红点，也不要乱报。
+      // Backend not up yet: keep the current badge, no bogus value.
       return;
     }
     if (!mounted) return;
     final was = _unreadCount;
     if (total == was) return;
     setState(() => _unreadCount = total);
-    // 0 就是清掉。数字按会话算，不可能很多，不再用 99+ 这种盖住真实值的写法。
+    // 0 clears it. Counted by session, so no 99+ hiding real values.
     unawaited(_native('setDockBadge', total <= 0 ? null : '$total'));
-    // 只在变多的时候提醒：变少是你自己看过了。
+    // Notify only when it grows; shrinking is you having seen it.
     if (total > was) unawaited(_notifyNewUnread());
   }
 
-  /// 哪些会话刚变成未读，就发一条系统通知。
+  /// Notify for newly unread sessions.
   ///
-  /// 判断“要不要发”只看两件事：开关开着，且不是当前正在看的那个会话。
-  /// 正在看的时候人就在那里，再弹一条只是噪音。
+  /// Only two conditions: the switch is on, and it is not the session being watched.
+  /// Watching means the person is there; another popup is noise.
   Future<void> _notifyNewUnread() async {
     if (!_notificationsEnabled) return;
     List<CompanionSession> unread;
     try {
       final catalog = await _harness.listSessions();
-      // 任务会话不发通知：它是只读的执行记录，侧栏都不展示，点进去
-      // 只能看到一个“请从左侧选择对话”的页面。任务的结果走通知卡片那条路。
+      // Task sessions never notify: read-only logs not even in the sidebar.
+      // Results arrive as cards.
       unread = catalog.sessions
           .where((s) => s.unread > 0 && s.kind != 'task')
           .toList();
@@ -1768,8 +1741,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final ids = unread.map((s) => s.id).toSet();
     for (final session in unread) {
       if (_pendingDream == session.id || _notifiedSessions.contains(session.id)) continue;
-      // 人正在看这个会话、而且窗口在前台，才不提醒。窗口在后台就该提醒，
-      // 哪怕它正是当前打开的那个会话——人不在看。
+      // Only skip when watching that session in a foreground window; background
+      // still notifies.
       if (session.id == _activeSessionId && _chat && _appActive) continue;
       unawaited(_native('showNotification', {
         'title': session.title.isEmpty ? 'pupu' : session.title,
@@ -1780,14 +1753,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _notifiedSessions = ids;
   }
 
-  /// 点通知后打开对应会话。
+  /// Open a session from a notification.
   ///
-  /// 列表里找不到时现拉一次：应用刚起来就点通知的话，会话列表可能还没到。
+  /// Fetch the list once if missing (launch case).
   Future<void> _openSessionById(String id) async {
     final local = _sessions.where((s) => s.id == id).toList();
     if (local.isNotEmpty) {
-      // 任务会话是只读的执行记录，不该成为通知的目的地。旧通知里还带着
-      // 这样的 id，点开只会看到“请从左侧选择对话”的空页；直接当没这回事。
+      // Old notifications may carry task session ids: ignore them.
       if (local.first.kind == 'task') return;
       await _selectSession(local.first);
       return;
@@ -1799,7 +1771,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         await _selectSession(remote.first);
       }
     } catch (_) {
-      /* 打开失败就什么都不做，总比弹一个错误框强。 */
+      /* A failed open is swallowed; no error dialog. */
     }
   }
 
@@ -1909,8 +1881,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 解出本地图片的字节，解不出就返回 null——图就不当地缓存带下去，
-  /// 由组件按 id 去后端取。一张图解不开，不该把整条消息挡住。
+  /// Decode local image bytes, null on failure; the widget fetches by id then.
+  /// One undecodable image must not block the whole message.
   Uint8List? _tryDecode(String base64) {
     try {
       return base64Decode(base64);
@@ -1923,14 +1895,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _endHistoryBrowsing();
     _input.clear();
     if (_quotes.isNotEmpty) _quotes.clear();
-    // 注意：不要在这里清 _planMode。清空输入框也是发送流程的一部分，
-    // 先清就会把这一句话的计划标记吃掉；计划由 _send 自己收尾。
+    // Don't clear _planMode here: clearing the composer is part of sending, and
+    // would eat this message's flag; _send closes it.
   }
 
-  /// 输入框里的模式块（#计划 / #三思）。
+  /// The mode chip inside the composer (#plan / #triple-think).
   ///
-  /// 它不挂在框外，也不当成正文文字：它就是这句话的「说法」，和要打的字同处一行，
-  /// 光标就在它后面。点一下取消——取消一个标记不该得去找一个小叉。
+  /// Inline with the text, not a separate block: it is how this sentence is asked.
+  /// Click it to remove — no tiny x to hunt for.
   Widget _modeToken(
     BuildContext context, {
     required String label,
@@ -1974,13 +1946,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   PupuSymbol _modeSymbol(String label) =>
       label == '三思' ? PupuSymbol.spark : PupuSymbol.list;
 
-  /// 聊天记录里那枚「这句话是用什么方式问的」标签。
-  /// 不回看标签的话，计划和三思这两种轮在记录里和普通提问完全一样。
+  /// The how-this-was-asked tag in history.
+  /// Without it plan and triple-think look like ordinary questions.
   Widget _reasoningBlock(BuildContext context, String text) {
     final colors = PupuColors.of(context);
-    // 收着的时候只占一行：它不该在读者面前晃得像一段回答。
-    // 用 ExpansionTile 而不是自己管开合状态：一条回复一个，历史里可能有几十个，
-    // 自己记就得再维护一张按消息 id 的表，而 Flutter 自己已经记了。
+    // Collapsed to one line; it should not look like an answer.
+    // ExpansionTile keeps its own state; a table per message id would be redundant.
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -1989,7 +1960,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         border: Border.all(color: colors.border),
       ),
       child: Theme(
-        // 去掉 ExpansionTile 默认那两条上下分割线，不然在卡片里很脏。
+        // Drop ExpansionTile's default divider lines; they look dirty in a card.
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -2005,14 +1976,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ),
           ),
           children: [
-            // 思考内容可能很长（工具调用多的时候尤其），不封顶的话
-            // 展开一次就把整个对话撑开几屏，想翻到下面的回答得滚很久。
-            // 限高 + 内部滚动：想看能看全，不想看不用为它付代价。
+            // Reasoning can be long: cap its height and scroll inside, so expanding
+            // it doesn't push the answer screens down.
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 320),
               child: SingleChildScrollView(
-                // 宽度要撑满：横向滚动容器里的子元素默认按内容宽度排，
-                // 文字少的时候就会缩成一列停在左边（或居中），右边留一大片空。
+                // Full width: children of a horizontal scroller size to content.
                 child: SizedBox(
                   width: double.infinity,
                   child: SelectableText(
@@ -2037,8 +2006,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final colors = PupuColors.of(context);
     final label = mode == 'think' ? '三思' : '计划';
     return Container(
-      // 测试要能分开「刚摘下输入框里那枚 token」和「气泡上留下的这一枚」，
-      // 两者文案一模一样，只能靠 key 区分。
+      // Tests need to tell the chip taken from the composer from the one left on
+      // the bubble; only the key differs.
       key: ValueKey('mode-badge-$mode'),
       margin: const EdgeInsets.only(bottom: 5),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -2061,11 +2030,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 三思的状态行：第几轮、这一轮跑了多久。草稿内容一个字都不出现。
-  /// 分身那行：派出去了几个、各自在干什么。
+  /// Triple-think status line: round and elapsed, no draft text.
+  /// Helper line: how many were sent, what each is doing.
   ///
-  /// 跟三思同一种东西——让用户看得见有人在替他干活。区别是这里不报时间，
-  /// 只报「几个、在做什么」：分身快慢取决于要翻多少东西，给个秒数反而像在催。
+  /// Same purpose as triple-think (show work happening). No seconds here: helper
+  /// speed depends on how much it reads, and a timer would nag.
   Widget _helperRow(List<String> tasks) {
     final colors = PupuColors.of(context);
     final shown = tasks.map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
@@ -2296,8 +2265,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final draft = _input.text.trim();
     final queued = _busy ? [..._queued] : <_QueuedMessage>[];
     if (_busy) _queued.clear();
-    // 队伍退回输入框时，图得跟着回来。只拼文字的话，用户在等回复时贴的那张图
-    // 会随着 clear() 一起消失：既没发出去，也没留在任何地方。
+    // Attachments come back with text when the queue returns to the composer;
+    // clear() would lose them.
     final restoreAttachments = [for (final item in queued) ...item.attachments];
     final restoreText = [
       if (draft.isNotEmpty) draft,
@@ -2319,7 +2288,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _partial = '';
       _reasoningText = '';
       _reasoningOpen = false;
-      // 换会话时缓冲里残留的几个字不能跟着进新对话。
+      // Leftover buffered text must not leak into the new conversation.
       _pendingPartial.take();
       _busy = false;
       _mood = PupuMood.idle;
@@ -2353,7 +2322,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (!mounted) return;
     if (attachments.isNotEmpty) {
-      // 不再弹 toast：输入框上方本来就有附件区，多一个浮层只是在报“你刚看到的那个东西”。
+      // No toast: the attachment row above the composer already shows it.
       setState(() => _pendingAttachments.addAll(attachments));
     }
     if (text.isEmpty) return;
@@ -2379,7 +2348,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_clearAttachments(match.first));
   }
 
-  /// 设置页要按窗口里那条会话显示项目状态，所以这里也得能拿到它。
+  /// Settings shows project state for the window's session, so this must expose it too.
   CompanionSession? get _activeSession {
     for (final session in _sessions) {
       if (session.id == _activeSessionId) return session;
@@ -2387,8 +2356,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return null;
   }
 
-  /// 升格或更新项目：只改索引里的一个标记，会话文件和历史都不动。
-  /// 给某一条会话设（或改）项目身份。可以不先打开那一条——侧栏右键就直接能设。
+  /// Promote or update a project: one flag in the index; session files and history untouched.
+  /// Can be set without opening the session first (sidebar right-click).
   Future<void> _setProject(
     CompanionSession session, {
     required String root,
@@ -2403,16 +2372,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         icon: icon,
       );
       await _loadHistory();
-      // 不弹提示：设置页自己就会变成「当前项目」，多一条提示只会盖住侧栏底部
-      // 那几秒——那几秒里点什么都不应。
+      // No toast: the settings page updates itself and an overlay would block clicks
+      // for seconds.
     } catch (error) {
       if (!mounted) return;
       _toast(_projectError(error));
     }
   }
 
-  /// 后端的拒绝码翻成人话。把 `Exception: DEFAULT_SESSION_NOT_PROJECT` 这么一长串
-  /// 直接送给人看，等于什么都没说。
+  /// Translate backend error codes into plain words.
   String _projectError(Object error) {
     final raw = error.toString();
     if (raw.contains('DEFAULT_SESSION_NOT_PROJECT')) {
@@ -2427,11 +2395,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return tr("没能设置项目：{0}", [error]);
   }
 
-  /// 置顶只改侧栏顺序，拉一次列表就够，不必重读消息。
+  /// Pinning only changes sidebar order; refresh the list only.
   Future<void> _togglePinned(CompanionSession session) async {
-    // 工作的时候置顶用不了：后端那条队列被这一轮占着，请求会排到它后面，
-    // 界面上看起来就是点了没反应。先直说，不要让人猜。
-    // 跟删除的交互保持一致：能做的就做，做不了就告诉原因。
+    // While busy the queue would delay it, so say why instead of looking dead.
+    // Same as delete: do what can be done, explain what cannot.
     if (_working) {
       _toast(tr("正在工作，等这一轮结束再改置顶。"));
       return;
@@ -2455,7 +2422,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 弹图标 + 目录 + 职责，保存后落到指定会话上。
+  /// Dialog for icon + folder + role, applied to the given session.
   Future<void> _editProject(
     CompanionSession session, {
     BuildContext? from,
@@ -2479,21 +2446,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 侧栏一行的右键菜单。项目、图片这些按会话做事的东西放这里：
-  /// 紧跟操作对象，不用先把它打开再跑到设置页里找。
+  /// Right-click menu for a sidebar row: session actions belong next to the row.
   Future<void> _showSessionMenu(CompanionSession session, Offset at) async {
     final isProject = session.kind == 'project';
     final choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
       items: [
-        // 置顶只管位置：主会话、项目、任务会话都能钉，钉了也不改任何身份。
+        // Pinning only moves the row: any kind can be pinned without changing identity.
         PopupMenuItem(
           value: 'pin',
           child: Text(session.pinned ? tr("取消置顶") : tr("置顶")),
         ),
         const PopupMenuDivider(),
-        // 主会话只负责派活，没有项目身份可设。
+        // The main session only dispatches; no project identity.
         if (!session.isDefault) ...[
           PopupMenuItem(
             value: 'project',
@@ -2547,7 +2513,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted) return;
       final cleared = (result['cleared'] as num?)?.toInt() ?? 0;
       final partial = result['partial'] == true;
-      // Report what actually happened. "已清除" on a session with nothing to clear was a claim the
+      // Report what actually happened. "cleared" on a session with nothing to clear was a claim the
       // result could not back up, and a partial clear has to say so rather than look complete.
       final message = cleared == 0
           ? tr("这个会话没有可清除的图片。")
@@ -2563,11 +2529,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 用户点了卡片上的一项。
+  /// The user clicked a card option.
   ///
-  /// 选完这张卡就失效，然后当成一条普通的用户消息发出去——复用 _send 而不是另起一条
-  /// 通道，是因为对 harness 来说这本来就只是一句话，没必要给它开特例。
-  /// 传给 _send 的是 `preset`，所以不消费用户正在写的草稿。
+  /// The card resolves and the choice is sent as an ordinary user message via _send with
+  /// preset, so the draft is untouched.
   void _chooseOption(CompanionMessage message, CompanionChoiceOption option) {
     if (_working) return;
     setState(() => _choicesMade[message.id] = option.label);
@@ -2584,7 +2549,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // A stale shortcut callback must not open a detail page or replace a live
     // collaboration/background turn. Typed messages retain their queue path.
     if (preset != null && !fromQueue && _working) return;
-    // 新一轮开始了，上一轮的清单到此为止。
+    // A new turn started: the last plan ends here.
     if (!fromQueue && _plan != null) setState(() => _plan = null);
     if (['我的能力', '你的能力', '能力中心'].contains((preset ?? _input.text).trim()) &&
         !_harness.sensitiveInput) {
@@ -2606,11 +2571,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Staged quotes belong to this message, not to the clipboard history: they are
     // folded in at send time and cleared with the composer.
     final text = fromComposer ? _composeWithQuotes(typed) : typed;
-    // 用户没点卡片、直接打字了：那张卡不会再有人回答，就不要留在那里装得“还能点”。
-    // 不给他记成“选了 X”——他没选，记了就是编。
+    // The user typed instead of clicking: resolve the card void, don't leave it looking clickable.
+    // Don't record a fake choice.
     //
-    // 不管这条是怎么发出去的都算：设置页点「设置模型」、快捷入口、定时任务，同样是他
-    // 走开了。只认输入框的话，从设置页发一句话，几轮前的旧卡会重新变成可点的样子。
+    // Any send counts (settings, shortcuts, scheduled tasks): otherwise old cards would
+    // look clickable again.
     for (final m in _thread) {
       if (m.choice != null && !_choicesMade.containsKey(m.id)) {
         _choicesMade[m.id] = '';
@@ -2662,15 +2627,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (_busy) {
       // A message that arrives mid-turn is queued, not dropped: the user can keep
       // typing, and the queue is sent in order when this turn ends.
-      // 排队中的消息不进消息流：它能被删、能改，还没真的发出去就不该像一条已经说过的话。
+      // Queued messages stay out of the stream until actually sent.
       //
-      // 附件也跟着一起排队。以前这里只带走文字，输入框一清空，刚贴的图就没了：
-      // 消息排上了、图从来没发出去。
+      // Attachments queue along: previously only text queued and images vanished.
       final queuedAttachments = fromComposer
           ? List<CompanionAttachmentDraft>.from(_pendingAttachments)
           : <CompanionAttachmentDraft>[];
       if (fromComposer) _clearComposer();
-      // 模式也跟着这条消息一起排队，并从输入框上摘下：它已经属于那句话了。
+      // The mode queues with the message too and is detached from the composer.
       final queuedPlan = _planMode;
       final queuedThink = _tripleThink && !queuedPlan;
       setState(() {
@@ -2684,7 +2648,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         );
         if (queuedPlan) _planMode = false;
         if (queuedThink) _tripleThink = false;
-        // 附件已经属于这条排队消息，不再属于输入框。
+        // Attachments now belong to the queued message.
         _pendingAttachments.removeWhere(queuedAttachments.contains);
       });
       return;
@@ -2749,10 +2713,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // look like they went out: after the turn is over they are marked with the real reason instead
     // of sitting in the composer as if still waiting to be sent. The bytes stay so a future model
     // or a deliberate retry can still use them.
-    // 排队消息带着自己那份附件。
+    // A queued message brings its own attachments.
     //
-    // 以前附件只在 fromComposer 时发，排队重发走的是 fromQueue，所以排队消息的
-    // 图永远发不出去。现在这份从排队消息里取，不再看它是不是刚打完字发的。
+    // Previously attachments were sent only from the composer; queued ones never sent
+    // images.
     final carries = fromComposer
         ? _pendingAttachments.toList()
         : (queuedAttachments ?? const <CompanionAttachmentDraft>[]);
@@ -2765,33 +2729,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               !draft.mime.startsWith('image/') || _harness.imageInputSupported,
         )
         .toList();
-    // 这条用户消息自己带着刚发出去的图。
+    // This user message carries its just-sent images.
     //
-    // 不挂的话，本地拼出来的这版只有文字；这一轮结束时接历史，后端的带图版会因为
-    // 文字对得上而被本地无图版顶掉，图就没了（纯图消息没有文字可拼，吃的是后端那版，
-    // 所以反而正常）。index 按 sending 内的顺序编号，与后端收集图片的顺序一致。
+    // Without them the local text-only copy would replace the backend's image version at turn end.
+    // Image-only messages carry text so they were fine.
     final userImages = <CompanionImageRef>[
       for (var i = 0; i < sending.length; i++)
         if (sending[i].mime.startsWith('image/'))
           CompanionImageRef(
             index: i,
             mimeType: sending[i].mime,
-            // 手上就有这张图，直接带下去。不带的话画面得先空着、再去后端取一遍，
-            // 中间那段等待看起来就像图没发出去。
+            // We already have the bytes: show it immediately.
+            // Undecodable falls back to fetching by id.
             //
-            // 解不出字节不能连累发送：退回不带图的那一版，由组件自己去后端取。
             bytes: _tryDecode(sending[i].bytesBase64),
           ),
     ];
-    // 这一轮带着什么模式，发送前就定下来：消息流里那条气泡要立刻戴上标签，
-    // 不能等下一轮重读历史才补上——那中间看着就像计划模式没生效。
+    // Fix the mode before sending so the bubble wears its tag immediately; waiting for
+    // a history re-read looks like the mode didn't apply.
     final sendPlan = queuedPlan ?? _planMode;
     final sendThink = !sendPlan && (queuedThink ?? _tripleThink);
     setState(() {
       if (_pendingDream == _activeSessionId) _pendingDream = null;
       _busy = true;
-      // 这一轮从此刻开始。放到 setState 里记，因为它和
-      // _busy 必须同步——时长从它起算，晚记一点数字就少一点。
+      // The turn starts now; set with _busy so the timer is exact.
       _turnStartedAt = DateTime.now();
       _showCompleted = false;
       _partial = '';
@@ -2805,11 +2766,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ? tr(text)
           : _displayText(text);
       _mood = PupuMood.think;
-      // 排队消息也要进消息流。
+      // Queued messages enter the stream too.
       //
-      // 以前这里排掉了 fromQueue：排队那条确实发出去了、也拿到回复了，但对话里
-      // 从来没有它这一条。回看时只看到回答，找不到自己问过什么，成了凭空冒出来的话。
-      // “还在排队”不进流是对的（它还可能被删、被改），一旦真的发出去就必须入流。
+      // Skipping fromQueue lost what was asked: the reply appeared out of nowhere.
       if (title == null && !_harness.sensitiveInput) {
         _thread = [
           ..._thread,
@@ -2843,18 +2802,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _dispatched
       ..clear()
       ..addAll(sending);
-    // 交出去就从输入框上方拿掉。这块区域是“还在你手里”的东西；一旦发出，它就属于消息流，
-    // 继续挂在这里只会让人以为没发出去——之前要等后端逐条确认才移除，确认慢、只回一部分、
-    // 或者干脆没回，附件就永远停在输入框上方。
-    // 真发失败的，会在这一轮结束时通过消息里的提示告知，而不是靠谜一样残留的附件条。
+    // Remove from the composer as soon as sent; it is in the stream now.
+    // A real failure is shown in the message at turn end, not by stranded attachments.
     if (sending.isNotEmpty) {
       setState(() {
         _pendingAttachments.removeWhere(sending.contains);
       });
     }
     final CompanionReply response;
-    // 计划只属于这一句话：发出去（无论成败）这一轮就算用过，不能默默泄到下一轮。
-    // 总是显式写一次：上一次计划轮如果半路报错，后端可能还留着标记，不能跟着下一轮跑。
+    // Plan belongs to this sentence only: send it (pass or fail), never leak into the next turn.
+    // Always write it explicitly once: a failed plan turn may leave the flag in the backend.
     _harness.planMode = sendPlan;
     _harness.tripleThink = sendThink;
     if (sendPlan) setState(() => _planMode = false);
@@ -2869,8 +2826,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _harness.stageAttachments(sending);
       if (mounted) {
         setState(() {
-          // 附件已经发出前就从输入框拿掉了；这一轮没发出去，要原样放回去，
-          // 否则用户刚选的图就凭空消失，只剩一句报错。
+          // Attachments were removed on send; a failed send puts them back,
+          // or the chosen image vanishes behind an error.
           for (final draft in sending) {
             draft.status = 'failed';
             draft.reason = '$error';
@@ -2881,7 +2838,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           // Restore the interaction here instead of rethrowing: an unhandled error left _busy
           // true, so the composer stayed stuck in the sending state and further input was lost.
           _busy = false;
-          // 半路报错也要把轮次行收掉，不然它会停在第 1 轮装得还在想。
+          // Even on error, close the round line.
           _think = null;
           _thinkTicker?.cancel();
         });
@@ -2896,14 +2853,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // The reply's own completion state is deliberately NOT consulted here: completion is a task
     // state, and a turn can finish while an attachment never reached the model. Per-item delivery
     // arrives separately through onAttachmentResult.
-    // 清空暂存只在界面还在的时候做：界面已经不在了，就不能把刚发出去的字节
-    // 白白留在缓冲里等下一次发送误发。
+    // Clear the buffer only while mounted; otherwise the bytes could be re-sent by
+    // mistake.
     if (mounted) _harness.stageAttachments([]);
     if (mounted) {
       setState(() {
-        // 附件在发出时就已经从输入框拿走了。这一轮结束时如果后端没有确认送达，
-        // 就把没确认的那几张放回去，让用户看得见、能重试；已送达的当然不再回来。
-        // 以前这里才做移除，所以“确认慢 / 只回一半 / 根本没回”的附件会一直挂在输入框上方。
+        // Unconfirmed attachments go back at turn end so they can be retried; confirmed
+        // ones stay gone.
         for (final draft in sending) {
           if (draft.status == 'sent') continue;
           draft.status = 'failed';
@@ -2937,28 +2893,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final followCompact = _nearCompactBottom();
     setState(() {
       _busy = false;
-      // 三思跑完了（无论成不成）：轮次状态行不能留在屏幕上装得还在想。
+      // Triple-think finished (either way): clear the round line.
       _think = null;
       _thinkTicker?.cancel();
-      // 这一轮结束了，窗口里残留的流式片段就不再属于任何东西。
-      // 整段被洗成空的那种情况不会发 onMessage，只能在这里收。
+      // Turn ended: leftover stream pieces belong to nothing.
+      // Completely cleaned to empty never fires onMessage, so clear here.
       _partial = '';
       _reply = response.text;
       _mood = response.mood;
-      // 回复已经完整回来了，排队还没出去的片段就不必再发了：
-      // 它们已经是 response.text 的一部分，再发一遍反而重复。
+      // The full reply is here: pending pieces are part of it; sending again
+      // duplicates.
       _pendingPartial.take();
       if ((_conversation == null || title == null) &&
           !_harness.sensitiveInput &&
           (_turnMessages.isEmpty || _turnMessages.last != response.text) &&
-          // 贴表情那一轮，这句话就是那个表情本身：它已经挂在你说的话下面了。
+          // A react turn: this text is the emoji, already attached.
           !isReactionEcho(_thread, response.text)) {
         _thread = [..._thread, CompanionMessage('assistant', response.text)];
       }
     });
     if (response.completed && _queued.isEmpty) _completed();
-    // 这一轮里 Agent 可能装了空间（对话里说"放进空间"走的是 spaces_import）。
-    // 不重读的话侧栏还是旧列表，用户要重启才看得到。
+    // The agent may have imported a space this turn; without re-reading the sidebar
+    // shows the old list.
     unawaited(_loadSpaces());
     if (_expanded) {
       unawaited(
@@ -2972,8 +2928,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _scrollToLatest();
       }
     } else {
-      // 小窗也要重读：卡片和表情是这一轮里才写进会话的，不读就永远看不见，
-      // 得切到大窗再切回来才补上。这一读不激活会话，不会擅自动已读位置。
+      // The mini window re-reads too (cards and reactions were written this turn);
+      // no activation, so read position is untouched.
       if (_conversation == null) {
         unawaited(_loadHistory(allowActivate: false));
       }
@@ -3018,32 +2974,30 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_harness.cancel());
   }
 
-  /// 拼掉一条排队消息。它还没发出去，删掉就是删掉，不需要确认。
+  /// Drop a queued message: not sent yet, so no confirmation.
   void _removeQueued(_QueuedMessage item) {
     setState(() => _queued.remove(item));
   }
 
-  /// 把一条排队消息拿回输入框改。取出来而不是就地改，是因为它已经排进去了，
-  /// 用户改的时候希望看得到原文、能整句重写，而不是在一个小格子里修。
+  /// Take a queued message back into the composer to edit the whole text.
   void _editQueued(_QueuedMessage item) {
     setState(() {
       _queued.remove(item);
       final existing = _input.text.trim();
       _input.text = existing.isEmpty ? item.text : '${item.text}\n$existing';
-      // 编辑是把这条消息整条拿回来重写，所以图也跟着回输入框；否则改个错字就把图弄没了。
+      // Editing brings the images back too; a typo fix must not lose them.
       _pendingAttachments.addAll(
         restoreQueuedAttachments(item.attachments, into: _pendingAttachments),
       );
-      // 模式也一样：这条本来就是挂着三思排进来的，拿回来改的时候标记得还在，
-      // 否则改个错字、再发一次，三轮就只好默默变成一轮。
+      // The mode comes back too, or a typo fix silently turns three passes into one.
       if (item.plan) _planMode = true;
       if (item.think) _tripleThink = true;
     });
     _focusInput();
   }
 
-  /// 排队太多时展开全部。弹窗只读列出，编辑和删除仍走主界面上那几个按钮，
-  /// 避免同一件事有两套实现。
+  /// Expand all when the queue is long; the dialog is read-only to avoid two
+  /// implementations.
   Future<void> _openQueueSheet() async {
     if (_queued.isEmpty) return;
     await showDialog<void>(
@@ -3087,13 +3041,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ...pending.map((item) => item.text),
       ].join('\n'),
     );
-    // 停止这一轮时，排队的图也要一起退回输入框，不能只在队伍里存在过。
+    // Stopping a turn returns queued images to the composer too.
     _pendingAttachments.addAll(
       restoreQueuedAttachments([
         for (final item in pending) ...item.attachments,
       ], into: _pendingAttachments),
     );
-    // 撤回后合成一句话，只能挂一个模式：有计划的按计划，否则有三思的按三思。
+    // Merged into one sentence: only one mode survives — plan first, else triple-think.
     setState(() {
       if (pending.any((item) => item.plan)) {
         _planMode = true;
@@ -3193,16 +3147,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 贴表情已经在后端落在你那条消息上了。实时这条路上，模型可能把表情也写成了
-  /// 正文，那一条气泡刚刚已经铺进了消息流；等历史里再把表情挂回来就会显得同一个
-  /// 回应说了两遍。收到事件就把它收回，并顺手把表情挂到最后一条用户消息上——
-  /// 和重读历史的规则一致。
+  /// A reaction landed on your message; the live path may have shown an emoji bubble too.
+  /// Pull it back and attach the reaction to the last user message, same as history.
   void _onReact(CompanionReact react) {
     if (!mounted) return;
     setState(() {
       _thread = foldReaction(_thread, react);
-      // 小窗的实时正文读的是 turnMessages（不是线程），同一个表情也得从这里收走，
-      // 否则大窗只有一份、小窗还在自己下面又顶一个。
+      // The mini window reads turnMessages: remove the same emoji there too.
       _turnMessages.removeWhere(isEmojiOnlyReply);
     });
   }
@@ -3234,9 +3185,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (event.phase == 'adopted') {
-      // 这张图得跟文字一起挂在这条用户消息上。只拼文字的话，图片看起来就是
-      // 「发出去就没了」：输入框里的图已经被收走，而屏幕上那条消息又没图；
-      // 等这一轮结束接历史时，本地这版无图消息还会把后端的带图版顶掉。
+      // Attach the image to this user message, or it looks lost and gets replaced at
+      // turn end.
       final pictures =
           _guidanceAttachments[event.guidanceId] ??
           const <CompanionAttachmentDraft>[];
@@ -3276,9 +3226,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Sends what is in the box as guidance to the running turn. A refusal is surfaced
   /// verbatim: guidance is never silently downgraded into an ordinary send.
   Future<void> _steerFromInput() async {
-    // 计划 / 三思是「整轮」的属性：插话插不进已经开始的轮，改变不了轮数，也换不了
-    // 已经定下的工具表。硬插进去只能把标记默默丢掉——那比插不进去更糟。
-    // 所以挂着模式时，这一下就当成普通回车：照样排队，轮到它时真的三思。
+    // Plan/triple-think are whole-turn attributes; steering can't change them,
+    // so with a mode attached Enter just queues.
     if (_planMode || _tripleThink) {
       await _send();
       return;
@@ -3444,9 +3393,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _reasoningOpen = false;
       _mood = PupuMood.idle;
       if (reply == null || reply.isEmpty) return;
-      // 贴表情那一轮，reply 就是那个表情。它已经挂在上面那条消息下了（历史里是
-      // react 字段），这里再铺一条「Pupu + 表情」的气泡，同一个回应就在屏幕上
-      // 出现两次。只吞纯表情；带字的回复（「好的 👍」）照常显示。
+      // A react turn: reply is the emoji, already attached above; swallow emoji-only
+      // replies here.
       if (isEmojiOnlyReply(reply)) return;
       _reply = reply;
       if ((_taskView || _memoryView || _abilityView) && _conversation != null) {
@@ -3465,11 +3413,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   @override
-  /// 窗口是不是在前台。通知只看这个，不看「会话是不是开着」。
+  /// Notification depends on window focus, not whether the session is open: staring at
   ///
-  /// 一直开着同一个会话、人早就切到别的应用去了——那才是最该提醒的时候；
-  /// 而人正盯着屏幕时弹一条只是噪音。以前拿「这个会话开着」当「人在看」，
-  /// 于是只要不换会话就永远收不到提醒。
+  /// it means silence; being in another app with it open is when to notify.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
@@ -3506,7 +3452,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    // 大窗的底色就是内容面的颜色：亮色下是白，深色下是深灰。
+    // The large window uses the surface colour: white in light, dark grey in dark.
     backgroundColor: _expanded
         ? PupuColors.of(context).surface
         : Colors.transparent,
@@ -3620,9 +3566,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _scrollToLatest() {
-    // 两帧之后再跳：这一帧先把新的 itemCount 排完，下一帧才有真实的最大偏移可选。
-    // 只跳一次往往落在重排前的坐标上，看起来就是「新消息进来了但画面还停在上面」，
-    // 用户读到的是旧的那一段。
+    // Jump after two frames: one frame lays out the new itemCount, the next has a real
+    // maxScrollExtent; jumping once lands on pre-layout coordinates.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_threadScroll.hasClients) return;
       _threadScroll.jumpTo(0);
@@ -3772,19 +3717,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     bool notifyNative = true,
     bool forceNative = false,
   }) async {
-    // forceNative 用于「用户明确要求收起」这类场景：两侧状态可能已经错位
-    // （原生还开着大窗口而 Dart 认为已收起），此时不能因为状态相同就早退，
-    // 必须把指令真发到原生，否则窗口永远收不掉。
+    // forceNative for explicit collapse: state may already match while the native
+    // window is still open.
     if (_expanded == expanded && !forceNative) return;
     if (expanded && !_chat) await _setChat(true);
-    // 通知原生失败不能拖住 Dart 侧的状态：启动早期窗口可能还没准备好，
-    // 那时如果直接抛出去，setState 和 _loadHistory 都跑不到，界面就停在旧形态、
-    // 历史也空着。状态下定后 _syncRegions 会再通知一次。
+    // A failed native notify must not block Dart state; _syncRegions retries next frame.
     if (notifyNative) {
       try {
         await _native('setExpanded', expanded);
       } catch (_) {
-        // 原生没收到也继续，下一帧的 setRegions 会把它拉回正轨。
+        // Continue even if native missed it; the next setRegions puts it back on track.
       }
     }
     if (!mounted) return;
@@ -3816,12 +3758,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _tapSession(CompanionSession session) {
     final now = DateTime.now();
     final previous = _lastRowTap;
-    // 双击同一行 = 改名。
+    // Double-click rename: no longer requires the row to be selected first (first click
     //
-    // 以前这里还要求「这一行已经是选中状态」，本意是不让单击选中被抢走。但那条件
-    // 把最常见的情况排除了：双击一个**没打开过**的会话，第一下才开始加载历史，
-    // 第二下 sees 选中状态还没落定，于是既不选中也不改名，看起来就是没反应。
-    // 现在只看「同一行 + 400ms 内」，误判的代价最多是快速连点两下进编辑框，取消就行。
+    // is still loading); same row within 400ms.
     _lastRowTap = (at: now, id: session.id);
     if (previous != null &&
         previous.id == session.id &&
@@ -3848,12 +3787,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _beginRename(CompanionSession session) {
     // Task rows are read-only records; their title belongs to the task itself.
     //
-    // 这里故意不拦 _historyLoading：双击一个没打开的会话时，第一下就开始加载历史，
-    // 第二下必然撞上它。改名只动本地编辑状态（_renamingSession），跟历史无关；
-    // 加载完 setState 重建列表时，只要 _renamingSession 还在，那一行就还是编辑态。
+    // Deliberately not blocked by _historyLoading: rename only touches local edit
+    // state (_renamingSession); the row stays in edit mode across rebuilds.
     if (_busy || _harness.backgroundBusy) {
-      // 以前静默 return：双击没反应，看着像双击没识别到。
-      // 现在有一轮在跑就直接说清楚，用户不用猜是自己点错还是功能坏了。
+      // Say why when a turn is running instead of silently returning.
       _toast(tr("正在工作，等这一轮结束再改名。"));
       return;
     }
@@ -3883,11 +3820,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 后端那边的会话变了就重读。变的可能是任何一轮：另一头派出去的活干完了、
-  /// 定时任务跑完了、手机上发了一句。
+  /// Re-read when the backend says sessions changed (delegated work, scheduled tasks,
+  /// phone messages).
   ///
-  /// 只在这种时候读：界面空闲、确实在看某个会话。忙的时候不问——那一轮结束
-  /// 本来就会刷新，再挤一次只是让激活读排到队尾。
+  /// Only when idle and watching a session; busy turns refresh at turn end anyway.
   Future<void> _watchForExternalWords() async {
     if (!mounted || _working || _openingChat) return;
     final id = _viewingTask ? null : _activeSessionId;
@@ -3902,11 +3838,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         id != _activeSessionId || _viewingTask) {
       return;
     }
-    // 未打开的梦由显式打开会话处理，轮询不能抢先滚动或消除未读。
+    // Unopened dreams are handled by explicit open; polling must not scroll or clear unread.
     if (_pendingDream == id) return;
     final previous = _seenRevision;
     _seenRevision = revision;
-    // 第一次只记基线：开屏那一次已经有请求在替我们读了。
+    // First poll records the baseline only: startup already fetches.
     if (previous == null || previous == revision) return;
     await _loadHistory(allowActivate: _chat && _appActive);
   }
@@ -3918,31 +3854,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }) async {
     // A newer load wins over any identity query that is still in flight.
     ++_sessionRevision;
-    // 只有真正会写消息流的那一次才推 revision。侧栏刷新（loadMessages: false）
-    // 本来就不写 _thread，但它以前也推一次，于是会把刚拿到 300 条历史、还没来得及
-    // 落盘的那次完整加载判成"过期"丢掉——启动时停在欢迎语就是这么来的。
+    // Only push revision when actually writing the stream: sidebar refreshes
+    // would invalidate the startup load (that's the welcome-screen stall).
     if (loadMessages) ++_historyRevision;
     final revision = _historyRevision;
-    // 一轮正在跑的时候不发起激活读。激活读要改「当前会话 / 已读位置」，而后端故意
-    // 不让它插队（那份状态运行中的那一轮也在读），于是它会排到模型跑完为止，
-    // 遇上长回答就超时，界面上就是隔一阵冒一次「会话列表更新失败」。
-    // 忙的时候退成只读预览：内容照样显示，只是不替用户标已读——等他真看见再说，
-    // 这也更像「看过了才算看过」本来该有的意思。
+    // No activate read while a turn is running: it rewrites current session / read
+    // It cannot jump the queue (a running turn reads that state too), so it waits for
+    // the model and times out on long replies (session list update failed).
+    // While busy, fall back to a read-only preview: content shows, read position stays.
+    // That is what seen counts as seen should mean anyway.
     //
-    // 判定用 _working 而不是单单 _busy：协作轮和后台任务同样占着后端那条单例，
-    // 只堵一种来源的话，另外两种照样会把激活读排到队尾。
+    // Use _working, not just _busy: collaboration turns and background tasks also hold the backend queue.
     try {
       final catalog = await _harness.listSessions();
       if (!mounted || revision != _historyRevision) return;
-      // 用后端给的 busy 判断，而不是只看本地状态：后台任务或定时任务在跑、
-      // activity 事件还没到时，本地会以为是空闲，于是把激活读排到模型轮后面。
+      // Use the backend's busy flag, not local state: background or scheduled tasks may run
+      // before the activity event arrives.
       final canActivate = allowActivate && !_working && !catalog.busy;
       final fallback = catalog.sessions.isEmpty ? null : catalog.sessions.first.id;
       final id = _viewingTask ? _selectedSession : (catalog.activeId ?? fallback);
       final wasWorking = _busy || _collaborationBusy;
-      // 刷新也走窗口：这条路径每轮、每次活动都会跑，整份读一次的代价会反复付。
-      // 上限取「屏幕上的条数」和默认窗口里的较大者，已经往上翻过的那一段不会因为
-      // 一次刷新被抽掉。
+      // Refresh also goes through the window: this runs every turn/activity, and a full
+      // read is costly.
       final window = _thread.length > _historyWindow
           ? _thread.length
           : _historyWindow;
@@ -3956,18 +3889,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final messages = page?.messages;
       if (!mounted || revision != _historyRevision) return;
       setState(() {
-        // 删过的不再回来：删除请求发出去到后端真的写进索引之间，可能会有一次
-        // 早出发的 list_sessions 把旧快照交回来，那一行就会重新冒出来。
-        // 以本地这个「刚删掉」的集合为准，后端确认之后它自然也不会在里面。
+        // Deleted never comes back: an early list_sessions response may return the old
+        // snapshot. Treat the local just-deleted set as truth.
         _sessions = [
           for (final each in catalog.sessions)
             if (!_deletedSessions.contains(each.id)) each,
         ];
-        // 清单只说「这一轮在做什么」。
+        // The plan says what this turn is doing.
         //
-        // 只认后端进程里活着的那份：它代表真的在跑的任务。历史里那份
-        // （page.plan）不读——那是上一轮结束时的快照，读回来会让早就做完的
-        // 清单永久占着顶部，还停在当时的进度。
+        // Only the live one from the backend process; the history snapshot (page.plan) is last turn's
+        // — reading it would keep a finished plan pinned to the top.
         final live = catalog.plan;
         final resolved = live != null && (live.sessionId == null || live.sessionId == id)
             ? live
@@ -3993,15 +3924,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _historyError = null;
       });
       if (messages != null) _scrollToLatest();
-      // 刚给会话消了未读，角标跟着重算。
+      // Unread cleared for this session: recount the badge.
       unawaited(_refreshUnread());
     } catch (error) {
-      // 把真实原因留下。以前这里吃成 `catch (_)`，遇到「更新失败」只能猜——
-      // 到底是超时、是模型还在跑、还是会话文件坏了，界面上一字不差，
-      // 排查时只能一遍遍重试。
+      // Keep the real cause. Previously catch (_) swallowed it — only retry in the dark.
+      // Timeout, model busy, or a corrupt session file all looked identical.
       debugPrint('[pupu] 刷新会话列表失败: $error');
-      // 这一趟多半是带激活读排到了模型轮后面，超时了。换成只读再试一次，
-      // 不让侧栏冒一行错误——列表宁愿停在旧快照上。
+      // This pass was likely queued behind the model and timed out: retry read-only.
+      // Better an old snapshot than an error row in the sidebar.
       if (retry && mounted && revision == _historyRevision) {
         await Future<void>.delayed(const Duration(milliseconds: 1500));
         if (!mounted || revision != _historyRevision) return;
@@ -4021,27 +3951,26 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 一张卡只在它自己那一轮里有效。
+  /// A card is valid only within its own turn.
   ///
-  /// “已经答过”只记在内存里，活不过重启：重新读回历史时，几轮前的旧问题会整整齐齐地
-  /// 又能点。用位置判：最新一条用户消息之前的卡，都是用户已经用别的话走过去的，一律
-  /// 当作翻篇；那一轮之后的才可能是还在等回答的。
+  /// answered is memory-only, so on reload old cards would look clickable again.
+  /// Cards before the latest user message count as passed; only cards after it may wait.
   void _closeCardsBeforeLatestUser() {
     for (final id in staleChoiceIds(_thread)) {
       _choicesMade.putIfAbsent(id, () => '');
     }
   }
 
-  /// 还能往上翻多少：屏幕上的条数比会话里的少，就说明前面还有没取的那一段。
+  /// How much earlier content exists: on-screen count below total means more pages.
   bool get _hasEarlierMessages {
     final held = _thread.where((each) => each.id != null).length;
     return held < _historyTotal;
   }
 
-  /// 载入更早的一段。
+  /// Load an earlier page.
   ///
-  /// 消息列表是倒序的（最新在底部），往前插一段不会改变已有项在屏幕上的位置：
-  /// 每一项的索引都是从末尾算的，前面插多少都不动它。
+  /// The list is reversed (newest at bottom), so prepending doesn't move existing items:
+  /// indexes count from the end, however much is prepended.
   Future<void> _loadEarlierMessages() async {
     final id = _selectedSession;
     if (id == null || _historyLoadingEarlier) return;
@@ -4078,7 +4007,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _selectSession(CompanionSession? session) async {
     unawaited(_cancelVoice());
-    // 换了会话，上一次的修订号就不算数了：拿它去比只会多读或漏读。
+    // Switching sessions resets the revision: comparing against the old one miscounts.
     _seenRevision = null;
     if (_historyLoading) return;
     if (_working) {
@@ -4131,9 +4060,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
       final selected = session ?? await _harness.newSession();
       if (selected == null) return;
-      // 只有任务会话是只读记录，开它不改变「当前会话」；普通对话和项目都是真在看的会话，
-      // 必须让后端一并把它记成当前会话——不然紧接着的刷新会把选中状态拽回上一条，
-      // 屏幕上还是新会话的内容，脚下却已经换成了旧会话。
+      // Only task sessions are read-only logs; normal and project sessions must be
+      // marked current, or the next refresh drags the selection back.
       final messages = await _harness.openSession(
         selected.id,
         activate: selected.kind != 'task',
@@ -4170,7 +4098,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _historyError = null;
       });
       await _loadHistory(loadMessages: false);
-      // 刚把这段会话打开，后端已经把它记成已读，角标得跟着减。
+      // Just opened: the backend marked it read, so recount the badge.
       unawaited(_refreshUnread());
       _scrollToLatest();
     } catch (_) {
@@ -4181,12 +4109,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _deleteSession(CompanionSession session) async {
-    // 忙的时候只拦「删当前这条」：删旁支只是把它从列表里拿掉，不碰正在跑的那一轮。
-    // 同理，历史正在装载也只拦「删当前这条」：把旁支从列表里拿掉并不读历史，
-    // 没有理由让它跟着一起被静默丢掉——点了没动静最难排查。
+    // While busy, block only deleting the current session: side branches do not touch
+    // the running turn. Same while history loads.
     final deletingSelected = _selectedSession == session.id;
     if (session.isDefault) {
-      // 主会话删除会影响它在列表里的位置身份，不能删；静默返回的话用户只看到没反应。
+      // The main session cannot be deleted (it holds its list position): say so rather than silently returning.
       _toast(tr("默认会话不能删。"));
       return;
     }
@@ -4199,10 +4126,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     ++_historyRevision;
-    // 先登记再发请求：删除还在路上时，一次早出发的刷新可能把行还在的旧快照交回来，
-    // 不先记下来，那一行就会先消失再冒出来——「删了又出来了」。
+    // Record before requesting: an early refresh could bring back a deleted row.
     _deletedSessions.add(session.id);
-    // 撤销后再次点开，不能和删除前的点击合成一次双击。
+    // Reopening after an undo must not combine with the earlier click into a double click.
     if (_lastRowTap?.id == session.id) _lastRowTap = null;
     setState(() => _historyLoading = true);
     try {
@@ -4211,11 +4137,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _sessionDrafts.remove(session.id);
       _sessionQuotes.remove(session.id);
       if (!deletingSelected) {
-        // 删的不是当前这段：拿后端确认过的列表直接覆盖。
+        // Not the current one: overwrite with the backend's confirmed list.
         //
-        // 这里不能只把本地那一行刨掉：删除是异步的，期间另一次刷新可能已经带着
-        // 它出发了，等它回来就又把行写回侧栏——界面上就是「删了又出来了」。
-        // 后端回的那份列表就是删完之后的真实状态，以它为准。
+        // Don't just remove the row locally: an in-flight refresh would bring it back;
+        // trust the backend list.
         setState(() {
           _sessions =
               confirmed?.sessions ??
@@ -4224,8 +4149,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   if (each.id != session.id) each,
               ];
         });
-        // 提示只是告知，不能拖住列表刷新：它一出错就会把上面的 setState
-        // 的效果吞进 catch，屏幕上就是「删了没反应」。
+        // The toast is informational: an error in it must not swallow the setState
+        // above.
         try {
           _showDeletedSnack(session);
         } catch (_) {}
@@ -4251,7 +4176,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
       _showDeletedSnack(session);
     } catch (_) {
-      // 没删成，那一行还得在。记着的不算数。
+      // Delete failed: keep the row; drop the note.
       _deletedSessions.remove(session.id);
       if (mounted) setState(() => _historyError = tr("这段会话没能删除，请重试。"));
     } finally {
@@ -4286,7 +4211,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 标题命中在本地算：这份列表就在手里，而且是刚改过名的那份，不必等磁盘。
+  /// Titles filtered locally: the list is already in hand, no disk wait.
   List<CompanionSearchHit> get _localTitleHits {
     final query = _searchQuery.toLowerCase();
     if (query.isEmpty) return const [];
@@ -4337,7 +4262,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (query.isEmpty) _searchResult = CompanionSearchResult.empty;
     });
     if (query.isEmpty) return;
-    // 防抖：边打字边扫磁盘，每个字都扫一遍是浪费，人也不会看得更快。
+    // Debounce: scanning the disk per keystroke wastes work and nobody reads faster.
     _searchTimer = Timer(
       const Duration(milliseconds: 200),
       () => _runSearch(query),
@@ -4348,7 +4273,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final epoch = ++_searchEpoch;
     try {
       final result = await _harness.searchSessions(query);
-      // 慢扫回来时人可能已经改了字：只认最后一次，别把旧结果盖上去。
+      // A slow scan may return after the query changed: only accept the last one.
       if (!mounted || epoch != _searchEpoch) return;
       setState(() {
         _searchResult = result;
@@ -4363,7 +4288,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 空间那一组。列表里有几个就摆几行；折叠时只留标题行。
+  /// The spaces group: one row per space; collapsed leaves only the title.
   Widget _spacesSection(BuildContext context) {
     final colors = PupuColors.of(context);
     return Column(
@@ -4413,15 +4338,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           ),
         ),
         if (!_spacesCollapsed)
-          // 空状态不进 Flexible：进去就会拿到剩余高度，再被 Align 垂直居中，
-          // 那一行提示会飘到侧栏中间去，和标题隔一大片空白。
+          // Don't wrap the empty state in Flexible: it would take the remaining height
+          // and centre the hint.
           if (_spaces.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 0, 14, 10),
               child: Text(
                 tr("还没有空间，导入一个网页即可"),
-                // 它是标题下面的一句说明，不是正文：比 caption 再淡一点就够，
-                // 原来用 hint 比旁边的「空间」标题还大。
+                // A caption below the title; fainter than caption. Previously hint was
+                // larger than the title.
                 style: PupuType.caption(context),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -4449,11 +4374,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final colors = PupuColors.of(context);
     final renaming = _renamingSpace == space.id;
     return Listener(
-      // 用 Listener 而不是 GestureDetector(onSecondaryTapDown)：
-      // 这一行底层是 ListTile，里面有个 InkWell。InkWell 虽然不处理右键，
-      // 但它会参与手势竞技场，外层 GestureDetector 的 secondary 手势常常抢不到，
-      // 结果是右键没反应——之前在会话那边能用，是因为那边不是 ListTile。
-      // Listener 拿的是原始指针事件，不参与竞技场，鼠标右键一定能过来。
+      // Use Listener, not GestureDetector(onSecondaryTapDown): ListTile's InkWell joins
+      // the gesture arena and steals right-clicks.
       onPointerDown: (event) {
         if (event.buttons == kSecondaryMouseButton) {
           unawaited(_showSpaceMenu(space, event.position));
@@ -4488,8 +4410,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  // 和会话一样：钉住了就一直在最前面，不留标记的话，
-                  // 用户看不出这行是钉上去的。
+                  // Like sessions: pinned rows need a marker or nobody sees they are pinned.
                   if (space.pinned) ...[
                     const SizedBox(width: 6),
                     Text(
@@ -4497,8 +4418,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       style: TextStyle(fontSize: 10, color: colors.muted),
                     ),
                   ],
-                  // 内容变过了。点开这个空间就熄灭——不是点一下这行，
-                  // 是真的进去看过了才算，否则只是“知道了有变化”而已。
+                  // Content changed. Clears when the space is really opened, not when the row
+                  // is clicked.
                   if (space.updated && !renaming) ...[
                     const SizedBox(width: 6),
                     Container(
@@ -4521,7 +4442,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final now = DateTime.now();
     final previous = _lastSpaceTap;
     _lastSpaceTap = (at: now, id: space.id);
-    // 只看「同一行 + 400ms 内」。第一下正常打开，第二下进编辑。
+    // Same row within 400ms only: first click opens, second starts editing.
     if (previous != null &&
         previous.id == space.id &&
         now.difference(previous.at) < const Duration(milliseconds: 400)) {
@@ -4568,7 +4489,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           child: Text(space.pinned ? tr("取消置顶") : tr("置顶")),
         ),
         const PopupMenuDivider(),
-        // 改名和换图标都在这里：跟项目一致，不用先打开它再去别处找。
+        // Rename and icon live here, like projects — no need to open it first.
         PopupMenuItem(value: 'rename', child: Text(tr("重命名"))),
         PopupMenuItem(value: 'icon', child: Text(tr("换图标"))),
         const PopupMenuDivider(),
@@ -4585,14 +4506,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (choice == 'pin') {
-      // 工作的时候用不了：后端那条队列被当前这一轮占着，
-      // 请求会排到它后面，界面上就是点了没反应。先直说。
+      // Unavailable while working: the queue is held by the running turn, so it would
+      // do nothing. Say so.
       if (_working) {
         _toast(tr("正在工作，等这一轮结束再改置顶。"));
         return;
       }
-      // 之前没看返回值：基类默认实现是直接 return false，
-      // 一旦实际实例没 override，右键点了就什么都没发生，也没有任何提示。
+      // Previously ignored the return value (base returns false): overriding missing
+      // meant right-click did nothing.
       try {
         final ok = await _harness.setSpacePinned(space.id, !space.pinned);
         if (!mounted) return;
@@ -4609,8 +4530,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (choice == 'remove') await _removeSpace(space);
   }
 
-  /// 选一个侧栏图标。和项目的选择器同一套 id、同一种选中表现，
-  /// 两个地方看到的可选范围应该是一样的。
+  /// Pick a sidebar icon: same ids and selection as the project picker.
   Future<void> _pickSpaceIcon(CompanionSpace space) async {
     final current = space.icon.isEmpty ? defaultProjectIcon : space.icon;
     final picked = await showDialog<String>(
@@ -4686,9 +4606,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 在访达里打开这个空间所在的目录。
+  /// Open the space folder in Finder.
   ///
-  /// 目录已经不在了不弹系统的原始报错：直接说人话，用户还能重新导入或自己建。
+  /// Missing folder: say so plainly instead of the raw error.
   Future<void> _openSpaceFolder(CompanionSpace space) async {
     try {
       await _desktop.invokeMethod<void>('openSpaceFolder', {'path': space.path});
@@ -4700,10 +4620,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _removeSpace(CompanionSpace space) async {
-    // 三个选择：取消 / 只从侧栏移除 / 连本地文件一起删。
+    // Three choices: cancel / remove from sidebar / delete files too — default never
     //
-    // 以前只有一个“移除”（不动目录），是对的默认值，但用户想清掉整个看板时
-    // 还得自己去访达找那个目录。两个动作都提供，默认不碰他的文件。
+    // touches files. Both actions offered, default safe.
     final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -4737,8 +4656,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     setState(() => _closeSpaceTab(space.id));
     await _loadSpaces();
     if (choice != 'trash') return;
-    // 注册已经解除，再删目录。目录删失败不回退注册——它已经不在了，
-    // 没必要为一个删不掉的目录把一个用户不需要的空间塞回侧栏。
+    // Registration is gone first, then delete the folder. A failed folder delete does
+    // not restore registration.
     try {
       final trashed = await _desktop.invokeMethod<bool>('trashSpaceFolder', {'path': space.path});
       if (!mounted) return;
@@ -4752,12 +4671,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 空间页面的消息入口。
+  /// Entry for space page messages.
   ///
-  /// 只认白名单里的 kind：页面能说的话很有限，宿主不会把它当指令执行。
-  /// 现在的白名单只有「报一声在」和「请求刷新」，别的直接丢掉。
+  /// Whitelist kinds only — the page is not a trusted source.
+  /// Only presence and refresh requests; everything else dropped.
   Future<void> _onSpaceMessage(MethodCall call) async {
-    // 独立窗口关掉了：内嵌那一侧可以恢复自己渲染了。
+    // The separate window closed: the embedded side can render again.
     if (call.method == 'spaceWindowClosed') {
       final id = (call.arguments as Map?)?['spaceId'] as String? ?? '';
       if (id.isNotEmpty && mounted) setState(() => _detachedSpaces.remove(id));
@@ -4771,10 +4690,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final kind = payload['kind'] as String? ?? '';
     switch (kind) {
       case 'pupu-space/ping':
-        // 页面只是报一声在，不用回。
+        // The page just reported presence; no reply.
         break;
-      // 页面把「我现在是什么状态」推上来。存住，下一条消息带上；
-      // 是资料不是指令，模型会读到，但不能靠它触发动作。
+      // Page pushed its current state: keep it for the next message; data, not instructions.
       case 'pupu-space/context':
         final context = payload['context'];
         if (context is! Map) return;
@@ -4787,8 +4705,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       case 'pupu-space/refresh':
         if (_activeSpace?.id == spaceId) _reloadActiveSpace();
       case 'pupu-space/run_task':
-        // 页面只能触发它自己声明过的任务。白名单在空间的 pupu.json 里，
-        // 不在页面手里——拿一个任务 id 不能就让它跑起来。
+        // The page may trigger only tasks declared in the space's pupu.json, not ids of its choosing.
         final taskId = payload['taskId'] as String? ?? '';
         final space = _activeSpace;
         if (space == null || space.id != spaceId) return;
@@ -4797,7 +4714,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
         await _triggerTask(taskId);
       default:
-        // 不认识的 kind 静默丢弃：页面不是可信来源，不能靠它触发动作。
+        // Unknown kinds are dropped silently: the page is not a trusted source.
         break;
     }
   }
@@ -4843,10 +4760,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 打开一个空间：已经开着就切过去，不重复开。
+  /// Open a space: switch if already open.
   ///
-  /// 同一个空间开两个 tab 没有意义：它们共享同一份 localStorage 和同一批文件，
-  /// 改动会互相看到，但用户以为它们是两个页面。
+  /// Two tabs would share storage yet look like two pages.
   void _openSpaceTab(String spaceId) {
     final existing = _spaceTabs.indexOf(spaceId);
     if (existing >= 0) {
@@ -4858,18 +4774,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_loadSpaceSchedule(spaceId));
   }
 
-  /// 哪些空间已经在独立窗口里开着。
+  /// Which spaces have their own window.
   ///
-  /// 两边同时显示是不行的：两个 WKWebView 即使共用同一个 dataStore，localStorage
-  /// 也各自在内存里缓一份，写一边另一边不会跟着变。与其让用户对着两个不一致的
-  /// 界面猜哪个是对的，不如只留一个地方看。
+  /// Two WKWebViews cache localStorage separately and disagree; keep one place.
   final Set<String> _detachedSpaces = {};
 
-  /// 把这个空间拆出去，单独一个窗口看。
+  /// Detach the space into its own window.
   ///
-  /// 数据是同一份：新窗口里也是同一个 spaceId 当源、同一个存储，所以 localStorage
-  /// 就是同一个。改了待办，切回聊天窗口刷新就能看到——它本来就是一个空间，
-  /// 只是换了个地方看。
+  /// Same spaceId, same storage, so edits show in both.
   Future<void> _openSpaceInWindow(CompanionSpace space) async {
     try {
       final opened = await _desktop.invokeMethod<bool>('openSpaceWindow', {
@@ -4885,10 +4797,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  /// 空间关联的定时任务，描成“每天 09:00”这种。
+  /// Space tasks drawn as every day 09:00 from pupu.json's tasks whitelist; previously invisible.
   ///
-  /// 这些 id 来自空间自己的 pupu.json（`tasks` 白名单），页面上原来完全看不到——
-  /// 用户只能猜它到底什么时候会自己更新。拿不到就算了，界面不空着也不报错。
+  /// Unavailable hides it; it is extra info.
   final Map<String, String> _spaceSchedules = {};
   final Set<String> _spaceScheduleLoading = {};
 
@@ -4905,7 +4816,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final labels = <String>[];
       for (final id in space.tasks) {
         final task = page.tasks.where((item) => item.id == id).firstOrNull;
-        // 白名单里的 id 可能已经不存在了（任务被删）。跳过，不报错。
+        // A whitelisted id may be gone (task deleted): skip.
         if (task == null) continue;
         labels.add(repeatScheduleLabel(task.repeatMinutes, task.dueAt));
       }
@@ -4917,15 +4828,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       });
     } catch (_) {
-      // 拉不到就不显示。它是附加信息，不能因为拿不到就打扰用户。
+      // Unavailable hides it; it is extra info.
     } finally {
       _spaceScheduleLoading.remove(spaceId);
     }
   }
 
-  /// 关掉一个 tab，并把当前选中挪到相邻那个。
+  /// Close a tab and move the selection to a neighbour.
   ///
-  /// 关的不是当前 tab 时，只要索引在它后面就左移一位，否则当前选中的会悄悄变成隔壁。
+  /// Closing before/after current shifts the index.
   void _closeSpaceTab(String? spaceId) {
     if (spaceId == null) return;
     final index = _spaceTabs.indexOf(spaceId);
@@ -4937,22 +4848,21 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (index < _spaceTabIndex) _spaceTabIndex -= 1;
-    // 关的就是当前那个：切到左边那个；没有左边就停在原位置（现在是右边那个）。
+    // Closing the current one: go left; none on the left stays in place.
     if (wasActive) _spaceTabIndex = (index - 1).clamp(0, _spaceTabs.length - 1);
     if (_spaceTabIndex >= _spaceTabs.length) _spaceTabIndex = _spaceTabs.length - 1;
   }
 
-  /// 回到聊天：把空间视图收起来，tab 全部留着。
+  /// Back to chat: hide the space view, keep all tabs.
   ///
-  /// 用户点「返回」是想去看对话，不是想把手上这个空间关掉——那两个动作以前
-  /// 是同一个函数，结果一按返回就丢一个 tab。
+  /// Return is not close.
   void _backToChat() {
     _spaceTabIndex = -1;
   }
 
-  /// 空间列表变了之后，把已经不存在的 tab 摘掉。
+  /// After the space list changes, drop tabs whose space is gone.
   ///
-  /// 不做这一步的话，被移除的空间会留下一个空 tab：标题取不到，页面也加载不出东西。
+  /// Otherwise a removed space leaves an empty tab.
   void _pruneSpaceTabs() {
     final alive = _spaces.map((item) => item.id).toSet();
     final wasChat = _spaceTabIndex < 0;
@@ -4964,25 +4874,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _spaceTabIndex = -1;
       return;
     }
-    // 在看聊天就继续看聊天：刷一下列表不该把人拽回某个空间。
+    // If viewing chat, stay in chat: a list refresh must not drag back into a space.
     if (wasChat) {
       _spaceTabIndex = -1;
       return;
     }
     final kept = currentId == null ? -1 : _spaceTabs.indexOf(currentId);
-    // 当前那个被移掉了：退到相邻一个，而不是莫名回到第一个。
+    // If the current one was removed: move to a neighbour, not back to the first.
     _spaceTabIndex = kept >= 0 ? kept : _spaceTabIndex.clamp(0, _spaceTabs.length - 1);
   }
 
   void _openSpace(CompanionSpace space) {
     setState(() => _openSpaceTab(space.id));
-    // touchSpace 会把此刻的内容指纹记下来，下次列表对比从此开始——
-    // 它同时负责熄灭红点，所以这里紧接着重读一次列表。
+    // touchSpace records the fingerprint, clearing the dot; re-read the list right after.
     unawaited(_harness.touchSpace(space.id).then((_) {
       if (mounted) unawaited(_loadSpaces());
     }));
-    // 打开时重读一次清单：用户可能刚改过 pupu.json（改了刷新脚本或加了 tasks），
-    // 列表里那份是旧的。拿回来再换掉 _activeSpace，页面本身不受影响。
+    // Re-read the manifest on open: pupu.json may have changed; swap _activeSpace
+    // without disturbing the page.
     unawaited(_refreshActiveSpace(space.id));
   }
 
@@ -4993,7 +4902,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final fresh = _spaces.where((item) => item.id == spaceId).firstOrNull;
       if (fresh != null) setState(() {});
     } catch (_) {
-      // 读不到就沿用旧的那份，不影响打开。
+      // Unreadable keeps the old copy.
     }
   }
 
@@ -5071,13 +4980,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       );
     }
     return ListView.builder(
-      // 和侧栏其他列表一致：到头就停，不弹。
+      // Like other sidebar lists: stop at the end, no toast.
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       itemCount: hits.length + (_searchResult.partial ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == hits.length) {
-          // 扫到预算用完：还有没看的地方，说一声比装作搜完强。
+          // Scan ran out of budget: say so rather than pretending complete.
           return Padding(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
             child: Text(tr("更早的内容还没搜完"), style: PupuType.hint(context)),
@@ -5102,7 +5011,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       onTap: session == null
           ? null
           : () {
-              // 点了就是要去看那段对话，搜索框留在原地拦着没有意义。
+              // Clicking goes to that conversation; a search box in the way is pointless.
               _closeSearch();
               _tapSession(session!);
             },
@@ -5138,8 +5047,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return MouseRegion(
       onEnter: (_) => _hoverSession(session.id, true),
       onExit: (_) => _hoverSession(session.id, false),
-      // 右键给这一行自己的菜单：设置页里那些「按会话做事」的入口（项目、图片）
-      // 放在它旁边更顺手，也不用先把这条会话打开。
+      // Right-click gets its own menu: session actions beside the row, without opening
+      // it first.
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: (details) =>
@@ -5149,8 +5058,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 整行和行内那个小图标的悬停状态算在一起。分开算的话，鼠标从行移到图标上，
-  /// 行会说「我走了」，图标自身那一瞬又还没报进来，图标就会闪一下、点击也跟着丢。
+  /// Row and its small icon share one hover state; split, the icon flickers and clicks
+  /// drop.
   void _hoverSession(String id, bool inside) {
     if (inside) {
       _hoverReset.remove(id)?.cancel();
@@ -5163,8 +5072,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _hoverReset[id] = Timer(const Duration(milliseconds: 80), () {
       _hoverReset.remove(id);
       if (!mounted) return;
-      // 这 80ms 里指针同时落在行和内层图标上时，两处各报一次 enter/exit。
-      // 只要期间又有 enter，定时器已经被取消了，走不到这里。
+      // Within 80ms a pointer may enter/exit both: any later enter cancels the timer.
       if (_hoveredSessions.contains(id)) {
         setState(() => _hoveredSessions.remove(id));
       }
@@ -5180,11 +5088,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       selected: session.id == (_previewSession?.id ?? _selectedSession),
       enabled: !(_historyLoading && session.id == _selectedSession),
       leading: PupuIcon(
-        // 图标是唯一能一眼分清「这行是哪种会话」的线索：渠道会话用渠道的标志，
-        // 项目用自己的图标——那一列项目是不同的事，用同一个图标就白摆了。
+        // The icon is the only hint of session kind: channel mark, project icon.
         sessionSymbol(session),
-        // 企微标志细节密，15pt 下糊成一团，给它多 3pt 才认得出；
-        // 其余图标保持原尺寸，不然整列都跟着变大。
+        // WeCom's mark is dense: give it 3pt more at 15pt, others unchanged.
         size: session.sourceChannel == 'wecom' ? 18 : 15,
         color: PupuColors.of(context).secondary,
       ),
@@ -5225,8 +5131,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ),
                   ),
                 ),
-                // 项目只是一条会话多一层身份，标识要轻：一个灰标签就够，
-                // 不能把行高或缩进弄变。
+                // Project is just extra identity: a grey tag, no height or indent change.
                 if (session.kind == 'project') ...[
                   const SizedBox(width: 6),
                   Text(
@@ -5237,7 +5142,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     ),
                   ),
                 ],
-                // 钉住了就一直在最前面，不留标签的话，用户看不出这行是钉上去的。
+                // Pinned rows need a marker or nobody sees it.
                 if (session.pinned) ...[
                   const SizedBox(width: 6),
                   Text(
@@ -5265,15 +5170,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             AnimatedOpacity(
               opacity: hovered ? 1 : 0,
               duration: const Duration(milliseconds: 120),
-              // 图标自带鼠标区域：指针落到图标上时报一次 enter，把这一行钉住，
-              // 免得外层收到 onExit 就把整行判成「离开了」。指针真的走开时再交还原位。
+              // The icon has its own mouse region to keep the row hovered while entering it.
               child: MouseRegion(
                 onEnter: (_) => _hoverSession(session.id, true),
                 onExit: (_) => _hoverSession(session.id, false),
                 child: IconButton(
                   tooltip: tr("删除会话"),
-                  // 删别的会话跟正在跑的那一轮不相干，不必等它跑完；只有删当前这一条
-                  // 会把正在进行的对话从脚下抽走，才需要等。
+                  // Deleting another session is unrelated to a running turn; only deleting
+                  // the current one needs waiting.
                   onPressed:
                       !hovered ||
                           (session.id == _selectedSession &&
@@ -5311,7 +5215,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             )
           : session.kind == 'project'
           ? Text(
-              // 项目行第二行放职责：它比目录更能说清“这行是干什么的”。
+              // Project rows show the role on line two; it says more than the folder.
               session.projectBrief.isNotEmpty
                   ? session.projectBrief
                   : (session.projectRoot.isEmpty
@@ -5327,9 +5231,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   );
 
   Widget _largeWindow() {
-    // 侧栏只列聊天会话；任务会话走任务页，不在这里重复一遍。
-    // 项目会话排在默认会话后面、普通对话前面：它们是「有名字的长期工作地」，
-    // 混在一堆随手开的对话里找不到。
+    // Sidebar lists chats only (task sessions live on the Tasks page).
+    // Projects sit after the default session, before ordinary chats.
     final ordered = orderSessions([
       for (final each in _sessions)
         if (each.kind != 'task') each,
@@ -5353,7 +5256,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   padding: const EdgeInsets.fromLTRB(20, 36, 16, 16),
                   child: Row(
                     children: [
-                      // 标题旁的静态图标：只保留呼吸和眨眼，不跟情绪、视线、工作态跑。
+                      // Static title icon: breathing and blinking only.
                       CustomPaint(
                         size: const Size(26, 23),
                         painter: PupuPainter(
@@ -5401,7 +5304,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   padding: const EdgeInsets.fromLTRB(14, 24, 14, 6),
                   child: Row(
                     children: [
-                      // 点整行都能折起来：箭头只是提示，不是唯一可点的 12px 区域。
+                      // Whole row collapses: the arrow is a hint, not the only hit area.
                       Expanded(
                         child: InkWell(
                           borderRadius: BorderRadius.circular(6),
@@ -5446,9 +5349,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       onRetry: _loadHistory,
                     ),
                   ),
-                // 会话列表与空间包在一起：外层 Expanded 占满剩余高度，
-                // 内层列表 loose——内容少时它就短，空间自然紧跟上去；
-                // 内容多时列表在 Expanded 内滚动，不会被裁掉。
+                // Sessions and spaces share one Expanded; the inner list is loose so
+                // spaces follow content.
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5460,9 +5362,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                               ? _searchResultsList()
                               : ListView.builder(
                                   shrinkWrap: true,
-                                  // 侧栏是一块固定区域，列表到头就该停住。
-                                  // 默认在 macOS 上是弹性物理，能一直往上拖、把内容推离屏幕，
-                                  // 看起来像选中了某行之后列表自己跑位。
+                                  // Sidebar is fixed: clamp when the list ends (macOS bounce would
+                                  // push it off-screen).
                                   physics: const ClampingScrollPhysics(),
                                   padding: const EdgeInsets.symmetric(horizontal: 8),
                                   itemCount: ordered.isEmpty ? 1 : ordered.length,
@@ -5488,7 +5389,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Column(
                     children: [
-                      // 随身连接的摘要摆在这里：不用先点开设置才知道自己连了哪几个渠道。
+                      // Remote summary here, without opening settings.
                       PupuNavigationTile(
                         leading: const PupuIcon(PupuSymbol.phone, size: 17),
                         title: Text(
@@ -5533,9 +5434,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               Expanded(
                 child: Stack(
                   children: [
-                    // 顶部 32pt 空白带双击 = 放大/缩小，跟其他 Mac 窗口一样。
-                    // 我们用了 fullSizeContentView，Flutter 的内容盖住了标题栏，
-                    // 系统默认的双击到不了，所以自己接一下。
+                    // The 32pt top band double-clicks to zoom, like other Mac windows
+                    // (fullSizeContentView covers the title bar).
                     Positioned(
                       top: 0,
                       left: 0,
@@ -5554,8 +5454,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         child: _chatCard(),
                       ),
                     ),
-                    // 顶部这条 32pt 空白带本来就是空的（右上角只有两个图标）。
-                    // 清单摘要放这里：不占对话高度，也不参与消息滚动。
+                    // That 32pt band is empty anyway: the plan summary goes here.
                     Positioned(
                       top: 4,
                       left: 16,
@@ -5597,15 +5496,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 空间视图：一条窄工具栏 + WKWebView。
+  /// Space view: a slim toolbar + WKWebView.
   ///
-  /// 工具栏是我们套的，不是页面自己画的：刷新、全屏、回到会话这些动作每个空间
-  /// 都需要，让每个页面各自实现一遍只会不一致。页面想自己画按钮，调同样的桥就行。
+  /// The toolbar is ours; every space needs the same actions.
   Widget _spaceView(CompanionSpace space) {
     final colors = PupuColors.of(context);
     return Column(
       children: [
-        // 工具栏本身也是窗口顶部，双击同样应该放大/缩小。
+        // The toolbar is part of the window top: double-click zooms.
         GestureDetector(
           behavior: HitTestBehavior.translucent,
           onDoubleTap: () => unawaited(_native('zoomWindow')),
@@ -5626,11 +5524,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               Expanded(
                 child: _spaceTabStrip(context),
               ),
-              // 只有图标认不出来：用户对着右上角一个旋风不知道它是干什么的。
-              // 带文字、带状态，才知道现在能不能点。
-              // 不因为「没配刷新脚本」就置灰。灰按钮什么都不说，用户只能猜自己是不是点错了；
-              // 能点、点了明确告诉他「这个空间没声明刷新脚本」，才知道下一步该干嘛。
-              // （函数内部已经把这种情况兜住了，置灰反而让那段提示永远看不到。）
+              // Icon plus text and state: only then does the user know whether it can be
+              // clicked; never greyed out for no refresh script — say so instead.
               TextButton.icon(
                 onPressed: _reloadActiveSpace,
                 style: TextButton.styleFrom(
@@ -5644,8 +5539,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 label: Text(tr("立即更新"), style: PupuType.label(context)),
               ),
               const SizedBox(width: 4),
-              // 看板是用户自己的文件，就在他电脑上。给一个直接过去的口子，
-              // 否则改一行 HTML 还得自己去找那个目录。
+              // The dashboard is the user's own file on disk: offer a way straight there.
               IconButton(
                 tooltip: tr("打开所在文件夹"),
                 onPressed: () => _openSpaceFolder(space),
@@ -5657,15 +5551,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
         ),
         Expanded(
-          // 已经在独立窗口里开着：这里不再渲染一份。
-          // 两个 WKWebView 即使共用 dataStore，localStorage 也是各自内存一份，
-          // 两边会看到不同的内容——不如只给一行提示，把窗口唤到前面。
+          // Already open in its own window: don't render a second copy (localStorage
+          // diverges).
           child: _detachedSpaces.contains(space.id)
               ? _spaceDetachedNotice(space)
               : AppKitView(
-                  // key 里带空间 id：切 tab 时必须换 key，否则 Flutter 认为还是同一个
-                  // AppKitView，把旧的原生视图直接复用——页面内容永远停在第一个 tab。
-                  // creationParams 只在创建时用一次，不重建就不会重新读。
+                  // Key includes the space id: otherwise Flutter reuses the old AppKitView
+                  // across tabs.
                   key: ValueKey('space-${space.id}'),
                   viewType: 'pupu/space',
                   creationParams: {'spaceId': space.id, 'path': space.path},
@@ -5676,11 +5568,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 空间已经拆到独立窗口里时的占位。
+  /// Placeholder when the space is detached into its own window.
   ///
-  /// 不渲染页面是故意的：两个 WKWebView 共用 dataStore 时，localStorage 各自在
-  /// 内存里缓一份，写一边另一边不会跟着变。只给一行字和一个入口，比给两份互相
-  /// 不一致的界面诚实。点一下把那个窗口唤到前面。
+  /// One line and an entry, honest over two disagreeing views.
   Widget _spaceDetachedNotice(CompanionSpace space) {
     return Center(
       child: Column(
@@ -5700,16 +5590,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 空间 tab 条。
+  /// Space tab bar.
   ///
-  /// 每个 tab 一个空间；点就切，中键或 × 关。只有一个 tab 时也显示，
-  /// 不然用户不知道还能再开：一个突然多出 tab 条的界面比一直有更奇怪。
+  /// One tab per space, click to switch, middle-click or × to close; shown even with
+  /// one tab.
   Widget _spaceTabStrip(BuildContext context) {
     final colors = PupuColors.of(context);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      // 不换成 ClampingScrollPhysics：这里是横条，回弹只在能滑的时候出现，
-      // 而能滑的时候用户本来就预期能拖动。
+      // Not ClampingScrollPhysics: the bounce only appears when scrollable.
       child: Row(
         children: [
           for (var i = 0; i < _spaceTabs.length; i += 1)
@@ -5749,7 +5638,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    // 它什么时候会自己更新。没配定时任务的空间不占这一行。
+                    // When it updates itself: no line for spaces without scheduled tasks.
                     if (_spaceSchedules[id] != null)
                       Text(
                         _spaceSchedules[id]!,
@@ -5761,8 +5650,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
               const SizedBox(width: 2),
-              // 拆出去单独看。只给当前 tab 开这个位置：每个 tab 都挂一排图标，
-              // 整行会变成图标墙。
+              // Detach to its own window: only the current tab gets this, or the row becomes
+              // an icon wall.
               if (active && space != null)
                 InkWell(
                   onTap: () => unawaited(_openSpaceInWindow(space)),
@@ -5772,7 +5661,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     child: PupuIcon(PupuSymbol.expand, size: 11, color: colors.muted),
                   ),
                 ),
-              // 关按钮只在当前 tab 上出现：每个 tab 都挂一个 ×，整排看起来像一堆删除按钮。
+              // Close button on the current tab only: × on every tab reads as a row of deletes.
               if (active)
                 InkWell(
                   onTap: () => setState(() => _closeSpaceTab(id)),
@@ -5791,25 +5680,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 工具栏的「刷新」：先重载页面，再把自己交回聊天。
+  /// Toolbar refresh: reload the page and hand back to chat.
   ///
-  /// 不在这里直接开子进程跑脚本：命令授权、沙箱、sandbox/host 选择这些
-  /// 已经有一整套在模型那一侧，绕过去就会变成两个不一致的执行路径。
-  /// 用户看到的是页面刷新 + 一句带着脚本路径的话，把剩下的事交给同一条链。
+  /// Don't spawn scripts here — one execution path via command approval.
   void _reloadActiveSpace() {
     final space = _activeSpace;
     if (space == null) return;
-    // 不管有没有刷新脚本，都把这件事交给对话：
-    // - 有脚本：知道该跑什么，走命令授权。
-    // - 没脚本：模型自己判断——看看这个页面怎么来的、数据从哪取，
-    //   能补个脚本就补，不需要（纯静态页）就说不需要。
-    // 宿主不做这个判断：它只能看到「refresh 字段是空的」，看不到页面里到底有什么。
+    // Hand it to the chat either way: with a script, run it with approval; without,
+    // the model decides.
     //
-    // 也不要在宿主侧重载页面充数：重新加载一遍同一个文件不是「更新」，
-    // 用户要的是数字变了，不是页面闪了一下。
+    // Don't reload the page as fake progress: reloading the same file is not an update.
     final script = space.refresh;
-    // 收起视图去聊天，但 tab 留着：刷新完用户还得回来看结果，
-    // 把 tab 关掉等于每次刷新都丢一个工作位置。
+    // Hide the view for chat, keep the tab: the user comes back to see the result.
     setState(_backToChat);
     unawaited(
       _send(
@@ -5827,15 +5709,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 顶部那行清单摘要。没有清单就什么都不画，和以前完全一样。
+  /// The plan summary on top: nothing when no plan.
   ///
-  /// 清单回答的是「现在在做什么」。所以不在跑的时候，两种情况都收起来：
+  /// Hide when not running — finished or stale; keep a recent interrupted plan.
   ///
-  /// - 已经全部完成：活儿干完了，别继续占着地方。Claude Code 是在写入时
-  ///   就把全勾的清单换成空的，同一个意思。
-  /// - 隔了太久：那份清单说的已经不是现在，停在上面的进度看着像卡死。
   ///
-  /// 刚中断不久的未完成清单留着，那是「还有事没做完」的提醒。
   Widget _planStrip() {
     final plan = _plan;
     if (plan == null || !plan.shouldShow(working: _working)) {
@@ -5929,8 +5807,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onChannelConnect: _connectChannel,
         onChannelDisconnect: _disconnectChannel,
         onChannelRefresh: () => unawaited(_loadChannels()),
-        // 宿主会先弹一个说清楚用途的对话框，点「去授权」才叫系统授权框。
-        // 直接叫系统框的话，用户只看到一个陌生的应用名和一句“想要控制此电脑”。
+        // The host explains purpose first; the system prompt alone shows a stranger's name.
         onRequestScreenPermission: () => unawaited(_native('desktopPermissionHelp', {
           'requestId': 'settings-permission-${DateTime.now().microsecondsSinceEpoch}',
         })),
@@ -5987,8 +5864,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // so "live" covers both states; otherwise the card keeps showing the old reply.
     final live = _previewSession == null && (_busy || _collaborationBusy);
     final visibleThread = _previewSession == null ? _thread : _previewMessages;
-    // 小窗只显示最近一轮，但卡片是这一轮里等人回答的东西：藏起来就等于没问。
-    // 只取最后一张还没人答的卡，不在小窗堆历史。
+    // The mini window shows the latest turn only, but a card is waiting for an answer:
+    // take the last unanswered card only.
     final compactChoice = pendingChoice(
       visibleThread,
       answered: (id) => _choicesMade.containsKey(id),
@@ -6019,11 +5896,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           CompanionMessage('assistant', current,
               reasoning: _reasoningText.isEmpty ? null : _reasoningText),
       ];
-      // 多出来的一行在最上面（倒序列表里索引最大的那一头），只在一段历史被留在后端时出现。
+      // The extra top row (highest index in the reversed list) appears only when a page stays in the backend.
       final earlier = _hasEarlierMessages;
-      // 三思的状态行占最底那一行（倒序索引 0），第三轮开始吐字时它就被换掉了。
+      // Triple-think status takes the bottom row (index 0); it swaps when the final round streams.
       final thinkStep = _think;
-      // 底部这几行状态不占消息的位置：分身排在最先（最靠下），三思在它上面。
+      // Bottom status rows don't take a message slot: helpers first (lowest), triple-think above.
       final helperTasks = _helperTasks;
       final helperRow = helperTasks.isEmpty ? 0 : 1;
       final thinkRow = thinkStep == null ? 0 : 1;
@@ -6054,8 +5931,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ? CrossAxisAlignment.end
                       : CrossAxisAlignment.start,
                   children: [
-                    // 只认这两个：将来的标记要是写了别的值，宁可什么都不显示，
-                    // 也不能一律当成「计划」贴着——那是句错话。
+                    // Only these two: unknown mode values show nothing rather than being
+                    // labelled plan.
                     if (user &&
                         (message.mode == 'plan' || message.mode == 'think'))
                       _modeBadge(context, message.mode!),
@@ -6067,18 +5944,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                     ),
                     const SizedBox(height: 4),
-                    // 思考链放在答案上面，默认收着：它是过程，不是结论。
+                    // Reasoning goes above the answer, collapsed by default: process, not conclusion.
                     //
-                    // 这里一定要看开关：历史消息里的 reasoning 是落盘过的，
-                    // 关掉开关不会把已经存下的内容删掉。以前这里不判断，
-                    // 结果就是「关了还看得到」，开关形同虚设。
+                    // Must check the switch here: stored reasoning still exists after turning
+                    // it off.
                     if (_showReasoning &&
                         !user &&
                         message.reasoning != null &&
                         message.reasoning!.isNotEmpty)
                       _reasoningBlock(context, message.reasoning!),
-                    // 发过的图要在对话里看得见。以前只显示文字，历史里回看时
-                    // 根本不知道当时发过图——发了什么和看到了什么是两回事。
+                    // Sent images must be visible in the chat, not just their text.
                     if (message.hasImages)
                       for (final image in message.images)
                         CompanionImage(
@@ -6124,9 +5999,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         onOpenLink: _openPupuLink,
                         onQuote: _addQuote,
                       ),
-                    // 表情挂在用户消息下方：不占一条消息、不配文字，就一个 emoji。
-                    // 它表示「看到了」，所以和这句话贴在一起，而不是另起一条 Pupu 气泡。
-                    // 右边缩进跟着气泡的内边距走，不然它会顶在气泡外沿，看着像浮在旁边。
+                    // The reaction sits below the user message: no message slot, no text, one
+                    // emoji; indented with the bubble.
                     if (user && message.react != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 2, right: 10),
@@ -6159,8 +6033,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     _notice!.title,
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
-                  // 排在后面的被挤掉时要说一声：不说的话，用户只会发现“之前那条
-                  // 怎么没了”，以为丢了。它没丢，只是到任务列表里去了。
+                  // Tell the user when later queued rows were dropped: they go to the task
+                  // list, not gone.
                   if (_notices.overflowed > 0)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
@@ -6185,8 +6059,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ),
               ),
             ),
-          // 小窗只显示最近一轮，但卡片是这一轮里等人回答的东西：藏起来就等于
-          // 没问。只取最后一张还没人答的卡，不在小窗堆历史。
+          // The mini window shows the latest turn only, but a card is waiting for an
+          // answer: take the last unanswered card.
           if (_notice == null && compactChoice != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -6217,12 +6091,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// Quick entries that have a structured page open it directly instead of asking the model to
   /// describe the same thing in prose. Everything else still goes through _send.
-  /// 可删除的小标签。
+  /// A removable small chip.
   ///
-  /// 不用 Material 的 Chip：它的删除按钮画的是 Icons.cancel，属于 Material
-  /// 图标字体。那个字体一旦被裁切（--tree-shake-icons 只认我们代码里出现的码点，
-  /// 框架内部用的认不到），按钮就变成一个带问号的方框，而代码里看不出任何异常。
-  /// 自己画一个，和界面其它图标同一套，不再依赖外部字体。
+  /// Not Material's Chip (its delete icon is Icons.cancel from the icon font, which
+  /// tree-shaking can strip to a box); draw our own.
   Widget _removableChip(
     String text,
     VoidCallback? onRemove, {
@@ -6230,7 +6102,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }) {
     final colors = PupuColors.of(context);
     return Container(
-      // 测试要找得到哪一条、点得到删除。文本做 key，同一时刻不会有两条一模一样的。
+      // Key by text so tests can find and delete it; no duplicates at once.
       key: ValueKey('removable-chip:$text'),
       constraints: const BoxConstraints(maxWidth: 320),
       padding: const EdgeInsets.only(left: 9, right: 3, top: 5, bottom: 5),
@@ -6274,8 +6146,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   void _activateChip(String text) {
     if (text == '计划' || text == '三思') {
-      // 这两个都不直接发出去：只给打字框挂一个标签，接下来那句话才是要说的内容。
-      // 一次只能挂一个——计划是只看不动手，三思是想三遍再动手，叠起来语义就糊了。
+      // Neither is sent by itself: a chip on the composer; only one at a time.
       final plan = text == '计划';
       setState(() {
         final next = plan ? !_planMode : !_tripleThink;
@@ -6297,9 +6168,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       unawaited(_openTaskPage());
       return;
     }
-    // “休息一下”只在一个地方有意义：聊天界面开着（大窗口，或桌面宠物的卡片）。
-    // 它没有含义是“发一句话”，而是把聊天收起来、回到常驻形态：
-    // 宠物模式贴到最近的侧边，灵动岛只收起聊天窗口。
+    // Rest only makes sense while the chat UI is open: it collapses to the resting
+    // form (pet to nearest edge, island collapses chat).
     if (text == '休息一下' && (_expanded || _chat)) {
       unawaited(_restIntoShell());
       return;
@@ -6307,42 +6177,37 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_send(text));
   }
 
-  /// 收起聊天，回到常驻形态。
-  /// 点叉关闭只是关卡片：宠物回到打开前的样子（原本吸附就还吸附，原本浮着就回浮着）。
-  /// “休息一下”不同：不管之前什么状态，一律吸附到最近的侧边。
-  /// 灵动岛只是收起聊天，位置不动。
+  /// Collapse the chat to its resting form.
+  /// Closing the card just closes it; rest always snaps to the nearest edge; the
+  /// island only collapses.
   Future<void> _restIntoShell() async {
     if (_chat && !_expanded) {
-      // “休息一下”不管之前什么状态，一律贴到最近的侧边。
-      // 先收起再贴：收起时 foldChat 会把宠物放回原位，随后这一贴再把它拉到边上；
-      // settlePet 同时清掉原位记录，所以后续不会再被拉回去。
+      // Rest always snaps to the nearest edge: collapse first, then snap; settlePet
+      // clears the original slot.
       await _setChat(false);
       await _settlePet();
       return;
     }
-    // 这里是“大窗口收起”。两个坑：
-    // ① _setExpanded 首行是「状态一样就早退」，Dart 侧已经认为收起时它连
-    //     setExpanded(false) 都不会发给原生，大窗口就留在屏幕上。收起是用户
-    //     explicit 的要求，必须打到原生，所以这里强制下发。
-    // ② 灵动岛的收起位置由原生 placeIsland 决定，不再额外贴边。
+    // Collapsing the big window: force the native call even when Dart state agrees,
+    // and let native placeIsland decide.
     await _setExpanded(false, forceNative: true);
     if (!mounted) return;
     if (_island) return;
-    // 不管刚才 Dart 是不是已经以为收起了，都贴一次边：
-    // 若原生之前残留着大窗口，贴边是唯一能把它拉回常驻形态的动作。
+    // Always snap once, even if Dart thought it was collapsed: leftover native
+    // windows need it.
     await _settlePet();
   }
 
-  /// 让原生层把宠物贴到最近的侧边，并把贴边方向同步给画笔。
+  /// Ask native to snap the pet to the nearest edge and sync the direction to the painter.
   Future<void> _settlePet() async {
     try {
       final info = await _desktop.invokeMapMethod<String, dynamic>('settlePet');
       if (!mounted) return;
       setState(() => _dockSide = info?['side'] as String?);
     } on MissingPluginException {
-      /* 本地预览没有原生层。 */
+      /* No native layer in the local preview. */
     } on PlatformException {
-      /* 贴边失败就停在原位，不打断收起。 */
+      /* A failed snap stays where it is; don't break the collapse. */
     }
   }
 
@@ -6448,14 +6313,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   /// running / pending / everything else — the three groups the contract asks for. An unknown
-  /// status lands in 其他 and is labelled with its raw value rather than being guessed.
+  /// status lands in "other" and is labelled with its raw value rather than being guessed.
   String _taskGroupOf(CompanionTask task) => switch (task.status) {
     'running' => 'running',
     'pending' || 'waiting_approval' || 'waiting_environment' => 'pending',
     _ => 'other',
   };
 
-  /// 审批过了自动就作废了。卡片上仍写「等待授权」的话，用户会一直等一个不会到来的执行。
+  /// Approval is void once granted; the card must not keep showing waiting for approval.
   bool _approvalExpired(CompanionTask task) =>
       task.status == 'waiting_approval' &&
       task.approval != null &&
@@ -6479,10 +6344,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _ => PupuBadge(tr("未知：{0}", [task.status])),
   };
 
-  /// 让用户改一条提醒的去向。
+  /// Let the user change a reminder's destination.
   ///
-  /// 候选来自后端，只包含真能送达的目标（本机 + 已绑定会话）；
-  /// 没绑定的渠道不列出来，避免选了才发现发不出去。
+  /// Candidates come from the backend, deliverable only (this machine + bound sessions);
+  /// never unbound channels.
   Future<void> _changeTaskChannel(CompanionTask task) async {
     List<CompanionDeliveryOption> options;
     try {
@@ -6666,7 +6531,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (task.repeatMinutes != null) tr("每 {0} 分钟", [task.repeatMinutes]),
       if (task.nextAttemptAt != null && task.nextAttemptAt != task.dueAt)
         tr("下次 {0}", [companionTimeLabel(task.nextAttemptAt!)]),
-      // 跑过几次比“重试几次”有用：重复任务每趟会重置重试计数，天天失败也显成 0。
+      // Runs is more useful than retries: repeating tasks reset retries, so daily failures show 0.
       if (task.runs != null && task.runs! > 1)
         tr("已运行 {0} 次", [task.runs])
       else if (task.attempts != null)
@@ -6766,7 +6631,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               },
               child: Text(tr("环境恢复后继续")),
             ),
-          // 提醒可以改去别处。只对还在等执行的任务开放：已经发过的改也没意义。
+          // Reminders can move: only for tasks still pending (already-sent ones don't matter).
           if (task.kind == 'reminder' && task.status == 'pending')
             TextButton(
               onPressed: () => unawaited(_changeTaskChannel(task)),
@@ -6791,10 +6656,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// 列表顶部那一行：更早的内容还在后端，点一下再取一窗。
+  /// The top row: earlier content is still in the backend; one click fetches another page.
   ///
-  /// 不自动随滚动加载：长会话往上翻时反复补页不好控制，而且这块没有能盯住的大窗测试。
-  /// 点一下是明确的动作，取多少、何时取都看得见。
+  /// Manual, not auto on scroll: long sessions make auto-paging hard to control.
+  /// A click is explicit: how much and when is visible.
   Widget _earlierRow() {
     final colors = PupuColors.of(context);
     return Padding(
@@ -6971,15 +6836,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     _ => PupuSymbol.spark,
   };
 
-  /// 一条排队消息：序号、正文、改、删。
+  /// A queued row: index, text, edit, delete.
   ///
-  /// 正文只占一行并省略，因为它随时可能会被发出去，不需要在这里全文阅读；
-  /// 要细看就点开编辑，那样它回到输入框里，是完整可改的。
-  /// 把排队里的这条直接塞进正在跑的那一轮。
+  /// One line, ellipsised: it may still be sent; edit returns it to the composer.
+  /// Steer this queued message into the running turn.
   ///
-  /// 模式插不进去：计划/三思改的是整轮的轮数和工具表，轮已经开始就改不了，
-  /// 硬插只能把标记默默丢掉。带文件的消息同理——引导只送图片，文件会丢。
-  /// 这两种情况按钮直接禁用，不让人点了才发现。
+  /// Modes can't steer (they change the whole turn); files can't either.
+  /// Both disable the button so nobody finds out after clicking.
   Future<void> _steerQueued(_QueuedMessage item) async {
     final run = _run;
     if (item.plan ||
@@ -6988,7 +6851,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (run == null || run.sessionId == null || !_canSteer) {
-      // 这一轮刚好结束了：留在队列里，下一轮开始时照样发得出去。
+      // The turn just ended: stay queued and send at the next turn.
       return;
     }
     final result = await _harness.steer(
@@ -7089,7 +6952,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ? null
             : [
                 BoxShadow(
-                  // 深色下不能用黑色阴影——黑底加黑阴影等于没阴影，改用稍亮的光。
+                  // No black shadows on dark: use a lighter glow instead.
                   color: PupuColors.of(context).hover,
                   blurRadius: 24,
                   offset: Offset(0, 8),
@@ -7101,8 +6964,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               MediaQuery.sizeOf(context).width < 900 ? 22 : 44,
               14,
               MediaQuery.sizeOf(context).width < 900 ? 22 : 44,
-              // 底部这条留白本来由窗口最下面那行字撑着；那行没了，得自己补上，
-              // 否则输入框会直接抵到窗口边缘。
+              // The bottom padding used to come from the version line; add it here
+              // or the composer touches the edge.
               22,
             )
           : const EdgeInsets.fromLTRB(16, 10, 16, 14),
@@ -7205,10 +7068,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                 label: tr(text),
                                 icon: PupuIcon(_actionSymbol(text), size: 14),
                                 onPressed: _notice != null
-                                    // 关掉一条通知只是收起界面，不动正在跑的任何事。
-                                    // 之前它被 `_working` 一并禁掉，于是任务跑到一半时
-                                    // 弹出提醒，用户只能找右上角那个 ×——两个按钮做同一件事，
-                                    // 却只有一个能用，这是没道理的。
+                                    // Dismissing a notice only hides it; it must not be blocked by _working.
                                     ? _dismissNotice
                                     : (_working &&
                                               text != '我的能力' &&
@@ -7244,8 +7104,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                 ],
               ),
             ),
-          // 排队中的消息在附件上方，和附件一样属于“还没发出去”的东西。
-          // 只展开前几条：排到很多条的时候，把它们全铺在这里会把输入框挤走。
+          // Queued messages sit above the attachments; expand only the first few so
+          // the composer isn't pushed away.
           if (!_settings &&
               !_taskView &&
               !_memoryView &&
@@ -7497,7 +7357,7 @@ class _DesktopClipper extends CustomClipper<Rect> {
 /// Hover-only affordance for one message in the large window: a secondary copy icon
 /// plus the recorded send time, pinned to the bottom-left of that message. Nothing is
 /// drawn at rest, so the layout never shifts and the message itself never turns grey.
-/// The stamp under a message: the clock alone for today, 「昨天」 for yesterday, then the date.
+/// The stamp under a message: the clock alone for today, "yesterday" for yesterday, then the date.
 ///
 /// Day counting goes through UTC date numbers because local midnights are not 24 hours apart
 /// across a daylight-saving change: on a spring-forward day they are 23 hours apart and
@@ -7643,8 +7503,8 @@ class _Quote {
 
 /// A message waiting for the running turn to finish.
 ///
-/// 文本和身份分开：编辑只换文本、保留 id，所以一条排队项在改错字之后还是同一条，
-/// 删除时也不会连坐掉后面那句同样的话。
+/// Text and identity are separate: editing only changes text and keeps the id, so a
+/// queued item stays the same after a typo fix and deletes don't take neighbours with it.
 class _QueuedMessage {
   _QueuedMessage(
     this.text, {
@@ -7655,17 +7515,15 @@ class _QueuedMessage {
 
   String text;
 
-  /// 排队时挂着的模式。
+  /// Mode attached when queued.
   ///
-  /// 模式是这句话的属性，不是输入框的属性：排到它才发，那时候输入框早换了内容。
-  /// 读当时的状态就等于没挂——用户点了三思，排进去却悄悄变成了普通一句。
+  /// A property of the sentence, not the composer (which may change by the time it sends).
   final bool plan;
   final bool think;
 
-  /// 排队时输入框里的附件。
+  /// Attachments at queue time.
   ///
-  /// 以前排队只带走文字，输入框一清空，附件就跟着消失了：用户明明贴了图，
-  /// 消息也排上了，图却从来没发出去。附件必须跟着这条消息一起排队、一起发。
+  /// Previously queued text lost its images.
   final List<CompanionAttachmentDraft> attachments;
 
   final int id = ++_nextQueuedId;
@@ -7673,17 +7531,16 @@ class _QueuedMessage {
   static int _nextQueuedId = 0;
 }
 
-/// 攒还没交给界面的流式片段。
+/// Batching streamed pieces per frame: same reasoning as above.
 ///
-/// 模型吐 token 的速度远高于屏幕刷新：一段回复里每秒能来上百个，而屏幕一秒只画
-/// 得到几十帧。每个 token 都 setState 一次，多出来的重建根本没机会显示，只是把
-/// 整页反复重搭。攒到下一帧一次交出去，文字一个不少，重建次数只跟帧率走。
+/// Tokens come far faster than frames; per-token setState rebuilt the whole page for
+/// nothing. Batch to the next frame.
 class _PartialBuffer {
   final _text = StringBuffer();
 
   void write(String delta) => _text.write(delta);
 
-  /// 取走已经攒下的内容，并把缓冲清空。
+  /// Take the buffered text and clear the buffer.
   String take() {
     if (_text.isEmpty) return '';
     final text = _text.toString();
@@ -7692,7 +7549,7 @@ class _PartialBuffer {
   }
 }
 
-/// 点开顶部那行摘要看到的完整清单。只读：右边的勾是模型自己打的。
+/// The full plan shown when tapping the top summary: read-only, ticks come from the model.
 class _PlanDialog extends StatelessWidget {
   const _PlanDialog({required this.plan});
 
