@@ -2,16 +2,16 @@ import { constants, open, lstat, readFile, writeFile, mkdir, stat, readdir } fro
 import { join, basename, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-/// 空间（Spaces）注册表。
+/// Spaces registry.
 ///
-/// 一个空间 = 一个本地目录，里面必须有 index.html。注册表只记路径和显示信息，
-/// 不搬文件——用户在编辑器里继续改，我们这边看到的就是最新的。
+/// A space is a local directory with index.html. The registry stores path and display
+/// info only, never moves files — edits in the editor show up as-is.
 ///
-/// 为什么放在 harness 而不是 Dart 侧直接读写：Agent 也要能导入空间（用户说
-/// 「把之前做的网页迁进来」），两边共用一份写入逻辑比各自实现安全。
+/// Lives in the harness, not Dart: the agent must import spaces too, and one write
+/// path is safer than two implementations.
 const ENTRY = 'index.html';
-// 空间自己声明的清单。只认一个字段（refresh），多了不读：
-// 我们不想因为一个配置文件就把一个普通网页变成一个会写文件的程序。
+// The space's own manifest. Only the refresh field is read: a config file must not turn
+// a plain page into something that writes files.
 const MANIFEST = 'pupu.json';
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -45,7 +45,7 @@ export class Spaces {
     await writeFile(this.file, JSON.stringify({ version: 1, items: this.items }, null, 2), 'utf8');
   }
 
-  /// 目录里有没有入口文件。没有就别让人导入——点开必然白屏。
+  /// Whether the entry file exists; importing without it would open a blank page.
   async validate(dir) {
     const target = this.files ? await this.files.guard(dir) : resolve(String(dir || ''));
     if (this.files) {
@@ -63,14 +63,14 @@ export class Spaces {
     return { ok: true, path: target };
   }
 
-  /// 猜个标题：优先读页面 title，读不到就用目录名。
+  /// Guess a title: the page title first, else the directory name.
   async _guessTitle(dir) {
     try {
       const html = await readFile(join(dir, ENTRY), 'utf8');
       const match = html.match(/<title[^>]*>([^<]{1,80})<\/title>/i);
       const title = match?.[1]?.trim();
       if (title) return title;
-    } catch { /* 读不到就用目录名 */ }
+    } catch { /* fall back to the directory name */ }
     return basename(dir);
   }
 
@@ -86,9 +86,9 @@ export class Spaces {
       lastOpenedAt: null,
       pinned: false,
       refresh: '',
-      // 侧栏上那个小图标。空着就用默认的网格，不必先选一次才能用。
+      // Small sidebar icon; empty uses the default grid.
       icon: '',
-      // 用户上次看到时的内容指纹。空表示还没打开过，那就不算“有更新”。
+      // Fingerprint when the user last looked. Empty means never opened — not "updated".
       seenFingerprint: '',
     };
     this.items.push(entry);
@@ -96,14 +96,14 @@ export class Spaces {
     return { ok: true, item: entry };
   }
 
-  /// 算一个目录的内容指纹。
+  /// Compute a directory's content fingerprint.
   ///
-  /// 用路径 + 大小 + 修改时间，不读文件内容：空间里的东西可能是几百 MB 的图，
-  /// 每次列一遍都读进内存只为了看它变没变，代价太重。这三个字段一变，内容
-  /// 几乎一定变了；要改内容却让大小和 mtime 同时保持不变，得刻意去做。
+  /// Path + size + mtime, not content: a space may hold hundreds of MB of images. Change
+  /// those three and the content almost certainly changed; keeping size and mtime fixed
+  /// takes deliberate effort.
   ///
-  /// 跳过隐藏文件：编辑器存盘时会先写 `.index.html.swp` 这类临时文件，
-  /// 把它们算进去会让一次保存亮两次红点。
+  /// Skip hidden files: editors write `.index.html.swp`-style temp files that would
+  /// blink the dot twice for one save.
   async fingerprint(dir, metadata) {
     if (this.files && !await this.files.guard(dir).catch(() => null)) return '';
     const parts = [];
@@ -114,7 +114,7 @@ export class Spaces {
       } catch {
         return;
       }
-      // 按名字排序：readdir 的顺序不保证稳定，不排的话同一个目录两次算出两个值。
+      // Sort by name: readdir order is not stable; without it one directory gives two hashes.
       entries.sort((a, b) => a.name.localeCompare(b.name));
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
@@ -186,7 +186,7 @@ export class Spaces {
 
   ordered() {
     return [...this.items].sort((a, b) => {
-      // 置顶优先；同一组里按最近打开，没打开过就按创建时间。
+      // Pinned first; within a group by last opened, else creation time.
       if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       const left = a.lastOpenedAt || a.createdAt || '';
       const right = b.lastOpenedAt || b.createdAt || '';
@@ -196,37 +196,37 @@ export class Spaces {
 
   async list() {
     const ordered = this.ordered();
-    // 刷新脚本从空间自己的 pupu.json 现读，不缓存到注册表：
-    // 用户改配置文件应该立刻生效，而不是等我们重启一次。
+    // The refresh script is read live from the space's pupu.json, not cached:
+    // editing the config should take effect at once.
     return Promise.all(ordered.map(async item => {
       const manifest = await this.manifest(item.path);
-      // “内容真的变了”才亮红点：拿现在的指纹跟用户上次看过的比。
-      // 没看过（seenFingerprint 为空）不亮——刚导入的空间不该先扣一个红点。
+      // Show the dot only when content really changed: compare with what the user saw.
+      // Never seen (seenFingerprint empty) shows nothing.
       const current = await this.fingerprint(item.path);
       const updated = Boolean(item.seenFingerprint) && current !== item.seenFingerprint;
       return {
         ...item,
         pinned: item.pinned === true,
         refresh: manifest?.refresh || item.refresh || '',
-        // 页面能触发的任务白名单，来自这个空间自己的清单。
+        // Task whitelist the page may trigger, from this space's own manifest.
         tasks: manifest?.tasks || [],
         updated,
       };
     }));
   }
 
-  /// 读空间目录里的清单。读不到或格式不对就当没有，不报错——
-  /// 没有清单的空间是完全合法的，只是没有刷新按钮。
+  /// Read the manifest in a space directory; missing or malformed counts as none —
+  /// a space without a manifest is perfectly valid.
   async manifest(dir) {
     try {
       if (this.files) await this.files.guard(join(dir, MANIFEST));
       const raw = await readFile(join(dir, MANIFEST), 'utf8');
       const parsed = JSON.parse(raw);
       const refresh = typeof parsed?.refresh === 'string' ? parsed.refresh.trim() : '';
-      // 和 setRefresh 同一条规矩：只收目录内的相对路径。
+      // Same rule as setRefresh: relative paths inside the directory only.
       if (refresh.startsWith('/') || refresh.includes('..')) return { refresh: '', tasks: [] };
-      // 空间可以声明它能触发哪些定时任务。不声明就是空——页面不能凭空
-      // 拿到一个任务 id 就能跑，列表在这里，授权也在这里。
+      // A space may declare which scheduled tasks it can trigger; undeclared is empty —
+      // the list and the authorization both live here.
       const tasks = Array.isArray(parsed?.tasks)
         ? parsed.tasks.filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id))
         : [];
@@ -251,7 +251,7 @@ export class Spaces {
     return { ok: true, item };
   }
 
-  /// 只从列表移除，不动目录。用户的东西不该被我们删。
+  /// Remove from the list only, never the directory.
   async remove(id) {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };
@@ -260,8 +260,7 @@ export class Spaces {
     return { ok: true, removed: item };
   }
 
-  /// 改侧栏图标。只存一个 id，不认识的值由前端落回默认，
-  /// 这样以后增删图标不会把老数据卡成“存了个不存在的东西”。
+  /// Change the sidebar icon: store an id only; unknown ids fall back to default on the client.
   async setIcon(id, value) {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };
@@ -270,7 +269,7 @@ export class Spaces {
     return { ok: true, item };
   }
 
-  /// 置顶只管位置，不改任何身份，也不影响目录。
+  /// Pinning only moves it: no identity change, no directory effect.
   async setPinned(id, pinned) {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };
@@ -283,14 +282,14 @@ export class Spaces {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };
     item.lastOpenedAt = new Date().toISOString();
-    // 打开就算看过了：把此刻的指纹记下来，下次对比从此开始。
+    // Open counts as seen: store the current fingerprint.
     item.seenFingerprint = await this.fingerprint(item.path);
     await this._persist();
     return { ok: true, item };
   }
 
-  /// 刷新脚本的约定：pupu.json 里声明 refresh，指向空间目录内的脚本。
-  /// 这里只存相对路径，执行交给上层（要过命令授权）。
+  /// Refresh script convention: pupu.json declares refresh, a script inside the space dir.
+  /// Only the relative path is stored; execution is the caller's job (needs command approval).
   async setRefresh(id, script) {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };

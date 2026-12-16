@@ -22,55 +22,47 @@ export function declaredModelLimits(config) {
 // Matching the model name keeps the real capacity; unknown names stay conservative.
 const KNOWN_MODELS = {
   'deepseek-v4.1-flash': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 384000 },
-  // 同一个模型的旧称。官方接口一直叫 deepseek-flash，换到 opencode 那边叫
-  // deepseek-v4.1-flash。设过一次容量后接着改地址，名字往往还是原来的，这时也
-  // 不能当陌生模型退回 32K。
+  // Old name of the same model: official API says deepseek-flash, opencode says
+  // deepseek-v4.1-flash. After setting capacity once, a new address with the old name
+  // must not fall back to 32K as unknown.
   'deepseek-flash': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 384000 },
-  // 智谱 GLM-5.3：1M 上下文，单次最多 128K 输出。官方文档写的是 1,048,576。
-  // 认不出名字就退回 32K——那是长对话一进去就超窗、模型只能反复说“这轮还没
-  // 做完”的原因。5.2 与它同基座、同规格，一并认。
+  // Zhipu GLM-5.3: 1M context, 128K max output (official: 1,048,576). An unknown name
+  // falls back to 32K — long chats then overflow. 5.2 shares the spec.
   'glm-5.3': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 131_072 },
   'glm-5.2': { contextWindow: 1_000_000, maxTokens: 16384, modelMaxOutput: 131_072 },
-  // Gemini 4 Argon（2026-10 上线，目录里还没有这个名）：上下文 1,048,576，单次输
-  // 出封顶 65,536。认不出就是 32K，长会话一进去就超窗。
+  // Gemini 4 Argon (2026-10, not in the catalog yet): 1,048,576 context, 65,536 max output.
   'gemini-4-argon': { contextWindow: 1_048_576, maxTokens: 65536, modelMaxOutput: 65536 },
 };
-// 不认识的模型按这个算。
+// Unknown models use this.
 //
-// 以前是 32000，很保守。但保守的方向错了：估小了，一个明明能聊的会话会被判定
-// 装不下，压缩也装不下，直接报「对话太长」——用户完全不知道是模型窗口的问题，
-// 只看到聊不了。估大了，最坏是压缩晚一点、到真超限时报错，那还能换模型或者
-// 手动改窗口。
+// Was 32000: too conservative in the wrong direction. Underestimating rejects a session
+// that could fit (conversation too long) with no hint. Overestimating at worst compacts
+// late and errors at the real limit.
 //
-// Claude Code 也是这么做的：不认识的模型 ID 它直接警告「context assumed to be
-// 1m tokens」。两边都往大估，因为「聊不了」比「晚一点压缩」难处理得多。
+// Claude Code does the same (context assumed to be 1m tokens): both overestimate,
+// because cannot-chat is worse than late compaction.
 //
-// 真正的窗口比这个小很多时，用户可以在模型配置里自己写；那条路径优先。
-// 不认识的模型按这个算。
+// A much smaller real window can be set in the model config; that wins.
+// Unknown models use this.
 //
-// 两个数字得一起看。以前 contextWindow 是 32000、maxTokens 是 4096：窗口小，聊长了
-// 就装不下；输出上限也只有四千，写个稍长的文件就能把一轮回答撞断。两件事不一样，
-// 但报给用户的是同一句话，所以看上去像是“对话太长”，实际上后半句才是主因。
+// Both numbers matter. Was contextWindow 32000, maxTokens 4096: long chats overflow and
+// 4k output cuts off a long file — same user-facing message, different cause.
 //
-// 现在都往大估，理由和 Claude Code 一样：估小会让本来能干的活直接被拒，估大
-// 最坏是压缩晚一点。maxTokens 跟 contextWindow 走同一个逻辑——写代码、写页面、
-// 写长文档，四千个 token 根本不够用。
+// Now both overestimate (same reason): 4k tokens is not enough for code, pages or long docs.
 //
-// 真窗口比这个小得多时，用户可以在模型配置里自己写；那条路径优先。
+// A much smaller real window can be set in the model config; that wins.
 const CONSERVATIVE_LIMITS = { contextWindow: 1000000, maxTokens: 16384 };
 
-// 同一个模型换一种写法就不该换一套容量。用户填的是一个自由文本框，实际见到的
-// 写法有 `deepseek/deepseek-v4.1-flash`（带服务商前缀）、`DeepSeek-V4.1-Flash`
-// （大小写不一样）、`deepseek-v4-1-flash`（点写成横线）。精确匹配会把这些全当
-// 陌生模型，退到 32K——于是长会话一进去就超窗，压缩又只留 6400 token，装不下
-// 当前这轮的工具结果，就报「这轮没处理完」。
+// Same model in different spellings must get the same capacity. Users type provider
+// prefixes, different case, or dashes for dots; exact matching treats those as unknown
+// and falls to 32K — long chats overflow and compaction leaves 6400 tokens.
 const normalizeModelName = id => {
   if (typeof id !== 'string') return '';
   let name = id.trim().toLowerCase();
-  // 去掉服务商前缀：`deepseek/deepseek-v4.1-flash` 后面那截才是模型本身。
+  // Drop the provider prefix: the part after `/` is the model.
   const slash = name.lastIndexOf('/');
   if (slash >= 0) name = name.slice(slash + 1);
-  // 点、下划线、横线都当分隔符，`4.1` 和 `4-1` 归一。
+  // Dots, underscores and dashes are separators so `4.1` and `4-1` match.
   return name.replace(/[._]/g, '-');
 };
 const lookupKnownModel = id => {
@@ -82,11 +74,10 @@ const lookupKnownModel = id => {
   return null;
 };
 
-/// 从 SDK 自带的模型目录里挑出这个名字的真实容量。
+/// Pick the real capacity for this name from the SDK's model catalog.
 ///
-/// 同一个名字可能挂在好几个服务商下（官方、网关、中转）。容量是模型自己的属性，
-/// 服务商能给的只会少不会多，所以取最大的那一份：不想因为某个中转写小了，就把
-/// 长会话当成超窗。
+/// One name may appear under several providers; capacity is the model's own property,
+/// so take the largest — don't treat a long chat as over-window because a relay wrote less.
 export function catalogModelLimits(models, id) {
   const name = normalizeModelName(id);
   if (!name || !Array.isArray(models)) return null;
@@ -118,9 +109,8 @@ export function customModelLimits(config, known) {
   const modelCatalog = lookupKnownModel(config.model)
     ? { ...lookupKnownModel(config.model), source: 'bundled-model-catalog' }
     : null;
-  // 模型自己声明的容量（[known]，从 SDK 自带目录里查）优先于手写的表：
-  // 表只认得我们亲自加进去的几个名字，目录认得所有服务商、所有型号，而且跟着
-  // 依赖升级。两处都不是猜，但目录比表能跟得上。
+  // Declared capacity from the SDK catalog ([known]) wins over the hand-written table:
+  // the table knows only a few names, the catalog all providers and versions.
   const sdkCatalog = known && known.contextWindow
     ? { contextWindow: known.contextWindow,
         maxTokens: known.maxTokens && known.maxTokens <= known.contextWindow ? known.maxTokens : known.contextWindow,

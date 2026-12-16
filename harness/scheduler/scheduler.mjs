@@ -62,8 +62,8 @@ export class Scheduler {
       nextOffset: offset + limit < tasks.length ? offset + limit : null,
       tasks: tasks.slice(offset, offset + limit).map(task => {
         const projected = Object.fromEntries(fields.filter(key => task[key] !== undefined).map(key => [key, task[key]]));
-        // 提醒发到哪儿要给界面看，否则用户在任务页无法知道也不无法改。
-        // 只给渠道和会话标识，不带任何凭证。
+        // The reminder destination must be visible to the UI, or the user cannot see or change it.
+        // Channel and session id only, no credentials.
         if (task.target) projected.target = { ...task.target };
         if (task.origin) projected.origin = { ...task.origin };
         const deliveryStatus = task.deliveryStatus ?? task.delivery?.status;
@@ -129,9 +129,8 @@ export class Scheduler {
     if (repeatMinutes != null && (!Number.isInteger(repeatMinutes) || repeatMinutes < 1 || repeatMinutes > 525600)) throw new Error('重复间隔必须是1至525600之间的整数分钟。');
     const task = { id: randomUUID(), kind, title: title.trim(), text: text.trim(), dueAt: new Date(due).toISOString(),
       repeatMinutes: repeatMinutes || null, locale: currentLocale(), revision: 1, ownerSessionId: context.sessionId || null, status: 'pending', createdAt: new Date(this.now()).toISOString() };
-    // 提醒发回哪里：默认「从哪儿设的就发回哪儿」。
-    // 渠道消息里创建的就记下那个会话；Mac 上创建的不记，就是本机提醒。
-    // deliveryChannel 允许用户事后改到别的渠道；'local' 明确表示只在本机弹。
+    // Where it goes back: default is where it was created. Channel-created keeps the
+    // session; Mac-created is local. deliveryChannel lets the user switch later; local = this machine only.
     const origin = context.channel && context.channel.channelId
       ? { channelId: context.channel.channelId, chatKey: context.channel.chatKey || '', chatType: context.channel.chatType || 'single' }
       : { channelId: 'local' };
@@ -150,11 +149,10 @@ export class Scheduler {
   }
   async decision(input, deviceId = null) { return decideTask(this, input, deviceId); }
 
-  /// 改一条任务的提醒去向（用户在任务页选）。
+  /// Change a task's reminder destination (chosen on the task page).
   ///
-  /// 可选目标 = 本机 + 所有已绑定过的渠道会话。这样用户能把 Mac 上设的提醒
-  /// 改到手机上，也能把手机设的改回本机，不必只能“改回原始渠道”。
-  /// 没绑定过的渠道不给选：没有会话 id 就只能靠猜，猜错就是发给别人。
+  /// Options = local + every bound channel session: a Mac-created reminder can move to
+  /// the phone and back. Unbound channels are not offered — guessing could hit someone else.
   async setChannel(id, channelId, chatKey, { pendingReminderOnly = false } = {}) {
     const task = this.tasks.find(t => t.id === id);
     if (!task) throw new Error('TASK_NOT_FOUND');
@@ -179,8 +177,7 @@ export class Scheduler {
     return task;
   }
 
-  /// 任务页的渠道候选：本机 + 每个已绑定会话。
-  /// 只报能真正送达的，不把没绑定的渠道列出来让用户选了才发现不行。
+  /// Task-page channel options: local + each bound session; only those that can really deliver.
   async deliveryOptions() {
     const options = [{ channelId: 'local', label: tr('本机') }];
     const bindings = this.bindings ? await this.bindings() : [];
@@ -192,11 +189,11 @@ export class Scheduler {
     return options;
   }
 
-  /// 到点的提醒到底发到哪。
+  /// Where a due reminder is actually delivered.
   ///
-  /// 目标是渠道会话就主动推过去（单聊群聊都行，userid 就是单聊的 chatid）；
-  /// 推不出去时退回本机弹提醒，并在文字里说清「本来要发到哪儿、为何没发成」，
-  /// 不能默默降级——用户按手机不该响，得知道是发失败而不是忘了设。
+  /// A channel target is pushed to (single chat uses userid as chatid). If the push
+  /// fails, fall back to a local reminder that says where it was meant to go and why it
+  /// failed — never a silent downgrade.
   async deliverReminder(task) {
     const text = tr("到时间啦：{0}", [task.text]);
     const target = task.target || { channelId: 'local' };
@@ -211,11 +208,10 @@ export class Scheduler {
     if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
     return tr("{0}\n\n（原定发到{1}，没发出去：{2}，改在本机提醒。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
   }
-  /// 动作任务的结果也要回到它被创建的地方。
+  /// Action results also go back to where the task was created.
   ///
-  /// 以前只有提醒会推回渠道：在手机上设的动作任务到点了自己在本机跑完，结果只留在
-  /// Mac 的任务页，手机上什么都收不到——看起来就是"从没投递过"。跑失败也一样，
-  /// 没人告诉你，只能第二天再等一次沉默。
+  /// Reminders used to be the only thing pushed back: a phone-created action ran on the
+  /// Mac and left its result there — the phone saw nothing. Failures were just as silent.
   async deliverOutcome(task, text) {
     const target = task.target || { channelId: 'local' };
     if (!target.channelId || target.channelId === 'local') return text;
@@ -229,9 +225,8 @@ export class Scheduler {
     if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
     return tr("{0}\n\n（原定发到{1}，没发出去：{2}，结果留在本机任务里。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
   }
-  /// 失败要说清楚是什么失败：哪一类原因、哪个工具、这是第几次执行。
-  /// 以前只给一句“请查看任务会话”，而重复任务跑完就把 attempts 清零，
-  /// 看着像从未执行过；人就没法判断是权限、网络还是任务本身的问题。
+  /// Say what failed: which kind, which tool, which run. A bare see-the-task-session
+  /// with attempts reset on repeats looked like it never ran.
   async failureResult(task) {
     const notes = [];
     const toolErrors = Array.isArray(task.toolErrors) ? task.toolErrors : [];
@@ -281,18 +276,16 @@ export class Scheduler {
   }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
 
-  /// 把一个待执行任务提前到现在，然后走正常的调度流程将它跑掉。
+  /// Bring a pending task forward to now and run it through the normal path.
   ///
-  /// 不改任务本身的 dueAt（那是用户设的），只给一个「现在就是时候」的标记：
-  /// 跑完后的重复计算仍然按原计划走，不会因为提前跑了一次就把节奏打乱。
+  /// dueAt is untouched (the user set it); a now-marker runs it and repeats keep their schedule.
   async trigger(id) {
     const task = this.tasks.find(t => t.id === id);
     if (!task) return { ok: false, error: 'NOT_FOUND' };
     if (task.status === 'running') return { ok: false, error: 'ALREADY_RUNNING' };
     if (!['pending', 'scheduled'].includes(task.status)) return { ok: false, error: 'NOT_TRIGGERABLE', status: task.status };
-    // 两次点击落到一起时只有一个该说“已开始”。光靠 runDue 的内锁
-    // 不够：它保证了只跑一次，但两个调用都会走完并各自回 ok，
-    // 界面上就会看到两条“已触发”。
+    // Two clicks landing together: only one may say started. runDue's lock alone is not
+    // enough — both calls would return ok and show two triggered notices.
     this._triggering ??= new Set();
     if (this._triggering.has(id)) return { ok: false, error: 'ALREADY_RUNNING' };
     this._triggering.add(id);
@@ -424,7 +417,7 @@ export class Scheduler {
   }
 }
 
-/// 渠道名给用户看。用固定的 channelId 映射，不靠本地化的 label。
+/// User-facing channel name: fixed channelId map, not the localised label.
 export function channelLabel(channelId) {
   if (channelId === 'weixin') return tr('微信');
   if (channelId === 'wecom') return tr('企业微信');
@@ -432,7 +425,7 @@ export function channelLabel(channelId) {
   return tr('本机');
 }
 
-/// 推送失败的原因翻译成一句人话。未知原因不编，只报代码。
+/// Turn a push failure reason into a sentence; unknown reasons stay codes.
 export function failureText(reason) {
   switch (reason) {
     case 'CHANNEL_OFFLINE': return tr('渠道当前没连上');
