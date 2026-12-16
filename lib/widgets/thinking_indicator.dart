@@ -11,10 +11,9 @@ class ThinkingIndicator extends StatefulWidget {
   const ThinkingIndicator({super.key, this.verifying = false, this.since});
   final bool verifying;
 
-  /// 这一轮从什么时候开始。为空时从组件挂载算起。
+  /// When this turn started; null = component mount time.
   ///
-  /// 传进来而不是自己记，是因为界面会重建：重建一次就重置计时，
-  /// 跑了五分钟后换个窗口又从头数，反而更像卡住了。
+  /// Passed in rather than tracked here: a rebuild would reset the clock and look stuck.
   final DateTime? since;
 
   @override
@@ -28,8 +27,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
     duration: const Duration(milliseconds: 1200),
   );
 
-  /// 超过一分钟才报时长：刚发呆几秒就跳出一个“0:03”只会显得焦躁。
-  /// 一分钟以后用户真的会怀疑是不是卡住了，这时候数字才是安慰。
+  /// Show the timer only after a minute; a few seconds in, 0:03 just looks nervous.
   static const _quietFor = Duration(minutes: 1);
 
   Timer? _tick;
@@ -46,10 +44,9 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
     _armTicker();
   }
 
-  /// 没到一分钟不用每秒重建；到点后改成每秒走一次，让数字真的在动。
+  /// No per-second rebuild before a minute; afterwards once a second. Scheduled
   ///
-  /// 统一在这里排而不是散在 initState 里：挂载时已经过了一分钟、或者
-  /// 组件被重建换了 since，都要能立刻接上，否则数字会停在首帧不动。
+  /// centrally so mount or a changed since picks it up.
   void _armTicker() {
     _tick?.cancel();
     final left = _quietFor - _elapsed;
@@ -101,12 +98,10 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
   @override
   Widget build(BuildContext context) {
     final label = widget.verifying ? tr("我正在验证连接") : tr("工作中");
-    // 过了一分钟才报时长。刚发呆几秒就冒出 "0:03" 只会显得焦躁；
-    // 一分钟以后用户真的会疑心是不是卡死，这时候数字才是安慰。
+    // Only after a minute; the timer joins the sentence (working 12:00) rather than a separate block.
     final elapsed = _elapsed;
     final showElapsed = elapsed >= _quietFor;
-    // 到点才出现的时长直接接在字后面（「工作中 12:00」），
-    // 不再单独一个灰块，免得跟这句话被读成两件事。
+    // joins the text instead of a separate grey block
     return Semantics(
       label: showElapsed
           ? '$label\u2026 ${_clock(elapsed)}'
@@ -155,8 +150,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
     );
   }
 
-  /// 只有分秒，不写“已持续”之类的字：看一眼就知道在动。
-  /// 超过一小时才带上小时位，不然正常人读不出 90:41 是多少。
+  /// m:ss only; hours appear past an hour, since nobody reads 90:41.
   static String _clock(Duration elapsed) {
     final seconds = elapsed.inSeconds;
     final minutes = seconds ~/ 60;
@@ -167,10 +161,9 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
   }
 }
 
-/// 跑了多久的时长。
+/// Elapsed duration.
 ///
-/// 固定不换行：它每秒都在变字，不能让这一行的高度跟着抖动，
-/// 否则数字一变整段对话就上下跳。
+/// Always single-line: changing digits must not make the row jump.
 class _ElapsedBadge extends StatelessWidget {
   const _ElapsedBadge({required this.text});
   final String text;

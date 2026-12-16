@@ -3,11 +3,10 @@ import 'package:flutter/material.dart';
 import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 
-/// 最近一张还没人回答的卡片，没有就是 null。
+/// The latest unanswered card, or null.
 ///
-/// 小窗只显示最近一轮，所以只往回找到第一张还能回答的卡为止：已经选过、
-/// 或者被打字略过（记成空串）的那些都不算。翻过头就说明这张卡已经过去了，
-/// 不该拿旧问题占着小窗。
+/// The mini window shows the last turn only, so search back to the first answerable
+/// card; answered or skipped (empty string) don't count.
 CompanionMessage? pendingChoice(
   List<CompanionMessage> thread, {
   required bool Function(String? id) answered,
@@ -20,15 +19,11 @@ CompanionMessage? pendingChoice(
   return null;
 }
 
-/// 一条「选择题」：问题下面列几个可点的选项。
+/// A choice card: options below the question. Two states in one widget: open
 ///
-/// 两种状态在同一个 widget 里：
-///  - 还没选：[onSelect] 有值，选项可点。
-///  - 已经失效（用户点了别的、或者干脆打字回复了）：传 [resolvedLabel]，
-///    整张卡片变成只读的时间记录，说明当时问了什么、选了哪个。
+/// (onSelect set, options clickable) and resolved (resolvedLabel passed, read-only record).
 ///
-/// 卡片只是省事，不是唯一入口。用户任何时候都能忽略它直接打字，
-/// 那种情况下它也作废——否则聊天里会留着一张永远没人点、也没人答的卡片。
+/// The card is a convenience; typing ignores it and it becomes void too.
 class ChoiceCard extends StatelessWidget {
   const ChoiceCard({
     super.key,
@@ -40,21 +35,20 @@ class ChoiceCard extends StatelessWidget {
 
   final CompanionChoice choice;
 
-  /// 选中的回调，参数是选项本身。为 null 时不响应点击。
+  /// Selection callback with the option itself; null = not clickable.
   final void Function(CompanionChoiceOption option)? onSelect;
 
-  /// 已经选过什么。非空即只读。
+  /// What was chosen; non-empty = read-only.
   ///
-  /// 空串是一个有意义的取值：当时这张卡被略过了（用户直接打字），
-  /// 于是整个卡片沉下去、不能再点，也不能谎称选了哪一项。
+  /// Empty string means skipped by typing: dimmed, unclickable, no choice claimed.
   final String? resolvedLabel;
 
-  /// 暂时点不了（比如 Pupu 正在回答）。不禁用整张卡片的显示，只是不给点。
+  /// Temporarily unclickable (Pupu is replying): still shown.
   final bool disabled;
 
   bool get _live => onSelect != null && resolvedLabel == null;
 
-  /// 被略过的卡片：不显示任何“已选”，只淡化。
+  /// Skipped card: no chosen label, just dimmed.
   bool get _skipped => resolvedLabel != null && resolvedLabel!.isEmpty;
 
   @override
@@ -96,7 +90,7 @@ class ChoiceCard extends StatelessWidget {
   ) {
     final skipped = resolved != null && resolved.isEmpty;
     final chosen = resolved != null && resolved == option.label;
-    // 选过之后只留选中那行有实感，其余淡下去——不做删除线，那不是「作废」，是「没走这条」。
+    // After choosing, the chosen row stays solid and the rest fade — no strike-through: not void, just not taken.
     final dimmed = skipped || (resolved != null && !chosen);
     final enabled = _live && !disabled;
 
@@ -167,7 +161,7 @@ class ChoiceCard extends StatelessWidget {
   }
 }
 
-/// 悬停只换底色，不改内边距——改 padding 会让整块布局抖一下。
+/// Hover changes the background only, never padding (that would shake the layout).
 class _PressableTile extends StatefulWidget {
   const _PressableTile({required this.onTap, required this.child});
 

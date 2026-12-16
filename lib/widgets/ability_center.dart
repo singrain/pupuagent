@@ -28,7 +28,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
     _load();
   }
 
-  /// 用户自己装的 MCP。内置能力不在里面——那些不可删除。
+  /// User-installed MCP servers; built-ins are not here — they cannot be deleted.
   List<Map<String, dynamic>> get _externalItems => [
     for (final raw in (_state?['items'] as List? ?? const []))
       if (raw is Map && raw['source'] == '外部 MCP')
@@ -61,8 +61,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
     }
   }
 
-  /// 添加一个外部 MCP。两种来源都支持：远程地址，或一条本地命令。
-  /// 本地命令会原样展示给用户确认——那是要在他的机器上跑的代码，不能折叠成"某个 MCP"。
+  /// Add an external MCP: a remote URL or a local command — the latter shown
+  /// verbatim; it runs on the user's machine.
   Future<void> _addMcp() async {
     final added = await showDialog<bool>(
       context: context,
@@ -166,9 +166,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
               if (_error != null) PupuHint(_error!, tone: PupuTone.error),
               if (_state != null && (_state!['items'] as List).isEmpty)
                 PupuHint(tr("当前连接未提供能力目录，请确认后台已更新后刷新。")),
-              // 外部能力单独一组：它们不是按用途分的，是用户自己装的，
-              // 需要能随时开关或移除。标题写清楚这一点，而不是笼统地叫“外部能力”——
-              // 那会让人以为下面那些内置能力是“内部的”，而用户不关心这个区别。
+              // External abilities get their own group: user-installed, switchable and
+              // removable; labelled plainly.
               if (_externalItems.isNotEmpty) ...[
                 PupuSectionLabel(tr("你安装的能力")),
                 PupuPanel(
@@ -194,8 +193,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
               for (final group in [
                 (tr("日常陪伴"), ['memory', 'network', 'scheduler']),
                 (tr("电脑与工作"), ['files', 'commands', 'desktop', 'codex']),
-                // 按用途分组，不按来源：用户找东西是「我要干什么」，
-                // 不是「这是谁提供的」。来源在行内标。
+                // Group by purpose, not source: users look for what do I want to do;
+                // the source is a tag in the row.
                 (tr("应用与内容"), ['spaces']),
                 (tr("工作方式"), ['plan']),
               ]) ...[
@@ -280,7 +279,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
     'codex' => tr("与 Codex 一起完成工作。"),
     _ => tr(item['description'] as String),
   };
-  /// 外部能力才显示来源标签。内置的 source 是「Pupu 内置」，返回 null 不显示。
+  /// Source tag for external abilities only; built-ins return null.
   String? _sourceBadgeOf(Map<String, dynamic> item) {
     final source = item['source']?.toString() ?? '';
     return source == 'MCP' || source == 'Skill' ? source : null;
@@ -343,8 +342,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    // 来源只做弱标签：字号比标题小、颜色比正文淡。
-                    // 内置能力不标——它们是默认存在的，标了反而显得特殊。
+                    // Source is a faint tag; built-ins are unlabelled since they are the default.
                     if (_sourceBadgeOf(item) != null) ...[
                       const SizedBox(width: 6),
                       _sourceBadge(_sourceBadgeOf(item)!),
@@ -439,8 +437,8 @@ class _AbilityCenterState extends State<AbilityCenter> {
   }
 }
 
-/// 添加外部 MCP 的表单。远程填地址，本地填命令——后者是要在这台机器上跑的代码，
-/// 所以原样显示、不做任何美化，用户点了确认才真正安装。
+/// Add-external-MCP form: URL for remote, command for local (shown verbatim,
+/// installed only on confirmation).
 class _AddMcpDialog extends StatefulWidget {
   const _AddMcpDialog({required this.harness});
   final CompanionHarness harness;
@@ -473,7 +471,7 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
     super.dispose();
   }
 
-  /// 搜官方注册表。只填元数据，不做安装——用户还要自己核对一遍再点添加。
+  /// Search the official registry: fills metadata only, never installs.
   Future<void> _runSearch() async {
     final term = _search.text.trim();
     if (term.length < 3) {
@@ -500,8 +498,7 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
     }
   }
 
-  /// 选中一条：把名称、标识和连接方式填进表单，剩下的交给用户核对。
-  /// 来源标签。和列表里那个一样，只是这里用的字更少。
+  /// Selecting an entry fills the form for review. Source tag like the list, shorter.
   Widget _kindBadge(String kind) {
     final colors = PupuColors.of(context);
     return Container(
@@ -518,7 +515,7 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
     );
   }
 
-  /// MCP 有描述就用描述；Skill 的搜索接口不给描述，退而显示来源和安装量。
+  /// MCP has a description; the Skill search API does not, so show source and installs instead.
   String _resultSubtitle(Map<String, dynamic> entry) {
     final description = entry['description']?.toString() ?? '';
     if (description.isNotEmpty) return description;
@@ -529,7 +526,7 @@ class _AddMcpDialogState extends State<_AddMcpDialog> {
   }
 
   void _pick(Map<String, dynamic> entry) {
-    // Skill 的安装还没做：能搜到，但点了不能装。说清楚，不要让用户以为坏了。
+    // Skill install is not available yet: search works, install does not — say so.
     if (entry['kind'] == 'skill') {
       setState(() => _searchError = tr("Skill 暂时还不能在这里安装，先记下名字。"));
       return;

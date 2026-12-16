@@ -34,16 +34,16 @@ enum PupuSymbol {
   moon,
   wecom,
   weixin,
-  // 项目图标。项目是「事情的分组」，一个图标就该说出它是什么事。
+  // Project icons: a project is a grouping of work; the icon should say what.
   code,
   gamepad,
   doc,
   chart,
   brush,
   cube,
-  // 把排队里的一条推进正在跑的那一轮：箭头送进一个框，框就是「当前这轮」。
+  // Steer a queued message into the running turn: arrow into a box.
   insert,
-  // 搜会话：一个圆环加一条柄，只有一个意思。
+  // Session search: ring plus handle.
   search,
 }
 
@@ -131,7 +131,7 @@ class _LineIcon extends CustomPainter {
         line(12, 17, 12, 21);
         line(8, 21, 16, 21);
 
-      // 项目图标：每个都只靠几条线，跟现有符号用同一枝笔、同一个粗细。
+      // Project icons: a few strokes each, same pen and weight as existing symbols.
       case PupuSymbol.code:
         path([const Offset(9, 8), const Offset(5, 12), const Offset(9, 16)]);
         path([const Offset(15, 8), const Offset(19, 12), const Offset(15, 16)]);
@@ -300,7 +300,7 @@ class _LineIcon extends CustomPainter {
         canvas.drawCircle(const Offset(12, 12), 8.5, p);
         path([const Offset(12, 7), const Offset(12, 12), const Offset(16, 14)]);
       case PupuSymbol.search:
-        // 镜片偏左上、柄向右下延长，视觉重心才落在整格中央。
+        // Lens upper-left, handle lower-right so the optical centre sits mid-grid.
         canvas.drawCircle(const Offset(10.5, 10.5), 6.2, p);
         path([const Offset(15, 15), const Offset(19.5, 19.5)]);
       case PupuSymbol.compose:
@@ -394,7 +394,7 @@ class _LineIcon extends CustomPainter {
             ..style = PaintingStyle.fill,
         );
       case PupuSymbol.insert:
-        // 箭头送进一个框：这条要进到正在跑的那一轮里。
+        // Arrow into a box: this one enters the running turn.
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             const Rect.fromLTWH(9, 5, 12, 14),
@@ -454,14 +454,11 @@ class _LineIcon extends CustomPainter {
           canvas.drawCircle(point, 1, dot);
         }
       case PupuSymbol.wecom:
-        // 企业微信官方标志（用户从网上取来的 SVG），原样转成 Flutter 路径。
-        // 五段子路径用 evenOdd 折叠：这个标志是靠路径自身围出镂空的（大泡里套小泡、
-        // 图里的深色部分其实是底色），用默认的 nonzero 会把洞里填实，整个图就变成一块硬块。
-        // 这是唯一一个填充型图标：官方标志靠轮廓辨认，描边会把它拆成好几圈线。
+        // WeCom official mark (SVG from the web) as Flutter paths. Five subpaths need
+        // evenOdd — the mark is hollow by outline; nonzero fills the holes. The only filled icon.
         //
-        // 这个标志的细节比这排线稿密得多，缩到 15pt 就糊成一团了，所以在自己的
-        // 24 网格里再撑满一次（原始范围 x 1.76–20.44 / y 3.75–21.5，四周留着空）。
-        // 只给这个符号加，不影响其他图标的坐标基准。
+        // Denser than the line icons; scaled to fill the 24 grid (x 1.76–20.44 / y 3.75–21.5).
+        // This symbol only.
         canvas.save();
         canvas.translate(-1.76, -3.75);
         canvas.scale(24 / 18.68, 24 / 17.75);
@@ -666,8 +663,8 @@ class _LineIcon extends CustomPainter {
       oldDelegate.symbol != symbol || oldDelegate.color != color;
 }
 
-/// 项目可选图标。存的是 id（枚举名），不是给人看的文案，所以不用翻译。
-/// 顺序就是这个选择器的顺序：靠前的更像「一件在做的事」，最后一个是默认。
+/// Selectable project icons. Stored as ids (enum names), not UI text.
+/// Order is the picker order; the last is the default.
 const projectIconIds = <String>[
   'code',
   'gamepad',
@@ -683,7 +680,7 @@ const projectIconIds = <String>[
   'folder',
 ];
 
-/// 默认图标：没选过，或者存了一个这版不认识的 id，都落到这里。
+/// Default icon for unchosen or unknown ids.
 const defaultProjectIcon = 'folder';
 
 PupuSymbol projectSymbol(String id) {
@@ -694,9 +691,9 @@ PupuSymbol projectSymbol(String id) {
   );
 }
 
-/// 侧栏一行前面那个小图标：项目用自己的，任务用时钟，渠道用渠道标志，其余是聊天气泡。
+/// The small icon before a sidebar row: project icon, task clock, channel mark, else bubble.
 ///
-/// 这条判定放在这儿而不是侧栏里，是因为它说的是「这行是什么」，跟怎么排版无关。
+/// Here, not in the sidebar — it says what the row is, not how it is laid out.
 PupuSymbol sessionSymbol(CompanionSession session) {
   if (session.kind == 'project') return projectSymbol(session.projectIcon);
   if (session.kind == 'task') return PupuSymbol.clock;
