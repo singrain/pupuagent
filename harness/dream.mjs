@@ -1,35 +1,36 @@
 import { join } from 'node:path';
 import { readJson, writeJson } from './store.mjs';
 
-/// 做梦。
+/// Dreams.
 ///
-/// 用户在睡觉的时候，把这一天的对话理一遍；第二天他坐到电脑前、还没开口之前，
-/// 那段话已经在那儿了。
+/// While the user sleeps, tidy up the day's conversations. By the time they sit
+/// down the next morning, before they say a word, the note is already there.
 ///
-/// 三条最容易做错的规矩，写在这里免得改代码时忘：
+/// Three rules that are easy to get wrong:
 ///
-/// 1. **到点就发，过了中午不补**。到点时人还没开口就直接放那儿；已经开口就等这一轮
-///    说完、对话安静下来（IDLE_MS）再补发——以前是「当天聊过就永远作废」，用户
-///    09:2x 一来就把梦作废一整天。中午 12:00 之后昨天的梦就算了，第二天有新的。
-/// 2. **空的一天不发**。每天报「今天没事」是让人关掉它的最快方式。
-/// 3. **只发一次**。发过就不再发，第二天用新的。
+/// 1. **Deliver at the due time; after noon, give up.** If the user hasn't spoken
+///    yet, put it there as usual; if they already have, wait for the turn to end
+///    and IDLE_MS of quiet. (It used to be "spoken today = void": arriving at
+///    09:2x killed the whole day's dream.) After local noon, yesterday's dream is dropped — tomorrow has a new one.
+/// 2. **No dream for an empty day** — a daily "nothing today" is the fastest way to get switched off.
+/// 3. **Once only.** Sent means sent; the next day uses a new dream.
 
 const HOUR = 3600 * 1000;
-/// 跨过本地午夜后仍要等到最后一次活动满两小时。
+/// Even across local midnight, wait until the last activity is two hours old.
 const QUIET_MS = 2 * HOUR;
-/// 提前多久把话放那儿。用户通常 10:00 来，9:30 就该看到。
+/// How early to put it there. Users usually arrive at 10:00, so it should be visible by 9:30.
 const LEAD_MS = 30 * 60 * 1000;
-/// 学习作息只看最近这么多天。更早的作息不作数。
+/// Routine learning only looks at this many recent days.
 const LEARN_DAYS = 14;
-/// 至少几天的数据才开始按学习结果发。少于 3 天用最近一次。
+/// At least this many days before using the median; fewer than 3 uses the latest day.
 const MIN_DAYS_FOR_MEDIAN = 3;
 const MAX_CHARS = 150;
-/// 今天已经开口了，就等这一轮说完、对话安静这么久再补发。
+/// If the user already spoke today, wait for this much quiet before the late delivery.
 const IDLE_MS = 5 * 60 * 1000;
-/// 过了这个钟点（本地中午 12:00），昨天的梦不再补生成也不再补发。
+/// Past this local hour (noon), yesterday's dream is no longer generated or delivered.
 const NOON_HOUR = 12;
-/// 生成失败后的重试退避（分钟）：5 → 15 → 30 → 60，之后保持一小时一次。
-/// 没有它，失败会每分钟打一次模型；有了它，一晚最多试个位数次。
+/// Retry backoff after a failed generation (minutes): 5 -> 15 -> 30 -> 60, then hourly.
+/// Without it a failure would call the model every minute; with it, a night has a handful of attempts.
 const RETRY_MINUTES = [5, 15, 30, 60];
 
 const dayOf = date => {
@@ -54,8 +55,8 @@ const minutesOf = hhmm => {
 const personal = item => !item.source && (!item.kind || ['chat', 'project'].includes(item.kind));
 
 export class Dreamer {
-  /// `generate(messages)` 返回一段文本；返回 `SKIP` 表示今天没有值得说的。
-  /// 由外面注入：模型怎么调是 engine 的事，这里只管「什么时候该算、算完放哪」。
+  /// `generate(messages)` returns a text; `SKIP` means nothing worth mentioning today.
+  /// Injected from outside: how the model is called is the engine's business; this class only decides when to dream and where to put it.
   constructor(root, { now = () => Date.now(), history, generate, onDelivery = () => {}, onFailure = () => {}, enabled = () => true } = {}) {
     this.root = root;
     this.path = join(root, 'dreams.json');
@@ -84,12 +85,12 @@ export class Dreamer {
     await writeJson(this.path, this.state);
   }
 
-  /// 每次用户发消息都调一次。只记时间和日期，不记内容。
+  /// Called on every user message. Records time and date only — never content.
   async recordActivity(at = this.now()) {
     const day = dayOf(at);
     if (!this.state.activity[day]) this.state.activity[day] = this.toClock(at);
     this.state.lastActiveAt = new Date(at).toISOString();
-    // 只留最近两周，更早的没有用了。
+    // Keep only the last two weeks; older days are no longer useful.
     const cutoff = dayOf(at - LEARN_DAYS * 24 * HOUR);
     for (const key of Object.keys(this.state.activity)) {
       if (key < cutoff) delete this.state.activity[key];
@@ -102,9 +103,9 @@ export class Dreamer {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  /// 从历史会话回填作息：老用户升级当天就该有数据，不用从零开始学。
+  /// Backfill the routine from history so existing users have data on day one.
   ///
-  /// 只使用个人会话中用户消息的时间戳。
+  /// Uses personal-session user messages only.
   async backfill() {
     if (!this.history) return 0;
     let list;
@@ -112,7 +113,7 @@ export class Dreamer {
     const cutoff = dayOf(this.now() - LEARN_DAYS * 24 * HOUR);
     const before = this.state.lastActiveAt;
     let filled = 0;
-    // 每天最早的一条真实用户消息，才是「他几点开始找我」的答案。
+    // The earliest real user message of a day answers "when does he start talking to me".
     const earliest = {};
     for (const item of list.filter(personal)) {
       let opened;
@@ -131,8 +132,8 @@ export class Dreamer {
         if (!earliest[day] || clock < earliest[day]) earliest[day] = clock;
       }
     }
-    // 以真实消息为准，而不是只往更早改：以前把任务提示、造梦 prompt 也当成了用户消息，
-    // 那些脏值（08:00、01:09 之类）只有重算才改得回来。
+    // Trust the real messages, not only "earlier wins": task prompts and dream
+    // prompts used to count as user messages; only a recompute heals those values.
     for (const [day, clock] of Object.entries(earliest)) {
       if (this.state.activity[day] !== clock) {
         this.state.activity[day] = clock;
@@ -143,7 +144,7 @@ export class Dreamer {
     return filled;
   }
 
-  /// 明天的发信时间。返回今天之内的时间戳，或者 null 表示算不出来（不发）。
+  /// When to deliver on `day`. A timestamp inside that day, or null if it cannot be computed.
   sendTimeFor(day) {
     const days = Object.keys(this.state.activity).sort();
     if (!days.length) return null;
@@ -168,7 +169,7 @@ export class Dreamer {
     return target;
   }
 
-  /// 每分钟调一次。两件事：该生成了就生成，该发了就发。
+  /// Called once a minute: generate when it is time to generate, deliver when it is time to deliver.
   async tick() {
     if (this.busy || !this.enabled()) return;
     this.busy = true;
@@ -180,20 +181,20 @@ export class Dreamer {
     }
   }
 
-  /// 过了中午（本地 12:00）这一天就翻篇：不再补生成，也不再补发。
+  /// Past local noon this day is closed: no late generation, no late delivery.
   beforeNoon(at = this.now()) {
     return new Date(at).getHours() < NOON_HOUR;
   }
 
-  /// 今天还没开口 → 直接可以发；已经开口 → 等这一轮说完、对话安静 IDLE_MS 再补发。
+  /// Not spoken today → deliver now; already spoken → wait for IDLE_MS of quiet.
   _idleForDelivery(now) {
     if (!this.state.activity[dayOf(now)]) return true;
     const last = Date.parse(this.state.lastActiveAt || '');
     return Number.isFinite(last) && now - last >= IDLE_MS;
   }
 
-  /// 失败不能悄悄消失：记下最后一次失败、试了几次、什么时候再试。
-  /// stopReason / errorCode / message 都留着，下次再出问题不用猜。
+  /// Failures must not vanish silently: record the last failure, attempt count
+  /// and next retry, keeping stopReason / errorCode / message for later.
   async _recordFailure(day, error) {
     const failures = (this.state.failures ??= {});
     const attempts = Number(failures[day]?.attempts || 0) + 1;
@@ -207,7 +208,7 @@ export class Dreamer {
       nextRetryAt: new Date(this.now() + minutes * 60 * 1000).toISOString(),
     };
     await this._save();
-    try { this.onFailure(day, failures[day]); } catch { /* 记日志失败不能反过来影响做梦 */ }
+    try { this.onFailure(day, failures[day]); } catch { /* logging must never break dreaming */ }
   }
 
   async _maybeGenerate() {
@@ -215,24 +216,24 @@ export class Dreamer {
     const today = dayOf(now);
     const day = shiftDay(today, -1);
 
-    // 中午之后不补：昨天的梦到这时已经晚了，第二天会有新的。
+    // Nothing after noon: yesterday's dream is late by now, and tomorrow brings a new one.
     if (!this.beforeNoon(now)) return;
 
     const previous = this.state.dreams[day];
     if (previous?.sent || previous?.skipped) return;
 
-    // 刚失败过：等退避时间到了再试，别每分钟打一次模型。
+    // Just failed: wait out the backoff instead of hitting the model every minute.
     const failure = this.state.failures?.[day];
     if (failure?.nextRetryAt && now < Date.parse(failure.nextRetryAt)) return;
 
-    // 总结的是昨天那一天，不是「现在」这一天：用户 23:00 说完最后一句、
-    // 凌晨才安静够时日历已经翻页，拿 now 取日期会去总结一个空日子。
+    // Summarise yesterday, not "today": when the user's last word is at 23:00
+    // and quiet comes after midnight, now already points at an empty new day.
     const messages = await this._messagesOf(day);
     if (!messages.length) return;
     const lastMaterial = messages[messages.length - 1].at;
-    // 昨天最后一句之后安静够久才动手，否则总结的是半截的一天。
+    // Only after quiet following yesterday's last message, or we summarise half a day.
     if (now - lastMaterial < QUIET_MS) return;
-    // 旧稿写于昨天最后一句之前 → 丢掉重写；写在其后的稿子就是最新的。
+    // A draft older than yesterday's last message is stale; a newer draft is current.
     if (previous && !(Date.parse(previous.generatedAt) < lastMaterial)) return;
     delete this.state.dreams[day];
 
@@ -242,17 +243,17 @@ export class Dreamer {
       await this._recordFailure(day, error);
       return;
     }
-    // 生成期间情况变了（关了能力／跨天／过了中午）：结果作废，不记失败。
+    // Something changed mid-generation (ability off / cross-day / past noon): drop the result, not counted as failure.
     if (!this.enabled() || dayOf(this.now()) !== today || !this.beforeNoon(this.now())) return;
 
     const trimmed = String(result?.text ?? result ?? '').trim();
-    // 空回答不是「今天没事」，多半是模型抽风：记失败，留着退避重试。
+    // An empty answer is not "nothing today" — usually a model hiccup: record a failure and retry with backoff.
     if (!trimmed) {
       await this._recordFailure(day, Object.assign(new Error('DREAM_EMPTY'), { code: 'EMPTY_RESPONSE' }));
       return;
     }
     if (failure) delete this.state.failures[day];
-    // 没有值得说的就什么都不留。宁可今天没有梦，不要有一个假的。
+    // Nothing worth saying leaves nothing. Better no dream than a fake one.
     if (trimmed === 'SKIP') {
       this.state.dreams[day] = { text: '', skipped: true, generatedAt: new Date(now).toISOString() };
       await this._save();
@@ -276,7 +277,7 @@ export class Dreamer {
     if (!dream || dream.sent || !dream.text) return;
     const due = this.sendTimeFor(today);
     if (due === null || now < due) return;
-    // 今天已经开口：等这一轮说完、安静 IDLE_MS 再补发，别插进正在说的话里。
+    // Already spoke today: wait out IDLE_MS of quiet, don't cut into the conversation.
     if (!this._idleForDelivery(now)) return;
 
     try {
@@ -295,7 +296,7 @@ export class Dreamer {
     }
   }
 
-  /// 当天的用户消息，只取文字，按时间排。给生成用，不是给展示用的。
+  /// The day's user messages, text only, time-ordered. For generation, not for display.
   async _messagesOf(day) {
     if (!this.history) return [];
     let list;
@@ -316,7 +317,7 @@ export class Dreamer {
     return out;
   }
 
-  /// 主会话：梦是整体回顾，不归哪个项目。
+  /// Primary session: a dream is an overall recap, not tied to a project.
   async _primarySession() {
     if (!this.history) return null;
     try {

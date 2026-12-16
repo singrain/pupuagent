@@ -46,18 +46,18 @@ const engine = new PiEngine(store); await engine.init();
 if (!linux) engine.mcp = mcp;
 const companion = new Companion(store, engine);
 const history = new SessionHistory(root);
-// 引擎写清单要落到会话历史里，而它手上那个 store 是 AppStore（放任务、空间、
-// 偏好那些），不是会话库。两个都给它，各管各的。
+// The engine writes checklists into session history, but the store it holds is
+// AppStore (tasks, spaces, prefs) — not the session store. Hand it both.
 engine.history = history;
-// 空间注册表：只记目录与显示信息，不动用户的文件。
+// Spaces registry: records the folder and display info only; user files stay untouched.
 const spaces = new Spaces(root); await spaces.init();
 engine.spaces = spaces;
-// 用户装的 Skill。不建注册表：目录在就是装了，删了就是没装。
+// User-installed skills. No registry: the directory is the state.
 const skills = new Skills(root); await skills.init();
 engine.skills = skills;
-// 记忆的作用域靠会话索引判断：项目会话说清自己是谁，主会话不挂项目。
+// Memory scope comes from the session index: project sessions name themselves, the main session has no project.
 engine.history = history;
-// 派活的账本。执行体是同一个进程里的独立引擎实例：模型密钥只活在内存里，子进程拿不到。
+// Ledger for delegated runs. The worker is a separate engine instance in this process; the model key stays in memory.
 let projectRuns = null;
 projectRuns = new ProjectRuns(root, {
   history,
@@ -71,10 +71,10 @@ projectRuns = new ProjectRuns(root, {
   }),
   onFinish: run => announce(run),
 });
-// 活做完了就自己说一句，不等用户想起来问。走的是同一轮对话：回执包在内部上下文里，
-// 历史投影会把它剥掉，所以界面上只多一条我说的话，不会多出一条冒充用户的消息。
-// 排进主串行队列、显式绑回主会话（defaultId）：主会话正忙就等这一轮跑完立刻补报，
-// 刚才那一轮已经顺带报过了就不再重复开口。
+// Say it when the work is done instead of waiting to be asked. It goes through the
+// same turn: the receipt sits in the internal context and the history projection
+// strips it, so the chat only gains my line, never a fake user message. It joins
+// the main queue and binds to the main session (defaultId): report right after a busy run; if already reported, stay quiet.
 const announce = createAnnouncer({
   store,
   companion,
@@ -125,7 +125,7 @@ const output = value => {
   if (!linux) process.stdout.write(`${JSON.stringify(value)}\n`);
   remote?.publish(value);
 };
-// A message from 企业微信/飞书 is a real turn, not the person in front of this Mac. It gets its
+// A message from WeCom/Feishu is a real turn, not the person in front of this Mac. It gets the
 // own session and never becomes the active conversation; its tools are the same ones the phone
 // remote gets. The only difference is how a confirmation is asked: there is no sheet to tap on a
 // chat channel, so the backend asks in text and the turn waits for a number.
@@ -134,10 +134,10 @@ const channels = new ChannelGateway({ root, history,
   runTurn: async ({ session, text, channel, onDelta, ask, attachments, isCurrent }) => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
     return channelTurn.run({ channel, ask }, async () => {
-      // 人在外面时，聊天窗口就是他的全部。所以这里和手机远程走同一套判定：
-      // 绑在主会话上就同样能派活、能领回执；需要点一下的地方（选项、授权确认）
-      // 都改成「发一条带编号的问题，等对方回数字」。
-      // 微信里没地方放模式开关，所以句首的 #计划 / #三思 就是开关。
+      // Away from the desk, the chat window is all the user has, so it shares the
+      // phone-remote rules: bound to the main session, delegation works and receipts
+      // come back; anything needing a tap becomes "ask a numbered question, wait
+      // for the number". WeChat has no room for mode switches — #plan / #triple-think work.
       if (attachments?.length) {
         const check = () => { if (!isCurrent()) throw Error('CHANNEL_CANCELLED'); };
         // Channel uploads have no paired Web context. Parse their bytes in the
@@ -190,7 +190,7 @@ async function desktopChannelState() {
 const currentBinding = b => (!linux && b.channelId !== 'weixin') ||
   ownerChannels.profiles.get(b.channelId)?.chatKey === b.chatKey;
 if (!linux) void channels.start();
-// 进程退出时主动关闭长连接：平台侧同一机器人只允许一条连接，留一个半死的连接会让下次启动被踢。
+// Close long connections on exit: the platform allows one connection per bot, and a half-dead one gets the next start kicked.
 process.on('exit', () => { for (const live of channels.connections.values()) { try { live.bot.close(); } catch { /* best effort */ } } });
 const hosts = new Map(); let hostSequence = 0;
 // Sleep is process-global state, not a one-off pass over whatever timers exist right now:
@@ -202,11 +202,11 @@ function requestHost(method, args) {
   const task = scheduledContext.getStore();
   if (task) return task.host(method, args, requestHostDirect);
   const chat = channelTurn.getStore();
-  // 聊天渠道里没有弹窗可点，按文件授权等也不该在聊天里给：只有命令这一项改成“回数字确认”。
+  // Chat channels have no dialogs to tap, and folder grants shouldn't be asked there: only commands become "reply a number".
   if (chat && method === 'runCommand') return approveCommand(chat, args, requestHostDirect, commandTrusted);
   return requestHostDirect(method, args);
 }
-// “始终允许这个文件夹”写在原生层的信任列表里，后台只能问，不能自己猜。
+// "Always allow this folder" lives in the native trust list; the backend asks, never assumes.
 async function commandTrusted(args) {
   try { return (await requestHostDirect('commandTrust', { cwd: args?.cwd, execution: args?.execution }))?.trusted === true; }
   catch { return false; }
@@ -266,7 +266,7 @@ const scheduler = new Scheduler(root, {
     const runtime = new ScheduledExecution(task, () => scheduler.save(), Date.now, id => !!remote?.deviceById(id));
     await scheduler.save();
     try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
-    // 工具报错是诊断信息，要留在任务上：否则失败只剩一句“执行未完成”，没法查。
+    // Tool errors are diagnostics and must stay on the task, or a failure is just "not done".
     finally { task.toolErrors = (engine.lastRunToolErrors || []).slice(0, 5); await runtime.finishSlice(); }
   }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
   sendToChat: args => channels.sendToChat(args),
@@ -277,11 +277,11 @@ const scheduler = new Scheduler(root, {
   },
 });
 await scheduler.init(); engine.scheduler = scheduler;
-// 分身可以换一个更便宜的模型：分词、找文件这类活不需要最强的那个。
-// 只换模型名、不换服务商——换服务商要另一套密钥，那是另一件事。
-// 分身用的那一套。值是 { config, key }：界面在选中时就把那个模型自己的钥匙
-// 取出来放在这里，所以换端点、换服务商都能用——只带主对话那把钥匙的话，
-// 选到别家不会报错，只会拿错钥匙。
+// The helper may use a cheaper model: splitting texts and finding files doesn't need the best.
+// It changes the model name only, never the provider — another provider needs its own key.
+// The helper's model: { config, key }. The UI hands over that model's own key on selection,
+// so switching endpoint or provider works; with only the main key it would quietly send
+// the wrong credential.
 let helperProfileChoice = null;
 engine.helperModelOverride = () => {
   const wanted = String(uiPrefs.get().helperProfileId || '').trim();
@@ -291,8 +291,8 @@ engine.helperModelOverride = () => {
   if (profile.model === store.config.model && profile.account === serviceAccount(store.config)) return null;
   const config = { provider: profile.provider, model: profile.model,
     ...(profile.baseUrl ? { baseUrl: profile.baseUrl } : {}), ...(profile.api ? { api: profile.api } : {}) };
-  // 同端点直接沿用手上那把；换了端点就用界面交上来的那一把。没给就退回主模型——
-  // 宁可跑得贵一点，也不能拿错钥匙去请求别人家。
+  // Same endpoint: reuse the current key. Different endpoint: the one the UI supplied.
+  // None given: fall back to the main model — better expensive than wrong-keyed.
   const sameService = profile.account === serviceAccount(store.config);
   if (sameService) return { config, key: null };
   if (!helperProfileChoice || helperProfileChoice.profileId !== wanted) return null;
@@ -314,10 +314,9 @@ let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
 const heartbeat = linux ? null : setInterval(() => output({ heartbeat: true }), 5000);
 /**
- * 「正在干活」的统一口径。
- *
- * 改配置的操作都拿它挡一下：一轮跑到一半被换掉，那一轮就可能前半截用旧配置、后半截用新的。
- * engine.session 只在一轮进行中存在（结束时 finally 里置空），所以空闲时不会误挡。
+ * One definition of "busy" — config changes use it as a guard: swapping mid-run would
+ * leave half the turn on old settings and half on new. engine.session exists only
+ * while a run is active (cleared in finally), so idle is never blocked.
  */
 let configuring = false;
 const working = () => configuring || agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0;
@@ -326,9 +325,9 @@ async function abilityState() {
     modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop,
     external: await externalAbilities() });
 }
-/// 外部能力清单：MCP 和 Skill 混在一起。
-/// 用户不需要知道区别，界面上只标一行小字。
-/// MCP 连接失败也照样列出来，让用户看到"装过但连不上"，而不是凭空消失。
+/// External ability list: MCP and skills in one list. Users need not know the
+/// difference — the UI just labels each. A failed MCP still appears, so "installed
+/// but unreachable" is visible instead of vanishing.
 async function externalAbilities() {
   const mcpItems = mcp.list().map(item => ({
     id: `mcp:${item.id}`, serverId: item.id, kind: 'mcp', title: item.title,
@@ -342,8 +341,8 @@ async function externalAbilities() {
   return [...mcpItems, ...skillItems];
 }
 function syncExternalAbilities() {
-  // 同步函数里拿不到 await 的结果，所以先拿 MCP 那份（它是同步的），
-  // skill 由下面的 refreshExternalAbilities 补上。
+  // This sync function can't await: take the MCP half now (it is synchronous),
+  // the skill half is filled in by refreshExternalAbilities below.
   abilityCenter.registerExternal(mcp.list().map(item => ({
     id: `mcp:${item.id}`, serverId: item.id, kind: 'mcp', title: item.title,
     description: item.source.type === 'remote' ? `远程 MCP：${item.source.url}` : `本地 MCP：${item.source.command}`,
@@ -356,10 +355,10 @@ async function controlMcp(request) {
   if (action === 'list') return { servers: mcp.list() };
   if (action === 'add') {
     const added = await mcp.add({ id: request.id, title: request.title, source: request.source });
-    // 和对话里装的一致：新装的能力默认关闭，用户自己决定什么时候把工具交给模型。
+    // Same as installing in chat: new abilities start off; the user decides when the model gets the tools.
     await abilityCenter.markDisabledByDefault(`mcp:${added.id}`);
     syncExternalAbilities();
-    // 连一次好让用户立刻看到工具数；连不上也照样返回，错误会显示在那一行。
+    // Connect once so the tool count shows at once; a failure still returns and shows on that row.
     await mcp.connect(added.id).catch(() => {});
     syncExternalAbilities();
     return { servers: mcp.list() };
@@ -370,8 +369,8 @@ async function controlMcp(request) {
     return { servers: mcp.list() };
   }
   if (action === 'search') {
-    // 一个搜索框，两个源。用户不需要知道哪个是 MCP 哪个是 Skill，
-    // 结果里带 kind，界面上标一行小字就够了。
+    // One search box, two sources. The user needn't know which is MCP or skill —
+    // results carry kind, and the UI labels it.
     const found = await searchAbilities(String(request.query || ''));
     return { results: found.results, failed: found.failed };
   }
@@ -386,14 +385,11 @@ async function controlMcp(request) {
   throw Error('MCP_INVALID_ACTION');
 }
 
-/// 装 skill 前的预览缓存。下载过一次就不再拉一遍——
-/// 用户点了确认到真正落盘之间通常只有几秒，没必要重新下载。
+/// Preview cache for skill installs: download once — confirming takes only seconds.
 const skillPreviews = new Map();
 
-/// 做梦用的提示。
-///
-/// 不写「请总结一下」——那种指令会写出一份会议纪要。这里的约束是叙事性的：
-/// 用「我们」、只写真发生过的、写不出具体的事就说 SKIP。
+/// The dream prompt. Not "please summarise" — that yields meeting minutes. The
+/// constraints are narrative: use "we", only what really happened, else say SKIP.
 function dreamPrompt(messages) {
   const lines = messages.slice(-80).map(item => `- ${item.text.slice(0, 200)}`).join('\n');
   return [
@@ -416,8 +412,8 @@ const dreamer = new Dreamer(root, {
   history,
   enabled: () => ready && !working() && !companion.pending && !!store.config && !!companion.key && abilityCenter.enabled('dream'),
   onDelivery: sessionId => output({ dream: { sessionId } }),
-  // 失败以前被吞得一干二净：三天没生成都没人知道。现在 failures 留在 dreams.json 里
-  // （带退避重试），再往 harness 的失败日志记一条。
+  // Failures used to vanish silently. Now `failures` stays in dreams.json (with
+  // backoff) and one failure log entry goes to the harness log.
   onFailure: (day, failure) => {
     void recordFailure(root, {
       phase: 'dream',
@@ -439,21 +435,21 @@ const dreamer = new Dreamer(root, {
   },
 });
 await dreamer.init();
-// 测试钩子：把「启动还没完成」这个窗口拉长到能看见。
+// Test hook: widen the "startup not finished yet" window so it can be observed.
 //
-// 空数据目录几毫秒就就绪，那个窗口本来不存在，于是下面那条
-// 「早期请求不能被吞」的回归测试会一直假绿。只在设了环境变量时生效。
+// An empty data dir is ready in milliseconds, so the regression test for "an early
+// request is still answered" would stay falsely green. Only active with the env var.
 if (Number(process.env.PUPU_STARTUP_DELAY_MS) > 0) {
   await new Promise(resolve => setTimeout(resolve, Number(process.env.PUPU_STARTUP_DELAY_MS)));
 }
-// 老用户升级当天就有作息数据，不用从零开始学。
-// **不 await**：它要扫一遍会话列表，几十个会话能拖几秒，而这只是锦上添花的数据。
-// 之前放成 await，server 启动直接被它拖住，所有等 init 的测试全超时。
+// Existing users get routine data on day one.
+// **Not awaited**: scanning the session list can take seconds — it is only extra data.
+// Awaiting it once blocked server startup and timed out every init test.
 const dreamBackfill = dreamer.backfill().catch(() => {});
 
 const uiPrefs = new UiPrefs(root);
 await uiPrefs.init();
-// 每分钟看一眼：该生成了吗，该发了吗。失败不报错——它自己会下一分钟再试。
+// Every minute: generate or deliver? Failure is silent — it retries next minute.
 const tickDream = () => dreamBackfill.then(() => dreamer.tick()).catch(() => {});
 const dreamTimer = setInterval(tickDream, 60 * 1000);
 dreamTimer.unref?.();
@@ -469,7 +465,7 @@ async function controlSkills(request) {
     const bundle = await fetchSkillBundle(repo, skillId);
     const key = `${repo}/${skillId}`;
     skillPreviews.set(key, bundle);
-    // 缓存只活十分钟：用户拖久了就重新拉，免得装上一个已经变了的版本。
+    // Cache lives ten minutes: a slow install refetches rather than installing a changed version.
     setTimeout(() => skillPreviews.delete(key), 10 * 60 * 1000).unref?.();
     return { listing: bundle.listing, files: bundle.files.length, repo, skillId };
   }
@@ -481,7 +477,7 @@ async function controlSkills(request) {
     const bundle = skillPreviews.get(key) ?? await fetchSkillBundle(repo, skillId);
     await skills.install({ id: skillId, files: bundle.files });
     skillPreviews.delete(key);
-    // 新装的默认关：装完不等于立刻把别人的说明塞进模型上下文。
+    // New skills start off: installing is not the same as putting them into the model's context.
     await abilityCenter.markDisabledByDefault(`skill:${skillId}`);
     return { installed: skillId, skills: await skills.list() };
   }
@@ -542,22 +538,20 @@ function handleRequest(request) {
  * models.json, which holds connection metadata only.
  */
 async function controlModelProfiles(request) {
-  // 分身用哪个模型跟着模型列表一起回：两件事本来就一起展示，拆成两个请求只是
-  // 多一次失败的机会。第二个请求挂了，界面就退回默认，而文件里其实是有值的。
+  // The helper's model rides along with the model list: they're shown together, and a
+  // second request is just one more way to fail (and fall back to default while the file has a value).
   const withHelper = result => ({ ...result, helperProfileId: String(uiPrefs.get().helperProfileId || '') });
   if (request.action === 'list') return withHelper(store.modelProfiles);
 
-  // 表单式设置：一次性提交全部字段，存好就直接用上。
-  //
-  // 走这条路的人和对话式的人是同一个目的——「能用就行」。所以它和 switch 一样
-  // 必须在探测通过后才写配置：填错的地址或失效的密钥不能安静地变成当前模型，
-  // 否则用户要到下一次对话才发现，而且不知道是自己填错了。
+  // Form setup: submit every field once and use it right away. Same goal as the chat
+  // flow — "just make it work" — so like switch it writes config only after a probe
+  // passes: a wrong address or dead key must never quietly become the current model.
   if (request.action === 'create') {
     refuseWhileWorking(working());
     const { key, config: candidate } = createCandidate(request);
     await engine.run(candidate, key, 'OK', () => {}, true);
     await store.saveConfig(candidate);
-    // 和 switch 一样收尾：半途而废的设置对话不能活过这次配置变更。
+    // Same cleanup as switch: an unfinished setup conversation must not survive this change.
     companion.key = key;
     companion.stage = null;
     companion.pending = null;
@@ -570,8 +564,8 @@ async function controlModelProfiles(request) {
   }
 
   if (request.action === 'forget') {
-    // 两条拒绝理由分开报：找不到和「正在用」不是一回事，
-    // 都报成 NOT_FOUND 的话，界面只能猜它为什么没反应。
+    // Keep the two refusals apart: not-found and in-use are different, and
+    // collapsing both to NOT_FOUND leaves the UI guessing.
     const target = store.findModelProfile(request.profileId);
     if (!target) throw new Error('MODEL_PROFILE_NOT_FOUND');
     if (target.current) throw new Error('MODEL_PROFILE_IN_USE');
@@ -633,7 +627,7 @@ function handleLocalizedRequest(request) {
       if (request.action === 'cancel') return scheduler.cancel(request.taskId);
       if (request.action === 'refresh') return scheduler.refreshApproval(request.taskId);
       if (request.action === 'retry_environment') return scheduler.retryEnvironment(request.taskId);
-      // 空间页面点「跑一下」：把任务提前到现在跑一次。
+      // "Run now" on a Space page: run its task right away.
       if (request.action === 'trigger') return scheduler.trigger(request.taskId);
       throw new Error('INVALID_TASK_ACTION');
     }).then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message }));
@@ -644,25 +638,24 @@ function handleLocalizedRequest(request) {
     catch { output({ id: request.id, error: 'INVALID_TASK_PAGE' }); }
     return;
   }
-  // 任务页的提醒渠道候选：本机 + 已绑定会话。
+  // Reminder destinations for the task page: local + bound chat sessions.
   if (request.method === 'delivery_options') {
     Promise.resolve().then(() => scheduler.deliveryOptions())
       .then(options => output({ id: request.id, result: { options } }))
       .catch(() => output({ id: request.id, error: 'INVALID_OPTIONS' }));
     return;
   }
-  // 取图不进那串行队列：一张图是只读，却要排在一整轮模型回答后面——
-  // 那一轮跑几分钟，屏幕上就是几分钟的灰块，看着像“图时有时无”。
-  // 图一旦写进会话就不会再改，先读先显示没有顺序上的风险。
+  // Image fetches skip the serial queue: a read-only image would sit behind a whole
+  // turn, showing a grey block for minutes. Once written, an image never changes.
   if (request.method === 'message_image') {
-    if (!ready) return; // 还没 init 时没人能答，交给下面的兜底分支。
+    if (!ready) return; // Before init nobody can answer; the fallback below handles it.
     Promise.resolve()
       .then(() => history.messageImage(request.sessionId, request.messageId, request.index || 0))
       .then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: error.message }));
     return;
   }
-  // 改一条任务的提醒去向。不走模型、不占引擎：这是本地设置，改完立即生效。
+  // Change a task's reminder destination. Local setting: no model, no engine, effective now.
   if (request.method === 'set_task_channel') {
     const taskId = String(request.taskId || ''), channelId = String(request.channelId || '');
     const chatKey = request.chatKey ? String(request.chatKey) : '';
@@ -783,12 +776,12 @@ function handleLocalizedRequest(request) {
   }
   // History browsing must not wait behind a model turn or command approval.
   //
-  // open_session 在 activate 时必须排队：它写「当前会话 / 已读位置」，那是运行中那一轮
-  // 也在读写的同一份状态，插队会撞上。不带 activate 的预览读只是看内容，可以走快速通道。
+  // open_session with activate must queue: it writes active-session / read state that a
+  // running turn also touches. A preview without activate only reads and can take the fast path.
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
     const window = request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null;
-    // 顺带告诉前端「现在有没有轮在跑」：带 activate 的 open_session 要排队，
-    // 前端拿这个真值决定要不要标已读，比本地猜 _working 可靠。
+    // Also tell the client whether a turn is running: open_session with activate queues,
+    // and the client needs the real value to decide about marking read.
     Promise.resolve().then(() => request.method === 'list_sessions'
       ? history.list().then(result => ({ ...result, busy: Boolean(activeRun), plan: engine.currentPlan }))
       : history.open(request.sessionId, false, window))
@@ -845,32 +838,32 @@ function handleLocalizedRequest(request) {
         await engine.files.setRoots(request.roots || []); result = companion.view(tr("文件夹已授权，现在可以让我操作里面的文件啦。"));
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
-      // 空间：只读列表与元数据。导入/重命名/移除都是本地操作，不进模型上下文。
+      // Spaces: read-only list and metadata. Import/rename/remove are local, outside model context.
       else if (request.method === 'list_spaces') result = { items: await spaces.list() };
       else if (request.method === 'add_space') result = await spaces.add({ path: request.path, title: request.title });
-      // 空间请求用 spaceId 而不是 id：envelope 里的 id 是请求序号，
-      // 叫 id 的参数会被它无声无息地覆盖掉——之前这批操作全都拿不到真正的空间。
+      // Space requests use spaceId, not id: the envelope's id is the request sequence
+      // and silently overwrites a parameter named id.
       else if (request.method === 'rename_space') result = await spaces.rename(request.spaceId, request.title);
       else if (request.method === 'remove_space') result = await spaces.remove(request.spaceId);
       else if (request.method === 'touch_space') result = await spaces.touch(request.spaceId);
       else if (request.method === 'pin_space') result = await spaces.setPinned(request.spaceId, request.pinned === true);
       else if (request.method === 'icon_space') result = await spaces.setIcon(request.spaceId, request.icon);
       else if (request.method === 'set_space_refresh') result = await spaces.setRefresh(request.spaceId, request.refresh);
-      // 会话搜索：标题与正文一起找。正文按预算流式扫，扫不完就带着已有结果标 partial，
-      // 不从队列里绕出去——它读的是同一批会话文件，不跟正在跑的一轮抢。
-      // scope=body 时只扫正文：标题界面自己就有，先显示出来，正文慢慢补。
+      // Session search: titles and bodies together. Bodies stream under a budget and
+      // report partial if unfinished; it stays in the queue because it reads the same files
+      // a running turn writes. scope=body scans bodies only — titles are already on the client.
       else if (request.method === 'search_sessions') result = await history.search(request.query, {
         includeTitles: request.scope !== 'body' });
-      // Dock 角标只认这一个数：所有会话里「读之后才到的回复」总数。
+      // The dock badge uses this one number: replies that arrived after the last read.
       else if (request.method === 'unread_total') result = { unread: await history.unreadTotal() };
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true,
         request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null);
-      // 轮询用：只要一个「有没有变」的信号。我另一头干完活会往会话里写一轮，
-      // 客户端靠这个数自己发现，不用用户切来切去才能看见。
+      // For polling: just a "did something change" signal. Work finished elsewhere writes a
+      // turn into a session; clients notice from this number without switching around.
       else if (request.method === 'session_revision') result = { revision: await history.revision(request.sessionId) };
-      // 取图平时走队列外面那条（上面）；还没 init 的时候落到这里，
-      // 否则这条请求就没人回了，客户端只能干等。
+      // Image fetches normally take the path above; before init they land here —
+      // otherwise the request would never be answered.
       else if (request.method === 'message_image') result = await history.messageImage(request.sessionId, request.messageId, request.index || 0);
       else if (request.method === 'delete_session') result = await history.remove(request.sessionId);
       else if (request.method === 'clear_attachments') {
@@ -881,18 +874,18 @@ function handleLocalizedRequest(request) {
       }
       else if (request.method === 'restore_session') result = await history.restore(request.sessionId);
       else if (request.method === 'rename_session') result = await history.rename(request.sessionId, request.title);
-      // 项目身份是索引上的一个标记，不迁会话文件：升格老对话和新建项目走同一条路。
+      // Project identity is a mark on the index, not a file move: promoting and creating share one path.
       else if (request.method === 'set_project') result = await history.setProject(request.sessionId, { root: request.root, brief: request.brief, icon: request.icon ?? null });
       else if (request.method === 'clear_project') result = await history.clearProject(request.sessionId);
       else if (request.method === 'set_pinned') result = await history.setPinned(request.sessionId, request.pinned === true);
       else if (request.method === 'new_session') result = await history.create();
-      // 界面偏好：读一次、改一项。不带模型、不走队列。
+      // UI prefs: read all, change one. No model, no queue.
       else if (request.method === 'get_ui_prefs') result = uiPrefs.get();
       else if (request.method === 'set_ui_pref') result = await uiPrefs.set({ [request.key]: request.value });
       else if (request.method === 'set_helper_profile') {
         const profileId = String(request.profileId || '').trim();
         const key = typeof request.key === 'string' ? request.key.trim() : '';
-        // 空 id 就是「跟主对话一样」，把这把钥匙一起放掉。
+        // An empty id means "same as the main chat" — drop this key too.
         helperProfileChoice = profileId && key ? { profileId, key } : null;
         result = { ok: true };
       }
@@ -921,26 +914,26 @@ function handleLocalizedRequest(request) {
         try {
           if (request.method === 'remote_send' && (!ready || companion.pending || !store.config || !companion.key)) throw new Error('REMOTE_UNAVAILABLE');
           const remoteSession = request.method === 'remote_send' ? await history.target(request.sessionId) : null;
-          // 1) 目标会话正在后台跑派活 → 直接拦住，防止两头同时写同一份 .jsonl；
-          // 2) 做完的派活和派活工具只给 Mac 主会话：切到项目会话或子会话时不给工具、也不提前把回执领走。
+          // 1) A delegated run is writing the target session → block, to avoid two writers on one .jsonl.
+          // 2) Delegation tools and receipts belong to the Mac main session only — not in project sessions.
           const turnDelegation = steerable
             ? await projectRuns.prepareTurn({ sessionId, defaultId: inventory?.defaultId || null, remoteSession: Boolean(remoteSession) })
             : { projectTools: [], delegationNotes: '', reportedIds: [] };
-          // 手打的 #计划 / #三思 在这里变成真的模式：聊到微信里没地方放开关，文字就是入口。
+          // Typed #plan / #triple-think become real modes here: chat channels have no switch, text is the entry.
           const askedMode = parseTurnMode(request.message);
           const wantPlan = request.plan === true || askedMode.plan;
           const wantThink = askedMode.think
             ? 3
             : (Number.isInteger(request.think) && request.think > 1 ? Math.min(3, request.think) : 1);
           if (remoteSession) remoteTurn('start', askedMode.text);
-          // 记一笔「他今天来过」。做梦靠这个学作息，也靠它判断今天是不是已经聊过。
-          // 不 await：记时间不该拖慢这一轮。
+          // Note the visit: dreams learn the routine from it and check whether today already spoke.
+          // Not awaited — recording a time must not slow the turn.
           if (steerable) dreamer.recordActivity().catch(() => {});
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
-          // 真实的工具输出，交给收尾检查器当证据。它判的是「证据支不支持这个结论」，
-          // 而不是「执行者说做完了没」。
+          // Real tool output for the wrap-up checker: does the evidence support the claim,
+          // not "did the executor say it finished".
           const toolLog = [];
           if (remoteSession) {
             await extractInboundDocuments(request.attachments || [], requestHost, () => {
@@ -949,18 +942,17 @@ function handleLocalizedRequest(request) {
           }
           result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
             toolLog,
-            // 思考过程单独一条通道。前端只在用户开了「显示思考过程」时才展示，
-            // 所以这里不判断开关：开关是展示层的事，服务端该转就转。
+            // Reasoning gets its own channel. The client only shows it when enabled,
+            // so the server does not check the switch — display is the client's business.
             onReasoning: delta => output({ id: request.id, thinking: delta }),
-            // 开关关着就不往会话里写。判断在引擎那侧，这里只负责把开关带过去。
+            // When the switch is off nothing is written to the session. The engine decides; this only passes it along.
             captureReasoning: uiPrefs.get().showReasoning === true,
             onMessage: text => { output({ id: request.id, assistantMessage: text }); remoteTurn('message', text); },
-            // 清单实时推送。模型每勾一条就发一条，不用等这一轮跑完——
-            // 否则用户看到的总是「半天不动，再出现全粉勾」。
-            // 只影响显示：历史里那份仍是切会话/重启后的权威。
+            // Push the checklist live: one update per ticked step instead of waiting for the
+            // turn to end. Display only — the copy in history stays authoritative after reload.
             onPlan: plan => output({ id: request.id, plan }),
-            // 分身：派出去时告诉界面「几个、在干什么」，回来时发一个空数组收掉。
-            // 用户要看得见——否则又变成对着一动不动的主对话猜。
+            // Helpers: tell the UI how many and what they're doing; an empty array clears it.
+            // The user should see activity rather than guess at an idle chat.
             onHelper: running => output({ id: request.id, helper: Array.isArray(running) ? running.map(item => String(item?.task ?? '')) : [] }),
             // Per-item delivery, straight from the engine that decided it. Previously the UI
             // inferred delivery from the turn's completion state, which says nothing about whether
@@ -971,20 +963,19 @@ function handleLocalizedRequest(request) {
             // whether they can actually be used is decided by the engine against the runtime's
             // declared modality, not here.
             attachments: Array.isArray(request.attachments) ? request.attachments : undefined,
-            // 计划模式：只出方案不动手。是不是真只读，由引擎按自己的工具表决定，
-            // 这里只把用户那一下「计划」原样传下去。
+            // Plan mode: plan only. The engine decides what read-only means via its tool
+            // table; here we just pass the user's choice down.
             ...(wantPlan ? { plan: true } : {}),
-            // 三思：真的跑三轮，前两轮不出内容。轮数由引擎封顶，这里只挡住乱传的数。
+            // Triple-think: really three passes; the first two leak no content. The engine caps the count; we just clamp.
             ...(wantThink > 1 ? { thinkRounds: wantThink } : {}),
-            // 只报「第几轮、跑到哪一步」。内容一个字不上前台，否则中间轮就漏出来了。
+            // Report only round and stage — not a word of the drafts, or the middle rounds leak.
             onThinkRound: step => output({ id: request.id, thinking: { ...step, sessionId } }),
-            // 贴表情是挂在用户消息上的，不是一条新消息。实时告诉客户端，它才能把
-            // 「同一轮先铺出来的纯表情气泡」撤掉；否则要等下次重读历史才会变成一张脸。
+            // A reaction attaches to a user message, it is not a new message. Tell the client
+            // live so it can drop the emoji-only bubble; otherwise it waits for a history reload.
             onReact: emoji => output({ id: request.id, react: { emoji, sessionId } }),
             ...(turnDelegation.projectTools.length ? { projectTools: turnDelegation.projectTools, delegationNotes: turnDelegation.delegationNotes } : {}),
-            // 空间页面报上来的状态：用户正在看哪个空间、面前是什么。
-            // 只转交不校验内容——它是页面的自述，模型当资料读；
-            // 真正的动作仍然要过工具白名单。
+            // State reported by a Space page: which space, what's on screen. Passed through
+            // unvalidated as data; real actions still go through the tool whitelist.
             spaceContext: request.spaceContext && typeof request.spaceContext === 'object'
               ? request.spaceContext
               : undefined,
@@ -999,7 +990,7 @@ function handleLocalizedRequest(request) {
             },
           });
           remoteTurn('done', result.text, engine.lastRunCompleted === true);
-          // 报过了就不再提：同一件活每轮都催一次，比不报还烦。
+          // Report once: repeating the same reminder every turn is worse than silence.
           if (turnDelegation.reportedIds.length) await projectRuns.reported(turnDelegation.reportedIds);
         } catch (error) {
           remoteTurn('failed');
@@ -1115,8 +1106,8 @@ remote = new RemoteBridge({
         case 'list_spaces': return spaces.remoteList().then(items => ({ items }));
         case 'space_bundle': return spaces.bundle(request.spaceId);
         case 'preview_space': return spaces.preview(request.spaceId);
-        // 远程看过就算看过：跟 Mac 一样记下此刻的指纹，列表里的「有更新」才会灭。
-        // 只回 ok，不回 item——里面有本机路径。
+        // Seen remotely counts as seen: record the fingerprint like the Mac, clearing the badge.
+        // Reply ok only — an item would carry local paths.
         case 'touch_space': return spaces.touch(request.spaceId).then(result => ({ ok: result?.ok === true }));
         case 'remote_settings': return {
           models: store.modelProfiles.profiles.map(({ model, provider, current }) => ({ model, provider, current })),
