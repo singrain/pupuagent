@@ -7,16 +7,15 @@ export function documentMime(name) {
   return text ? 'text/plain' : typeof document === 'string' ? document : null;
 }
 
-// 手机发图：一条消息最多带 5 张、合计 20MB，和引擎里的 LIMITS 同一个口径。
-// 这里只做粗筛（形状 + 大小），能不能真用由引擎再判一次：它是唯一一处决定
-// 「这张图到底进不进模型」的地方，手机上另写一套判断只会两边不一致。
+// Phone images: at most 5 per message, 20MB total, same as engine LIMITS.
+// Rough check only (shape, size); the engine decides usability — one place.
 export const MAX_PICTURES = 5;
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
 export const MAX_PICTURE_TOTAL = 20 * 1024 * 1024;
-// base64 比原字节多三分之一，再加上文字和 JSON 本身的余量。
+// base64 is a third larger than bytes, plus room for text and JSON.
 export const MAX_SEND_BODY = Math.ceil(MAX_PICTURE_TOTAL * 4 / 3) + 300000;
 
-/// 手机上带上来的是字节，不是路径：那边的文件系统跟这台 Mac 没有关系。
+/// Phone sends bytes, not paths: its filesystem is not this Mac's.
 export function inboundAttachments(value) {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > MAX_PICTURES) throw failure('ATTACHMENT_INVALID');

@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PiEngine, chatReachable } from '../agent/pi-engine.mjs';
 
-// 聊天渠道（企业微信 / 飞书）只能来去文字，所以「能看到什么」和「能做什么」必须分开算：
-// 表情和图片在那边根本画不出来，留着只会让模型以为发出去就算交代了。
+// Chat channels are text-only, so visible and doable must be counted separately:
+// reactions and images can't be drawn there.
 function toolNames(tools) { return tools.map(tool => tool.name); }
 
 test('a chat channel keeps the tools that still mean something there', () => {
   const tools = [{ name: 'react' }, { name: 'send_image' }, { name: 'ask_choice' }, { name: 'run_command' }];
   assert.deepEqual(toolNames(chatReachable(tools, { channelId: 'wecom' })), ['ask_choice', 'run_command']);
-  // 本地界面没有这个限制：同一批工具原样交回去。
+  // The local UI has no such limit: same tool batch returned.
   assert.deepEqual(toolNames(chatReachable(tools, null)), toolNames(tools));
 });
 
@@ -24,12 +24,12 @@ test('ask_choice asks by numbered text on a chat channel instead of drawing a ca
     question: '要现在发布还是等明天？',
     options: [{ id: 'A', label: '现在发布' }, { id: 'B', label: '等明天', hint: '周三流量低' }],
   });
-  // 问题还是那条问题，选项变成「1. / 2.」，用户回一个数字就能继续。
+  // Same question, options become "1. / 2."; a digit reply continues.
   assert.match(asked[0].title, /要现在发布还是等明天/);
   assert.match(asked[0].title, /1\. 现在发布/);
   assert.match(asked[0].title, /2\. 等明天（周三流量低）/);
   assert.deepEqual(asked[0].options, ['现在发布', '等明天']);
-  // Mac 上照样留一条记录，翻历史的人能看见当时问过什么。
+  // On the Mac a record stays, so history shows what was asked.
   assert.equal(entries[0].type, 'pupu-choice');
   assert.match(result.content[0].text, /等明天/);
 });

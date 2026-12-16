@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 搜索分两截：标题在本地立刻出结果，正文要等后端把磁盘扫完。
-/// 这两截都得看得见——只有标题的话，「我上次说过的那句话」就找不着；
-/// 只有正文的话，改过名的会话要等两秒才出现，输入框看着像卡住了。
+/// Search in two halves: titles locally at once, bodies after the backend scans.
+/// Both must be visible: titles alone can't find what was said; bodies alone make
+/// renamed sessions slow.
 class _SearchBook extends CompanionHarness {
   _SearchBook({this.empty = false});
 
@@ -91,7 +91,7 @@ void main() {
     expect(find.text('搜标题或内容'), findsOneWidget);
 
     await type(tester, '打水漂');
-    // 标题命中来自手里那份列表，不必等磁盘，所以这一次 pump 就该看见。
+    // Title hit comes from the list in hand, no disk wait: visible after this pump.
     expect(find.text('打水漂那件事'), findsOneWidget);
     expect(book.queries, isEmpty, reason: '打字当下还没有请求出去');
   });
@@ -111,7 +111,7 @@ void main() {
     await tester.tap(find.textContaining('物理参数'));
     await tester.pump();
     expect(book.opened.last, 'a');
-    // 打开会话后搜索框收起，列表回到平时那份。
+    // After opening a session the search box collapses and the list returns.
     expect(find.text('搜标题或内容'), findsNothing);
   });
 

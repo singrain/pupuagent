@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionHistory } from '../store/history.mjs';
 
-/// 任务会话是只读的执行记录，侧栏本来就不展示它。它算未读的后果很具体：
-/// 角标亮着、系统通知弹出来，点进去却是一个「请从左侧选择对话」的空页。
-/// 用户根本看不到它，也就不该被通知带去那里。
+/// Task sessions are read-only logs not shown in the sidebar. Counting them unread
+/// means a badge and notification leading to an empty page.
 
 const reply = () => `${JSON.stringify({ type: 'message',
   message: { role: 'assistant', content: 'done', timestamp: Date.now() - 1000 } })}\n`;
@@ -21,12 +20,12 @@ async function fixture() {
 test('任务会话永远不算未读', async () => {
   const { root, history } = await fixture();
 
-  // 一条普通会话和一条任务会话，都有一条没被读过的回复。
+  // One ordinary session and one task session, each with one unread reply.
   const chat = await history.createDetached({ title: 'ordinary' });
   await appendFile(chat.path, reply());
   const task = await history.createDetached({ title: 'job' });
   await appendFile(task.path, reply());
-  // 任务会话的身份由这个指针文件声明，inventory 靠它认出 kind === 'task'。
+  // The task session's identity is declared by this pointer file; inventory reads kind === 'task'.
   await writeFile(join(root, `task-session-${task.id}.json`), JSON.stringify({ path: task.path }));
 
   const { items } = await history.inventory();

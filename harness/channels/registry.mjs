@@ -2,8 +2,8 @@ import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJson, writeJson } from '../store.mjs';
 
-// 渠道配置分三个文件：可见配置、密钥（0600）、会话映射。
-// 密钥单独存放，是为了让「导出/查看配置」这类操作永远不会带出 Secret。
+// Channel config in three files: visible config, secret (0600), session map.
+// Secrets are separate so exporting/viewing config never carries them.
 const EMPTY_BINDINGS = { bindings: [] };
 
 export class ChannelRegistry {
@@ -30,13 +30,13 @@ export class ChannelRegistry {
       const secrets = await this._secrets();
       secrets[channelId] = secret.trim();
       await writeJson(this.secretPath, secrets);
-      // writeJson 走临时文件 + rename，权限沿用 umask；密钥文件必须显式收紧。
+      // writeJson uses temp + rename; umask applies, so tighten the secret file explicitly.
       await chmod(this.secretPath, 0o600).catch(() => {});
     }
     return configs[channelId];
   }
 
-  /// 断开连接但保留凭证：重连时不用再填一遍。
+  /// Disconnect but keep credentials, so reconnecting needn't retype.
   async setEnabled(channelId, enabled) {
     const configs = await this._configs();
     if (!configs[channelId]) return null;
@@ -81,7 +81,7 @@ export class ChannelRegistry {
     await writeJson(this.bindingsPath, { bindings });
   }
 
-  /// 会话被删或被改名时同步映射，避免渠道继续往一个看不见的会话里写。
+  /// Sync the map when a session is deleted or renamed.
   async dropSession(sessionId) {
     const bindings = await this._bindings();
     const kept = bindings.filter(item => item.sessionId !== sessionId);

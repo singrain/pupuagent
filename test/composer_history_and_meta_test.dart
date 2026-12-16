@@ -256,20 +256,20 @@ void main() {
   testWidgets('a quick action does not wipe an unsent draft', (tester) async {
     final calls = <String>[];
     final harness = await _openSmall(tester, calls: calls);
-    // 小窗口的卡片里点“休息一下”是收起聊天，不再发消息；要验的是收起来不能弄丢草稿。
+    // Rest in the card collapses chat without sending; the check: draft survives the collapse.
     await tester.enterText(find.byType(TextField), '还没写完的话');
     await tester.pump();
     await tester.tap(find.text('休息一下'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    // 卡片收起来后要真的贴回侧边：原生层按 chat:false 恢复位置，这里跟着问一次落点。
+    // After collapse it snaps to the edge: native restores position on chat:false.
     expect(calls, contains('settlePet'), reason: '收起后应该请求贴边');
     expect(
       harness.sent,
       isNot(contains('休息一下')),
       reason: '收起聊天不是发一句话',
     );
-    // 卡片收起来后输入框已经不在树上，草稿要等重新打开才看得到。
+    // After collapse the composer is off-tree; the draft shows on reopen.
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
@@ -338,8 +338,8 @@ void main() {
   testWidgets(
     'a quick action keeps the draft and the staged file while a detail page closes',
     (tester) async {
-      // 用一个仍然走发送路径的快捷动作：详情页未关完之前不能抢跑写编辑框。
-      // “休息一下”现在不进发送路径，它的收卡片行为另有测试。
+      // Use a shortcut that still goes through send: don't write the composer
+      // before the detail page closes. Rest no longer sends.
       final harness = await _openCard(tester, suggestions: const ['打个招呼']);
       // Entering a detail page is the path that awaits leaveDetail before touching the composer.
       await tester.enterText(find.byType(TextField), '授权文件夹');

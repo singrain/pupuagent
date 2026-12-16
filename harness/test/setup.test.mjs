@@ -46,7 +46,7 @@ test('a loopback address is accepted for a custom service; a named service drops
   await companion.send('自定义服务');
   assert.match((await companion.send('http://localhost:8080/v1')).text, /哪种接口/);
   assert.equal(companion.pending.baseUrl, 'http://localhost:8080/v1');
-  // 地址本身说不清协议时问一句，答完才问模型名。
+  // Ask when the address doesn't say the protocol; model name only after.
   assert.match((await companion.send('默认')).text, /模型名称/);
   // Switching to a named service must not keep a previously entered custom endpoint.
   await companion.send('设置模型');

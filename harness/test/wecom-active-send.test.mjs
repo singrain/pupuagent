@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { activeSendFrame, WecomBot } from '../channels/wecom-aibot.mjs';
 import { ChannelGateway } from '../channels/gateway.mjs';
 
-// 单聊没有 chatid 字段，只有 from.userid。官方主动推送文档（path/101837）写明：
-// 单聊时 chatid 填用户的 userid，并且必须显式写 chat_type = 1。
-// 早先这里用 `if (!chatId) return false` 把单聊整个挡掉了。
+// Single chats have no chatid, only from.userid. Docs (path/101837):
+// chatid = userid with chat_type = 1.
+// if (!chatId) previously blocked single chats.
 test('a single chat pushes to the sender userid with chat_type 1', () => {
   const frame = activeSendFrame('r1', { chatId: 'DengYuXing', chatType: 'single', content: '到时间啦：喝水' });
   assert.equal(frame.cmd, 'aibot_send_msg');
@@ -19,7 +19,7 @@ test('a group chat pushes to the chatid with chat_type 2', () => {
   assert.equal(frame.body.chat_type, 2);
 });
 
-// 主动推送是一次性的 markdown，不是 stream。沿用 stream 会被服务端拒绝。
+// Proactive push is one-shot markdown, not stream (the server rejects stream).
 test('an active push is markdown, not a stream reply', () => {
   const frame = activeSendFrame('r3', { chatId: 'u1', chatType: 'single', content: '内容' });
   assert.equal(frame.body.msgtype, 'markdown');
@@ -34,7 +34,7 @@ test('sendActive refuses only when there is no target at all', () => {
   assert.equal(bot.sendActive({ chatId: '', chatType: 'single', content: 'x' }), false);
 });
 
-// 送不出去要报原因，不能假装已发出。
+// Report why if it can't be sent; never pretend sent.
 test('the gateway reports why a push could not go out', async () => {
   const registry = {
     binding: async (channelId, chatKey) => (chatKey === 'single:DengYuXing'

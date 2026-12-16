@@ -2,9 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/agent/history_merge.dart';
 
-/// 开屏时 `_thread` 还是空的：这一读要负责把整段历史装上。
-/// 以前它把空列表当「手上已有的内容」，于是只补回了卡片和表情，
-/// 普通对话一条也没进来——屏幕上就只剩下一叠旧卡。
+/// On startup _thread is empty: this read loads the whole history.
+/// It used to treat the empty list as existing content and patched only cards/reactions.
 void main() {
   test('a first read with nothing local installs the whole history', () {
     final stored = [
@@ -51,8 +50,8 @@ void main() {
   });
 
   test('switching from the compact window adopts the whole stored list', () {
-    // 修法在调用处：本地条目的 id 都能在存储里找到时，说明本地只是残缺的旧投影，
-    // 这时直接换成存储那份。这里只验证前提——本地的那几条确实都在存储里。
+    // The fix is at the call site: when local ids are all in stored, local is a
+    // partial old projection. This only checks the premise.
     final stored = [
       const CompanionMessage('assistant', '很早的卡片', id: 'old-card',
           choice: CompanionChoice(

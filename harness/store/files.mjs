@@ -4,8 +4,8 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import { Type } from '@earendil-works/pi-ai';
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition } from '@earendil-works/pi-coding-agent';
 const inside = (path, root) => path === root || path.startsWith(`${root}${sep}`);
-// SDK 把单次读取写死成 2000 行 / 50KB，1500 行以上的文件就得拆两三次。这里放宽一档，
-// 并且把「总共多少行」写进结果，模型才知道后面还剩多少。
+// The SDK hard-codes 2000 lines / 50KB per read; here 1500 lines means two or three
+// reads. Relax one step and include total lines so the model knows what remains.
 const READ_MAX_LINES = 3_000;
 const READ_MAX_BYTES = 120_000;
 const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|bmp|heic|heif|tiff?|avif|ico)$/i;
@@ -16,7 +16,7 @@ const IMAGE_MIME = {
   '.webp': 'image/webp', '.bmp': 'image/bmp', '.heic': 'image/heic', '.heif': 'image/heif',
   '.tif': 'image/tiff', '.tiff': 'image/tiff', '.avif': 'image/avif', '.ico': 'image/x-icon',
 };
-/// 同一个白名单给发图工具用：能读成图的，才可能发给用户看。
+/// Same whitelist as the image tool: only images inside it can be shown.
 export const imageMimeOf = path => IMAGE_MIME[extname(String(path)).toLowerCase()] ?? null;
 
 export class FileAccess {
@@ -83,8 +83,8 @@ export class FileAccess {
       // text and the model receives binary noise instead of an attachment.
       detectImageMimeType: async path => IMAGE_MIME[extname(path).toLowerCase()] ?? null,
     } });
-    // 图片仍然交给 SDK：缩放、附件格式、模型的 multimodal 判断都在那一条路上。
-    // 文本走自己的实现，因为 SDK 的截断上限在包里写死，没有参数可调。
+    // Images still go through the SDK (scaling, formats, multimodal check);
+    // text uses our own reader since the SDK limit is compiled in.
     const readTool = {
       name: 'read',
       label: '读取文件',

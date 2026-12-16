@@ -1,10 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 
-// 清单说的是「现在在做什么」。这条决定什么时候该画、什么时候收起来。
+// A plan says what is happening now. When to draw or hide it:
 //
-// 用户看到过的是反例：一条几个小时前就结束的一条龙，它的清单停在
-// 「清单 0/6 · 检查工作区与版本号」，而当时在跑的是另一件完全不同的事。
+// a hours-old finished plan stayed on screen as 0/6 while something else ran.
 
 CompanionPlan _plan(List<String> statuses, {DateTime? at}) => CompanionPlan(
       'main',
@@ -19,7 +18,7 @@ void main() {
   });
 
   test('不在跑且全勾了，就收起来', () {
-    // Claude Code 的做法也是全勾即清空：活儿干完了，别继续占地方。
+    // Claude Code clears when all done: work finished, stop taking space.
     final done = _plan(['completed', 'completed']);
     expect(done.shouldShow(working: false), isFalse);
   });
@@ -46,7 +45,7 @@ void main() {
   });
 
   test('没有时间戳就不过期，退回到旧行为', () {
-    // 老版本后端不给这个字段，不能因此把清单全吞掉。
+    // Old backends lack the field; don't swallow the plan for that.
     final noStamp = _plan(['in_progress']);
     expect(noStamp.isStale, isFalse);
     expect(noStamp.shouldShow(working: false), isTrue);

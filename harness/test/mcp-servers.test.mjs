@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpServers, normalizeServer, serverIdOfTool, toolPrefix } from '../mcp-servers.mjs';
 
-// 这一层的职责只有两个：把"怎么连"存对，把工具名加上归属前缀。
-// 开关不在这里（那是能力中心），连接失败也不能把调用方拖死。
+// Two responsibilities: store how to connect correctly, prefix tool names with their owner.
+// Switches live elsewhere (ability centre); a failed connection must not hang the caller.
 
 test('ids are validated, not guessed', () => {
   assert.throws(() => normalizeServer({ id: '', source: { type: 'remote', url: 'https://x' } }), /MCP_BAD_ID/);
@@ -16,7 +16,7 @@ test('ids are validated, not guessed', () => {
 
 test('a remote url must be https, except on loopback', () => {
   assert.equal(normalizeServer({ id: 'a', source: { type: 'remote', url: 'https://mcp.example/mcp' } }).source.url, 'https://mcp.example/mcp');
-  // 本机回环允许 http：本地跑一个 MCP 不该被逼着配证书。
+  // Loopback may use http: a local MCP shouldn't need a certificate.
   assert.ok(normalizeServer({ id: 'b', source: { type: 'remote', url: 'http://127.0.0.1:3000/mcp' } }));
   assert.throws(() => normalizeServer({ id: 'c', source: { type: 'remote', url: 'http://mcp.example/mcp' } }), /MCP_BAD_URL/);
   assert.throws(() => normalizeServer({ id: 'd', source: { type: 'remote', url: 'not a url' } }), /MCP_BAD_URL/);
@@ -44,7 +44,7 @@ test('add, list and remove round-trip through the file', async () => {
   assert.equal(first.list().length, 1);
   assert.equal(first.list()[0].status, 'idle', 'not connected yet');
 
-  // 重开一次，配置还在
+  // Reopen once: config still there
   const second = new McpServers(root); await second.init();
   assert.deepEqual(second.list().map(item => item.id), ['github']);
 
@@ -65,7 +65,7 @@ test('a duplicate id is refused instead of silently replacing', async () => {
 test('a server that cannot be reached records an error instead of throwing to the caller', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-mcp-'));
   const servers = new McpServers(root); await servers.init();
-  // 指向一个必然连不上的地址：127.0.0.1 上没人监听。
+  // Unreachable address: nothing listening on 127.0.0.1.
   await servers.add({ id: 'dead', source: { type: 'remote', url: 'http://127.0.0.1:9/mcp' } });
   await servers.connect('dead').catch(() => {});
   const row = servers.list()[0];

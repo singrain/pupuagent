@@ -7,9 +7,8 @@ import { delimiter, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 
 export async function codexExecutable(preferred) {
-  // 优先 ChatGPT 桌面版自带的那个：它跟着 App 更新，模型清单最全。
-  // homebrew 装的那个可能落后好多个版本，新模型名它不认识，而错误看起来
-  // 像是「模型不存在」或者「账号不支持」，跟真正的原因相差很远。
+  // Prefer ChatGPT.app's built-in Codex: updated with the app, fullest model list.
+  // brew's may be many versions behind — unknown models look like model not found.
   const home = homedir();
   const dirs = [
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS',
@@ -19,8 +18,8 @@ export async function codexExecutable(preferred) {
     '/opt/homebrew/bin',
     '/usr/local/bin',
   ];
-  // 指定了路径也继续往后找：用户手动配置的那份可能因为 App 升级、卸载、
-  // 换目录而失效，那时候应该退到其它候选，而不是直接报「没装 Codex」。
+  // Keep searching after an explicit path: a manual path may go stale
+  // and fall back to other candidates.
   const candidates = preferred ? [preferred, ...dirs.map(dir => join(dir, 'codex'))] : dirs.map(dir => join(dir, 'codex'));
   for (const path of candidates) {
     if (!isAbsolute(path)) continue;
