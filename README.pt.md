@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.20-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.21-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -32,6 +32,8 @@
   <a href="#desenvolvimento">Compilar</a> ·
   <a href="#dados-e-permissões">Permissões</a> ·
   <a href="#acesso-pelo-celular">Celular</a> ·
+  <a href="#conversa-pelo-wechat">WeChat</a> ·
+  <a href="#linux">Linux</a> ·
   <a href="#licença">Licença</a>
 </p>
 
@@ -97,8 +99,10 @@ A página escuta apenas no loopback e não pede conta. Ela não alcança nada al
 - A caixa de entrada tem dois modos: **plano** deixa o turno em somente leitura para olhar antes de agir, e **refletir** escreve três rascunhos antes de responder. A mensagem enviada fica marcada com o modo.
 - Tarefas de várias etapas têm uma lista. Quem mantém é o assistente; a faixa acima da conversa mostra o andamento e o passo atual, e ao abrir aparecem o estado de cada item, com o travado destacado à parte.
 - A barra lateral busca sessões por título ou pelo que foi dito e abre a conversa direto do resultado.
+- Canais de WeChat e WeCom: conecte um WeChat pessoal lendo um QR code, ou um bot inteligente da WeCom com ID e segredo, e converse pelo celular — texto, voz (transcrita), imagens e arquivos — e receba aí os lembretes de tarefas.
+- Edição Linux independente: o mesmo harness roda sem janela com Docker Compose ou Node.js 24, com pareamento pelo navegador, configuração do modelo na web, pasta de trabalho, envio de documentos, Espaços e os mesmos canais.
 
-Esta é a versão para macOS. A móvel está no plano; o tempo de execução nativo do desktop não pode ser levado como está para o celular.
+Esta é a versão para macOS (também há uma [edição Linux](#linux) independente). A móvel está no plano; o tempo de execução nativo do desktop não pode ser levado como está para o celular.
 
 A versão de teste atual é para **Apple Silicon, macOS 15 ou superior**. Máquinas Intel não executam o tempo de execução incluído. A versão de teste tem assinatura temporária e não é notarizada: instalação e limites estão no [guia da versão de teste](docs/PILOT-GUIDE.md). Compilar não significa ter testado numa máquina limpa.
 
@@ -197,6 +201,8 @@ Quando um pedido falha e é repetido com um novo, o reaproveitamento de resultad
 
 Se o modelo entrar em repetição e encher a tela com a mesma frase, o turno é interrompido ativamente e deixa uma linha de explicação, em vez de deixar a interface inundar.
 
+Uma tarefa agendada não morre quando uma busca web, do tempo ou uma leitura de página falha: o erro volta ao modelo como erro de ferramenta para tentar outra fonte, e o resultado entregue é marcado como não verificado em vez de dado como concluído.
+
 ## Integração com o Codex
 
 A delegação configurável está em [integração com o Codex](docs/CODEX-INTEGRATION.md). Exige o Codex instalado e com sessão iniciada nessa máquina; as credenciais não são copiadas para este repositório.
@@ -237,6 +243,16 @@ Mesmo sabendo o endereço, o emparelhamento é obrigatório. O servidor usa cook
 A admissão de tarefas é gravada em disco antes do despacho. Um request id repetido devolve o recibo original; reconectar não reenvia tarefas nem chamadas de ferramenta. Os pedidos pendentes do navegador mantêm o identificador. Depois de reiniciar o harness, uma admissão inacabada é tratada como interrompida e não é reproduzida. O celular só para a execução que iniciou, sem afetar outro turno no Mac.
 
 **Limites**: o Mac precisa estar ligado, sem dormir e com o Pupu em execução. As permissões do sistema do macOS (acessibilidade, gravação de tela, o primeiro diálogo do chaveiro) são dadas no Mac; uma confirmação web não substitui o consentimento da Apple. O controle da área de trabalho pode exigir a sessão gráfica desbloqueada. Esta prévia continua sessões existentes e aceita Markdown básico, mas não é espelhamento de tela, e ainda não há envio de anexos nem configuração de modelo ou chaves na web. Tarefas longas no harness compartilhado serializam as seguintes, mas o histórico continua legível.
+
+## Conversa pelo WeChat
+
+Em **Ajustes → Canais de notificação**, a linha do WeChat mostra um QR code: leia com o WeChat e confirme no celular. O Pupu deste Mac vira um contato privado do WeChat, onde você manda texto, voz (transcrita pelo WeChat), imagens e arquivos — e para onde também vão os lembretes de tarefas. A linha da WeCom (企业微信) conecta um bot inteligente pelo Bot ID e segredo numa conexão persistente.
+
+Os canais são opcionais e independentes: cada um tem a própria conversa, mas compartilham memória, arquivos e permissões. Não é preciso URL pública de callback. **Desconectar** guarda credenciais e histórico para reconectar; **Esquecer** apaga as credenciais locais mas mantém o histórico. A plataforma pode recusar um envio proativo — confira o estado de entrega na página de tarefas.
+
+## Linux
+
+O harness do Pupu também roda sozinho no Linux, com interface no navegador em vez de janela: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) ou Node.js 24, pareado pelo navegador com um código de administrador, modelo configurado na web, além de pasta de trabalho, envio de documentos, Espaços, canais WeCom e WeChat e comandos somente leitura com confirmação por comando. Cada instância Linux tem as próprias sessões, memória e tarefas e não sincroniza com um Mac. Instalação, notas de segurança e a lista completa de operações suportadas estão em [linux/README.md](linux/README.md).
 
 ## Higiene do repositório
 

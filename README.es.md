@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.20-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.21-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -32,6 +32,8 @@
   <a href="#desarrollo">Compilar</a> ·
   <a href="#datos-y-permisos">Permisos</a> ·
   <a href="#acceso-desde-el-telefono">Teléfono</a> ·
+  <a href="#chatear-desde-wechat">WeChat</a> ·
+  <a href="#linux">Linux</a> ·
   <a href="#licencia">Licencia</a>
 </p>
 
@@ -97,8 +99,10 @@ La página solo escucha en loopback y no pide cuenta. No puede alcanzar nada sal
 - El cuadro de entrada tiene dos modos: **plan** deja el turno en solo lectura para mirar antes de actuar, y **pensar** escribe tres borradores antes de responder. El mensaje enviado queda marcado con el modo.
 - Las tareas de varios pasos llevan una lista. La mantiene el asistente; la franja sobre la conversación muestra el avance y el paso actual, y al abrirla se ve el estado de cada punto, con el atascado señalado aparte.
 - La barra lateral busca sesiones por título o por lo que se dijo, y abre la conversación desde el resultado.
+- Canales de WeChat y WeCom: vincula un WeChat personal escaneando un código QR, o un bot inteligente de WeCom con su Bot ID y secreto, y chatea desde el teléfono — texto, voz (transcrita), imágenes y archivos — y manda allí los recordatorios de tareas.
+- Edición Linux independiente: el mismo harness corre sin ventana con Docker Compose o Node.js 24, con emparejamiento en el navegador, configuración del modelo en la web, carpeta de trabajo, subida de documentos, Espacios y los mismos canales.
 
-Esta es la versión para macOS. La móvil está en planes; el tiempo de ejecución nativo del escritorio no se puede trasladar tal cual al teléfono.
+Esta es la versión para macOS (también hay una [edición Linux](#linux) independiente). La móvil está en planes; el tiempo de ejecución nativo del escritorio no se puede trasladar tal cual al teléfono.
 
 La versión de prueba actual es para **Apple Silicon, macOS 15 o posterior**. Los equipos Intel no ejecutan el tiempo de ejecución incluido. La versión de prueba tiene firma temporal y no está notarizada: la instalación y sus límites están en la [guía de la versión de prueba](docs/PILOT-GUIDE.md). Que compile no significa que se haya probado en una máquina limpia.
 
@@ -197,6 +201,8 @@ Cuando una petición falla y se reintenta con una nueva, la reutilización de re
 
 Si el modelo entra en repetición y llena la pantalla con la misma frase, el turno se interrumpe de forma activa y deja una línea de explicación, en lugar de dejar que la interfaz se inunde.
 
+Una tarea programada sobrevive a un fallo de búsqueda web, del tiempo o de lectura de una página: el fallo vuelve al modelo como error de herramienta para que pruebe otra fuente, y el resultado entregado se marca como no verificado en vez de darse por completado.
+
 ## Integración con Codex
 
 La delegación configurable está en [integración con Codex](docs/CODEX-INTEGRATION.md). Requiere Codex instalado y con sesión iniciada en esa máquina; sus credenciales no se copian a este repositorio.
@@ -237,6 +243,16 @@ Aunque se conozca la dirección, el emparejamiento es obligatorio. El servidor u
 La admisión de tareas se escribe en disco antes de despachar. Un request id repetido devuelve el acuse original; reconectar no reenvía tareas ni llamadas a herramientas. Las peticiones pendientes del navegador conservan su identificador. Tras reiniciar el harness, una admisión sin terminar se considera interrumpida y no se reproduce. El teléfono solo puede detener la ejecución que inició, sin afectar otro turno en el Mac.
 
 **Límites**: el Mac debe estar encendido, sin dormir y con Pupu en ejecución. Los permisos del sistema de macOS (accesibilidad, grabación de pantalla, el primer diálogo del llavero) se dan en el Mac; una confirmación web no sustituye el consentimiento de Apple. El control del escritorio puede requerir que la sesión gráfica esté desbloqueada. Esta vista previa continúa sesiones existentes y admite Markdown básico, pero no es una transmisión de pantalla, y aún no hay subida de adjuntos ni configuración de modelo o claves en la web. Las tareas largas en el harness compartido serializan las siguientes, aunque el historial sigue siendo legible.
+
+## Chatear desde WeChat
+
+En **Ajustes → Canales de notificación**, la fila de WeChat muestra un código QR: escanéalo con WeChat y confirma en el teléfono. El Pupu de este Mac pasa a ser un contacto privado de WeChat al que puedes escribir — texto, voz (transcrita por WeChat), imágenes y archivos — y adonde también pueden llegar los recordatorios de tareas. La fila de WeCom (企业微信) conecta un bot inteligente con su Bot ID y secreto por conexión persistente.
+
+Los canales son opcionales e independientes entre sí: cada uno tiene su conversación pero comparte memoria, archivos y permisos. No hace falta una URL pública de callback. **Desconectar** conserva credenciales e historial para volver a conectar; **Olvidar** borra las credenciales locales pero mantiene el historial. La plataforma puede rechazar un envío proactivo: mira el estado de entrega en la página de tareas.
+
+## Linux
+
+El harness de Pupu también funciona por su cuenta en Linux, con interfaz de navegador en lugar de ventana de escritorio: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) o Node.js 24, emparejado desde el navegador con un código de administrador, modelo configurado en la web, y carpeta de trabajo, subida de documentos, Espacios, canales de WeCom y WeChat y comandos de solo lectura con confirmación por comando. Cada instancia Linux tiene sus propias sesiones, memoria y tareas y no se sincroniza con un Mac. La instalación, las notas de seguridad y la lista completa de operaciones soportadas están en [linux/README.md](linux/README.md).
 
 ## Higiene del repositorio
 

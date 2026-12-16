@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.20-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.21-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -32,6 +32,8 @@
   <a href="#development">Build</a> ·
   <a href="#data-and-permissions">Permissions</a> ·
   <a href="#phone-access-preview">Phone</a> ·
+  <a href="#chat-from-wechat">WeChat</a> ·
+  <a href="#linux">Linux</a> ·
   <a href="#license">License</a>
 </p>
 
@@ -97,8 +99,10 @@ The page listens on loopback only and asks for no account. It can reach nothing 
 - On-device speech recognition through Apple Speech. Audio is not saved or sent to the language model.
 - Two composer modes. **Plan** keeps the turn read-only so investigation cannot change anything; **Triple-think** drafts three passes before answering. Either mode is marked on the message that carries it.
 - A task checklist for multi-step work. The assistant keeps the list, the strip above the conversation shows progress and the step in progress, and tapping it lists every step with blocked ones called out.
+- WeChat and WeCom channels: link a personal WeChat by scanning a QR code, or a WeCom smart bot with its Bot ID and secret, then chat from the phone — text, voice (transcribed), images and files — and route task reminders there.
+- A standalone Linux edition: the same harness runs headless under Docker Compose or Node.js 24, with browser pairing, in-browser model setup, a workspace, document uploads, Spaces and the same channels.
 
-This is a macOS demo. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
+This repository ships the macOS app first; a standalone [Linux edition](#linux) exists too. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
 
 The current pilot release supports **Apple Silicon Macs running macOS 15 or later**. Intel Macs are not supported by the bundled runtimes. The pilot uses ad-hoc signing and is not notarized; see [pilot installation and limitations](docs/PILOT-GUIDE.md). Building a bundle successfully is not a substitute for testing on a clean target Mac.
 
@@ -197,6 +201,8 @@ Hiding Pupu hides its window without cancelling background work. Use the menu's 
 
 Transient successor model requests use bounded PI retries against existing tool results. Completed commands are not automatically replayed. If recovery fails, a short interruption status is saved in the original conversation instead of dumping command output into chat. See [command recovery](docs/COMMAND-RECOVERY.md).
 
+A scheduled task survives a failed web, weather or page lookup: the failure goes back to the model as a tool error so it can try another source, and the delivered result is marked as not finally verified instead of claiming a clean finish.
+
 ## Codex integration
 
 See [Codex integration](docs/CODEX-INTEGRATION.md) for configurable delegation. An existing local Codex installation and login are required; credentials are not copied into this repository.
@@ -245,6 +251,16 @@ Pairing is required even when someone knows the URL. The server uses HttpOnly, S
 A task admission is saved before it is dispatched. Repeated request IDs return the original receipt; reconnects do not resend tasks or tool calls. Browser-side pending requests keep their original IDs. After a harness restart, unfinished admissions are treated as interrupted and are not automatically replayed. A phone can stop its own active/queued run without cancelling another Mac run.
 
 **Limits:** The Mac must remain online, awake and running Pupu. macOS system permissions (including Accessibility, Screen Recording and the initial Keychain prompt) must be granted on the Mac; a web confirmation cannot replace Apple's system consent. Desktop operations can require an unlocked graphical session. This preview continues existing conversations and provides basic Markdown formatting, but is not screen sharing and does not yet provide web attachment upload or model/key setup. A long task on the shared harness serializes subsequent task execution; read-only history remains available.
+
+## Chat from WeChat
+
+In **Settings → Push channels**, the WeChat row shows a QR code: scan it with WeChat and confirm on the phone. The Mac's Pupu then becomes a private WeChat contact you can message — text, voice (transcribed by WeChat), images and files — and you can route task reminders to that chat. The WeCom (企业微信) row connects a smart bot the same way, using its Bot ID and secret over a long connection.
+
+Channels are optional and independent of each other: each one has its own conversation but shares memory, files and approvals. No public callback URL is needed. **Disconnect** keeps credentials and history for a later reconnect; **Forget** removes local credentials but keeps the chat history. The platform may refuse a proactive push — check the delivery state on the task page.
+
+## Linux
+
+Pupu's harness also runs on its own on Linux, with a browser interface instead of a desktop window: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) or Node.js 24, paired from a browser with an admin code, the model configured in the browser, plus a workspace, document uploads, Spaces, WeCom and WeChat channels, and read-only commands with per-command approval. Each Linux instance keeps its own sessions, memory and tasks and does not sync with a Mac. Setup, security notes and the full list of supported operations are in [linux/README.md](linux/README.md).
 
 ## Repository hygiene
 
