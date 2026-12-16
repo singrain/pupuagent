@@ -246,7 +246,7 @@ La admisión de tareas se escribe en disco antes de despachar. Un request id rep
 
 ## Chatear desde WeChat
 
-En **Ajustes → Canales de notificación**, la fila de WeChat muestra un código QR: escanéalo con WeChat y confirma en el teléfono. El Pupu de este Mac pasa a ser un contacto privado de WeChat al que puedes escribir — texto, voz (transcrita por WeChat), imágenes y archivos — y adonde también pueden llegar los recordatorios de tareas. La fila de WeCom (企业微信) conecta un bot inteligente con su Bot ID y secreto por conexión persistente.
+En **Ajustes → Canales de notificación**, la fila de WeChat muestra un código QR: escanéalo con WeChat y confirma en el teléfono. El Pupu de este Mac pasa a ser un contacto privado de WeChat al que puedes escribir — texto, voz (transcrita por WeChat), imágenes y archivos — y adonde también pueden llegar los recordatorios de tareas. La fila de WeCom conecta un bot inteligente con su Bot ID y secreto por conexión persistente.
 
 Los canales son opcionales e independientes entre sí: cada uno tiene su conversación pero comparte memoria, archivos y permisos. No hace falta una URL pública de callback. **Desconectar** conserva credenciales e historial para volver a conectar; **Olvidar** borra las credenciales locales pero mantiene el historial. La plataforma puede rechazar un envío proactivo: mira el estado de entrega en la página de tareas.
 

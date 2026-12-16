@@ -246,7 +246,7 @@ A admissão de tarefas é gravada em disco antes do despacho. Um request id repe
 
 ## Conversa pelo WeChat
 
-Em **Ajustes → Canais de notificação**, a linha do WeChat mostra um QR code: leia com o WeChat e confirme no celular. O Pupu deste Mac vira um contato privado do WeChat, onde você manda texto, voz (transcrita pelo WeChat), imagens e arquivos — e para onde também vão os lembretes de tarefas. A linha da WeCom (企业微信) conecta um bot inteligente pelo Bot ID e segredo numa conexão persistente.
+Em **Ajustes → Canais de notificação**, a linha do WeChat mostra um QR code: leia com o WeChat e confirme no celular. O Pupu deste Mac vira um contato privado do WeChat, onde você manda texto, voz (transcrita pelo WeChat), imagens e arquivos — e para onde também vão os lembretes de tarefas. A linha da WeCom conecta um bot inteligente pelo Bot ID e segredo numa conexão persistente.
 
 Os canais são opcionais e independentes: cada um tem a própria conversa, mas compartilham memória, arquivos e permissões. Não é preciso URL pública de callback. **Desconectar** guarda credenciais e histórico para reconectar; **Esquecer** apaga as credenciais locais mas mantém o histórico. A plataforma pode recusar um envio proativo — confira o estado de entrega na página de tarefas.
 

@@ -254,7 +254,7 @@ A task admission is saved before it is dispatched. Repeated request IDs return t
 
 ## Chat from WeChat
 
-In **Settings → Push channels**, the WeChat row shows a QR code: scan it with WeChat and confirm on the phone. The Mac's Pupu then becomes a private WeChat contact you can message — text, voice (transcribed by WeChat), images and files — and you can route task reminders to that chat. The WeCom (企业微信) row connects a smart bot the same way, using its Bot ID and secret over a long connection.
+In **Settings → Push channels**, the WeChat row shows a QR code: scan it with WeChat and confirm on the phone. The Mac's Pupu then becomes a private WeChat contact you can message — text, voice (transcribed by WeChat), images and files — and you can route task reminders to that chat. The WeCom row connects a smart bot the same way, using its Bot ID and secret over a long connection.
 
 Channels are optional and independent of each other: each one has its own conversation but shares memory, files and approvals. No public callback URL is needed. **Disconnect** keeps credentials and history for a later reconnect; **Forget** removes local credentials but keeps the chat history. The platform may refuse a proactive push — check the delivery state on the task page.
 
