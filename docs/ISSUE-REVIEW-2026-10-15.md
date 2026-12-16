@@ -1,50 +1,50 @@
-# Pupu 自检问题核查（2026-10-15）
+# Pupu self-check issue review (2026-10-15)
 
-依据截图逐项核对当前源码，未把角色自述当作已证实结论。测试仅使用自建数据或本地模拟模型。
+Checked current source item by item against the screenshots; the persona's self-description was not taken as proof. Tests used only synthetic data or local fake models.
 
-| 项目 | 核查与处理 |
+| Item | Checked and handled |
 | --- | --- |
-| 1. 网页只按 UTF-8 解码 | 属实，已支持 Content-Type charset 和 HTML meta 编码声明，覆盖 GBK/GB18030；未知编码明确报错。 |
-| 2. 提醒解析窄、没有时间工具 | 解析窄属实，已支持 `1min后跟我打个招呼`、叫我、英文单位等。每次模型请求原本已经带当前时间，并非完全没有时间信息；新增 `current_time` 工具，在长任务中可重新获取真实时间。 |
-| 3. 任务校验共用报错 | 属实，现分别提示类型、空标题/内容、长度、缺少时区、日期无效、时间已过、重复间隔。 |
-| 4. JSON 损坏无恢复 | 原本仅处理不存在，属实。现在每个应用 JSON 保留一份上一代有效备份；人格/模型配置/记忆有备份时可恢复，并保留损坏原件、显示恢复提示。没有有效备份时不重置。任务存储不自动回滚，防止已执行任务因回到 pending 状态再次执行。PI 历史是 JSONL，不能将其坏行与 AppStore 的 JSON 混为一谈；本轮没有重写真实历史。 |
-| 5. 文件搜索只搜首目录 | 属实，已默认遍历全部授权目录；指定 path 仍局限该目录，嵌套授权去重，共用搜索上限。相对读写路径仍以第一个目录为基准。 |
-| 6. Exa 无缓存/退避/自备密钥 | 属实。已增加最多30条、60秒内存缓存和限流后60秒冷却，不持久保存搜索词。自备 Exa 密钥入口未实现，需要沿用钥匙串及交互设计；未接入新服务。原生搜索优先策略保留。 |
-| 7. 自定义模型容量依赖端点白名单 | 属实，是防止错报容量的保守策略，未把任何同名代理模型自动视作1M。已验证端点仍使用1M。其他服务需可信模型元数据或显式容量设置，后续完善。 |
-| 8. PI 自动重试关闭 | 属实，已启用最多2次指数退避，仅重试可重试的模型错误；已开始向用户流式输出后停止自动重试，避免拼接重复答案。连接探测不自动重试。模拟429验证已完成工具只执行一次。 |
-| 9. 任务/通知只增不减、重启重放 | 部分误判：确认通知的 ack 会移除通知；仅未确认通知重放，这是防漏提醒设计。任务保留历史，目前没有归档功能；后续可增加显式归档，不自动删除用户记录。 |
-| 10. 人格和能力两个源头 | 旧内置模板含能力说明属实。内置模板改为只定义人格、以运行时工具为准；已保存人格不直接改写，运行时清理精确匹配的已知旧模板能力句。实际能力与授权由 runtimeInfo 和工具定义决定。 |
-| 逐小时天气 | 当前仅有实时及逐日预报，属于功能缺口，未冒充已有；可后续增加逐小时选项。 |
-| 记忆编辑 | 原说法不完整：已支持记住、查看、按关键词忘记，可通过忘记再记住纠正。缺少单条原子编辑入口，后续补；本轮未改用户记忆。 |
-| 任务归档 | 尚未实现，属于管理功能缺口。保留任务和相关会话，未擅自清理。 |
+| 1. Web pages decoded as UTF-8 only | True. Now supports Content-Type charset and HTML meta encoding declarations, covering GBK/GB18030; unknown encodings error clearly. |
+| 2. Narrow reminder parsing, no time tool | Narrow parsing was true; now supports `1min后跟我打个招呼`, 叫我, English units, etc. Each model request already carried the current time, so time info wasn't wholly absent; added `current_time` to re-read real time in long tasks. |
+| 3. Task validation shared one error | True. Now reports type, empty title/content, length, missing timezone, invalid date, past time and repeat interval separately. |
+| 4. No recovery from corrupt JSON | Previously only missing files were handled. Now every app JSON keeps one previous valid backup; persona/model/memory restore from it when available, keep the corrupt original and show a recovery notice. Without a valid backup nothing is reset. Task storage isn't auto-rolled back, so executed tasks don't run again from pending. PI history is JSONL and isn't the same as AppStore JSON; real history wasn't rewritten. |
+| 5. File search only the first directory | True. Now walks all authorized folders by default; explicit path stays inside it, nested grants dedupe, shared search budget. Relative read/write paths still use the first folder. |
+| 6. Exa without cache/backoff/own key | True. Added a 30-entry, 60s memory cache and 60s cooldown after rate limiting, no persisted queries. Own-Exa-key entry isn't implemented (needs Keychain and interaction design); no new service. Native search priority kept. |
+| 7. Custom model capacity relies on endpoint whitelist | True; a conservative policy to avoid wrong numbers, no same-name proxy model assumed 1M. Verified endpoints still use 1M. Other services need trusted metadata or explicit capacity, later. |
+| 8. PI auto-retry disabled | True. Enabled up to 2 exponential retries for retryable model errors; stops auto-retry once streaming output started to avoid stitched answers. Connection probes don't retry. Simulated 429 confirmed completed tools run once. |
+| 9. Tasks/notices only grow, replay on restart | Partly a misread: acknowledging a notice removes it; only unacknowledged notices replay (anti-miss design). Tasks keep history; no archive yet — later add explicit archive, never auto-delete user records. |
+| 10. Two sources for persona and abilities | True, old built-in template had ability text. The template now defines persona only, tools at runtime are authoritative; saved personas aren't rewritten directly, a runtime scrub removes exactly matching known old ability sentences. Actual abilities and grants come from runtimeInfo and tool definitions. |
+| Hourly weather | Only current and daily forecasts existed — a gap, not claimed otherwise; hourly can be added later. |
+| Memory editing | The claim was incomplete: remember, view and forget by keyword existed. No single-entry atomic edit; added later. User memory wasn't changed this round. |
+| Task archive | Not implemented — a management gap. Tasks and related sessions kept, nothing cleaned without asking. |
 
-对话选择：Markdown 原来逐块使用独立 SelectableText，现统一 SelectionArea，让标题、段落、列表共享选区；鼠标跨块拖选及 Command+C 自动验证通过。每条回复独立选区，未实现跨不同消息同时选择。
+Selection: Markdown used a separate SelectableText per block; now one SelectionArea shares selection across headings, paragraphs and lists; cross-block drag and Command+C verified. Each reply has its own selection; no cross-message selection.
 
-后续命令能力：原来仅注册 PI 文件工具，未注册 bash/命令，故不能运行测试和 Git。新增 run_command → Flutter host → 原生逐条确认 → 继承 App Sandbox 的命令工作进程；不接第三方插件、不取消系统沙箱。工作目录必须在当前授权目录内，审批后再次验证；命令本身继承全部已有权限，不能声称 cwd 是完整隔离边界。测试仅使用自建目录和本地 bare remote，未向用户真实远端 push。后台任务没有 run_command。
+Command capability later: originally only PI file tools were registered, no bash/command, so tests and Git couldn't run. Added run_command -> Flutter host -> native per-call confirm -> a command worker inheriting App Sandbox; no third-party plugin, no sandbox removal. Working dir must be inside authorized folders and is re-checked after approval; commands inherit all grants, so cwd is not full isolation. Tests used only self-made directories and a local bare remote, no real push. Background tasks don't get run_command.
 
-## 后续：pupu/fixes 分支的高优先级加固（同日）
+## Later: high-priority hardening on pupu/fixes (same day)
 
-以下几项在本次核查中列为「后续补」，现已在 `Personal Agent-pupu` 工作树的 `pupu/fixes` 分支实现：
+These items were marked later in this review and are now implemented on `pupu/fixes` in the `Personal Agent-pupu` tree:
 
-- **记忆单条原子编辑**：条目带稳定 id（旧的无 id 记录在载入时补齐），支持就地修改；「忘记」只删命中那一条，命中多条时列出候选而不是一次删掉多条。聊天新增「改记忆 旧说法 → 新说法」，模型侧新增 `edit_memory` 工具。
-- **敏感内容正则过宽**：收窄到真实密钥/密码形态；此前仅因出现「token」等词就被拒绝的正常偏好现在可以保存。
-- **自定义容量**：可在配置中显式声明 contextWindow / maxTokens / modelMaxOutput，经校验后优先于保守回退，输出上限始终钳制在上下文窗口内。
-- **逐小时天气**：weather_query 默认返回自当前时刻起约 48 小时的逐小时降水、降水概率与天气码。
-- **任务归档**：tasks.json 只保留最新 200 条已结束任务与 50 条未读通知，更早的转入 tasks-archive.json，不直接丢弃。
-- **图片与二进制**：file_read 不再把原始字节交给只读文本的模型，改为返回一句说明。
-- **人格能力句**：改为按形态剥离旧句，不再依赖精确字符串匹配。
+- **Atomic single-entry memory edit**: entries carry stable ids (old ones get ids on load), edited in place; forget deletes only the matched one, multiple hits list candidates. Chat supports 改记忆 old -> new, and the model gets `edit_memory`.
+- **Over-broad sensitive regex**: narrowed to real key/password shapes; ordinary preferences mentioning token can now be saved.
+- **Custom capacity**: contextWindow / maxTokens / modelMaxOutput can be declared in config, validated and preferred over the fallback, output clamped to the window.
+- **Hourly weather**: weather_query returns about 48 hours of hourly precipitation, probability and codes by default.
+- **Task archive**: tasks.json keeps the newest 200 finished tasks and 50 unread notices, older ones go to tasks-archive.json.
+- **Images and binaries**: file_read returns a sentence instead of raw bytes to a text-only model.
+- **Persona ability sentences**: stripped by shape rather than exact strings.
 
-第四轮（同日，单独提交）：
+Round four (same day, separate commit):
 
-- **命令缓存可被提交**：`.pupu-runtime/` 加入 `.gitignore`。此前它里面只有空目录，git 不报未跟踪空目录，问题一直被掩盖。
-- **归档任务没有会话标题**：`taskSessionTitles()` 同时读 tasks.json 与 tasks-archive.json，归档任务的只读会话仍显示原任务名。
-- **重设模型丢配置**：重新设置相同服务、地址及模型时保留容量；更换其中任一项时清除声明。选择命名服务时清掉旧自定义端点。
+- **Command cache could be committed**: `.pupu-runtime/` added to `.gitignore`; it used to hold only empty dirs so git stayed silent.
+- **Archived tasks lacked session titles**: `taskSessionTitles()` now reads both tasks.json and tasks-archive.json.
+- **Re-setting a model lost config**: same service/address/model keeps capacity; changing any one clears the declaration. Picking a named service clears an old custom endpoint.
 
-第五轮（同日，单独提交，以审计为主）：
+Round five (same day, separate commit, audit-focused):
 
-- **凭证环境变量清洗漏网（纵深防御，已更正定性）**：harness 层清洗正则锚定名称结尾，worker 若以继承环境启动就不会剔除 `AWS_SECRET_ACCESS_KEY` / `AWS_ACCESS_KEY_ID` / `GOOGLE_APPLICATION_CREDENTIALS`。现已扩到 API_?KEY / ACCESS_KEY / KEY_ID / SECRET_KEY / PRIVATE_KEY / PASSWD / CREDENTIALS，抽出 `scrubbedEnvironment()` 并加单测与端到端验证（普通变量如 PATH、HOME、npm_config_cache 保留）。原实现这一块没有测试覆盖。
-  **更正**：原先写作「会原样传给用户确认过的命令」，不准确。原生宿主用 `process.environment = [PATH, HOME, LANG]` 重建环境，真实路径下 worker 看不到这些变量；本处是纵深防御缺口，不是活着的泄露通道。本文档命令能力那一轮已写明 host 不传凭证，审计时没有先把这条读实。
-- **已提交文件审计**：90 个文件，无凭证形态文件名，最大条目 1.3MB，未发现不该入库的内容。
-- **补记（第六次提交）**：第五轮扩过的清洗规则仍漏 `SECRET_KEY` / `PRIVATE_KEY` 形态（`DJANGO_SECRET_KEY`、`SSL_PRIVATE_KEY` 会原样透传）。已补入规则并扩展测试。教训：按形态清洗容易只想到自己熟悉的那几种命名。
+- **Credential env scrub missed some (defence in depth, re-characterised)**: the harness regex anchored on name endings; a worker inheriting env would keep `AWS_SECRET_ACCESS_KEY` / `AWS_ACCESS_KEY_ID` / `GOOGLE_APPLICATION_CREDENTIALS`. Expanded to API_?KEY / ACCESS_KEY / KEY_ID / SECRET_KEY / PRIVATE_KEY / PASSWD / CREDENTIALS, extracted `scrubbedEnvironment()` with unit and end-to-end tests (PATH, HOME, npm_config_cache kept). This block had no coverage before.
+  **Correction**: the earlier wording that it would be passed as-is to a user-approved command was inaccurate. The native host rebuilds the environment as `process.environment = [PATH, HOME, LANG]`, so the worker never sees those variables on the real path; this is a defence-in-depth gap, not a live leak. The command section above already said the host passes no credentials; the audit hadn't read that first.
+- **Committed file audit**: 90 files, no credential-shaped filenames, largest entry 1.3MB, nothing improper found.
+- **Addendum (sixth commit)**: the widened scrub still missed `SECRET_KEY` / `PRIVATE_KEY` shapes (`DJANGO_SECRET_KEY`, `SSL_PRIVATE_KEY`). Added and tested. Lesson: shape-based scrubbing tends to remember only familiar names.
 
-测试结果与未覆盖范围见 VERIFICATION.md 同日记录；本表其余结论未变。
+Test results and gaps are in the same-day VERIFICATION.md; other conclusions hold.
