@@ -28,6 +28,7 @@ import { ChannelGateway } from './channels/gateway.mjs';
 import { approveCommand } from './channels/approval.mjs';
 import { Skills } from './store/skills.mjs';
 import { Dreamer } from './dream.mjs';
+import { recordFailure } from './failure-log.mjs';
 import { UiPrefs } from './store/ui-prefs.mjs';
 import { fetchSkillBundle } from './skills-registry.mjs';
 const root = process.argv[2];
@@ -356,17 +357,26 @@ const dreamer = new Dreamer(root, {
   history,
   enabled: () => ready && !working() && !companion.pending && !!store.config && !!companion.key && abilityCenter.enabled('dream'),
   onDelivery: sessionId => output({ dream: { sessionId } }),
+  // 失败以前被吞得一干二净：三天没生成都没人知道。现在 failures 留在 dreams.json 里
+  // （带退避重试），再往 harness 的失败日志记一条。
+  onFailure: (day, failure) => {
+    void recordFailure(root, {
+      phase: 'dream',
+      error: { message: failure.message || failure.errorCode || 'dream failed', code: failure.errorCode },
+      config: { model: store.config?.model || '', endpoint: store.config?.baseUrl || '' },
+      day, stopReason: failure.stopReason, attempts: failure.attempts,
+    });
+  },
   generate: async messages => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
-    const model = await engine.model(store.config, companion.key);
-    const reply = await engine.runtime.completeSimple(model, {
-      messages: [{ role: 'user', content: dreamPrompt(messages), timestamp: Date.now() }],
-    }, { signal: AbortSignal.timeout(90000) });
-    if (reply.stopReason !== 'stop') throw new Error('DREAM_INCOMPLETE');
-    return {
-      text: reply.content.filter(block => block.type === 'text').map(block => block.text).join(''),
-      model: { api: model.api, provider: model.provider, model: model.id },
-    };
+    const reply = await engine.completeText(store.config, companion.key, dreamPrompt(messages), { signal: AbortSignal.timeout(90000) });
+    if (reply.stopReason !== 'stop') {
+      const error = new Error('DREAM_INCOMPLETE');
+      error.stopReason = reply.stopReason || 'error';
+      error.detail = reply.errorMessage || '';
+      throw error;
+    }
+    return { text: reply.text, model: reply.model };
   },
 });
 await dreamer.init();

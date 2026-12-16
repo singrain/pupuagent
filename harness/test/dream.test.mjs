@@ -86,7 +86,7 @@ test('安静够久才生成', async () => {
   const { dreamer, clock: c } = await makeDreamer({ start: '2026-12-10T23:00:00' });
   const history = fakeHistory({
     items: [{ id: 'main', isDefault: true }],
-    messages: { main: [{ role: 'user', text: '今天把空间收尾了', createdAt: '2026-12-10T22:00:00' }] },
+    messages: { main: [{ role: 'user', text: '今天把空间收尾了', createdAt: '2026-12-10T23:00:00' }] },
   });
   dreamer.history = history;
   await dreamer.recordActivity(new Date('2026-12-10T23:00:00').getTime());
@@ -142,16 +142,20 @@ test('到点且用户还没开口，就写进主会话', async () => {
   assert.equal(dreamer.state.dreams['2026-12-10'].sent, true);
 });
 
-test('当天已经聊过就不发', async () => {
+test('当天已经聊过：等对话安静 5 分钟再补发', async () => {
   const writes = [];
-  const { dreamer, clock: c } = await makeDreamer({ start: '2026-12-11T09:00:00' });
+  const { dreamer, clock: c } = await makeDreamer({ start: '2026-12-11T09:58:00' });
   dreamer.history = fakeHistory({ items: [{ id: 'main', isDefault: true }], writes });
   dreamer.state.activity = { '2026-12-09': '10:00', '2026-12-10': '10:00', '2026-12-11': '09:00' };
+  dreamer.state.lastActiveAt = '2026-12-11T09:58:00';
   dreamer.state.dreams = { '2026-12-10': { text: '昨天我们收尾了空间。', sent: false } };
-  c.at('2026-12-11T10:00:00');
+  c.at('2026-12-11T10:00:00');   // 才安静 2 分钟
   await dreamer.tick();
   assert.equal(writes.length, 0);
-  assert.equal(dreamer.state.dreams['2026-12-10'].sent, false);
+  c.at('2026-12-11T10:04:00');   // 安静 6 分钟了
+  await dreamer.tick();
+  assert.equal(writes.length, 1);
+  assert.equal(dreamer.state.dreams['2026-12-10'].sent, true);
 });
 
 test('还没到发信时间不发', async () => {
@@ -286,7 +290,7 @@ test('真实会话中梦进入模型上下文、未读和修订号，重试不�
   assert.equal(await history.unreadTotal(), 0);
 });
 
-test('生成期间用户已经开口，当天不再打扰', async () => {
+test('生成期间用户已经开口：梦先留着，等安静 5 分钟再补发', async () => {
   const writes = [];
   const { dreamer, clock: c } = await makeDreamer({
     history: fakeHistory({ items: [{ id: 'main', isDefault: true }], writes,
@@ -298,6 +302,109 @@ test('生成期间用户已经开口，当天不再打扰', async () => {
   await dreamer.tick();
   await dreamer.tick();
   assert.ok(dreamer.state.activity['2026-12-11']);
+  assert.equal(dreamer.state.dreams['2026-12-10']?.text, '昨天画了猫');
   assert.deepEqual(writes, []);
-  assert.deepEqual(dreamer.state.dreams, {});
+  c.advance(6 * 60 * 1000);
+  await dreamer.tick();
+  assert.equal(writes.length, 1);
+});
+
+test('过了中午，昨天的梦不再补发也不再补生成', async () => {
+  const writes = [];
+  const { dreamer, clock: c } = await makeDreamer({ start: '2026-12-11T12:30:00' });
+  dreamer.history = fakeHistory({ items: [{ id: 'main', isDefault: true }], writes,
+    messages: { main: [{ role: 'user', text: '昨天聊了空间', createdAt: '2026-12-10T09:00:00' }] } });
+  dreamer.state.activity = { '2026-12-09': '10:00', '2026-12-10': '10:00' };
+  dreamer.state.dreams = { '2026-12-10': { text: '昨天我们收尾了空间。', sent: false } };
+  await dreamer.tick();
+  assert.equal(writes.length, 0);
+  const fresh = await makeDreamer({ start: '2026-12-11T12:30:00', history: dreamer.history,
+    generate: async () => '不该出现' });
+  fresh.dreamer.state.activity = { '2026-12-09': '10:00', '2026-12-10': '10:00' };
+  await fresh.dreamer.tick();
+  assert.equal(fresh.dreamer.state.dreams['2026-12-10'], undefined);
+});
+
+test('上午才开机：昨天没来得及生成，补生成并送出', async () => {
+  const writes = [];
+  const { dreamer, clock: c } = await makeDreamer({
+    start: '2026-12-16T09:40:00',
+    history: fakeHistory({ items: [{ id: 'main', isDefault: true }], writes,
+      messages: { main: [{ role: 'user', text: '昨天做了空间', createdAt: '2026-12-15T10:00:00' }] } }),
+    generate: async () => '昨天我们把空间修好了。',
+  });
+  dreamer.state.activity = { '2026-12-15': '09:00', '2026-12-16': '09:30' };
+  dreamer.state.lastActiveAt = '2026-12-16T09:30:00';
+  await dreamer.tick();
+  assert.equal(dreamer.state.dreams['2026-12-15']?.text, '昨天我们把空间修好了。');
+  assert.equal(writes.length, 1);
+  assert.equal(dreamer.state.dreams['2026-12-15'].sent, true);
+});
+
+test('生成失败留痕并退避重试，不用每分钟打一次模型', async () => {
+  let calls = 0;
+  let fail = true;
+  const events = [];
+  const { dreamer, clock: c } = await makeDreamer({
+    start: '2026-12-11T01:30:00',
+    history: fakeHistory({ items: [{ id: 'main', isDefault: true }],
+      messages: { main: [{ role: 'user', text: '昨天干活', createdAt: '2026-12-10T22:00:00' }] } }),
+    generate: async () => {
+      calls += 1;
+      if (fail) throw Object.assign(new Error('DREAM_INCOMPLETE'), { stopReason: 'error', detail: '400 MissingSessionID' });
+      return '昨天我们把活干完了。';
+    },
+  });
+  dreamer.onFailure = (day, failure) => events.push({ day, ...failure });
+  await dreamer.tick();
+  assert.equal(calls, 1);
+  const failure = dreamer.state.failures['2026-12-10'];
+  assert.equal(failure.attempts, 1);
+  assert.equal(failure.stopReason, 'error');
+  assert.ok(failure.message.includes('MissingSessionID'));
+  assert.equal(events.length, 1);
+  assert.equal(dreamer.state.dreams['2026-12-10'], undefined);
+  c.at('2026-12-11T01:31:00');   // 退避期内不重试
+  await dreamer.tick();
+  assert.equal(calls, 1);
+  c.at('2026-12-11T01:36:00');   // 5 分钟到了，再试
+  await dreamer.tick();
+  assert.equal(calls, 2);
+  assert.equal(dreamer.state.failures['2026-12-10'].attempts, 2);
+  fail = false;
+  c.at('2026-12-11T01:52:00');   // 第二次退避 15 分钟已过
+  await dreamer.tick();
+  assert.equal(dreamer.state.dreams['2026-12-10']?.text, '昨天我们把活干完了。');
+  assert.equal(dreamer.state.failures['2026-12-10'], undefined);
+});
+
+test('空回答记失败，不等于 SKIP', async () => {
+  let reply = '';
+  const { dreamer, clock: c } = await makeDreamer({
+    start: '2026-12-11T01:30:00',
+    history: fakeHistory({ items: [{ id: 'main', isDefault: true }],
+      messages: { main: [{ role: 'user', text: '昨天干活', createdAt: '2026-12-10T22:00:00' }] } }),
+    generate: async () => reply,
+  });
+  await dreamer.tick();
+  assert.equal(dreamer.state.dreams['2026-12-10'], undefined);
+  assert.equal(dreamer.state.failures['2026-12-10'].errorCode, 'EMPTY_RESPONSE');
+  reply = 'SKIP';
+  c.at('2026-12-11T01:36:00');
+  await dreamer.tick();
+  assert.equal(dreamer.state.dreams['2026-12-10'].skipped, true);
+});
+
+test('backfill 以真实消息为准，纠正被任务提示污染的作息', async () => {
+  const { dreamer } = await makeDreamer({ start: '2026-12-14T12:00:00' });
+  dreamer.state.activity = { '2026-12-14': '08:00' };
+  dreamer.history = fakeHistory({
+    items: [{ id: 'main', kind: 'chat', isDefault: true }, { id: 'daily', kind: 'task' }],
+    messages: {
+      main: [{ role: 'user', text: '早', createdAt: '2026-12-14T09:36:00' }],
+      daily: [{ role: 'user', text: '跑一下看板', createdAt: '2026-12-14T08:00:00' }],
+    },
+  });
+  await dreamer.backfill();
+  assert.equal(dreamer.state.activity['2026-12-14'], '09:36');
 });

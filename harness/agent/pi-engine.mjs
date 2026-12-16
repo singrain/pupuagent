@@ -13,6 +13,7 @@ import { fetchModelList } from '../model-list.mjs';
 import { fetchSkillBundle } from '../skills-registry.mjs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { mkdir, rm, readFile } from 'node:fs/promises';
 import { Type, InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
@@ -587,6 +588,24 @@ export function clockLine(timeZone, at = new Date()) {
   return `当前时间：${at.toISOString()}（本地 ${at.toLocaleString('sv-SE', { timeZone })}，${timeZone}；涉及早晚、作息、日期判断以本地为准）。`;
 }
 
+/// OpenCode 网关要求每个请求都带会话路由头（x-opencode-session）。
+///
+/// 正常聊天的会话层会自己补上（SDK 的 sdk.js → provider-attribution.js 的
+/// getSessionHeaders）；绕过会话栈、直连 `runtime.completeSimple` 的请求则没人补——
+/// 2026-12-14 起「做梦」一直静默失败，就是缺了这个头（400 MissingSessionID）。
+/// 只在对方是 OpenCode 时才加；调用方自己带了的头（大小写不敏感）原样保留。
+export function opencodeSessionHeaders(config, sessionId, headers = {}) {
+  const provider = String(config?.provider || '');
+  let host = '';
+  try { host = config?.baseUrl ? new URL(config.baseUrl).hostname : ''; } catch { host = ''; }
+  if (!sessionId || (provider !== 'opencode' && provider !== 'opencode-go' && host !== 'opencode.ai')) return headers;
+  const names = new Set(Object.keys(headers).map(name => name.toLowerCase()));
+  const merged = { ...headers };
+  if (!names.has('x-opencode-session')) merged['x-opencode-session'] = sessionId;
+  if (!names.has('x-opencode-client')) merged['x-opencode-client'] = 'pi';
+  return merged;
+}
+
 export class PiEngine {
   constructor(store, { responseTimeoutMs = 300000, streamTimeoutMs = 90000 } = {}) {
     this.store = store; this.timeZone = 'Asia/Shanghai'; this.network = new NetworkAccess(); this.search = new SearchAccess();
@@ -649,6 +668,31 @@ export class PiEngine {
     const limits = this.limitsFor(config);
     if (!limits) return model;
     return { ...model, contextWindow: limits.contextWindow, maxTokens: limits.maxTokens };
+  }
+  /// 一次性文本请求：没有工具、没有会话历史，直连模型要一段回答。
+  ///
+  /// 和聊天用同一个 ModelRuntime，但 SDK 给会话层补的请求头（sdk.js 的
+  /// transformHeaders）走不到这条直路上，所以这里自己挂上同一个钩子：
+  /// opencodeSessionHeaders 按 SDK 同款规则补 OpenCode 的会话头。
+  /// 以后再有直连需求也走这个入口，别再各自调 completeSimple 了。
+  /// 返回 { text, stopReason, errorMessage, model }：失败不抛，交给调用方判断。
+  async completeText(config, key, text, { signal } = {}) {
+    const model = await this.model(config, key);
+    const sessionId = randomUUID();
+    const lookup = { provider: config?.provider || model.provider, baseUrl: config?.baseUrl || model.baseUrl };
+    const reply = await this.runtime.completeSimple(model, {
+      messages: [{ role: 'user', content: String(text ?? ''), timestamp: Date.now() }],
+    }, {
+      signal,
+      transformHeaders: headers => opencodeSessionHeaders(lookup, sessionId, headers),
+    });
+    const content = Array.isArray(reply?.content) ? reply.content : [];
+    return {
+      text: content.filter(block => block?.type === 'text').map(block => block.text).join(''),
+      stopReason: reply?.stopReason,
+      errorMessage: reply?.errorMessage,
+      model: { api: model.api, provider: model.provider, model: model.id },
+    };
   }
   /// SDK 自带的模型目录里这个名字的真实容量。
   ///
