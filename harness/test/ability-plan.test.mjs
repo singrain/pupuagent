@@ -36,8 +36,8 @@ test('关掉清单不影响 report_task_state', async () => {
   const c = await center();
   await c.set({ id: 'plan', enabled: false, revision: c.state.revision, confirmImpact: true });
   const names = c.tools(tools()).map(t => t.name);
-  // 状态上报不属于清单能力：关掉清单不能让人没法汇报结果，
-  // 否则清单关着的时候多步任务会卡在“做完但说不出口”。
+  // Status reporting is not part of the plan ability: turning it off must not stop
+  // reporting results.
   assert.equal(names.includes('report_task_state'), true);
 });
 

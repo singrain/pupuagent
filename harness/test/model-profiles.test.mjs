@@ -13,7 +13,7 @@ test('a key belongs to the service, so the trailing slash does not split it in t
 });
 
 test('表单提交的空白字段在探测之前就被拦下', () => {
-  // 探测一次就会真的发请求。字段不全时不该发出，也不该把错归到“连不上”。
+  // A probe really sends a request. Incomplete fields must not send, nor blame the connection.
   assert.throws(() => createCandidate({ model: 'x', key: '   ' }), /MODEL_KEY_MISSING/);
   assert.throws(() => createCandidate({ model: '  ', key: 'sk-1' }), /MODEL_NAME_MISSING/);
 });
@@ -31,7 +31,7 @@ test('表单里的地址去尾斜杠，免得同一个服务存成两次', () =>
 });
 
 test('表单不把空地址和空接口风格存进去', () => {
-  // 存了空字符串，引擎会当成“明确指定空地址”，而不是“用默认”。
+  // An empty string stored makes the engine treat it as an explicitly empty address, not default.
   const { config } = createCandidate({ provider: 'deepseek', model: 'm', key: 'k' });
   assert.equal('baseUrl' in config, false);
   assert.equal('api' in config, false);

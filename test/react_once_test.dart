@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 一个只含表情的回复已经在历史里挂在用户那条消息下（`react` 字段）。模型有时会把
-/// 同一个表情也写进正文，那一条气泡必须被收回——屏幕上只该出现一次。
+/// An emoji-only reply in history hangs on the user message (react field). When the
+/// model also writes the emoji in the reply, that bubble must be pulled back — show once.
 class _ReactHarness extends CompanionHarness {
   final replies = <Completer<CompanionReply>>[];
 
@@ -63,7 +63,7 @@ void main() {
   ) async {
     final harness = await pumpChat(tester);
     await send(tester, 'ok');
-    // 模型这一轮先把表情当成正文说出来，然后 react 才落地。
+    // The model says the emoji as text first, react lands later.
     harness.onAssistantMessage!('👌');
     await tester.pump();
     expect(

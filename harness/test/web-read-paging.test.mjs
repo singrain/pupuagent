@@ -4,7 +4,7 @@ import { NetworkAccess, WEB_READ_CHARS } from '../tool/network.mjs';
 
 const payload = reply => JSON.parse(reply.content[0].text);
 
-// 一页长文：前半段全是 A，后半段全是 B，读到哪一段一眼就能看出来。
+// One long page: first half all A, second half all B — easy to see which part was read.
 const longPage = (network, body) => {
   const read = network.tools().find(tool => tool.name === 'web_read');
   return args => read.execute('web', { url: 'https://example.com/long', ...args }).then(payload);
@@ -33,7 +33,7 @@ test('a long page can be read to the end, one window at a time', async () => {
   assert.equal(third.nextOffset, undefined, 'nothing left to ask for');
   assert.equal(third.total, body.length);
 
-  // 三段接起来必须正好是整篇，不多不少，顺序也不乱。
+  // The three parts must concatenate to exactly the whole, in order.
   assert.equal(first.text + second.text + third.text, body);
 });
 

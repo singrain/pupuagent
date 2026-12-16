@@ -24,7 +24,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(_bytesOf(tester).length, 3);
 
-    // 列表复用了同一行，但这条已经是另一张图了。
+    // The list reused the row but this is already a different image.
     await tester.pumpWidget(wrap('b'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -37,8 +37,8 @@ void main() {
   });
 
   testWidgets('an id that arrives later loads without scrolling', (tester) async {
-    // 刚发出的消息还没有 id：这时候不该去要图（要了也会落空、还会被当成
-    // 「打不开」写死）。等真 id 到了要自己补上，不能等人去滚动重建。
+    // A fresh message has no id: don't fetch yet (it would fail and stick as broken);
+    // fetch once the id arrives, without waiting for a rebuild.
     var calls = <String>[];
     CompanionImageLoader.register((sessionId, messageId, index) async {
       calls.add(messageId);

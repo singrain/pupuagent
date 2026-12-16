@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { request as httpRequest } from 'node:http';
 import { RemoteBridge } from '../remote/remote.mjs';
 
-// 忙的时候（引擎在跑一轮）available 一定是 false：它内部要求 !activeRun && !agentBusy。
-// 插话恰恰发生在这个状态里，所以这条路径必须能走通，不能被 available 挡住。
+// While busy (a turn running) available is false by design (!activeRun && !agentBusy) —
+// yet steering happens exactly then, so this path must not be gated by available.
 async function fixture(t, { available, ack = r => ({ accepted: true, targetRunId: r.targetRunId }) }) {
   const calls = [];
   const bridge = new RemoteBridge({

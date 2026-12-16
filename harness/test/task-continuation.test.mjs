@@ -145,7 +145,7 @@ test('a plan that does not move stops after two reminders instead of repeating f
   await setPlan(c, [{ step: '还要继续', status: 'pending' }]);
   assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
   assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
-  // 第三次还是只说话、清单一条没勾：收手，不再刷「先这样」。
+  // Third time still only talking, no step ticked: stop barking.
   assert.equal(await s.agent.finishTurn(end()), undefined);
   assert.equal(c.haltReason, 'no_progress');
 });
@@ -165,7 +165,7 @@ test('the model cannot ask the user in order to skip an unfinished plan', async 
   assert.equal(rejected.isError, true);
   assert.match(rejected.content[0].text, /PLAN_NOT_FINISHED/);
   assert.deepEqual(await s.agent.finishTurn(end()), { action: 'continue' });
-  // 把那条标成 blocked 后，同一句话就合理了。
+  // After marking it blocked, the same sentence is reasonable.
   await setPlan(c, [{ step: '还有一条能做', status: 'blocked' }]);
   const accepted = await c.tool.execute('state', { state: 'awaiting_user', reason: '缺 Play 后台配置' });
   assert.equal(accepted.isError, undefined);

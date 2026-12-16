@@ -95,8 +95,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['disconnect']);
   });
-  // 头部那行的状态文字以前包着 Flexible，和后面的 Spacer 平分了剩余宽度，刷新按钮被挤
-  // 到中间（企业微信那行正常贴右）。这条断言把它钉在行尾。
+  // The header status text used to be wrapped in Flexible, splitting width with the
+  // Spacer and pushing the refresh button to mid-row. Pin it at the row end.
   testWidgets('refresh sits at the far right of the header row', (tester) async {
     await tester.pumpWidget(
       panel((action, {ticket, verification}) async {
@@ -106,7 +106,7 @@ void main() {
     final button = find.byTooltip('刷新');
     expect(button, findsOneWidget);
     final row = find.ancestor(of: button, matching: find.byType(Row)).first;
-    // 按钮自身有一圈内边距，比行尾少几个像素；被平分时它会退到半行附近。
+    // The button has padding, so a few px short of the row end; when split it drifts to mid-row.
     expect(tester.getRect(button).right, greaterThan(tester.getRect(row).right - 16));
   });
 }

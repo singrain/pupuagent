@@ -125,7 +125,7 @@ void main() {
   );
 
   testWidgets('revokes every remembered device in one go', (tester) async {
-    // 换浏览器、清缓存都会多出一条「永久登录」，久了就积一堆。
+    // New browsers or cleared caches add a permanent login each; they pile up.
     final harness = RemoteFake()..enabled = true;
     harness.devices.addAll([
       {'id': 'a' * 64, 'expires': null},
@@ -237,8 +237,8 @@ void main() {
   );
 
   test('开关用和设置页一样的样式，不要 adaptive 的 Cupertino 皮', () {
-    // SwitchListTile.adaptive 在 macOS 上会换成 CupertinoSwitch：颜色、开关轨道
-    // 和设置页其他 Switch 都不一致。统一用 Material 的 Switch。
+    // SwitchListTile.adaptive becomes CupertinoSwitch on macOS: colours differ from
+    // other switches. Use Material Switch.
     final source = File('lib/widgets/remote_settings.dart').readAsStringSync();
     expect(source.contains('.adaptive'), isFalse);
   });

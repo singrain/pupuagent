@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 置顶只是换个位置：右键盘里的那一条，钉上去之后就该排在所有人前面，
-/// 再点一次拿下来，顺序回到原样。
+/// Pinning only moves: a row pinned by right click goes first, unpinning restores
+/// the order.
 class _PinBook extends CompanionHarness {
   _PinBook({Set<String>? pinned}) : pinned = pinned ?? <String>{};
 
@@ -25,7 +25,7 @@ class _PinBook extends CompanionHarness {
           pinned: pinned.contains(entry.key),
         ),
     ];
-    // 后端也是这样排的：置顶在前，其余里主会话在前，组内保持原顺序。
+    // Same order as the backend: pinned first, main first among the rest, stable within groups.
     all.sort((x, y) {
       final byPin = _order(x.id).compareTo(_order(y.id));
       if (byPin != 0) return byPin;

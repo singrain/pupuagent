@@ -120,7 +120,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   await writeFile(join(project, 'index.html'), 'x'.repeat(2 * 1024 * 1024 + 1));
   const large = await api('query', { method: 'preview_space', spaceId: spaces.items[0].id });
   assert.deepEqual(large, { content: [], tooLarge: true, snapshot: 'jpeg-fixture' });
-  // 手机上看过也要算「看过」：touch_space 记下指纹，列表里的「有更新」才会灭。
+  // Viewing on the phone counts as seen: touch_space records the fingerprint, clearing the badge.
   await api('query', { method: 'touch_space', spaceId: '../unknown' }, 404);
   const spaceId = spaces.items[0].id;
   assert.deepEqual(await api('query', { method: 'touch_space', spaceId }), { ok: true });
@@ -158,7 +158,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.equal((await rpc('list_sessions')).activeId, session.id);
   assert.deepEqual((await api('query', { method: 'open_session', sessionId: mobile.id })).messages, []);
   const catalog = await api('abilities', { action: 'list' });
-  // 内置能力数量：加一个能力组就要跟着改，这里显式写死是为了让新增能力被注意到。
+  // Built-in ability count: adding a group requires updating this explicit number so new abilities get noticed.
   assert.equal(catalog.items.length, 11);
   assert.ok(catalog.items.every(item => item.enabled));
   const closed = await api('abilities', { action: 'set', abilityId: 'network', enabled: false, revision: catalog.revision, confirmImpact: true });

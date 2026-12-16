@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 
-/// 思考链和回答必须是两份东西。
+/// Reasoning and the answer are separate things.
 ///
-/// 这条守的不是「能不能显示」，而是「显示它以后会不会污染别的」：
-/// 一旦拼进 text，复制、搜索、下次发给模型的上下文都会把推理当成回答。
+/// Guards pollution: spliced into text, copy, search and future context would
+/// treat reasoning as the reply.
 void main() {
   test('思考内容不混进正文', () {
     const message = CompanionMessage(

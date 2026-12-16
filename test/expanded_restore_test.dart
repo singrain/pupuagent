@@ -21,7 +21,7 @@ void main() {
                 'topInset': 0,
                 'notchWidth': 0,
                 'barHeight': 24,
-                // 上次是关在大窗。
+                // Last closed as a big window.
                 'expanded': true,
               };
             }
@@ -45,7 +45,7 @@ void main() {
         isTrue,
         reason: 'the window has to be told to expand during launch',
       );
-      // 大窗独有的两处：侧栏的「新对话」和分组标题。小窗、岛都没有。
+      // Two big-window-only items: New chat and group titles. None in mini window or island.
       expect(find.text('新对话'), findsOneWidget);
       expect(find.text('一起聊过的'), findsOneWidget);
     },
@@ -82,7 +82,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
     }
 
-    // 上次关在大窗、且 displayMode 还是岛：依然要回大窗，并带回历史。
+    // Last closed as a big window while displayMode is still island: still restore the big window with history.
     expect(find.text('新对话'), findsOneWidget);
     expect(find.text('历史里的那句话', findRichText: true), findsOneWidget);
   });

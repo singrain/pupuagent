@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fetchModelList, modelListSupported } from '../model-list.mjs';
 
-// 拉清单是"锦上添花"：拿到就能让用户少猜模型名，拿不到必须干净地退回手填。
-// 所以每一种失败都要抛自己的错误码，而不是返回空数组让调用方以为"服务端没有模型"。
+// Fetching the list is a bonus: it helps avoid guessing names, and failure must fall back cleanly.
+// Every failure throws its own code, never an empty array implying no models.
 
 const json = (payload, status = 200) => ({
   ok: status >= 200 && status < 300,

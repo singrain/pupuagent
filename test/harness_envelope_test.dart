@@ -6,8 +6,8 @@ import 'package:pupu/agent/pi_harness.dart';
 void main() {
   group('harnessEnvelope', () {
     test('参数里的 id 不会顶掉请求 id', () {
-      // 模型列表这条请求自己带一个 id；以前它顺手把信封的 id 覆盖掉了，
-      // 回应就落在一个没人等的号上，界面一直转圈到超时。
+      // The models request carries its own id; it used to overwrite the envelope id,
+      // so the reply landed on a number nobody waited for.
       final line = harnessEnvelope(7, 'model_profiles', 'zh', {
         'action': 'switch',
         'profileId': 'svc-1:deepseek',
@@ -35,7 +35,7 @@ void main() {
   });
 
   test('模型列表请求用自己的字段名，不占用协议字段', () {
-    // 只盯参数名：真要跑起来，它必须和信封的 id 共存。
+    // Only watch the arg name: to work it must coexist with the envelope id.
     final source = File('lib/agent/pi_harness.dart').readAsStringSync();
     expect(source.contains("'profileId': id"), isTrue);
     expect(source.contains("'action': action, 'id': id}"), isFalse);

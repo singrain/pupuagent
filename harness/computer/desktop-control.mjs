@@ -89,7 +89,7 @@ export class DesktopControl extends DesktopAccess {
           await driver.start(signal);
           const permissions = await driver.call('check_permissions', {}, signal);
           if (permissions.structuredContent?.accessibility !== true) {
-            // 控制路径和只读路径一样：先把授权框弹出来，再报错。
+            // Same as the read-only path: pop the grant dialog first, then report the error.
             await this.ask('desktopPermissionHelp', {}, signal).catch(() => {});
             throw new Error('请先在系统设置中允许 pupu 辅助功能；本次不会自动重试。');
           }
@@ -178,7 +178,7 @@ export class DesktopControl extends DesktopAccess {
         goal: active.goal, action: args.action, element, ...(args.text ? { text: args.text } : {}), key: args.key,
         direction: args.direction, amount: args.amount ?? 3 }, signal);
       if (approved !== true) {
-        // 同样给个明确的码：这是你取消的，不是权限坏了。本轮仍然停，只是想停得说得清。
+        // Give a clear code too: you cancelled, permissions aren't broken. Stop anyway, but say so.
         const declined = new Error('这一步你没有确认，所以什么也没有执行。');
         declined.code = 'USER_DECLINED';
         throw declined;

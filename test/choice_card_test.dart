@@ -23,7 +23,7 @@ void main() {
     expect(find.text('先别动'), findsOneWidget);
     expect(find.text('A'), findsOneWidget);
     expect(find.text('改动小，重跑一遍构建'), findsOneWidget);
-    // 自由输入永远保留：卡片是省事的入口，不是唯一入口。
+    // Free typing always stays: cards are a convenience, not the only entry.
     expect(find.text('也可以直接打字，不用管这些选项'), findsOneWidget);
   });
 
@@ -52,7 +52,7 @@ void main() {
       ),
     );
 
-    // 选过之后不再提示「可以打字」，那是活卡片的说明。
+    // After choosing, no "you can type" hint — that belongs to a live card.
     expect(find.text('也可以直接打字，不用管这些选项'), findsNothing);
     expect(find.text('这张卡当时没用上'), findsNothing);
 
@@ -81,7 +81,7 @@ void main() {
     expect(taps, 0);
   });
 
-  // 小窗只显示最近一轮，卡片的挑选也因此比大窗简单：只看最后那一张。
+  // The mini window shows the latest turn only, so it picks only the last card.
   group('pendingChoice', () {
     CompanionMessage card(String id) => CompanionMessage(
       'assistant',

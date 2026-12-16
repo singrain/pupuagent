@@ -100,7 +100,7 @@ export async function readPublicUrl(value, redirects = 0) {
 const HOURLY_FIELDS = 'precipitation,precipitation_probability,weather_code';
 const HOURLY_LIMIT = 48;
 
-/// 一次交给模型的正文字符数。长页面靠 offset 接着读，而不是把前半段当成整篇。
+/// Chars of body handed to the model per call. Long pages page via offset, not half a page as the whole.
 export const WEB_READ_CHARS = 16_000;
 
 // "Will it rain at six?" needs hour resolution, which a daily block cannot answer.
@@ -173,7 +173,7 @@ export class NetworkAccess {
         const start = Math.min(Math.max(Number(offset) || 0, 0), text.length);
         const slice = text.slice(start, start + WEB_READ_CHARS);
         const end = start + slice.length;
-        // 位置按规整后的正文算：同一页两次读、同一 offset，必须拿到同一段文字。
+        // Positions are computed on the normalised text: same page, same offset, same slice.
         const more = end < text.length;
         return result({url:page.url,fetchedAt:page.fetchedAt,text:slice,total:text.length,
           ...(start ? { offset: start } : {}), truncated: more, ...(more ? { nextOffset: end } : {})});

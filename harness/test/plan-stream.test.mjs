@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createTaskContinuation } from '../agent/task-continuation.mjs';
 
-/// 清单以前只在轮次结束时随历史回来，用户看到的是「长时间不动，再出现全勾上」。
-/// 现在每变一次就往外报一次，界面能跟着走。
+/// Plans used to arrive only at turn end;
+/// now every change is pushed so the UI follows.
 test('清单每变一次就往外报一次', async () => {
   const seen = [];
   const c = createTaskContinuation({ onPlan: plan => seen.push(JSON.parse(JSON.stringify(plan))) });

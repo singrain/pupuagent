@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { describeServer, searchRegistry, MIN_QUERY } from '../mcp-registry.mjs';
 
-// 注册表只提供元数据。这一层的职责是把它的形状翻成我们能直接用的"怎么连"，
-// 并且在拿不到的时候干净地失败——不能返回空列表让用户以为"官方没有这个东西"。
+// The registry gives metadata only. This layer turns its shape into how to connect
+// and fails cleanly — never an empty list implying none exist.
 
 const json = (payload, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
 

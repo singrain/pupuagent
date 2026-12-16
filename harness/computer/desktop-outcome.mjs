@@ -36,8 +36,8 @@ export function batchFailure(name, args, raw) {
   const unknown = { version: 1, componentRequest: 'returned', action: 'unknown', verification: 'unknown', phase: null, reason: 'result_unknown', nextStep: 'stop', recoverable: false };
   const sc = raw?.structuredContent;
   if (reads.has(name)) return { ...unknown, action: 'not_dispatched', verification: 'not_run', reason: 'read_unavailable', nextStep: 'continue', recoverable: true };
-  // 快照过期是前置拦截，动作还没发出去：进 recovering 让它先重读原窗口，而不是整轮锁死。
-  // CuaDriver 0.35.4 有两处校验：一处返回 code=stale_element_token，另一处直接拼 "element_token is stale; call get_window_state again"。
+  // A stale snapshot is pre-flight: the action never went. Enter recovering to re-read the window rather than lock the turn.
+  // CuaDriver 0.35.4 has two checks (stale_element_token and a message string).
   const directCode = sc?.refusal?.code || sc?.code;
   if (raw?.isError === true && (directCode === 'stale_element_token' || hasStaleTokenDiagnostic(raw)) && (actions.has(name) || name === 'run_steps')) {
     return { ...unknown, phase: 'find', code: 'stale_element_token', action: 'not_dispatched', verification: 'not_run', reason: 'precondition_unmet', nextStep: 'observe_original_target', recoverable: true };

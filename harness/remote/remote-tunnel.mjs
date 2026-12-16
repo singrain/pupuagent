@@ -20,8 +20,8 @@ export class TemporaryTunnel {
       const timer = setTimeout(() => { fail(); process.kill(); }, 45000); timer.unref();
       process.stderr.on('data', chunk => {
         buffer = (buffer + chunk.toString()).slice(-16000);
-        // Cloudflare 对免登录的 quick tunnel 限流，直接报 429。分出来说，
-        // 否则界面只能笼统地显示「失败」，用户不知道是等一会儿还是自己配错了。
+        // Cloudflare rate-limits unauthenticated quick tunnels with 429. Say so separately,
+        // or the UI only shows failed.
         if (!settled && /status 429\b/.test(buffer)) { fail('TUNNEL_RATE_LIMITED'); process.kill(); return; }
         const match = buffer.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/);
         if (match && !settled && this.process === process) { settled = true; this.ready = true; clearTimeout(timer); this.onURL(match[0]); resolve(match[0]); }

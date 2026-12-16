@@ -19,7 +19,7 @@ class PupuPainter extends CustomPainter {
   final double press;
   final String? dockSide;
 
-  /// 单色模式：用一个颜色代替青色渐变和深蓝墨色，给标题栏这种小尺寸、要跟文字同色系的场合用。
+  /// Monochrome: one colour replaces the cyan gradient and navy ink, for small title-bar use.
   final Color? tint;
 
   @override
@@ -112,7 +112,7 @@ class PupuPainter extends CustomPainter {
       _hand(canvas, const Rect.fromLTWH(-10, -18, 23, 33), hand);
     }
     canvas.restore();
-    // 单色时五官反白，否则整个图标会糊成一团。
+    // Features invert in mono, or the icon blobs.
     final ink = Paint()
       ..color = tint == null
           ? const Color(0xFF102752)

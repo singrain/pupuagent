@@ -46,8 +46,8 @@ test('connection failures are translated into messages a user can act on', () =>
   assert.match(friendlyError(new Error('MODEL_RESPONSE_TIMEOUT')), /模型响应超时/);
   assert.doesNotMatch(friendlyError(new Error('MODEL_RESPONSE_TIMEOUT')), /可能是网络/);
   assert.match(friendlyError(new Error('REQUEST_ABORTED')), /请求已停止/);
-  // 这两种失败不是一回事，文案必须分开：
-  // 输出被截断不该叫人新建对话，会话太大也不该叫人“重试”。
+  // Two different failures, two messages:
+  // truncated output isn't new chat, huge context isn't retry.
   assert.match(friendlyError(new Error('RESPONSE_TRUNCATED')), /被截断/);
   assert.doesNotMatch(friendlyError(new Error('RESPONSE_TRUNCATED')), /请重试；也可以新建对话/);
   assert.match(friendlyError(new Error('CONTEXT_RECOVERY_FAILED')), /装不下/);
