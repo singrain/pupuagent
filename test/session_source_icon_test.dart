@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/widgets/pupu_icon.dart';
 
-/// 侧栏那排图标是唯一能一眼分清「这条会话是在手机企微里说的」的线索：
-/// 几条对话的标题往往长得很像，副标题又只是 10pt 的灰字。
+/// The sidebar icon is the only at-a-glance way to tell a session came from the
+/// phone/WeCom channel; titles look alike and subtitles are 10pt grey.
 void main() {
   test('a channel session carries its channel id, not just a label', () {
     final session = CompanionSession.fromJson({
@@ -24,8 +24,8 @@ void main() {
   });
 
   test('the icon set knows the wecom symbol', () {
-    // 图标是手画的，加新符号时最容易漏的是 switch 里的分支；
-    // 这里只要它能在 24pt 的画布上画完而不抛异常。
+    // Hand-drawn icons: the switch branch is the easiest miss; just check it
+    // paints on a 24pt canvas without throwing.
     final widget = const PupuIcon(PupuSymbol.wecom, size: 15);
     expect(widget.symbol, PupuSymbol.wecom);
   });

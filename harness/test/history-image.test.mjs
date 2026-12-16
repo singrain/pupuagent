@@ -6,10 +6,9 @@ import { test } from 'node:test';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
 
-// 用户发过的图以前在历史里彻底消失：只取文字块，纯图片消息还被
-// `.filter(m => m.text.trim())` 整条丢掉。回看时看不到自己发过什么，
-// 和当时实际发出去的不是一回事。这里钉住两件事：
-// 1) 图以元信息的形式出现在消息里，2) 正文能按消息 id 单独取回来。
+// Sent images vanished from history: text blocks only and image-only messages dropped by
+// `.filter(m => m.text.trim())`. Pin two things: 1) metadata on the message,
+// 2) bytes fetchable by message id.
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 

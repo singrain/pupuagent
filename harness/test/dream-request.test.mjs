@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { AppStore } from '../store.mjs';
 import { PiEngine, opencodeSessionHeaders } from '../agent/pi-engine.mjs';
 
-/// 一段最小的 chat.completions SSE：和正常模型一样，一个 chunk 收尾。
+/// A minimal chat.completions SSE: like a real model, one chunk to finish.
 const chunk = text => `data: ${JSON.stringify({
   id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'deepseek-v4.1-flash',
   choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: 'stop' }],
@@ -34,8 +34,8 @@ const OPENCODE_CONFIG = {
   baseUrl: 'https://opencode.ai/inference/go/openai/v1', api: 'openai-completions',
 };
 
-// 做梦以前直接调 runtime.completeSimple，没带 SDK 给会话补的 x-opencode-session，
-// opencode 网关 400 MissingSessionID，被静默吞掉 → 三天没生成过一条梦。
+// Dream used runtime.completeSimple directly without x-opencode-session;
+// opencode 400 MissingSessionID, swallowed -> three days without a dream.
 test('OpenCode 网关要求 x-opencode-session，普通地址不加，显式给了的不覆盖', () => {
   const withHeader = opencodeSessionHeaders(OPENCODE_CONFIG, 'sid-1', { Authorization: 'Bearer k' });
   assert.equal(withHeader['x-opencode-session'], 'sid-1');
@@ -65,7 +65,7 @@ test('completeText 发给 opencode 的请求带上会话头，正常取回文本
     res.end(chunk('昨天我们把空间修好了。'));
   });
   const engine = await freshEngine(t);
-  // 配置还是 opencode.ai（头规则看它），只是把实际出口改到本地假网关，不出网。
+  // Config is still opencode.ai (header rule sees it), only the exit is a local fake gateway.
   const realModel = engine.model.bind(engine);
   engine.model = async (...args) => ({ ...(await realModel(...args)), baseUrl: `http://127.0.0.1:${port}/v1` });
 

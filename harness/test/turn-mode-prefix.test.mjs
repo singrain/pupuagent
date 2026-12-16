@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseTurnMode } from '../agent/pi-engine.mjs';
 
-// 微信、手机远程这些通道没有开关，句首的 #计划 / #三思 就是唯一的入口。
-// 所以只认句首、只认一次，且不能把正常句子吃掉。
+// WeChat and remote phone have no switches; a leading #plan / #triple-think is the only
+// entry. Start of sentence, once only, and must not eat normal sentences.
 
 test('中文前缀：句首的 #计划 / #三思 变成模式，前缀本身不进正文', () => {
   assert.deepEqual(parseTurnMode('#三思 帮我看看这个方案'), { text: '帮我看看这个方案', plan: false, think: true });
   assert.deepEqual(parseTurnMode('#计划 拆一下要改哪些文件'), { text: '拆一下要改哪些文件', plan: true, think: false });
-  // 中文不加空格也认得出来
+  // Chinese without a space is recognised too
   assert.deepEqual(parseTurnMode('#三思帮我看看'), { text: '帮我看看', plan: false, think: true });
-  // # 和三思之间有空格也算
+  // A space between # and the keyword also counts
   assert.deepEqual(parseTurnMode('# 三思 看这个'), { text: '看这个', plan: false, think: true });
 });
 

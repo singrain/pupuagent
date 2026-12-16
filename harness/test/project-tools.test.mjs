@@ -41,17 +41,17 @@ test('the dispatcher gets both project tools; a delegated worker gets neither', 
   assert.ok(dispatcher.includes('delegate_project'));
   assert.ok(dispatcher.includes('project_report'));
 
-  // 执行体那一头：不许派活，也不许写记忆或弹卡片——没人在看着它。
+  // Worker side: no delegation, no memory writes, no cards — nobody is watching.
   const worker = names(f.engine.collectTools(config, { options: { delegated: true }, projectTools: tools }));
   assert.ok(!worker.includes('delegate_project'));
   assert.ok(!worker.includes('project_report'));
   assert.ok(!worker.includes('remember_fact'));
   assert.ok(!worker.includes('edit_memory'));
   assert.ok(!worker.includes('ask_choice'));
-  // 干活要用的东西还在（天气是这条测试里不依赖授权目录的那个）
+  // Work tools remain (weather needs no authorized folder)
   assert.ok(worker.includes('weather_query'));
 
-  // 项目会话本身没有这两个口子
+  // Project sessions don't have both doors
   const project = names(f.engine.collectTools(config, { options: {} }));
   assert.ok(!project.includes('delegate_project'));
 });
@@ -64,7 +64,7 @@ test('delegating answers with a run id at once, never with the finished work', a
   assert.match(result.runId, /^run-/);
   assert.equal(result.projectId, 'xhs');
   assert.equal(result.workspace, '/tmp/xhs');
-  // 派活不是「做完了」：这一刻账本上只能是进行中
+  // Delegation is not done: the ledger can only say running now.
   assert.equal(result.status, undefined);
   const [run] = await f.runs.list();
   assert.equal(run.status, 'running');

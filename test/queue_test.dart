@@ -149,13 +149,13 @@ void main() {
     await send(tester, '写错的');
     expect(find.text('写错的'), findsOneWidget, reason: '排队区里能看到它');
 
-    // 改：取回输入框，排队区里就不能再剩一条。
+    // Edit: back to the composer, the queued row is gone.
     await tester.tap(find.byTooltip('改这条'));
     await tester.pump();
     expect(inputText(tester), '写错的');
     expect(find.byTooltip('改这条'), findsNothing);
 
-    // 重新排一条，再删掉：不能真的发出去。
+    // Queue again then delete: must not send.
     await tester.enterText(find.byType(TextField), '');
     await send(tester, '要删的');
     expect(find.text('要删的'), findsOneWidget);
@@ -191,7 +191,7 @@ void main() {
       '第一条',
     ], reason: 'a queued message must not interrupt the running turn');
     expect(find.textContaining('已排队 1 条'), findsOneWidget);
-    // 排队中就该只出现在输入框上方那一行，不能当成一条已经说过的话出现在消息里。
+    // While queued it shows only in the row above the composer, not in the stream.
     expect(find.byTooltip('删掉这条'), findsOneWidget);
 
     harness.replies
@@ -207,7 +207,7 @@ void main() {
     // longer its visible line. That is the existing compact-card behaviour, not a lost
     // reply; the messages themselves are kept in the thread.
     expect(find.textContaining('第二条'), findsWidgets);
-    // 队列已交出去，上方那行就没了。
+    // Queue handed off: the row above is gone.
     expect(find.byTooltip('删掉这条'), findsNothing);
     expect(find.byTooltip('停止'), findsOneWidget);
 

@@ -23,7 +23,7 @@ test('a failed request leaves one line with the status, phase and model', async 
 test('logging never breaks the answer, even with no root or a broken path', async () => {
   await recordFailure(null, { phase: 'chat', error: new Error('x') });
   const file = await mkdtemp(join(tmpdir(), 'pupu-log-file-'));
-  // 把「目录」位置占成一个文件：mkdir 必然失败，但这里必须安静地咽下去。
+  // Occupy the directory path with a file: mkdir must fail and be swallowed quietly.
   const blocked = join(file, 'logs');
   await writeFile(blocked, 'not a directory');
   await recordFailure(file, { phase: 'chat', error: new Error('x') });
@@ -52,8 +52,8 @@ test('a failed turn leaves a log line and shows the status to the user', async (
 
 test('the turn that already ran commands records why it stopped', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-log-interrupt-'));
-  // 这是「已经跑过命令、最后一步崩了」那条路径的入参形式：只有一句「出了问题」的裸错误，
-  // 落盘后至少能看到分类、命令数和模型。
+  // Input shape for ran commands then crashed: a bare error; after writing at
+  // least category, command count and model show.
   const error = new Error('REQUEST_FAILED');
   await recordFailure(root, { phase: 'chat', error, timedOut: false, commands: 3, interruption: 'MODEL_ERROR', config: { model: 'm-1' } });
   const files = (await readdir(join(root, 'logs'))).filter(name => name.endsWith('.log'));
@@ -66,7 +66,7 @@ test('the turn that already ran commands records why it stopped', async () => {
 
 test('a key inside the error message never reaches the log', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-log-secret-'));
-  // 连接失败时错误消息里常带着刚输入的密钥。
+  // A connect failure's message often carries the key just typed.
   const error = new Error('401 Unauthorized for key sk-invalid-should-not-appear-1234');
   await recordFailure(root, { phase: 'setup', error, config: { model: 'm' } });
   const files = (await readdir(join(root, 'logs'))).filter(name => name.endsWith('.log'));

@@ -7,8 +7,8 @@ import { McpServers } from '../mcp-servers.mjs';
 import { AbilityCenter } from '../channels/ability-center.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 
-// 对话里装 MCP 和设置页装 MCP 必须落进同一份配置、同一份开关。
-// 这一层最要紧的是那条安全阀：本地命令不能在模型手里自己跑起来。
+// Installing MCP in chat and settings must write the same config and switches;
+// the key safety valve: local commands must not start on their own.
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'pupu-mcptools-'));
@@ -30,7 +30,7 @@ test('a remote MCP can be installed straight from a conversation', async () => {
   });
   assert.ok(result);
   assert.equal(engine.mcp.list().length, 1, 'config written');
-  // 能力中心立刻能看到它，并且可以开关
+  // Immediately visible in the ability centre, switchable
   const listed = store.abilities.list({ external: engine.mcp.list().map(item => ({ ...item, id: `mcp:${item.id}`, serverId: item.id })) });
   const row = listed.items.find(item => item.id === 'mcp:demo');
   assert.ok(row, 'external ability appears in the ability center');
@@ -62,7 +62,7 @@ test('the management tools do not collide with external mcp__ tools', async () =
   const { engine, store } = await fixture();
   const management = engine.mcpTools().map(tool => tool.name);
   for (const name of management) {
-    // 外部工具长这样，不能被 MCP 管理能力吸走
+    // An external tool looks like this and must not be eaten by MCP management.
     const external = { name: `mcp__demo__${name}` };
     const hit = store.abilities.abilityFor(external);
     assert.notEqual(hit?.id, 'mcp', `${name} must not claim external tools`);

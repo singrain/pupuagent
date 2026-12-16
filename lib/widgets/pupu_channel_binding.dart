@@ -6,8 +6,8 @@ import '../l10n/pupu_localizations.dart';
 import 'pupu_icon.dart';
 import '../ui/pupu_ui.dart';
 
-/// 企业微信绑定的一行面板：状态、连接/断开、错误提示都在这里。
-/// Secret 只在 Mac 本机保存，界面上永远只回显末四位，避免截图或投屏泄露。
+/// One-line panel for WeCom binding: status, connect/disconnect, errors.
+/// The secret stays on the Mac and only the last four digits are shown.
 class WecomBinding extends StatelessWidget {
   const WecomBinding({
     super.key,
@@ -68,8 +68,8 @@ class WecomBinding extends StatelessWidget {
       children: [
         Row(
           children: [
-            // 状态点用语义包：绿=在线，灰=不在线。用 primary 时它跟着主题变成深灰，
-            // “已连接”和“未连接”除了一个 6pt 的小圆点完全看不出区别。
+            // Status dot by semantics: green = online, grey = offline; primary turns
+            // dark grey and looks the same.
             const PupuIcon(PupuSymbol.wecom, size: 18),
             const SizedBox(width: 8),
             Text(tr('企业微信'), style: PupuType.label(context)),

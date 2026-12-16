@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/agent/react_fold.dart';
 
-/// 表情是「贴在你说的话下面」的回执。模型把表情也写成正文时，那一条气泡必须被收走，
-/// 屏幕上只留一份；带字的回复不能被碰。
+/// A reaction is a receipt under your message; an emoji-only reply bubble must be
+/// dropped, text replies untouched.
 void main() {
   const react = CompanionReact(emoji: '👌');
 
@@ -36,9 +36,9 @@ void main() {
     expect(folded.single.react, isNull);
   });
 
-  // 顺序反过来：贴的时候线程里还没有那条气泡，于是它随后才冒出来。
+  // Reverse order: at reaction time the bubble didn't exist yet, it appears later.
 
-  // 顺序反过来：贴的时候线程里还没有那条气泡，于是它随后才冒出来。
+  // Same reverse order, after the text arrived.
   test('the emoji written after the reaction is not shown again', () {
     final folded = foldReaction(const [
       CompanionMessage('user', '那先不管了。'),

@@ -5,9 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/agent/pi_harness.dart';
 
-// 清单要实时到界面上：后端每改一次清单就发一条事件，页面立刻跟着走。
-// 以前只在轮次结束、历史刷新时才带回来，表现是「长时间不动，再出现全勾上」。
-// 离线测试：假后端 + 记录回调，不碰模型、不联网。
+// Plans must arrive live: every backend plan change is an event; previously it
+// waited for turn end. Offline test: fake backend + recording callbacks.
 
 String _resolveNode() {
   final override = Platform.environment['PUPU_TEST_NODE'];
@@ -40,7 +39,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const r = JSON.parse(line);
   if (r.method === 'ping') { out({ heartbeat: true }); return; }
   out({ id: r.id, result: { text: 'fixture', mood: 'idle' } });
-  // 两次清单更新，模拟模型做一步勾一步。
+  // Two plan updates simulating step-by-step progress.
   out({ id: r.id, plan: { items: [
     { step: '读代码', status: 'in_progress' },
     { step: '改代码', status: 'pending' },

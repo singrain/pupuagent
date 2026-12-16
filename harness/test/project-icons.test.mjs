@@ -7,13 +7,13 @@ import { SessionHistory } from '../store/history.mjs';
 import { writeJson } from '../store.mjs';
 import { cleanProjectIcon, PROJECT_ICONS } from '../store/project-icons.mjs';
 
-// 图标是索引里的一条记录，不是会话文件的一部分：换图标不该动历史，也不该丢历史。
+// The icon is a record in the index, not part of the session file: changing it must not touch or lose history.
 async function projectWith(t, icon) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-project-icon-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeJson(join(root, 'memory.json'), []);
   const history = new SessionHistory(root);
-  // 清单里没有主会话时，第一条会被当成主会话——主会话不能是项目，先占一条位。
+  // Without a main session in the list the first item is taken as main — main can't be a project, so occupy one slot.
   await history.create();
   const { id } = await history.createDetached({ title: '打水漂小游戏' });
   await history.setProject(id, { brief: '打水漂小游戏', icon });
@@ -33,11 +33,11 @@ test('changing only the folder keeps the icon that was already chosen', async t 
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeJson(join(root, 'memory.json'), []);
   const history = new SessionHistory(root);
-  // 清单里没有主会话时，第一条会被当成主会话——主会话不能是项目，先占一条位。
+  // Same: the main session must exist so the promoted one is the second.
   await history.create();
   const { id } = await history.createDetached({ title: '打水漂小游戏' });
   await history.setProject(id, { brief: '打水漂小游戏', icon: 'gamepad' });
-  // 老客户端、或者只是想改目录的那一次，根本不带 icon。
+  // Old clients, or a change of folder only, don't send icon at all.
   await history.setProject(id, { brief: '打水漂小游戏', icon: null });
   const { items } = await history.inventory();
   assert.equal(items.find(item => item.id === id).project.icon, 'gamepad');

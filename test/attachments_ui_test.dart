@@ -146,8 +146,8 @@ void main() {
         reason: 'the file on the pasteboard is staged for sending');
     expect(find.text('粘贴的文字'), findsOneWidget,
         reason: 'and the text still lands in the box, exactly as a plain paste would');
-    // 输入框上方已经写着这份附件了，再弹一个浮层就是重复告知，
-    // 还在屏幕上盖一块东西。这条防止那个 toast 被重新加回来。
+    // The attachment row above the composer already says it: another toast is
+    // duplicate and covers the screen.
     expect(find.textContaining('已把剪贴板里的'), findsNothing,
         reason: 'staging an attachment says nothing extra — the chip already shows it');
   });
@@ -384,8 +384,7 @@ void main() {
         orElse: () => const <CompanionAttachmentDraft>[]);
     final photo = dispatched.firstWhere((draft) => draft.name == 'photo.png');
 
-    // 发出那一刻就从输入框拿掉：这块区域是“还在你手里”的东西，交出去就不属于它了。
-    // 后端确认慢一点也不会让附件赖在输入框上方。
+    // Remove from the composer on send: it is still in your hands until then.
     expect(find.textContaining('photo.png'), findsNothing,
         reason: '附件一发出就离开输入框，不等后端逐条确认');
 

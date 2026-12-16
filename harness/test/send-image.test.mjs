@@ -8,11 +8,11 @@ import { SessionHistory } from '../store/history.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 import { FileAccess } from '../store/files.mjs';
 
-// 1x1 的 PNG，够真、又不占地方。
+// A 1x1 PNG: real enough, tiny.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AARAAJ/wH0mB0AAAAASUVORK5CYII=', 'base64');
 
-/// 一个真会话 + 一份真的文件授权，把工具当真的那样调。
-/// 工作目录必须跟数据目录分开：数据目录是受保护的，里面的东西永远不算已授权。
+/// A real session and a real folder grant, calling the tool for real.
+/// Working dir must differ from data dir (data dir is protected).
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-send-image-data-'));
   const work = await mkdtemp(join(tmpdir(), 'pupu-send-image-work-'));
@@ -82,7 +82,7 @@ test('相对路径按授权文件夹算', async t => {
   assert.equal(opened.messages.at(-1).images.length, 1);
 });
 
-// 模型能看 HEIC，界面画不出来。发进去只会是一个破框，不如当场说清楚。
+// The model can see HEIC, the UI can't draw it: say so instead of a broken frame.
 test('界面画不了的格式不往对话里塞', async t => {
   const f = await fixture(t);
   const heic = join(f.folder, 'photo.heic');
