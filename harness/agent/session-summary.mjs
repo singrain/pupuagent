@@ -3,21 +3,20 @@ import { open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-/// 会话列表要的那几样东西，不去读整个文件。
+/// Just the bits the session list needs — without reading whole files.
 ///
-/// `SessionManager.list` 会把每个会话从第一行读到最后一行为止——因为除了标题和
-/// 时间，它还要把全文拼成一个搜索用的字符串。那份字符串没有任何调用方在用，
-/// 但代价是实打实的：会话一多、单个文件一长（主会话上百兆），每刷一次列表都要
-/// 把这些字节重新读一遍、逐行 JSON.parse 一遍。切一次会话要刷好几次列表，
-/// 卡顿就是这么来的。
+/// `SessionManager.list` reads every session from first line to last: besides title
+/// and time it builds a full-text search string nobody uses. The cost is real —
+/// with a 100MB main session every list refresh re-read and re-parsed every line,
+/// several times per session switch. That's where the stalls came from.
 ///
-/// 这里只读两处：开头几行拿 header 和标题，结尾一小段拿最后的活动时间。
-/// 中途可能出现的 `session_info`（改名）落在这两段之外的情况——那就用开头的
-/// header 兜住，不做全文扫描。
+/// Reads two slices only: the first lines for header and title, the tail for the
+/// last activity time. A rename (`session_info`) outside both falls back to the
+/// opening header; no full scan.
 const HEAD_BYTES = 256 * 1024;
 const TAIL_BYTES = 256 * 1024;
 
-/// 从一行里取出条目。格式不对就当没有，不抛。
+/// Parse one line into an entry; malformed lines are skipped, never thrown.
 const parseLine = line => {
   if (!line.startsWith('{')) return null;
   try {
@@ -27,14 +26,14 @@ const parseLine = line => {
   }
 };
 
-/// 一条消息的「活动时间」。行内的 timestamp 是毫秒数，外层是 ISO 字符串。
+/// A message's activity time: the inner timestamp is ms, the outer one an ISO string.
 const activityOf = entry => {
   const raw = entry?.message?.timestamp ?? entry?.timestamp;
   const at = typeof raw === 'number' ? raw : Date.parse(raw ?? '');
   return Number.isFinite(at) ? at : null;
 };
 
-/// 从一段文本里挑出标题和最后活动时间，写进 result。
+/// Pick the title and last activity time out of a chunk, writing into result.
 const scanChunk = (text, result, { earliest }) => {
   for (const line of text.split('\n')) {
     const entry = parseLine(line);
@@ -46,7 +45,7 @@ const scanChunk = (text, result, { earliest }) => {
       if (Number.isFinite(headerTime)) result.lastActivity = Math.max(result.lastActivity ?? 0, headerTime);
       continue;
     }
-    // 改名写的是 `session_info`。开头的那段是最近的改名，结尾的更近，所以按读到的顺序覆盖。
+    // Renames are `session_info` entries: later reads keep overwriting — the tail is newer than the head.
     if (entry.type === 'session_info') {
       result.name = entry.name?.trim() || undefined;
       continue;
@@ -57,7 +56,7 @@ const scanChunk = (text, result, { earliest }) => {
     if (at !== null && (earliest || at > (result.lastActivity ?? 0))) {
       result.lastActivity = Math.max(result.lastActivity ?? 0, at);
     }
-    // 没起过名的会话靠第一句用户消息当标题。它就在开头那段里，不必为此读全文。
+    // Unnamed sessions take the first user message as title — it's in the head slice.
     if (!result.firstMessage && entry.message?.role === 'user') {
       const textContent = textOf(entry.message);
       if (textContent) result.firstMessage = textContent;
@@ -65,7 +64,7 @@ const scanChunk = (text, result, { earliest }) => {
   }
 };
 
-/// 一条消息里的文字。和 SessionManager 的取法一致：字符串直接用，块状只取 text 块。
+/// Text of one message, same as SessionManager: strings as-is, block arrays take text blocks only.
 const textOf = message => {
   const content = message?.content;
   if (typeof content === 'string') return content;
@@ -73,7 +72,7 @@ const textOf = message => {
   return content.filter(block => block?.type === 'text').map(block => block.text).join('\n');
 };
 
-/// 一条会话的列表信息。读不出来就返回 null，让调用方跳过它——这和原来的行为一致。
+/// List info for one session; null when unreadable so the caller skips it — same as before.
 export async function sessionSummary(filePath) {
   let stats;
   try {
@@ -83,7 +82,7 @@ export async function sessionSummary(filePath) {
   }
   const result = { path: filePath, header: null, name: undefined, messageCount: 0, lastActivity: null, firstMessage: '' };
 
-  // 开头一段：header、标题，以及短会话的全部内容。
+  // Head slice: header, title, and the whole content of short sessions.
   try {
     const head = await readRange(filePath, 0, Math.min(HEAD_BYTES, stats.size));
     scanChunk(head, result, { earliest: false });
@@ -92,17 +91,17 @@ export async function sessionSummary(filePath) {
   }
   if (!result.header) return null;
 
-  // 长文件再补结尾一段：最后的活动时间在这里，条数也顺带补上。
-  // 短文件已经整条读过了，不必重复。
+  // Long files also read the tail: last activity time lives there.
+  // Short files were already read in full.
   if (stats.size > HEAD_BYTES) {
     const from = Math.max(0, stats.size - TAIL_BYTES);
     try {
       const tail = await readRange(filePath, from, stats.size - from);
-      // 起点可能落在某一行中间，先丢掉不完整的那一行。
+      // The slice may start mid-line; drop the incomplete first line.
       const text = from > 0 ? tail.slice(tail.indexOf('\n') + 1) : tail;
       scanChunk(text, result, { earliest: false });
     } catch {
-      // 结尾读不到不影响列表：用开头那段的结果，只是时间可能旧一点。
+      // An unreadable tail is fine: the head result stands, maybe with an older time.
     }
   }
 
@@ -123,13 +122,13 @@ export async function sessionSummary(filePath) {
     created: new Date(header.timestamp),
     modified,
     messageCount: result.messageCount,
-    // 全文搜索用的那个字符串没有调用方，这里不再拼。依赖它的地方会立刻暴露，
-    // 比一直默默为它读上百兆要强。
+    // The full-text search string has no caller, so it is no longer built. Anything
+    // depending on it breaks loudly — better than quietly reading 100MB for it.
     firstMessage: result.firstMessage || '(no messages)',
   };
 }
 
-/// 读文件的一段。位置和长度都是字节。
+/// Read a slice of a file. Offset and length are bytes.
 const readRange = async (filePath, position, length) => {
   if (length <= 0) return '';
   const handle = await open(filePath, 'r');
@@ -142,7 +141,7 @@ const readRange = async (filePath, position, length) => {
   }
 };
 
-/// 扫一个会话目录，返回列表信息。顺序和原来一致（新的在前）。
+/// Scan a sessions directory and return list info, newest first as before.
 export async function sessionSummaries(directory) {
   let names;
   try {

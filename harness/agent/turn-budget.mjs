@@ -1,27 +1,26 @@
-// 一轮请求装得太满，是长会话撞限流配额的真正原因：压缩只在两轮之间发生，
-// 而一轮里读文件、跑测试、打日志产生的工具输出是几十万字符量级，压缩拦不住它。
+// An overfull turn is the real reason long sessions hit rate limits: compaction only
+// runs between turns, and one turn's file reads and test output can pass 100k chars.
 //
-// 这里给"发给模型的那一份"装一个字符预算：超了就从最旧的工具输出开始压成
-// 「头 + 尾 + 省略说明」。磁盘上的原始记录一个字都不动——信息没丢，只是不再
-// 每一轮都把几十万字符重发一遍。
+// This puts a char budget on what is sent to the model: over budget, the oldest tool
+// output is trimmed to head + tail + a note. The record on disk is untouched — info
+// is not lost, just no longer re-sent every turn.
 
-/** 整轮装进模型的上限（字符）。1M 窗口下装得下四份 1500 行的文件。 */
+/** Char cap for a whole turn sent to the model. A 1M window fits four 1500-line files. */
 export const TURN_CHAR_BUDGET = 300_000;
-/** 单条工具输出超过这个长度就压：留头留尾，中间省掉。60k 能留住一份 1500 行文件约 87% 的正文。 */
+/** Over this length a tool output gets trimmed: head, tail, middle omitted. 60k keeps ~87% of a 1500-line file. */
 export const SINGLE_TOOL_KEEP_CHARS = 60_000;
-/** 整轮仍然超预算时，越旧的工具输出只留这么多。 */
+/** When still over budget, older tool output is cut to this much. */
 export const OLD_TOOL_KEEP_CHARS = 20_000;
 
-// 这一轮自己的工具输出确实要压时，留这么多。它是我正在改的东西，不该比旧输出矮一截。
+// This turn's own tool output may keep this much when trimmed — it is what I am working on.
 export const CURRENT_TURN_KEEP_CHARS = 60_000;
-/** 头部占比：尾部通常是结论、报错和测试摘要，要留得比头部多。 */
+/** Head share: the tail usually carries conclusions, errors and test summaries, so it keeps more. */
 const HEAD_SHARE = 1 / 3;
 
 /**
- * 按模型窗口缩放预算。
- *
- * 固定值对 1M 窗口的模型太紧，对 128k 的模型又太松。取窗口的三成字符（代码大约
- * 2.5 字符一个 token，折成 token 就是窗口的一成多一点），再以 TURN_CHAR_BUDGET 封顶。
+ * Scale the budget with the model window. A fixed value is too tight for 1M and
+ * too loose for 128k: take 30% of the window in chars (~2.5 chars/token) and cap
+ * at TURN_CHAR_BUDGET.
  */
 export function budgetForContext(contextWindow) {
   const window = Number(contextWindow);
@@ -29,7 +28,7 @@ export function budgetForContext(contextWindow) {
   return Math.min(TURN_CHAR_BUDGET, Math.round(window * 0.3));
 }
 
-/** 三种工具输出各自留多少。窗口小的时候等比缩小，但都留一个能看懂的底。 */
+/** How much each kind of tool output keeps. Shrinks with the window, with a readable floor. */
 export function keepsForBudget(budget) {
   const size = Math.max(1, Number(budget) || TURN_CHAR_BUDGET);
   return {
@@ -41,7 +40,7 @@ export function keepsForBudget(budget) {
 
 const isText = block => block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string';
 
-/** 一条消息的字符量，只算真正会发出去的文字。 */
+/** Chars in one message, counting only text that is really sent. */
 export function messageChars(message) {
   const content = message?.content;
   if (typeof content === 'string') return content.length;
@@ -61,7 +60,7 @@ function omission(removed) {
   return `\n…（中间省略 ${removed} 字符。完整输出仍留在本次对话记录里；要细节就重跑同一条命令并加 grep/tail/head 过滤，或用 file_read 分页读取，不要整段重发。）\n`;
 }
 
-/** 留头留尾，中间换成一句说明。已经够短就原样返回。 */
+/** Head and tail, a note in the middle. Short enough returns as-is. */
 export function squeezeText(text, keep = SINGLE_TOOL_KEEP_CHARS) {
   if (text.length <= keep) return { text, removed: 0 };
   const head = Math.floor(keep * HEAD_SHARE);
@@ -72,14 +71,14 @@ export function squeezeText(text, keep = SINGLE_TOOL_KEEP_CHARS) {
   };
 }
 
-/** 收集所有工具输出块，按时间顺序（旧 → 新）。 */
+/** Collect all tool output blocks, oldest to newest. */
 function toolBlocks(messages) {
   const found = [];
   messages.forEach((message, messageIndex) => {
     const content = message?.content;
     if (typeof content === 'string') return;
     if (!Array.isArray(content)) return;
-    // 工具结果既可能是独立的 toolResult 消息，也可能是别的角色里的块。
+    // A tool result may be a standalone toolResult message or a block inside another role.
     const toolish = message.role === 'toolResult' || message.role === 'tool';
     content.forEach((block, blockIndex) => {
       if (!isText(block)) return;
@@ -100,10 +99,10 @@ function replace(messages, spots) {
 }
 
 /**
- * 把这一轮压进预算。
+ * Fit a turn into the budget — deterministic: trim oldest first until it fits.
  *
- * 顺序是确定的：先压最旧的那条，压到够为止。同样的输入永远得到同样的输出，
- * 否则每轮都要重算上游的 prompt 缓存，省下来的额度又会还回去。
+ * Same input always yields the same output, or the upstream prompt cache is
+ * invalidated every turn and the saving is lost.
  */
 export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
   const list = Array.isArray(messages) ? messages : [];
@@ -123,7 +122,7 @@ export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
   };
 
   let total = before;
-  // 第一轮：只压明显过大的单条，保留信息量。
+  // Pass one: trim only clearly oversized entries, keeping detail.
   for (const spot of blocks) {
     if (total <= budget) break;
     const text = textAt(spot);
@@ -132,8 +131,8 @@ export function fitMessages(messages, { budget = TURN_CHAR_BUDGET } = {}) {
     put(spot.messageIndex, spot.blockIndex, squeezed.text);
     total -= squeezed.removed;
   }
-  // 第二轮：还超就把旧的工具输出压到只剩一行。两种待遇：上一轮及更早的直接压到最小；
-  // 这一轮的块算「我正在用的东西」，即使要压也多留些——600 字符装不下一个文件的开头。
+  // Pass two: if still over, old tool output shrinks to a line. Earlier turns go to
+  // the floor; this turn's blocks keep more — 600 chars won't hold a file's start.
   const spare = 2;
   const lastUser = list.reduce((last, message, index) => (message.role === 'user' ? index : last), -1);
   const earlier = blocks.filter(spot => spot.messageIndex <= lastUser);

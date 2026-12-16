@@ -1,25 +1,25 @@
-/// 社区 Skill 索引（skills.sh）的只读访问。
+/// Read-only access to the community skill index (skills.sh).
 ///
-/// 和 mcp-registry.mjs 一样，只做搜索和取详情，不缓存。
+/// Like mcp-registry.mjs: search and detail only, no cache.
 ///
-/// 要说清的局限：
-/// - 搜索接口只返回名字、来源、安装量，**没有描述**。想要描述得去详情页，而详情页
-///   只有渲染后的 HTML，解析它比直接读 SKILL.md 更脆。
-/// - 没有审核。这里的 installs 是唯一的判断依据。
-/// - 正文在 GitHub 上，路径不固定（`<任意前缀>/<skillId>/SKILL.md`），
-///   所以取详情时先列一次树。GitHub 未认证接口每小时 60 次，够一个人装东西用。
+/// Limits worth stating:
+/// - Search returns name, source and install count only — **no description**. Details
+///   mean a rendered HTML page, riskier to parse than reading SKILL.md.
+/// - No moderation: installs is the only signal.
+/// - Bodies live on GitHub at an arbitrary prefix (`<prefix>/<skillId>/SKILL.md`),
+///   so details list the tree first. Unauthenticated GitHub allows 60 calls/hour.
 
 const SEARCH_BASE = 'https://skills.sh/api/search';
 const GITHUB_API = 'https://api.github.com';
 const RAW_BASE = 'https://raw.githubusercontent.com';
 const TIMEOUT_MS = 12000;
 
-/// 单个文件上限。SKILL.md 通常几 KB，超过这个数多半不是说明文档。
+/// Per-file cap. A SKILL.md is usually a few KB; bigger is probably not docs.
 export const MAX_FILE_BYTES = 256 * 1024;
-/// 一个 skill 的总大小上限。装的是说明和脚本，不是数据集。
+/// Total size cap for a skill: docs and scripts, not datasets.
 export const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
 
-/// 允许下载的扩展名。二进制一律不收——我们装的是可读的东西。
+/// Allowed extensions. No binaries — we install readable things.
 const TEXT_EXT = new Set([
   '.md', '.markdown', '.txt', '.json', '.yaml', '.yml', '.toml',
   '.py', '.sh', '.bash', '.js', '.mjs', '.cjs', '.ts', '.rb', '.pl', '.ps1',
@@ -28,10 +28,10 @@ const TEXT_EXT = new Set([
 
 const trim = (value, max = 200) => String(value ?? '').trim().slice(0, max);
 
-/// 搜索至少两个字符。太短会返回一大堆无关结果。
+/// Search needs at least two characters; shorter returns noise.
 export const MIN_QUERY = 2;
 
-/// 搜关键词。返回精简条目，连不上或参数太短都抛错，由调用方决定怎么提示。
+/// Search keyword: returns slim entries; offline or too-short throws, leave messaging to the caller.
 export async function searchSkills(query, { fetchImpl = fetch } = {}) {
   const term = trim(query, 100);
   if (term.length < MIN_QUERY) throw new Error('SKILLS_QUERY_TOO_SHORT');
@@ -63,7 +63,7 @@ export async function searchSkills(query, { fetchImpl = fetch } = {}) {
     items.push({
       id,
       source,            // owner/repo
-      skillId,           // 目录名
+      skillId,           // directory name
       name: trim(row?.name || skillId, 80),
       installs: Number.isFinite(row?.installs) ? row.installs : null,
     });
@@ -71,8 +71,8 @@ export async function searchSkills(query, { fetchImpl = fetch } = {}) {
   return items;
 }
 
-/// 从 GitHub 树里找某个 skill 的目录。
-/// 路径不固定（有 plugins/x/skills/y/ 也有直接的 y/），所以按后缀匹配。
+/// Find a skill's directory in the GitHub tree. Paths vary (plugins/x/skills/y or y),
+/// so match by suffix.
 export function locateSkillDir(tree, skillId) {
   const target = `/${skillId}/SKILL.md`;
   const hit = tree.find(entry => entry.type === 'blob' && String(entry.path).endsWith(target));
@@ -85,17 +85,15 @@ const extOf = path => {
   return dot < 0 ? '' : String(path).slice(dot).toLowerCase();
 };
 
-/// 取一个 skill 的完整内容：列树、挑文件、逐个下载。
+/// Fetch a skill's full content: list the tree, pick files, download each.
 ///
-/// 拒绝的东西（都抛错，不静默跳过）：
-/// - 找不到 SKILL.md
-/// - 目录里没有可下载的文本文件
-/// - 单文件或总量超限
+/// Refuses (throws, never silently skips): no SKILL.md, no downloadable text files,
+/// or single/total size over the limit.
 export async function fetchSkillBundle(source, skillId, { fetchImpl = fetch } = {}) {
   const repo = trim(source, 160);
   const name = trim(skillId, 80);
   if (!repo || !name) throw new Error('SKILL_BAD_ID');
-  // 仓库名和目录名都要是 owner/repo、[a-z0-9-] 这种形状，避免拼出奇怪的 URL。
+  // Repo and directory names must be owner/repo and [a-z0-9-] to avoid building odd URLs.
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('SKILL_BAD_ID');
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error('SKILL_BAD_ID');
 
@@ -118,7 +116,7 @@ export async function fetchSkillBundle(source, skillId, { fetchImpl = fetch } = 
   const dir = locateSkillDir(tree, name);
   if (!dir) throw new Error('SKILL_NOT_FOUND');
 
-  // 目录下的全部文件，去掉超大的和不是文本的。
+  // All files under the directory, minus oversized and non-text ones.
   const wanted = tree.filter(entry =>
     entry.type === 'blob'
     && String(entry.path).startsWith(`${dir}/`)
@@ -150,7 +148,7 @@ export async function fetchSkillBundle(source, skillId, { fetchImpl = fetch } = 
     source: repo,
     skillId: name,
     files,
-    // 装之前给用户看的清单。有脚本要单独标出来。
+    // Pre-install list for the user; scripts are flagged separately.
     listing: files.map(file => ({
       path: file.path,
       bytes: Buffer.byteLength(file.text, 'utf8'),
