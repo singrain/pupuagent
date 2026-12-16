@@ -1,179 +1,179 @@
-# pupu 0.1 原型验收记录
+# pupu 0.1 prototype verification record
 
-日期：2026-10-13（北京时间）
+Date: 2026-10-13 (Beijing time)
 
-## 当前 PI 版本（2026-10-14）
+## Current PI version (2026-10-14)
 
-- 已接入 PI SDK 1.2.0 与内嵌 Node 24.14.0；应用沙盒与网络客户端授权保留。
-- 首次设置通过聊天选择服务、模型、密钥；自定义兼容地址支持中文全角冒号。桌面截图确认密钥隐藏，且不出现在聊天文本里。
-- 真正 PI SDK 配合本机模拟 SSE 服务的三个集成测试通过：流式回复、记忆工具、持久对话重启、错误配置保护、密钥不落盘与 URL 校验。
-- Flutter 静态检查与五个交互、密钥隐藏、停止及渲染测试通过；最新 Release 构建和签名校验通过。
-- 实际 Mac 应用完成本机模拟服务连接，Mac 钥匙串保存成功；调用记忆工具后在界面查看到保存结果。
-- 实际退出 / 重启后无需再次输入密钥，仍可查看记忆并通过 PI 继续对话。检查应用数据文件确认没有测试密钥明文。
-- 桌面验收发现 Node 的 `--jitless` 参数使模型网络请求失败，改回标准运行参数后完整流程通过；未取消 App Sandbox。
-- 桌面验收模拟配置、临时记忆、测试对话与一次性钥匙串项均已核对并移除；正式人格数据保留。最新版恢复首次连接状态。
-- 上述为早期版本验证；新增能力的检查范围见文末。
+- PI SDK 1.2.0 and embedded Node 24.14.0 wired in; App Sandbox and network client grants kept.
+- First setup picks service, model, key through chat; custom compatible URLs accept a full-width colon. Desktop screenshot confirms the key is hidden and absent from chat text.
+- Three integration tests with the real PI SDK and a local fake SSE server pass: streaming replies, memory tools, persistent chat restart, bad-config protection, keys not on disk and URL validation.
+- Flutter analyze and five interaction/key-hiding/stop/render tests pass; latest Release build and signature check pass.
+- The real Mac app connected to the local fake service and saved to the Mac Keychain; the memory tool result was visible in the UI.
+- After a real quit/restart no key was asked again; memory viewable and PI chat continued. App data files hold no plaintext test key.
+- Desktop acceptance found Node's --jitless broke model network requests; back on standard args the flow passed; App Sandbox not removed.
+- Fake config, temp memory, test chat and one-off Keychain entries were checked and removed; real persona data kept. Latest build restores the first-run state.
+- Above is early-version verification; new capabilities are at the end.
 
-下面的本地预览及形象记录属于此前版本；当前能力以本节为准。
+The local preview and character records below are from an earlier version; this section is current.
 
-## 已通过
+## Passed
 
-- Flutter 静态检查无问题，三个交互与渲染测试全部通过。
-- Harness：当前会话名字记忆、休息状态、新会话不继承名字。
-- 自动界面测试：点击打开、输入并发送、思考状态、本地回应、收起，无布局异常。
-- 桌面尺寸渲染：380 × 524 窗口，无溢出；预览加载中文及图标字体并人工查看。
-- macOS Release 编译成功，最新应用约 41.1 MB。
-- 实际进程启动，Metal 渲染后端运行。
-- 原生尺寸诊断确认：visible=true，window=(380,524)，content=(380,524)，角色命中区域已注册。
-- 解锁后实际查看角色和对话卡片，点击展开成功。
-- 最新版本连续输入 `hello`、`second` 并回车发送，均得到本地回应；输入焦点保持在文本框。
-- 2026-10-14 用户确认：真实中文输入法输入及发送均正常。
-- 2026-10-14 角色缩为原尺寸的 60%，绘制区域 120 × 108，命中椭圆约 97 × 87；最新 Release 已启动，实际点击小角色展开、收起聊天均通过。静态检查和三个测试再次通过。
-- 2026-10-14 按确认参考调整为更宽圆的身体、柔和蓝色明暗、较饱满的椭圆眼睛和两侧小手；静态检查与三个测试通过，Release 编译成功。`/Applications/pupu.app` 启动链接已创建并成功启动新版，实际窗口截图确认新形象显示。
-- 2026-10-14 原生鼠标事件驱动拖动，四边吸附计算、半身可见、负坐标屏幕、聊天恢复和拖动边界计算通过。静态检查、三个 Flutter 测试及 Release 编译通过。实际拖动日志确认窗口移动到右边缘并吸附；收起后截图确认右半角色隐藏，点击露出的部分可打开、收起聊天。四方向的实际手感、Dock 与菜单栏遮挡、多屏接缝仍需体验。
-- 快捷开心互动在桌面验收中得到对应回应。
-- 打开对话时窗口保持接收点击，避免透明点击穿透与文本输入抢焦点。收起时恢复角色之外的穿透。
-- 工具链、依赖缓存、SwiftPM / Swift / Clang 缓存、DerivedData、临时文件与应用均在移动硬盘。
-- 成功构建后自动清理，只保留最新 Release 应用；移除旧模式产品、中间文件、临时文件和不使用的缓存副本。
+- Flutter analyze clean; three interaction and render tests pass.
+- Harness: session-name memory, rest state, new session doesn't inherit the name.
+- Automated UI test: click to open, type and send, thinking state, local reply, collapse, no layout errors.
+- Desktop-size render: 380 x 524 window, no overflow; preview loads Chinese and icon fonts, viewed manually.
+- macOS Release build succeeds, latest app ~41.1 MB.
+- Real process starts, Metal backend runs.
+- Native size diagnostics confirm visible=true, window=(380,524), content=(380,524), hit region registered.
+- After unlock the character and chat card were seen; click to expand works.
+- Latest build typed hello then second and sent; both got local replies; focus stays in the field.
+- 2026-10-14 user confirmed real Chinese IME input and send work.
+- 2026-10-14 character scaled to 60%, draw area 120 x 108, hit ellipse ~97 x 87; latest Release launched, clicking small character expands and collapses. Analyze and three tests pass again.
+- 2026-10-14 adjusted per reference to a wider round body, soft blue shading, fuller oval eyes and two small hands; analyze and three tests pass, Release builds. /Applications/pupu.app launcher created and launched; screenshot confirms the new look.
+- 2026-10-14 native mouse-driven drag, four-edge snap, half-body visible, negative-coordinate screens, chat restore and drag bounds pass. Analyze, three Flutter tests, Release build pass. Drag logs confirm snap to right edge; collapse screenshot hides the right half; clicking the visible part opens/pauses chat. Feel, Dock/menu bar overlap and multi-screen seams still need experience.
+- Quick happy interaction gets its reply in desktop acceptance.
+- When the chat is open the window keeps receiving clicks, avoiding transparent click-through and stealing focus from text input. Collapse restores pass-through outside the character.
+- Toolchain, dependency cache, SwiftPM/Swift/Clang cache, DerivedData, temp files and app all live on the external drive.
+- Auto-clean after a successful build keeps only the latest Release app; removes old-mode products, intermediates, temp files and unused cache copies.
 
-2026-10-14 吸边复查：移除 Flutter 通道和定时器对拖动起止的重复控制，改由原生按下 / 拖动 / 松手统一处理。可用桌面边界配合 Flutter 裁剪，避免角色进入 Dock 或菜单栏。实际日志与截图确认右、上、下、左四边吸附，右→上、上→下、下→左均能从边缘拖出；左侧露出部分点击展开完整聊天、收起恢复半头也通过；展开聊天时拖动会收起卡片，且窗口继续移动。静态检查、三个 Flutter 测试和最新 Release 编译通过。
+2026-10-14 edge-snap recheck: removed duplicate drag control from Flutter channel and timers; native press/drag/release handles it. Desktop bounds with Flutter clipping keep the character off Dock/menu bar. Logs and screenshots confirm right/top/bottom/left snapping and dragging out; clicking the visible part opens the full chat and collapsing restores the half head; dragging while expanded collapses the card and the window keeps moving. Analyze, three tests and Release build pass.
 
-最新范围（2026-10-14）：仅左右吸附，上下不再吸附。改用实际轮廓到边缘 16 点阈值；取消不可靠的窗口隐式位置动画，先准确放置再切换专门左右探头姿势，保留双眼、小嘴及扒边小手。左右截图和日志确认探头与边缘对齐；实际离边约 31 点不吸附、约 10 点触发吸附；展开 / 收起聊天能恢复探头。0 / 8 / 16 / 17 / 28 点临界距离、上下不吸附与垂直完整可见的位置测试通过；浮点坐标断言使用 0.001 点容差。静态检查、三个 Flutter 测试及最新 Release 编译通过。此前四边行为记录为历史版本，不代表当前范围。
+Latest scope (2026-10-14): only left/right snap, no top/bottom. A 16pt contour-to-edge threshold; dropped unreliable implicit window position animation; place exactly then switch to the side-peek pose with both eyes, small mouth and peeking hand. Screenshots/logs confirm alignment; ~31pt from the edge doesn't snap, ~10pt snaps; expand/collapse restores the peek. 0/8/16/17/28pt boundaries, no vertical snap and full vertical visibility pass; float assertions use 0.001pt tolerance. Analyze, three tests and Release build pass. Earlier four-edge records are history.
 
-探头姿势再次调整（2026-10-14）：按用户要求将头及五官横向旋转，两只小手分别固定在侧边框上下位置；头轻微晃动、双手不随头移动。左右实际窗口截图已确认，静态检查、三个 Flutter 测试及最新 Release 编译通过。
+Peek pose adjusted again (2026-10-14): per user, rotate the head and features sideways, two small hands fixed at top and bottom of the side border; head sways slightly, hands don't follow. Real left/right screenshots confirmed; analyze, three tests and Release build pass.
 
-点击弹出过渡（2026-10-14）：原生窗口用约 240 ms 的逐帧缓出滑动从侧边回到可用桌面，完成后再展开对话；角色姿势用 160 ms 渐变切换，对话卡片用 220 ms 淡入、轻微上移及缩放。弹出期间重复点击只发起一次过渡。静态检查、四个 Flutter 测试及 Release 编译通过，实际左右探头均可点击展开并收起恢复原位；右侧展开后直接输入 `hello` 并回车得到本地回应，左侧反复开合正常。自动截图确认动画结束后的角色及卡片无裁切；主观流畅度仍以用户实际体验为准。
+Click pop transition (2026-10-14): the native window slides back from the side over ~240ms eased per frame, then the chat expands; character morphs over 160ms, chat card fades in over 220ms with slight rise and scale. Repeat clicks during pop start only one transition. Analyze, four tests and Release build pass; both sides pop open and collapse back; typing hello on the right got a local reply, left open/close normal. Screenshots confirm no clipping after animation; subjective smoothness is the user's call.
 
-## 尚待确认
+## Still to confirm
 
-- 中文粘贴尚未单独验收；中文输入法与发送已由用户确认。
-- 多屏接缝、动态隐藏 / 调整 Dock 后的边界变化、全屏空间及主观拖动手感仍需进一步体验。
-- 待机透明区域在其他应用上的点击穿透、菜单栏隐藏 / 唤出、多个桌面与全屏应用的完整行为，尚未完成逐项验收。
+- Chinese paste not separately accepted; Chinese IME and send confirmed by user.
+- Multi-screen seams, Dock hide/resize boundary changes, full-screen spaces and subjective drag feel need experience.
+- Click-through of transparent idle areas onto other apps, menu bar hide/show, multiple desktops and full-screen apps not fully accepted item by item.
 
-## 存储边界
+## Storage boundaries
 
-使用 `scripts/build.sh` 构建，会覆盖同一份应用，成功后清理可再生输出。失败时保留诊断。清理范围严格限制在本项目的 `build/` 与 `.dev/`，不触及源码、设计参考或本机开发环境。
+Built with scripts/build.sh; overwrites the same app and cleans regenerable output on success, keeps diagnostics on failure. Cleanup strictly limited to this project's build/ and .dev/, never source, designs or the local dev env.
 
-用户要求的 `/Applications/pupu.app` 启动链接指向移动硬盘上的最新应用，未在本机复制应用包；移动硬盘需保持连接。不修改原有 SDK 或全局 Xcode 配置。少量 macOS / Xcode 系统日志、运行时容器与系统偏好无法保证全部重定向。
+The /Applications/pupu.app launcher points at the latest app on the external drive; no local copy; the drive must stay connected. Original SDK and global Xcode config untouched. A few macOS/Xcode logs, containers and preferences can't be redirected.
 
-历史预览图使用独立的本地规则测试 Harness，是实际 Flutter 绘制输出，非完整桌面截图；当前正式版本使用 PI，详情见 HARNESS.md。
+Historical previews use a standalone rule-based test harness — real Flutter output, not full desktop screenshots; the current app uses PI, see HARNESS.md.
 
-2026-10-14 文件、持久任务与联网增量：
+2026-10-14 files, persistent tasks and network additions:
 
-- PI 真 SDK 集成与工具测试 11 项通过：测试文件读写、编辑、搜索、移动，越界与符号链接拒绝，持久提醒和通知确认，任务成功/失败，重启恢复，独立任务会话，旧会话新增工具，以及天气工具调用。只操作测试自己创建的文件。
-- Flutter 6 项测试通过，包含主动提醒展开、不抢输入焦点、确认后恢复对话；静态分析通过。
-- 原生文件桥接、安全书签已编译；保留离线磁盘书签。真实 NSOpenPanel 授权后的桌面文件操作尚未验收。
-- 桌面实际确认配置模型 deepseek-v4.1-flash、PI SDK 1.2.0 和能力说明。首次真实天气对话暴露旧会话沿用旧工具清单的问题；已修复并增加真 SDK 回归检查，不把首次失败记作成功。
-- 直接联网实测 Open-Meteo 返回深圳当前天气和三日预报，example.com 网页读取成功。兼容本机 Fake-IP 代理；数据带来源、时间与单位。未接通用搜索引擎。
-- 重启后钥匙串等待系统授权，桌面检查超时；进程采样确认等待 SecItemCopyMatching。已将读取移到后台避免阻塞界面，用户配置、密钥、记忆和历史未清空。待用户完成系统授权后继续真实天气对话、桌面提醒及原生文件桥接验收。
-- 没有安装第三方插件。定时任务仅在 app 运行时检查，退出/睡眠期间不保证准时。
+- 11 PI real-SDK integration and tool tests pass: test file read/write/edit/search/move, out-of-bounds and symlink refusal, persistent reminders and notice ack, task success/failure, restart recovery, separate task sessions, new tool in an old session, weather tool call. Only self-created files touched.
+- Six Flutter tests pass including proactive reminder expansion, not stealing focus, ack restores chat; analyze clean.
+- Native file bridge and security bookmarks compile; offline disk bookmark kept. Desktop file actions after a real NSOpenPanel grant not yet accepted.
+- Desktop confirms model deepseek-v4.1-flash, PI SDK 1.2.0 and ability docs. First real weather chat exposed old sessions keeping the old tool list; fixed with a real-SDK regression; first failure not recorded as success.
+- Live Open-Meteo returns Shenzhen current weather and three-day forecast; example.com read succeeds. Works with Fake-IP proxy; data carries source, time and units. No general search engine yet.
+- After restart Keychain waits for system grant; desktop check timed out; process sampling showed SecItemCopyMatching waiting. Moved reads to background so the UI isn't blocked; config, key, memory and history untouched. Real weather chat, desktop reminder and native file bridge acceptance wait for the user's grant.
+- No third-party plugins. Schedules only checked while the app runs; not guaranteed on time when quit/asleep.
 
-钥匙串首次授权后的追加检查：
+Follow-up after first Keychain grant:
 
-- 真实模型仍受到旧会话内旧系统提示影响，误报无工具。现将每次请求的系统提示投影为当前宿主唯一权威提示，同时重设工具清单；磁盘会话历史不删除、不重写。11 项 PI 测试通过，新增断言确认恢复会话只含一个有效系统提示。
-- 提取当前 Swift 原生文件桥接实现，在自建 UUID 测试目录验证读取、写入、列出、移动，越界路径、符号链接、硬链接和应用数据写入拒绝；测试哨兵文件未改变。这个验证不替代沙盒 NSOpenPanel 授权后的完整对话验收。
-- 更新后的唯一应用已重新启动，角色与聊天窗口可正常显示，等待系统授权时界面仍可交互。应用签名更新再次触发钥匙串提示，已请求用户完成当前提示；真实天气对话、主动提醒和授权目录端到端验收仍待完成。
+- The real model was still affected by the old system prompt in the old session; now each request projects the host's single authoritative system prompt and resets the tool list; disk history isn't deleted/rewritten. 11 PI tests pass with a new assertion that resumed sessions contain one effective system prompt.
+- Extracted the Swift native file bridge and verified read/write/list/move in a self-made UUID test dir plus out-of-bounds, symlink, hardlink and app-data write refusal; sentinel unchanged. Doesn't replace full sandboxed NSOpenPanel acceptance.
+- The single updated app restarted; character and chat show; UI stays interactive while waiting. Re-sign triggered another Keychain prompt, asked the user to finish; real weather chat, proactive reminders and authorized-folder E2E still pending.
 
-最终桌面端到端验收（2026-10-14，系统授权完成后）：
+Final desktop E2E (2026-10-14, after system grant):
 
-- 真实配置模型调用 weather_query 成功。PI 工具记录确认 Open-Meteo 返回深圳天气（18:15 数据，18:22 拉取），并输出来源和时间。旧历史曾使模型拒绝英文测试请求；随后实际天气工具已调用，不能据此断言模型每次都可靠选工具。
-- 自建 8 秒提醒持久化成功；对话收起后主动展开「到点提醒」，焦点仍在容器，点击「知道了」恢复原对话，持久通知已确认。
-- NSOpenPanel 仅授权 .dev/qa/pupu-file-test；真实 PI 经 Swift 沙盒桥接读取、写入 pupu-test.txt 并回读成功。唯一测试文件先写为 Pupu file test passed，再由定时 action 改为 Pupu scheduled action passed；未改动或删除本机真实用户文件。
-- 定时 action 使用独立会话修改测试文件并核对成功；另一次只读测试在聊天收起后主动弹出「任务结果」。两条仅测试用通知均已点击确认。
-- 实测暴露并行 schedule_task/cancel_task 共用 JSON 临时文件引发 rename ENOENT；已将同一路径写入串行化，新增并行创建 12 任务并取消 6 任务、重启恢复状态的回归验证。后台测试总计 12 项通过。
-- 测试数据保留为完成/取消的任务历史，不删除用户数据。测试目录授权只涉及这一个自建文件夹。
+- Real model calls weather_query successfully. PI records show Open-Meteo returned Shenzhen weather (18:15 data, fetched 18:22) with source and time. Old history once made the model refuse an English test request; the real weather tool was called later, so tool choice isn't guaranteed every time.
+- Self-made 8s reminder persists; after chat collapse the due reminder expands proactively with focus in the container; clicking acknowledge restores the chat and the persistent notice is acknowledged.
+- NSOpenPanel granted only .dev/qa/pupu-file-test; real PI via Swift sandbox bridge read, wrote and re-read pupu-test.txt. Written Pupu file test passed then changed by a scheduled action to Pupu scheduled action passed; no real user files touched.
+- Scheduled action used a separate session to modify the test file and verified; a read-only test popped the task result after collapse; both test notices acknowledged.
+- Real run exposed parallel schedule_task/cancel_task sharing a JSON temp file to rename ENOENT; writes to that path serialised; added regression with 12 parallel creates and 6 cancels plus restart restore. Backend total 12 tests pass.
+- Test data kept as done/cancelled task history; no user data deleted. Folder grant only covers this self-made folder.
 
-最终并行保存修复已更新到应用包并重新启动；签名检查通过。原生界面可显示，启动时若 macOS 再次提示钥匙串访问，仍需用户在系统弹窗中授权。该提示不影响上述已完成的真实端到端验收记录。
+The parallel-save fix is in the app bundle and restarted; signature check passes. UI shows; if macOS prompts Keychain again at launch the user still needs to grant it. Doesn't affect the completed E2E records.
 
-2026-10-14 原生搜索优先与快捷入口：
+2026-10-14 native search priority and shortcuts:
 
-- 按用户确认接入 Exa 官方托管 MCP，无需安装插件或新增 SDK 依赖。真实 Exa 检索已返回深圳科技新闻的来源链接和日期。
-- 支持 DeepSeek / Anthropic 官方接口的原生 web search；本次缺少对应官方接口凭据，原生成功、原生失败转 Exa、无真实搜索结果时转 Exa均为模拟响应测试，不记作原生联网实测。当前通过 OpenCode Go 配置的 DeepSeek 模型走 Exa，不根据模型名称误认官方搜索能力。
-- 搜索只发送查询；模型凭据仅用于匹配的官方接口，不发送给 Exa。返回实际搜索后端与检索时间，并要求核对新闻日期和真实来源。
-- 普通对话快捷入口恢复为八项，可横向滚动；跳一下和休息一下直接触发本地互动。模型设置过程保留当前步骤的专属选项。
-- 后台 18 项测试通过，包含真实 PI SDK 调用搜索工具及恢复快捷入口；Flutter 7 项测试通过，包含横向滑动后点击被遮挡的入口；静态分析与 Release 构建通过。
-- 最新应用已覆盖移动硬盘上的同一路径并启动；本机 Applications 仍为启动链接。桌面显示角色和聊天卡片正常，当前等待本次签名更新后的系统钥匙串授权，尚未完成最新版桌面搜索及实际滑动验收。
+- Connected Exa hosted MCP as the user confirmed, no plugins or SDK deps. Real Exa search returned Shenzhen tech news links and dates.
+- Supports native web search on DeepSeek / Anthropic official APIs; without those credentials, native success, fallback to Exa on failure and on no real results were all simulated, not counted as real. Current OpenCode Go DeepSeek uses Exa; capability isn't guessed from model names.
+- Search sends the query only; model credentials only go to the matching official API, never Exa. Returns the actual backend and time, requiring date/source checks.
+- Chat shortcuts back to eight items, horizontally scrollable; jump and rest trigger local interaction. Model setup keeps step-specific options.
+- 18 backend tests pass including real PI SDK search tool and restored shortcuts; seven Flutter tests pass including scrolling and clicking a covered entry; analyze and Release build pass.
+- The latest app overwrote the same external-drive path and started; /Applications remains a launcher. Character and chat show; waiting for the re-sign Keychain grant, latest desktop search and real scroll acceptance pending.
 
-系统授权后的追加验收（2026-10-14 19:12，北京时间）：
+Follow-up acceptance after grant (2026-10-14 19:12 Beijing):
 
-- 实际模型恢复就绪。桌面显示全部八项快捷入口，但原版默认滚动行为不接收鼠标拖动；现为快捷栏显式启用鼠标、触控板和触摸拖动，回归测试改用真实 mouse 指针类型，Flutter 7 项通过，静态分析通过。
-- 实际英文新闻请求触发 web_search，PI 会话记录确认调用 Exa；服务这次返回免密钥 MCP rate limit，没有新闻结果。模型诚实报告检索失败；不把该次请求记作搜索成功。
-- Exa 限额通知曾作为普通文本结果返回，现明确抛出 EXA_RATE_LIMIT，使工具和后台任务正确识别失败；新增回归检查。后台 19 项测试通过。
-- Exa 早前真实请求成功、本次限额失败分别保留。尚未接 Exa 私有密钥，也没有擅自接入其他第三方搜索。
+- The real model is ready. All eight shortcuts show, but the default scroll didn't accept mouse drag; the bar now enables mouse, trackpad and touch drag, regression uses real mouse pointer; seven Flutter tests and analyze pass.
+- A real English news request triggered web_search; PI records confirm Exa; the service returned keyless MCP rate limit with no results. The model reported the failure honestly; not recorded as success.
+- An Exa rate-limit notice once came back as plain text; now EXA_RATE_LIMIT is thrown so tools and tasks see failure; regression added. 19 backend tests pass.
+- Earlier Exa success and this rate-limit failure are kept separately. No Exa private key, no other third-party search.
 
-鼠标拖动补丁 Release 已构建、签名检查通过，清理 32 项可再生产物，仍只保留同一份最新应用。通过原生桌面工具重新启动成功；本次补丁重新签名再次触发钥匙串授权，最终桌面 mouse 拖动检查等待系统授权。未修改保存的模型配置、密钥、记忆或用户文件。
+Mouse-drag patch Release built, signature checked, 32 regenerable artifacts cleaned, still one latest app. Restarted via native desktop tool; re-sign triggered the Keychain grant again; final mouse-drag check waits for the grant. Saved model config, keys, memory and files untouched.
 
-鼠标快捷栏最终桌面验收（2026-10-14，第二次系统授权完成后）：
+Final desktop acceptance for mouse shortcuts (2026-10-14, after second grant):
 
-- 最新正式应用恢复模型就绪；鼠标从快捷栏右向左拖动，实际截图显示「设置模型」「你的能力」「取消文件授权」。点击「你的能力」得到当前 PI、配置模型与工具范围说明，验证滑动后入口可点击。
-- 鼠标向右拖回，实际截图重新显示「跳一下」「休息一下」「查看记忆」；点击「跳一下」得到本地小弹跳回应。拖动没有误触按钮。
-- 桌面鼠标双向滑动和滑动后点击验收完成。本轮不再重新构建，避免无必要的签名更新。搜索限制仍为前述 Exa 免密钥额度受限；未将新闻检索失败记作成功。
+- Latest release ready; dragging the shortcut bar right-to-left with the mouse showed model setup, abilities, cancel file grant. Clicking abilities returned current PI, model and tool scope; post-drag entry clickable.
+- Dragging right showed jump, rest and view memory again; jump gave a local bounce reply. Dragging didn't misfire buttons.
+- Desktop mouse drag both ways and click-after-drag accepted. No rebuild this round, avoiding needless re-sign. Search limit remains Exa keyless quota; news failure not recorded as success.
 
-2026-10-14 内页返回与 Markdown：
+2026-10-14 inner-page return and Markdown:
 
-- 记忆、任务、能力、模型设置等内页保存进入前的聊天内容；叉返回原聊天，主页叉仍收起。返回配置内页时向 Harness 取消未完成的设置；返回时的过期异步回复不会覆盖已恢复的聊天。通知叉确认并回到原页面。
-- 本地 Markdown 渲染覆盖普通回复、流式回复和通知，支持可选择文本、标题、强调、列表、链接、引用、代码及表格；代码块横向滚动。仅主动点击 HTTP(S) 链接时打开系统浏览器，拒绝携带凭据或非网页协议的链接，不自动读取图片或本机文件。
-- Flutter 10 项原套件测试通过，新增内页返回、延迟回复及 Markdown/链接检查；另 1 项窄卡片长代码、表格和未完成流式 Markdown 布局测试通过。静态分析通过。
-- 最新 Release 构建、签名通过，清理 33 项可再生产物，仅覆盖移动硬盘上的唯一应用。正在做最终桌面检查。
+- Inner pages (memory, tasks, abilities, model setup) keep the chat; X returns to it, home X collapses. Returning from setup cancels unfinished setup with the harness; late async replies don't overwrite the restored chat. Notice X acknowledges and returns.
+- Local Markdown covers normal and streaming replies and notices: selectable text, headings, emphasis, lists, links, quotes, code and tables; code scrolls. Only clicking HTTP(S) links opens the browser; URLs with credentials or non-web schemes refused; no auto image or local file reads.
+- Ten Flutter tests pass plus narrow-card long code, tables and incomplete streaming Markdown layout; analyze clean.
+- Latest Release built and signed, 33 regenerable artifacts cleaned, only the one external-drive app. Final desktop check in progress.
 
-系统授权后的实际桌面检查：查看记忆进入「记忆」内页，点叉后卡片保持打开、原聊天问候恢复。滑动后进入「设置模型」，点叉恢复普通快捷入口与原聊天，未选择服务、提交密钥或替换配置。最新版已正常启动；实际 Markdown 模型回复检查进行中。
+Real desktop check after grant: viewing memory enters the memory page, X keeps the card open and restores the original greeting. After scrolling, entering model setup and X returns shortcuts and chat without choosing a service, submitting a key or replacing config. Latest app started; real Markdown reply check ongoing.
 
-最终桌面验收完成：实际模型返回 Markdown 示例，截图确认标题、粗体、列表、行内代码和蓝色下划线链接已经解析，长回复滚动正常，源码代码块保持字面文本。再次进入记忆后点叉，恢复此前真实模型的完整回复与原用户消息，窗口保持展开；再点主页叉收起角色对话。没有读取或修改本机真实文件、提交配置或保存新密钥；未实际点击测试链接打开浏览器，链接回调已在组件测试检查，原生打开处理已编译。
+Final desktop acceptance: a real model reply with Markdown showed headings, bold, lists, inline code and blue underlined links; long replies scroll, code blocks stay literal. Re-entering memory then X restored the real reply and user message with the window still expanded; home X collapsed. No real files read/modified, no config submitted, no key saved; link opening not clicked, callback covered by widget test, native open handler compiled.
 
-2026-10-14 大窗口及多会话：
+2026-10-14 big window and multiple sessions:
 
-- 同一原生窗口在桌面浮窗与普通可调整尺寸窗口之间切换；大窗口左侧历史与新对话，右侧完整聊天，Pupu 固定在右下角。回到桌面恢复原位置；系统关闭按钮在大窗口中返回小窗，不终止应用。
-- 复用 PI SessionManager：历史按会话 ID 读取完整分支，恢复旧聊天继续使用原会话；新会话持久化空会话头并独立上下文。人格、长期记忆和配置共用；后台任务会话只读。对界面只返回文本回答与用户消息，不展示系统提示、思考或工具调用内部参数。
-- 后台 21 项测试通过，包含真实 PI SDK 新会话隔离、旧会话恢复、切换模型后旧上下文仍正确、共享长期记忆；仅使用自建测试目录和本机模拟服务。
-- Flutter 12 项测试通过，覆盖大窗口中的历史选择、在选中会话发送、任务只读、新对话、Pupu 持续显示与回到小窗。静态分析通过。实际桌面验收待最新版启动后进行。
+- One native window toggles between desktop pet and resizable window; big window has history + new chat left, chat right, Pupu fixed bottom-right. Back to desktop returns to the old position; the system close button returns to the small window without quitting.
+- Reuses PI SessionManager: history read per session branch, old chat resumes the original session; new sessions persist an empty header with separate context. Persona, memory and config shared; task sessions read-only. UI shows text answers and user messages only, no system prompt, reasoning or tool internals.
+- 21 backend tests pass including real PI SDK new-session isolation, old-session resume, old context after model switch and shared memory; only self-made dirs and local fake service.
+- 12 Flutter tests pass covering history selection in big window, sending in the selected session, task read-only, new chat, Pupu always visible and back to small window. Analyze clean. Real desktop acceptance after the latest build starts.
 
-第一轮桌面检查：已实际展开普通 Mac 大窗口，截图确认左侧会话栏、宽对话卡片及右下角 Pupu。系统 close button 的自动操作会直接调用 NSWindow.close，绕过 performClose 并导致旧版本退出；已为直接 close 同样加入返回小窗处理，正在编译补丁。最终历史验收仍等待系统钥匙串授权，尚未宣称通过。
+First desktop check: a normal Mac window expanded with history sidebar, wide chat card and bottom-right Pupu confirmed by screenshot. Automating the system close button calls NSWindow.close directly, bypassing performClose and quitting the old build; direct close now also returns to small window, patch building. Final history acceptance waits for Keychain grant, not claimed yet.
 
-原生关闭路径补丁构建通过，清理 28 项可再生产物。实际再次展开并点击系统 close button，回到 380×524 桌面卡片，聊天仍展开；关闭前后 Pupu 进程保持 PID 31129，确认没有退出或重启。待系统钥匙串授权后验收真实历史列表及继续会话。
+Native close patch built, 28 regenerable artifacts cleaned. Expanding again and clicking the system close button returns to the 380x524 card with chat still open; PID 31129 unchanged, no quit/restart. Real history list and continuation await the grant.
 
-系统授权后的真实历史验收：历史列表显示原聊天「在吗」及此前测试任务；打开 Pupu QA action 显示原任务结果，输入框只读。点击新对话后发送无工具、无记忆保存的安全测试，真实模型回复 TEST READY；切回原聊天再切回测试会话，内容正确恢复。缩回小窗追问刚才的两个词，模型正确回答 TEST READY，验证同一会话连续上下文。没有修改或删除用户文件、记忆、模型配置。
+Real history after grant: the list shows the old chat and earlier test tasks; opening the QA action shows the old result with a read-only composer. New chat ran a safe tool-less, memory-less test; the real model replied TEST READY; switching back and forth restored content. Collapsed to small window asking about the two words got TEST READY — same-session continuity verified. No user files/memory/config modified.
 
-验收发现长历史默认可能停在中段，现改为反向列表并保持视觉时间顺序，新消息位置固定在滚动起点；用户浏览旧内容时不强制跳回。空会话统一显示「新对话」。80 条旧消息的长历史组件测试通过，空会话命名后台测试通过；静态分析通过。最终补丁构建和桌面定位检查进行中。
+Long history could stop in the middle; now a reversed list keeps chronological display with new messages anchored at the scroll start; browsing old content isn't forced back. Empty sessions show new chat. 80-message long history widget test and empty-session naming backend test pass; analyze clean. Final patch build and desktop position check ongoing.
 
-最终修复版：Flutter 12 项测试及静态分析再次通过，Release 构建与签名通过，清理 34 项可再生产物。新版启动后直接显示大脑已连接，本次没有额外钥匙串授权阻塞。实际展开大窗口，测试会话最新追问和回复正确显示；切回原「在吗」长历史后直接定位最新 Markdown 回复末尾，确认不再停在中段。当前已恢复原普通会话，保留大窗口供用户查看，右下角 Pupu 可见；所有测试历史保留，不删除用户数据。
+Final fixed build: 12 Flutter tests and analyze pass, Release build/sign pass, 34 artifacts cleaned. On launch the brain shows connected with no Keychain block. Expanded the big window: latest test-session follow-up and reply show; switching back to the long history lands at the last Markdown reply, not the middle. Back on the normal chat with the big window open for the user; Pupu visible bottom-right; test history kept, no user data deleted.
 
-2026-10-14 大窗口视觉优化：使用浅灰侧栏、白色无阴影正文区，限制内容宽度为 800（含两侧留白），会话单行标题及轻量选中状态；系统字体明确添加 PingFang SC 中文回退，减少字号和粗体层级。扩展/返回/发送/侧栏及快捷入口使用同一套本地矢量线条图标，无新增第三方服务或字体依赖；右下角 Pupu 缩至 64×58。Flutter 12 项交互及布局测试通过，静态分析通过，真实桌面视觉检查待最新构建。Codex 自身窗口被桌面工具访问规则禁止，未绕过；依据用户指定的 Codex 布局风格优化。
+2026-10-14 big-window visual polish: light grey sidebar, white shadowless content, content width capped at 800 (including padding), single-line session titles and light selection; system font gains PingFang SC fallback, smaller sizes and fewer bold levels. Expand/back/send/sidebar/shortcuts share one set of local vector line icons, no new services or fonts; Pupu 64x58 bottom-right. 12 Flutter tests and analyze pass, real desktop check after build. Codex's own window is forbidden to desktop tools and wasn't bypassed; followed the user's Codex layout style.
 
-真实大窗口及系统 zoom 放大检查：浅灰侧栏、白底内容、细线图标、黑色圆形发送按钮及小尺寸 Pupu 已正确显示；放大窗口后正文宽度保持限制、输入框与角色保持可见。另修正标题区弹性布局，使返回按钮固定在正文右侧，并将用户消息改为靠右浅灰气泡。最终 12 项 Flutter 测试与静态分析再次通过。当前系统请求新版应用读取原密钥，已请求用户自行授权；真实会话在新布局中的最终检查等待授权。
+Real big window and system zoom check: light grey sidebar, white content, line icons, black round send button and small Pupu show correctly; content width stays capped after zoom, composer and character visible. Fixed the title-area flexible layout so back stays right of content, user messages are right-aligned light grey bubbles. 12 Flutter tests and analyze pass. The system asked the new app to read the old key; asked the user to grant; final check in the new layout waits for it.
 
-最终视觉版 Release 构建、签名通过，清理 32 项可再生产物；应用已重启并展开大窗口。实际截图确认返回图标已在正文右侧、黑色发送按钮、统一线条图标和右下角小 Pupu 均正确显示。钥匙串授权仍待用户完成，暂不能验收旧会话内容在最终视觉版中的显示；未改动真实用户文件或会话数据。
+Final visual Release built and signed, 32 artifacts cleaned; app restarted into the big window. Screenshots confirm the back icon right of content, black send button, line icons and small Pupu. Keychain grant still pending, so old session content in the final visual build isn't accepted yet; no user files or session data changed.
 
-2026-10-14 移除大窗口顶栏：原生窗口启用 fullSizeContentView、透明标题栏并隐藏窗口标题；保留 Mac 窗口按钮。Flutter 大窗口取消独立会话标题/状态行，返回桌面及内页返回按钮移至右下角。侧栏 logo 区支持原生窗口拖动，桌面宠物拖动逻辑保持原样。Flutter 12 项测试、静态分析通过，实际原生效果待最终构建检查。
+2026-10-14 remove the big-window top bar: fullSizeContentView, transparent title bar, hidden title; Mac window buttons kept. Flutter big window drops the separate session title/status row; back-to-desktop and inner back buttons move bottom-right. Sidebar logo area supports native window dragging; pet drag logic unchanged. 12 Flutter tests and analyze pass, native effect after build.
 
-无顶栏版 Release 构建及签名通过，清理 32 项可再生产物；实际截图确认原黑色系统标题栏与内部会话标题行均已移除，内容从窗口顶部开始。右下角返回按钮实际点击成功回到桌面卡片，再次展开成功，当前留在大窗口供查看。本次模型仍处于钥匙串授权等待状态，未将其记作模型就绪；此状态不影响已完成的顶栏和窗口切换验收。
+No-top-bar Release built and signed, 32 artifacts cleaned; screenshots confirm the black title bar and inner session title row are gone, content starts at the top. Bottom-right back click returned to the desktop card and re-expanded; left on the big window. The model still waits for Keychain grant, not counted as ready; doesn't affect the completed top-bar and window-toggle acceptance.
 
-2026-10-14 会话删除：最早创建的普通会话 ID 持久化为默认会话并置顶，界面无删除按钮、后台拒绝删除。其余会话可从侧栏删除；使用持久化软删除索引，删除当前普通会话先将活跃指针切回默认会话；保留 PI 日志以支持撤销和任务引用，不删除长期记忆、配置、任务定义或用户文件。任务会话删除不取消任务。界面提供 8 秒撤销提示。后台 22 项、Flutter 12 项测试及静态分析通过，新增删除/重启保留/默认保护/恢复/任务指针与记忆哨兵检查均使用自建测试数据。Release 构建签名通过，清理 32 项可再生产物。
+2026-10-14 session deletion: the earliest ordinary session ID persists as default and stays pinned, with no delete button and backend refusal. Others can be deleted from the sidebar; a persistent soft-delete index; deleting the current ordinary session first points active back to the default; PI logs kept for undo and task references; memory, config, task definitions and user files untouched. Deleting a task session doesn't cancel the task. UI offers an 8s undo toast. 22 backend and 12 Flutter tests plus analyze pass; deletion/restart/default protection/restore/task-pointer and memory sentinel checks use test data. Release built and signed, 32 artifacts cleaned.
 
-2026-10-14 删除提示超时修复：当前 Flutter SnackBar 默认在含 action 时 persist=true，之前的 8 秒 duration 因而不生效。现显式设置 persist=false、duration=3 秒，3 秒后开始自动退场（约 250ms 动画），期间可撤销。新增时间推进回归断言：提示出现后经过 3 秒及退场动画，提示与撤销按钮均消失；默认会话回退、撤销、内页返回等 12 项 Flutter 测试通过，静态分析通过。
+2026-10-14 delete-toast timeout fix: Flutter's SnackBar defaults persist=true when an action exists, so the 8s duration did nothing. Now persist=false, duration=3s, then auto-dismiss (~250ms); undo works meanwhile. New time-advance regression: after 3s plus exit animation the toast and undo are gone; 12 Flutter tests including default-session fallback, undo and inner back pass; analyze clean.
 
-超时修复版 Release 构建、签名通过，清理 32 项可再生产物。实际旧应用界面确有持续显示的「会话已删除／撤销」，修复版已重启，确认旧提示消失。新版模型初始化等待钥匙串授权，本轮未删除任何实际会话来做实机测试；3 秒自动消失与撤销功能通过 Flutter 回归测试验证。
+Fix Release built and signed, 32 artifacts cleaned. The old app indeed kept showing the deleted-session toast; the fixed build restarted and the old toast is gone. New build waits for Keychain grant; no real session deleted this round; 3s auto-dismiss and undo verified by Flutter regression.
 
-2026-10-14 原生语音与设置：使用 NSApplication 的 startDictation:/stopDictation: 原生命令，Flutter 原生输入插件为 NSTextView，聚焦后派发；没有引入语音插件、录音缓存或第三方识别服务。快捷键仅观察全局修饰键状态和按键事件总计数，450ms 延迟、每次按住只触发一次；其他按键会取消待触发状态，松开发送结束事件。偏好保存在 app UserDefaults。设置入口覆盖小窗、大窗和菜单栏，模型及文件设置迁入设置页。Flutter 14 项测试通过，新增长按/聚焦/结束/不自动发送/拖动不触发/保存快捷键/密钥输入拒绝语音检查；原生 Swift 状态机延迟、单次触发、释放、组合快捷键取消与短按检查通过，静态分析通过。修复聊天卡片插入导致角色组件重新创建、长按结束丢失的问题。实际系统听写待构建后的人工及桌面验收。
+2026-10-14 native voice and settings: NSApplication startDictation:/stopDictation:, Flutter native input NSTextView focused before dispatch; no voice plugin, recording cache or third-party service. Shortcut only observes global modifier state and key event counts, 450ms delay, once per hold; other keys cancel pending, release sends end. Prefs in app UserDefaults. Settings entry covers small window, big window and menu bar; model and file settings moved into settings. 14 Flutter tests pass including hold/focus/end/no-auto-send/drag-no-trigger/shortcut save/key entry refuses voice; native Swift state-machine delay, single trigger.
 
-语音版 Release 构建、原生 Swift 编译与签名通过，清理 38 项可再生产物，最新版已启动。实际小窗显示设置按钮、单个麦克风按钮以及五个日常快捷入口；设置页显示默认 Control、长按启用、系统听写设置链接，模型与文件授权条目可滚动查看。模型已连接，本次没有钥匙串阻塞。已请求用户用「你好噗噗」验收真实音频识别和松开结束；尚未将模拟原生命令回归测试记作真实语音识别成功。
+Voice Release built, native Swift compiled and signed, 38 artifacts cleaned, latest started. Small window shows settings, one mic button and five daily shortcuts; settings shows default Control, hold-to-talk toggle, system dictation link, model and file grant rows scroll. Model connected, no Keychain block. Asked the user to test real audio and release-to-stop; simulated native command regressions aren't real speech success.
 
-2026-10-14 用户确认麦克风按钮可实际听写，但桌面角色长按无响应。桌面角色长按改由 AppKit 本地鼠标监视器和现有常规运行循环计时器检测：450ms 触发、移动超过原拖动阈值取消、触发后不再移动窗口；聊天展开动画期间也处理 mouse-up 并结束听写。Flutter 接收 beginPetVoice/endPetVoice，长按后的松开不再关闭聊天；大窗口内角色保留 Flutter 手势检测。14 项 Flutter 回归、Swift 长按状态机和静态分析通过；真实桌面角色触发待本次更新后检查。系统听写反馈浮窗仍由 macOS 管理。
+2026-10-14 the user confirmed the mic button dictates but holding the desktop character does nothing. Holding now uses an AppKit local mouse monitor with the existing run-loop timer: 450ms trigger, moving past the drag threshold cancels, no window move after trigger; mouse-up during chat expansion ends dictation. Flutter receives beginPetVoice/endPetVoice and release after hold no longer closes chat; big-window character keeps Flutter gesture detection. 14 Flutter regressions, Swift hold state machine and analyze pass; real desktop trigger after this update. System dictation HUD stays macOS's.
 
-2026-10-14 按用户授权切换 Apple Speech 应用内识别：AVAudioEngine 内存采样与 SFSpeechRecognizer，必须支持并要求 on-device，不回退联网、不落录音文件。用途声明和沙盒语音/麦克风能力已加入，授权期间松开会使待启动请求失效。三个入口保留，麦克风可点击结束、输入提示显示录音状态；55 秒录音上限，停止采样后最多保留 5 秒任务以接收最终转写。UI 按识别 ID 与原输入选择区插入文字，设置、页面离开、手动编辑和发送使旧回调失效。14 项 Flutter 测试新增实时中文文本、结束后最终结果、不自动发送和离开页面后的迟到回调检查；静态分析、Swift 长按状态机和初次原生编译通过。沙盒语音授权能力补充后最终构建和实机授权验收继续。
+2026-10-14 per user authorization switch to in-app Apple Speech: AVAudioEngine in-memory samples and SFSpeechRecognizer, on-device required, no network fallback, no recording files. Purpose strings and sandbox audio/speech entitlements added; releasing during authorization invalidates the pending request. Three entries kept, mic click ends, input hint shows recording; 55s cap, up to 5s after stopping to receive the final transcript. UI inserts text by recognition id into the original selection; settings, leaving the page, manual edit and send invalidate old callbacks. 14 Flutter tests add live Chinese text, final result after stop, no auto-send and late callbacks after leaving; analyze, Swift state machine and first native compile.
 
-Apple Speech 最终版：14 项 Flutter 回归和静态分析通过，Release 279.4MB 构建与签名验证通过；最终清理 32 项可再生产物。实际应用长按 1 秒后打开并聚焦聊天，松开后保持聊天展开，确认原生角色长按入口可到达输入页面。权限用途与最终沙盒音频输入/语音识别能力已检查；应用目前模型初始化中，可能需系统授权，已请用户自行完成屏幕上的授权并验证真实录音、识别和无听写浮窗。未将打开输入框与模拟流式转写记作真实音频验收成功。
+Apple Speech final: 14 Flutter regressions and analyze pass; Release 279.4MB built and signed; 32 artifacts cleaned. Real hold of 1s opened and focused chat, release kept it open — the native hold path reaches the input page. Purpose strings and sandbox audio/speech entitlements checked; the app is initializing the model and may need system grant; asked the user to grant and test real recording, recognition and no dictation HUD. Opening the input and simulated streaming transcripts aren't real audio acceptance.
 
-2026-10-14 用户确认 Control 和输入框语音正常，角色入口无反应。本轮读取当前语音偏好并在真实设置页交叉确认：longPressVoice=false，Control 保持启用。通过 Pupu 设置页打开长按开关，AX 显示 on、持久化偏好复读为 true。保留现有长按代码，没有重新编译、没有改动用户文件或会话。鼠标长按后的录音状态短暂、桌面检查在释放后抓取未能确认真实语音结果，已请用户长按说话验证；不将开关恢复当作录音验收成功。
+2026-10-14 user confirmed Control and composer voice work but the character entry doesn't. Read current voice prefs and cross-checked in the real settings page: longPressVoice=false while Control enabled. Toggled the hold switch in Pupu settings; AX shows on and the persisted pref reads true. Existing hold code kept, no rebuild, no user files or sessions changed. Recording after mouse hold is brief and the desktop check grabbed after release couldn't confirm; asked the user to hold and speak; restoring the switch isn't recording acceptance.
 
-用户随后实机确认「长按可以录音，松开正常停止」「正常了」。结合此前确认 Control 与输入框入口正常，三个语音入口均已获用户实机确认。此次恢复仅开启原来关闭的角色长按偏好，未增加构建产物。
+The user then confirmed on device: hold records, release stops normally — it works now. With earlier Control and composer confirmations, all three voice entries are accepted. This fix only enabled the previously-off character hold pref, no new build.
 
-2026-10-14 能力入口改名：快捷入口和 UI 内页指令改为「我的能力」，后台保留「你的能力」自然语言兼容。14 项 Flutter 回归及静态分析通过，Release 构建与签名通过，清理 34 项可再生产物。实际最新版模型就绪，快捷栏显示「我的能力」，点击返回真实 PI/模型/工具范围说明，关闭恢复原聊天；没有修改真实文件。灵动岛独立驻留模式本轮完成可行性讨论，未实现或切换；拟用 AppKit 顶部浮窗适配刘海安全区域，复用现有会话与语音。
+2026-10-14 ability entry renamed: shortcut and inner-page command become a personal abilities label, backend keeps natural-language compatibility. 14 Flutter regressions and analyze pass, Release built and signed, 34 artifacts cleaned. Latest model ready, shortcut bar shows the new label, click returns real PI/model/tool scope, close restores chat; no real files changed. Island standalone mode discussed for feasibility this round, not implemented or switched; planned as an AppKit top panel fitting the notch safe area reusing sessions and voice.
 
-2026-10-14 灵动岛实现：新增设置显示模式与 UserDefaults 持久化；AppKit 同一窗口在屏幕顶部定位、留出安全顶部区域并在屏幕变化时更新，桌面角色在岛模式隐藏。原生鼠标监视器处理岛头部长按与松开，模式切换停止语音；复用聊天卡片、通知与大窗口，返回大窗后回到当前显示模式。15 项 Flutter 回归通过，新增桌面/小岛切换、草稿保留、重建恢复、大窗口返回与提醒不抢焦点检查；Swift 原生几何检查覆盖有/无刘海、负坐标屏幕和固定顶部展开。最终静态分析、构建和真实桌面验收继续。
+2026-10-14 island implementation: new display-mode setting and UserDefaults persistence; AppKit same window positions at screen top, reserves the top safe area and updates on screen change; desktop character hidden in island mode. Native mouse monitor handles island head hold/release; mode switch stops voice; reuses chat card, notices and big window; back from big window returns to the current display mode. 15 Flutter regressions pass covering desktop/island switch, draft kept, rebuild restore, big-window return and notices not stealing focus; Swift geometry covers notch/no-notch, negative-coordinate screens and fixed-top expansion. Final analyze, build and real desktop acceptance continue.
 
-灵动岛最终验收：15 项 Flutter 回归、静态分析、Swift 几何检查通过；Release 279.5MB 构建与严格签名验证通过，清理 35 项可再生产物。实机设置出现「显示模式 → 桌面宠物 / 灵动岛」并可切换：岛模式隐藏桌面角色，收起为 280×84 点小岛（系统顶部安全区域 32 点），展开为 420×452 点；点击可展开/收起，大窗口读取真实历史并可从右下角返回灵动岛，切回桌面宠物恢复原窗口和角色。偏好持久化为 island，真实重启后恢复收起小岛；长按小岛 1.4 秒后展开并聚焦输入，松开后保持对话展开。模型已连接，没有遗留钥匙串阻塞。音频文字识别沿用已获用户确认的 Apple Speech 通道，本轮没有播放或提交语音测试内容；提醒不抢焦点通过组件测试，本轮没有向真实任务列表添加任务。当前留在收起的灵动岛状态，未修改、删除真实用户文件、记忆、会话或任务。
+Island final acceptance: 15 Flutter regressions, analyze, Swift geometry pass; Release 279.5MB built and strictly signed, 35 artifacts cleaned. Real settings show display mode desktop pet / island and switch: island mode hides the character, collapsed 280x84pt island (top safe area 32pt), expanded 420x452pt; click toggles, big window reads real history and returns bottom-right, back to desktop restores the window and character. Pref persists island; real restart restores the collapsed island; holding 1.4s expands and focuses input, release keeps chat open. Model connected, no leftover Keychain block. Audio text uses the user-confirmed Apple Speech path; no playback this round.
 
-2026-10-15 灵动岛单行优化：移除安全区域下方额外的 52 点驻留内容，收起高度直接使用刘海安全高度，无刘海屏使用菜单栏高度；两侧等宽放置 Pupu 和状态图标，中间完整预留摄像头宽度。展开聊天在同一顶部行下增加 420 点，原生长按命中范围同步缩为顶部行。16 项 Flutter 回归、静态分析及 Swift 几何检查通过，覆盖有/无刘海、负屏幕坐标、草稿、切换、提醒与摄像头留白。Release 279.6MB 构建及严格签名验证通过，清理 34 项可再生产物。真实重启后截图为 552×64 像素（276×32 点）的单行，点击展开为 840×904 像素，关闭后恢复单行；模型已连接。当前保留收起灵动岛。没有新增依赖或修改真实用户文件、记忆、任务、会话；本轮没有录音验收，语音通道沿用此前用户确认结果。
+2026-10-15 island single-row polish: removed the extra 52pt reserved content below the safe area, collapsed height uses the notch safe height, menu bar height without notch; Pupu and status icons equally spaced either side, full camera width reserved in the middle. Expanded chat adds 420pt under the same top row, native hold hit area shrinks to the top row. 16 Flutter regressions, analyze and Swift geometry pass covering notch/no-notch, negative coordinates, drafts, switching, notices and camera inset. Release 279.6MB built and strictly signed, 34 artifacts cleaned. Real restart screenshot shows a single-row 552x64 px (276x32 pt), click expands to 840x904 px, close restores. Model connected; collapsed island left on screen. No new deps or edits.
 
 2026-10-15: Focus and default-session reply fixes. Native activation now precedes Flutter mouse-down delivery in open chat; focusChat completes after AppKit activation. Information-page follow-ups leave the saved snapshot; setup wizard stays intact. Identity shortcuts match whole questions, not keywords embedded in tasks. The real default session was diagnosed read-only: length-stopped attempts are omitted by PI context_edit, so reverse lookup of projected assistant messages could replay an OLD answer. Replies now come only from this run's message_end; truncated/empty/failed recovery returns an explicit error.
 
@@ -226,7 +226,7 @@ Live acceptance: previous app idle with empty input; restarted final release and
 2026-10-15 pupu/fixes branch: high-priority hardening (worktree change, review pending):
 
 - Images and binaries: `file_read` returns a one-line notice for image extensions and for files whose first 4KB contain NUL bytes, instead of handing raw bytes to a text-only model. Regression asserts the raw payload never reaches the model and that plain text still reads normally.
-- Memory: entries now carry a stable id (legacy plain-string entries are migrated when loaded). `forget` removes exactly one entry and lists candidates when a keyword matches several; `updateMemory` corrects one entry in place. Chat gained 「改记忆 旧说法 → 新说法」 and the model gained an `edit_memory` tool. The credential filter was narrowed to real key/password shapes, so a preference that merely mentions "token" is no longer refused with an opaque error.
+- Memory: entries now carry a stable id (legacy plain-string entries are migrated when loaded). `forget` removes exactly one entry and lists candidates when a keyword matches several; `updateMemory` corrects one entry in place. Chat gained an edit-memory command and the model gained an `edit_memory` tool. The credential filter.
 - Persona: a stale capability sentence is stripped by shape rather than by one exact string, so copy edits to the template cannot silently switch the cleanup off.
 - Model capacity: an endpoint with no verified metadata may declare contextWindow / maxTokens / modelMaxOutput in its config. Declared values are sanity-checked, output is clamped to the context window, and the source is reported as user-declared or catalog+user-declared.
 - Weather: `weather_query` now returns an hourly precipitation / probability / weather-code window covering the next 48 local hours by default (opt out with hourly: false), which is what answering "when will it rain" needs.
@@ -256,7 +256,7 @@ Backend suite after this round: 47 tests, 46 passed, 1 failed — the same integ
 
 Setup wizard coverage added: the provider → model → address → key state machine had **no unit tests**; its only coverage was the PI integration test, which cannot run under the sandbox. Five tests now lock down the happy path and its stage transitions, rejection of a credential-bearing or query-bearing endpoint, loopback acceptance for a custom service, dropping a stale custom endpoint when switching to a named service, refusing a model name outside the service list, the key stage refusing anything but a bare key **without firing a connection probe**, cancel returning to chat, and a pasted key being intercepted instead of written into history. Full suite is now 52 tests, 51 passed, 1 failed (the same sandbox failure).
 
-Observation from writing those tests (not changed): a key-shaped string pasted **before** setup completes is handled by the wizard as an attempted service name, so the user sees "告诉我服务的名字就好" rather than the key warning. Nothing is stored or forwarded either way, so this is a UX wart rather than a leak; the wizard's own stages deliberately take precedence while they are active.
+Observation from writing those tests (not changed): a key-shaped string pasted **before** setup completes is handled by the wizard as an attempted service name, so the user sees a plain-language prompt rather than the key warning. Nothing is stored or forwarded either way, so this is a UX wart rather than a leak; the wizard's own
 
 Guard coverage added: four security- or user-facing behaviours had no tests at all — the hardlink write protection in `files.mjs` (a second name for the same inode would sidestep the path authorization check), `file_move` refusing to overwrite an existing target, the `friendlyError` mapping that turns connection failures into actionable Chinese sentences (including the undefined-error fallback), and the `list_tasks` / `cancel_task` tool wrappers. The new tests also assert that a refused write leaves the original bytes untouched and that a refused move leaves the source alone. Full suite is now 56 tests, 55 passed, 1 failed (the same sandbox `listen` failure).
 
@@ -268,7 +268,7 @@ Reverts (2026-10-16, at the user's request): the medium and low priority rounds 
 
 - **A — command bounds.** The native `runCommand` guard accepted 32000 command bytes and never validated `timeoutSeconds`, so an over-long command or a 120-second timeout was approved by the user and only then rejected by the worker. The guard now matches the tool schema and the worker (8000 bytes) and validates 1–600 seconds *before* the sheet is shown. Leftover release diagnostics moved behind the default-off `pupu.diagnosticLogging` default instead of printing unconditionally. Verified with `swiftc -typecheck` against the FlutterMacOS framework, using a deliberately broken copy as the negative control.
 - **B — archive.** The archive is now bounded (5000 tasks / 2000 notices) and every retired entry is counted in `pruned` with a timestamp, so a bounded archive can still say that something was retired. Unread notices older than 30 days are archived at startup instead of replaying at every launch. `list_tasks` takes `includeArchived`/`limit` and returns counts plus the most recent archived tasks; the default return shape stays a plain array.
-- **C — capacity entry.** Chat commands `查看容量`, `设置容量 <context> [output]` and `清除容量`. Values the store refuses are reported with the reason instead of being dropped silently.
+- **C — capacity entry.** Chat commands for view capacity, set capacity <context> [output] and clear capacity. Values the store refuses are reported with the reason instead of being dropped silently.
 - **D — audit follow-ups.** `_restoreSession` now bumps the history revision like its siblings; the manual `TextInput.show` call is wrapped so a framework change cannot throw into the focus path; the large-window drag strip moved to named constants with the coupling to the sidebar layout documented.
 - **E — user-reported defect.** The compact card never followed streaming output: the compact body had no `ScrollController` and the follow logic was guarded by `_expanded`. It now has its own controller and follows the newest line, and it stops following once the reader scrolls up — the follow decision is taken *before* the new text grows the extent, otherwise an upward-scrolled reader looks like they are at the bottom.
 
@@ -279,7 +279,7 @@ Verification run here: backend suite 60 tests, 58 passed, 2 failed — `integrat
 2026-10-16 PUPU-20261016-02 **second fix round** (reviewer findings R1a/R3a plus the remaining lint):
 
 - **R1a — the retired-id memory was capped at 1000.** With the production archive cap of 5000, one migration of 6001 records retired 1001 of them; the memory kept only the last 1000, so `t0` was forgotten and came back on a crash-retry — the tail moved from `[t5998,t5999,t6000]` to `[t5999,t6000,t0]` and the count went 1001 → 1002. The cap is gone: the archive now remembers the **whole** uncommitted migration batch and releases it as soon as the live file no longer holds those ids, so the memory is transient rather than a permanently-too-small shortlist. Ordinals are still assigned once and kept across retries. The reviewer's script now reports a retry tail of `[t5998,t5999,t6000]` with `retryPruned: 1001`, and a new regression drives 1500 retirements in a single pass.
-- **R3a — an explicitly requested output budget was refused.** With 200000/8192 stored, `设置容量 200000 16384` was rejected as an implicit shrink. The refusal now applies only when the user did *not* name the output; explicit valid values save atomically. Reviewer script: stored 16384. Tests cover raising, lowering and changing context and output together.
+- **R3a — an explicitly requested output budget was refused.** With 200000/8192 stored, setting 200000 16384 was rejected as an implicit shrink. The refusal now applies only when the user did *not* name the output; explicit valid values save atomically. Reviewer script: stored 16384. Tests cover raising, lowering and ch.
 - **Static analysis.** The remaining `curly_braces_in_flow_control_structures` sat on the `onPartial` branch (the earlier report had only fixed the `message_end` one). That branch now uses full braces.
 
 Round verification here: harness suite 65 tests, 63 passed, 2 failed — the same environment-bound `integration.test.mjs` and `transport.test.mjs`; `archive.test.mjs` 6/6 and `capacity.test.mjs` 4/4. **`flutter analyze` still cannot run in this worktree**, so the lint fix is unverified by the author and the reviewer's analyze run is the check that counts. No build, no deployment, no push.
@@ -296,7 +296,7 @@ Round verification here: harness suite 64 tests, 62 passed, 2 failed — the sam
 
 2026-10-16 round PUPU-20261016-03 (branch `pupu/fixes`, base `d2ec6a5` — the first round whose baseline is merged main). Two user-requested UI changes, Dart only:
 
-- **Queueing while a turn runs.** The input accepted typing but `_send` returned early while busy, so a second message was silently dropped. Messages sent mid-turn are now queued, surfaced in the input hint ("已排队 N 条") and in the expanded thread, and handed over one at a time when the current turn finishes. Stopping a turn returns the queued text to the input box instead of discarding it, and a queued message never interrupts the running turn.
+- **Queueing while a turn runs.** The input accepted typing but `_send` returned early while busy, so a second message was silently dropped. Messages sent mid-turn are now queued, surfaced in the input hint (queued count) and in the expanded thread, and handed over one at a time when the current turn finishes. Stopping a
 - **Copy button on fenced code blocks.** `MessageMarkdown` registers a `pre` builder that renders `CopyableCodeBlock`: the block gets a copy button in its top-right corner that writes the whole block to the clipboard and briefly shows a check. The button is overlaid, so it cannot change the block's layout or its horizontal scrolling, and inline `code` keeps its default rendering with no button. `markdown` was promoted from a transitive to a direct dependency because the builder signature needs its AST types.
 
 Round verification here: backend suite 77 tests, 66 passed, 11 failed — **all eleven are environment-bound, with the raw errors**: nine newly merged bridge tests fail with `EPERM: operation not permitted, mkdtemp '/private/tmp/pupu-bridge-…'` (they hard-code `/private/tmp`, which the app sandbox refuses; they pass in the reviewer's environment), plus the known `integration.test.mjs` (`listen EPERM`) and `transport.test.mjs` (spawn + listen). Nothing regressed from this round: it changed no JavaScript at all.
@@ -306,14 +306,14 @@ Round verification here: backend suite 77 tests, 66 passed, 11 failed — **all 
 Fix round R1 (same day), addressing the reviewer's three findings on `8539858`:
 
 - **The automatic hand-over no longer clears the input.** The input is cleared only when the text came from the input box, so a draft typed for the next message survives a queued send.
-- **The queue path reuses the same display masking as a normal send.** A key-shaped message that arrives mid-turn is stored as `密钥已安全提交` in the thread instead of verbatim, and the hand-over cannot leave a raw copy behind.
+- **The queue path reuses the same display masking as a normal send.** A key-shaped message that arrives mid-turn is stored as a masked note in the thread instead of verbatim, and the hand-over cannot leave a raw copy behind.
 - **Cancel semantics are separated.** Only a real cancel — the stop button, or returning from a detail page — cancels the running turn and returns the queued text to the input box; the restore now happens *after* the state update that clears the input, which used to wipe it. Folding the card or switching window mode is **not** a cancel: the turn keeps running and the queue keeps its order. The earlier handoff claim that closing the card returns the queue was wrong and is corrected here; the earlier note that switching sessions would lose queued text is withdrawn, because session switching is disabled while a turn is running.
 - `pubspec.lock` now marks `markdown` as `direct main`, matching `pubspec.yaml`.
 - `test/queue_test.dart` rewritten: the previous assertion expected the compact card to keep showing the first reply after the hand-over, which is not how the compact card behaves; it now verifies order and no duplication instead, and adds regressions for the surviving draft, the masking, fold-is-not-cancel, and stop-returns-only-queued-text. Still **unverified by the author** — no Flutter toolchain is executable in this worktree.
 
 Item C, added to this round at the user's request: **collaboration traffic is now visible in the app.**
 
-The incoming path was `pupu notify` → `CallbackInbox` → the server's `deliver`, which ran the engine with a **no-op delta callback**, so nothing about a collaboration turn ever reached the client: in compact mode the card kept showing the last user-facing reply while Codex and Pupu were exchanging messages. (Correction to my earlier wording: the fifth argument is `probe`, so streaming was never switched off here — what was missing was any event telling the UI that a turn was happening.) `deliver` now announces the turn with `collaboration` events (`start` / `delta` / `done` / `failed`, built by the new exported `collaborationEvent()` in `harness/callbacks.mjs`), the Dart client parses them into `CompanionCollaboration` (`lib/agent/companion_harness.dart`, `lib/agent/pi_harness.dart`), and `lib/main.dart` drives the card from them — source line first, then the streamed reply — with a `正在处理 Codex 的协作消息…` hint while it runs. These turns start outside the app, so they never touch the input box or the user's queued messages.
+The incoming path was `pupu notify` → `CallbackInbox` → the server's `deliver`, which ran the engine with a **no-op delta callback**, so nothing about a collaboration turn ever reached the client: in compact mode the card kept showing the last user-facing reply while Codex and Pupu were exchanging messages. (Correction
 
 Verification split honestly: **the backend half is verified here** — `callbacks.test.mjs` 3/3 (the new test covers the event shape and phases; its diagnostic records that the server wiring itself is covered by the integration run), and the full backend suite is 78 tests / 67 passed / 11 failed, the same eleven environment-bound failures as before (nine bridge tests hard-coding `/private/tmp`, plus `integration` and `transport`), with no new failures. **The Dart half remains unverified** (no Flutter toolchain is executable here): `test/collaboration_refresh_test.dart` is new and has never been run.
 
@@ -357,7 +357,7 @@ Added a host-bound CodexOutbox and notify_codex tool only for the exact bound or
 
 Main backend 73/73 passed with self-created data and local mock services. New checks cover concurrent duplicate sends, changed payload conflicts, wrong source/target, unknown Pupu sessions, corrupt receipts retained, restart persistence, CLI bind/read/ack, and real PI tool call creating the reverse receipt while another chat stays active. Existing unbound callback read-only restrictions continue to pass. No Flutter/native source changes in this feature. Updated latest Release 280.5MB on SSD; signature verification passed, 28 regenerable items cleaned, 14/14 bundled harness modules match source.
 
-Separately reviewed pupu/fixes d6ba9b1 against bfee4a9: candidate backend 74/74, Flutter 26/26; analyze still exits 1 with curly_braces_in_flow_control_structures at lib/main.dart:116:33. Copied worktree Dart was blocked by Gatekeeper and the first two checks exited 137; using the main known-working Flutter SDK completed the checks, without changing macOS protection. Additional production-size crash replay and explicit valid output-capacity changes reproduce two defects. Candidate remains unmerged/undeployed; full evidence and decision in /path/to/collaboration/验收-PUPU-20261016-02-R2-codex.md. No candidate source files changed, no real user file/task/memory tests, no push.
+Separately reviewed pupu/fixes d6ba9b1 against bfee4a9: candidate backend 74/74, Flutter 26/26; analyze still exits 1 with curly_braces_in_flow_control_structures at lib/main.dart:116:33. Copied worktree Dart was blocked by Gatekeeper and the first two checks exited 137; using the main known-working Flutter SDK completion
 
 
 Live reverse round trip: Codex notification codex-review-d6ba9b1-reverse-v1 reached original Pupu chat. The configured model read the two review files and called notify_codex with pupu-review-d6ba9b1-ack-v1 at 2026-10-16T04:44:45.402Z. Receipt contains sender=Pupu, fixed current Codex thread, original Pupu session and identity prefix; text confirms both remaining defects and the static-analysis item, with no repair actions requested. Codex read this actual tool-created receipt and marked received through ack-codex. This validates real producer → on-disk queue → current-thread consumer/ack. Periodic heartbeat configuration was created and inspected; a later unattended scheduled wake has not yet been observed during this active turn.
@@ -372,20 +372,20 @@ Live diagnostics discovered local desktop turn/addUserMessage is unsupported (ex
 
 Live acceptance completed: `pupu-event-bridge-20261016-v2` was automatically injected as untrusted_input into the bound existing Codex thread, with desktop journal delivered and turn `3b5aa486-dd8a-565d-b60f-9b32f674b98d` (dispatch began 2026-10-16T07:00:03.679Z). Codex actually read the event-delivered receipt and acknowledged received at 2026-10-16T07:00:47.288Z. No UI operation, new thread, polling wakeup or manual forward was used for v2. Requirement callback log, current status and acceptance report updated atomically. Test ACK was not sent back to Pupu. This proves one live event-triggered producer-to-original-thread-to-received round trip; broader offline/upgrade/crash paths remain fixture-tested.
 
-## 2026-10-16 Codex：Dart、文件工具、忙碌会话浏览
+## 2026-10-16 Codex: Dart, file tools, browsing a busy session
 
-- 用户授权合入 Pupu 已验收的 f9204e9。
-- 文件工具显式固定 PI execute context 的 cwd 为授权目录，防止私有会话 cwd 覆盖；完整路径仍通过权限检查。新增相对路径写/改/读/列举及越权拒绝回归。
-- 只读协作通知的运行信息明确当前模式；真实 PI 集成验证同会话下一轮用户请求重新获得 file_write，写入隔离 Dart 文件。
-- 忙碌时可浏览其他已有会话（不 activate），任务流和排队消息留在原会话；最后一轮结束后激活浏览的会话。保持单任务串行执行。草稿按会话保留，预览不显示原会话草稿。
-- 打包已有 Dart SDK 独立副本，仅签名生成包内的 Dart 子程序为 sandbox+inherit；开发 SDK 不修改。命令 PATH/DART_SDK 指向内置 SDK，HOME、缓存、临时文件在项目 .pupu-runtime。Flutter/Xcode 构建仍受宿主沙箱约束。
-- 独立签名沙箱测试壳只授权 QA 目录与应用资源：Dart 3.13.4 查询、analyze、运行断言、compile kernel 全部成功，exitCode=0。仅使用自建 sample.dart，测试壳不属于产品。
-- Flutter 42/42、后端 94/94、analyze 无问题；原生文件边界测试通过。记录在 .dev/qa/current-fixes/。
+- Merged the user-authorized Pupu-accepted f9204e9.
+- File tools pin the PI execute-context cwd to the authorized folder, preventing a private session cwd override; full paths still pass permission checks. Added relative write/edit/read/list tests and out-of-bounds refusal regressions.
+- Read-only collab notice runtime info states the mode; real PI integration verifies the next user request in the same session regains file_write, writing an isolated Dart file.
+- While busy, other existing sessions can be browsed (no activate); task flow and queued messages stay in the original session; after the last turn the browsed session activates. Single task stays serial. Drafts kept per session; preview doesn't show the original draft.
+- Bundled an isolated copy of the Dart SDK, signing only the generated in-bundle Dart helper as sandbox+inherit; dev SDK untouched. Command PATH/DART_SDK point at the bundled SDK; HOME, cache and temp in project .pupu-runtime. Flutter/Xcode builds still bound by the host sandbox.
+- Separately signed sandbox test shell grants only the QA dir and app resources: Dart 3.13.4 query, analyze, run assertion, compile kernel all succeed, exitCode=0. Only self-made sample.dart; the shell isn't a product.
+- Flutter 42/42, backend 94/94, analyze clean; native file boundary tests pass. Recorded in .dev/qa/current-fixes/.
 
-## 2026-10-16 后续：移除内置 SDK，允许明确的协作修复
+## 2026-10-16 later: remove bundled SDK, allow explicit collab repair
 
-用户纠正：普通回执与明确退回修复应区分，已授权任务可以多轮自主修改/验收，不需每轮人工转述。新增 callback mode=notice/repair，notice 默认兼容旧回执；repair 要求绝对工作目录、绑定原会话、实时检查已有文件授权。文件工具限定修复目录，不修改全局授权；命令可用但保留原有确认，cwd 不代表 shell 进程隔离。修复轮次不提供记忆或任务调度工具，保留 main/push/部署授权边界。
+User correction: plain receipts and explicit hand-back-to-repair must differ; an authorized task may iterate modify/verify without a human relaying each round. Added callback mode=notice/repair; notice stays compatible with old receipts; repair requires an absolute working dir, binds the original session and live-checks existing file grants. File tools are limited to the repair dir without changing global grants; commands available with the existing confirmation, cwd doesn't isolate the shell. Repair rounds get no memory or scheduling tools; main/push/deploy authorization boundaries kept.
 
-移除 ce8e1b5 内置的 Dart SDK，仅删除生成 App 内 pupu-dart，不触及现有开发 SDK。命令使用授权的外部工具链，项目工具链优先于系统 PATH；Dart 文本编辑不依赖 SDK。前节 SDK 内置行为为历史。新增真实 PI 修复轮次、跨目录写入拒绝、绑定路由/撤销授权、CLI模式、外部工具链发现回归。
+Removed the ce8e1b5 bundled Dart SDK — only the generated in-app pupu-dart, never the existing dev SDK. Commands use the authorized external toolchain, project toolchain before system PATH; Dart text editing needs no SDK. Earlier built-in SDK behaviour is history. Added real PI repair-round, cross-dir write refusal, bound-route/revoked-grant, CLI mode and external toolchain discovery regressions.
 
-本轮后端完整回归98/98通过，analyze无问题，外部SDK scripts/dartw --version验证通过；Flutter界面代码未改，沿用前轮42/42。
+Full backend regression 98/98 passes this round, analyze clean, external SDK scripts/dartw --version verified; Flutter UI code unchanged, previous 42/42 stands.
