@@ -10,11 +10,11 @@ import { PiEngine } from '../agent/pi-engine.mjs';
 import { FileAccess } from '../store/files.mjs';
 import { RemoteBridge } from '../remote/remote.mjs';
 
-// 1x1 的 PNG，跟真发出去的那张比字节。
+// 1x1 PNG; compare bytes with what was really sent.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AARAAJ/wH0mB0AAAAASUVORK5CYII=', 'base64');
 
-/// 这一条走的是真链条：真的写进会话 → 真的从文件读回来 → 真的从 HTTP 吐出去。
-/// 中间不塞任何 fixture 假数据，否则证明不了手机拿到的就是当时那张图。
+/// Real chain: written into the session, read from the file, served over HTTP —
+/// no fixture; otherwise it proves nothing.
 test('the phone reads back the exact bytes Pupu sent', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-remote-image-data-'));
   const work = await mkdtemp(join(tmpdir(), 'pupu-remote-image-work-'));
@@ -37,13 +37,13 @@ test('the phone reads back the exact bytes Pupu sent', async t => {
   assert.ok(shown, '消息里要带「有一张图」这条信息');
 
   const bridge = new RemoteBridge({ port: 0, root, available: () => true, folders: () => [], revision: () => null,
-    // 跟真后端一个脾气：只有查询口会 return 结果，主请求处理只往 stdout 丢一行。
-    // 之前这里不分青红皂白就给数据，于是「图取回来是空的」这个 bug 在测试里根本不存在。
+    // Same temperament as the real backend: only the query path returns; the main handler prints one line.
+    // Previously this returned data regardless, hiding the empty-image bug.
     dispatch: (request, query) => request.method === 'message_image'
       ? (query === true ? history.messageImage(request.sessionId, request.messageId, request.index) : undefined)
       : { items: [{ id, title: 'x', kind: 'chat' }], activeId: id } });
   const info = await bridge.enable();
-  // 拆的顺序不能反：桥关的时候还会往 root 里写一次状态，先把目录删了就报 ENOENT。
+  // Order matters: closing the bridge writes state to root; deleting the dir first gives ENOENT.
   t.after(async () => { await bridge.disable(); await rm(root, { recursive: true, force: true }); await rm(work, { recursive: true, force: true }); });
   const base = info.localURL;
 
@@ -62,7 +62,7 @@ test('the phone reads back the exact bytes Pupu sent', async t => {
   });
 
   const path = `/api/image?sessionId=${encodeURIComponent(id)}&messageId=${encodeURIComponent(shown.id)}&index=0`;
-  // 图本身不能在消息列表里被搬一遍：那条消息只带元信息。
+  // The image must not travel in the message list: that message carries metadata only.
   assert.equal(typeof shown.images[0].bytes, 'number');
   assert.equal((await get(path)).status, 401, '没配对的设备连一张图都不该拿到');
   const hit = await get(path, cookie);

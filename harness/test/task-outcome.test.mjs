@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Scheduler } from '../scheduler/scheduler.mjs';
 
-// 手机上设的动作任务：到点在本机跑，结果必须回到当初设它的那个会话。
-// 以前只有提醒会推回去，动作跑完只在本机任务页留一条——手机上什么都收不到，
-// 看起来就像从没执行过，也没有失败通知。
+// Phone-created action task: runs locally, result must go back to the creating session.
+// Only reminders used to push back; actions stayed on the Mac — invisible on the phone.
 const now = () => Date.parse('2026-11-09T01:00:00Z');
 const due = '2026-11-09T01:00:00Z';
 const wecom = { sessionId: 's1', channel: { channelId: 'wecom', chatKey: 'single:DengYuXing', chatType: 'single' } };
@@ -37,7 +36,7 @@ test('an action task created on the Mac stays local and pushes nothing', async (
   assert.match(task.result, /done locally/);
 });
 
-// 失败也要有人知道：不然 09:00 什么也没发生，用户只能第二天再等一次沉默。
+// Failures also need telling: silence at 09:00 means another silent wait tomorrow.
 test('a failed action on the phone reports the failure to that chat', async () => {
   const sent = [];
   const scheduler = make({
@@ -59,8 +58,8 @@ test('a push that does not go through says so instead of pretending', async () =
   assert.match(task.result, /没发出去.*渠道当前没连上/);
 });
 
-// attempts 是"这一趟重试了几次"，重复任务每趟都会清零；于是跑过多少次完全看不出来。
-// 天天失败的任务在界面上长得和"从没跑过"一模一样，这正是用户误判的来源。
+// attempts is retries in this run and repeats reset it: runs is invisible,
+// daily failures look like never ran.
 test('a repeating task that keeps failing still shows how many times it ran', async () => {
   let clock = now();
   const scheduler = make({ now: () => clock, execute: async () => { throw new Error('boom'); } });
@@ -74,7 +73,7 @@ test('a repeating task that keeps failing still shows how many times it ran', as
   assert.equal(task.status, 'pending');
 });
 
-// 失败的说明要能当线索用：哪一类原因、哪个工具报错。
+// Failure text must be a lead: which kind of cause, which tool.
 test('a failure names the cause and the tool that errored', async () => {
   const scheduler = make({ execute: async () => { throw new Error('EXECUTION'); } });
   const task = await scheduler.create({ kind: 'action', title: '取数', text: '查一下', dueAt: due }, { sessionId: 's1' });
@@ -85,7 +84,7 @@ test('a failure names the cause and the tool that errored', async () => {
   assert.match(task.result, /没有授权这个路径/);
 });
 
-// 成功但过程中有工具报错：结果照给，但如实标出，不能让人以为数据是完整的。
+// Success with tool errors: give the result but say so; data may be incomplete.
 test('a completed task that hit tool errors says so in its result', async () => {
   const scheduler = make({
     execute: async task => { task.toolErrors = [{ tool: 'web_search', message: 'rate limited' }, { tool: 'file_read', message: 'missing' }]; return '用了可得的部分数据'; },

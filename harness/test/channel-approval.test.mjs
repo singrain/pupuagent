@@ -9,7 +9,7 @@ import { SessionHistory } from '../store/history.mjs';
 
 const message = (id, text) => ({ messageId: id, reqId: `r-${id}`, chatKey: 'single:zhangsan', chatType: 'single', chatId: null, userId: 'zhangsan', text });
 
-/// 假机器人只记流水，不做协议校验：协议行为在 channels.test.mjs 里单独测。
+/// Fake bot records traffic only, no protocol checks (that's channels.test.mjs).
 function fakeBot() {
   const replies = [];
   return { replies,
@@ -23,7 +23,7 @@ test('parseChoice accepts numbers and plain yes/no but not a sentence', () => {
   assert.equal(parseChoice('允许', 3), 0);
   assert.equal(parseChoice('拒绝', 3), 2);
   assert.equal(parseChoice('no', 2), 1);
-  // 越界、句子、空白都不是选择：宁可再问一次，也不猜。
+  // Out of range, sentences, blanks are not choices: ask again rather than guess.
   assert.equal(parseChoice('4', 3), null);
   assert.equal(parseChoice('0', 3), null);
   assert.equal(parseChoice('不用管我', 3), null);
@@ -45,7 +45,7 @@ test('an approval asked in chat waits for the reply instead of starting a new tu
       return `选择=${choice}`;
     } });
   const first = gateway.handleMessage('wecom', message('1', '帮我看下状态'), bot);
-  // 等到问题被写进流里，再回一个数字。
+  // Wait for the question in the stream, then reply with a digit.
   while (!bot.replies.some(item => item.content.includes('要运行这条命令吗？'))) await new Promise(done => setTimeout(done, 2));
   asked();
   await gateway.handleMessage('wecom', message('2', '1'), bot);
@@ -67,7 +67,7 @@ test('a reply that is not a choice is re-asked, and a silent one is a refusal', 
   while (!bot.replies.some(item => item.content.includes('确认？'))) await new Promise(done => setTimeout(done, 2));
   await gateway.handleMessage('wecom', message('2', '随便吧'), bot);
   assert.ok(bot.replies.some(item => item.content.includes('没看懂')), '看不懂时要再问一次');
-  await first; // 没人回答，超时按拒绝
+  await first; // no answer: timeout counts as refusal
   assert.ok(bot.final().includes('选择=-1'));
 });
 
@@ -84,7 +84,7 @@ test('an approved channel command tells the Mac not to ask again', async () => {
   await assert.rejects(approveCommand({ ask: async () => 2 }, { command: 'ls', cwd: '/x', reason: '看目录' }, runDirect), /拒绝/);
   await assert.rejects(approveCommand({ ask: async () => -1 }, { command: 'ls', cwd: '/x', reason: '看目录' }, runDirect), /没有在聊天里收到确认/);
   assert.equal(calls.length, 2, '被拒绝或超时都不能落到原生层');
-  // 沙箱外的命令没有“始终允许”这一项：host 的信任不能靠聊天里一句话建立。
+  // Sandbox-external commands have no always-allow: host trust can't come from a chat sentence.
   const outside = await approveCommand({ ask: async () => 0 }, { command: 'ls', cwd: '/x', reason: 'r', execution: 'host' }, runDirect);
   assert.deepEqual(outside, { ok: true });
   assert.equal(calls[2].args._channelTrust, false);
@@ -96,15 +96,15 @@ test('a folder the user already trusted is not asked about again in chat', async
   const runDirect = (method, args) => { calls.push({ method, args }); return { ok: true }; };
   let asked = 0;
   const ask = async () => { asked += 1; return 0; };
-  // 已信任：直接执行，不带 _channelApproved（原生自己会跳过弹窗）。
+  // Trusted: run directly without _channelApproved (native skips the dialog).
   await approveCommand({ ask }, { command: 'ls', cwd: '/x', reason: 'r' }, runDirect, async () => true);
   assert.equal(asked, 0, '“始终允许”过的文件夹不能再问');
   assert.equal(calls[0].args._channelApproved, undefined);
-  // 沙箱外命令即使文件夹已信任也要单独批准：host 不走文件夹信任。
+  // Sandbox-external always needs separate approval: host doesn't use folder trust.
   await approveCommand({ ask }, { command: 'ls', cwd: '/x', reason: 'r', execution: 'host' }, runDirect, async () => true);
   assert.equal(asked, 1);
   assert.equal(calls[1].args._channelApproved, true);
-  // 没信任：照旧问。
+  // Untrusted: ask as usual.
   await approveCommand({ ask }, { command: 'ls', cwd: '/x', reason: 'r' }, runDirect, async () => false);
   assert.equal(asked, 2);
 });

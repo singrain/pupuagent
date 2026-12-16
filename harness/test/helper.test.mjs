@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { HELPER_TOOLS, MAX_HELPERS, helperPrompt, helperDiagnosis, helperStatus } from '../agent/helper.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 
-/// 分身只读：这个白名单漏一个写工具进去，就会有一次「它把我的文件改了」。
+/// Helper is read-only: one write tool leaking in means it changed my files.
 test('分身拿不到任何会改东西的工具', () => {
   for (const forbidden of ['file_write', 'file_edit', 'file_move', 'run_command', 'desktop_call', 'schedule_task']) {
     assert.equal(HELPER_TOOLS.includes(forbidden), false, `${forbidden} 不该给分身`);
   }
-  // 读的活要给全，否则它只能说「我看不了」。
+  // Read tools all present, or it can only say I can't see.
   for (const needed of ['file_read', 'file_ls', 'file_search', 'web_read', 'web_search', 'weather_query']) {
     assert.equal(HELPER_TOOLS.includes(needed), true, `${needed} 应该给分身`);
   }
@@ -20,11 +20,11 @@ test('交待任务时把边界和禁区说清楚', () => {
   assert.match(text, /文件与行号/);
   assert.match(text, /不能改文件/);
   assert.match(text, /没找到就说没找到/);
-  // 实测教训：第一版只说「控制在 N 字」，三个分身全都交回几百字的报告，
-  // 我要的是一行。光给上限不够，得说清楚「不要过程」和「别重复」。
+  // First version said keep under N chars and three helpers returned hundreds of
+  // words instead of a line; also say no process and no repeats.
   assert.match(text, /最多 \d+ 字/);
   assert.match(text, /不是过程/);
-  // 不写「你是某方面专家」：那种话不增加任何能力。
+  // No you-are-an-expert: adds nothing.
   assert.equal(/你是.{0,6}专家/.test(text), false);
 });
 
@@ -32,7 +32,7 @@ test('失败要交代做到哪，不能只回一句失败', () => {
   const said = helperDiagnosis({ reason: '超时了', toolCalls: ['file_search', 'file_read'] });
   assert.match(said, /超时/);
   assert.match(said, /file_search/);
-  // 什么都没沾上时也得说句人话，而不是空字符串。
+  // Say something human when nothing matched, not empty.
   assert.ok(helperDiagnosis({}).length > 0);
 });
 
@@ -88,7 +88,7 @@ test('分身失败时带回诊断，主对话不用猜', async () => {
   assert.equal(payload.ok, false);
   assert.equal(payload.results[0].ok, false);
   assert.match(payload.results[0].diagnosis, /读文件失败了/);
-  // 明确要求不要替它编。
+  // Explicitly say don't invent conclusions for it.
   assert.match(payload.note, /不要替它编结论/);
 });
 
@@ -107,7 +107,7 @@ test('定时任务和派活的执行体不再派生分身', () => {
 });
 
 test('一轮里反复派会被拦住', async () => {
-  // 单个上限只能拦住「一次派十个」，拦不住「隔一会儿又派一个」——那才是真花钱的地方。
+  // A per-call cap stops ten at once but not one every so often — that is the spending.
   const engine = engineWith();
   const tools = build(engine);
   for (let round = 0; round < 3; round += 1) {

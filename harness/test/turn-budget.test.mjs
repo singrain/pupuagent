@@ -24,7 +24,7 @@ test('one oversized tool result keeps its head and tail and says what was left o
   assert.ok(text.startsWith('HEAD'), '头部要留');
   assert.ok(text.endsWith('TAIL'), '尾部要留');
   assert.match(text, /中间省略/);
-  // 尾比头留得多：测试摘要、报错通常都在最后。
+  // Tail keeps more than head: test summaries and errors are usually at the end.
   const heads = text.split('HEAD').length - 1;
   const tails = text.split('TAIL').length - 1;
   assert.ok(tails > heads, `尾部应当比头部留得多：${heads} vs ${tails}`);
@@ -32,7 +32,7 @@ test('one oversized tool result keeps its head and tail and says what was left o
 
 test('the oldest tool output is squeezed first, the newest survives', () => {
   const messages = [user('开始'), tool(filler(9_000, 'a')), tool(filler(9_000, 'b')), tool(filler(9_000, 'c'))];
-  // 预算刚好装不下三条，只够牺牲最旧的一条。
+  // Budget fits only two of three; the oldest is sacrificed.
   const fitted = fitMessages(messages, { budget: 26_000 });
   assert.match(fitted.messages[1].content[0].text, /中间省略/);
   assert.equal(fitted.messages[3].content[0].text.length, 9_000);
@@ -61,7 +61,7 @@ test('when tool output alone cannot fit, it says so instead of pretending', () =
   const messages = [tool(filler(30_000, 'a')), tool(filler(30_000, 'b'))];
   const fitted = fitMessages(messages, { budget: 500 });
   assert.equal(fitted.oversize, true);
-  // 压到只剩一句说明也仍然保留结构：不删消息，不改角色。
+  // Even squeezed to a note, structure stays: no message or role removed.
   assert.equal(fitted.messages.length, 2);
   assert.equal(fitted.messages[0].role, 'toolResult');
   assert.ok(fitted.after < fitted.before);
@@ -69,8 +69,8 @@ test('when tool output alone cannot fit, it says so instead of pretending', () =
 
 test('this turn keeps more of its own tool output than older turns do', () => {
   const text = n => String(n).padEnd(5000, 'y');
-  // 上一轮：两条小输出；这一轮：十几条。先压上一轮，压不出多少再动这一轮的，
-  // 但这一轮的块也不能只剩 600——那装不下一个文件的开头。
+  // Last turn: two small outputs; this turn: a dozen. Squeeze the last turn first,
+  // but this turn's block can't drop to 600 — a file head wouldn't fit.
   const messages = [
     { role: 'user', content: [{ type: 'text', text: text('u1') }] },
     { role: 'toolResult', content: [{ type: 'text', text: text('old-1') }] },
@@ -78,13 +78,13 @@ test('this turn keeps more of its own tool output than older turns do', () => {
     { role: 'user', content: [{ type: 'text', text: text('u2') }] },
     ...Array.from({ length: 20 }, (_, i) => ({ role: 'toolResult', content: [{ type: 'text', text: text(`new-${i}`) }] })),
   ];
-  // 用 2 万字符的预算来测这条规则：默认预算已经大到能装下这一整轮。
+  // Use a 20k budget for this rule: the default already fits the whole turn.
   const result = fitMessages(messages, { budget: 20_000 });
   const tools = result.messages.filter(m => m.role === 'toolResult').map(m => m.content[0].text.length);
   const older = tools.slice(0, 2);
   const current = tools.slice(2);
   assert.ok(older.every(n => n < 1600), `older turns keep only 1400, got ${older}`);
-  // 这一轮里被压的，仍留着 4000，不是压成一行。
+  // Squeezed ones in this turn keep 4000, not one line.
   const squeezedThisTurn = current.filter(n => n < 5000);
   assert.ok(squeezedThisTurn.length > 0, 'this turn should still be squeezed at some point');
   assert.ok(squeezedThisTurn.every(n => n > 2000), `this turn keeps 4000, got ${squeezedThisTurn}`);
@@ -108,7 +108,7 @@ test('the kept lengths are the ones the copy promises', () => {
 });
 
 test('a whole 1500-line file survives the turn that read it', () => {
-  // 一份 1500 行的 dart 文件约 7 万字符。它是我正在改的东西，不该被腰斩。
+  // A 1500-line dart file is ~70k chars: it is what I am editing, don't cut it in half.
   const body = filler(70_000, 'f');
   const fitted = fitMessages([user('完整读这个文件，然后改三处'), tool(body)]);
   assert.equal(fitted.changed, false);
