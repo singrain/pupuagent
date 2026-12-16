@@ -52,8 +52,8 @@ void main() {
   testWidgets(
     'a sidebar-only refresh during the first load does not throw the transcript away',
     (tester) async {
-      // 真实现场：完整加载刚拿到 300 条，onChannelSessions 触发的「只刷新列表」
-      // 把 revision 推高，完整加载在落盘前被判过期丢掉，界面停在欢迎语。
+      // Real case: full load got 300 rows, then onChannelSessions bumped the revision;
+      // the load was dropped as stale and the UI stayed on the greeting.
       tester.view.physicalSize = const Size(1000, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -75,7 +75,7 @@ void main() {
       harness.gate = gate;
       await tester.pumpWidget(PupuApp(harness: harness));
       await tester.pump();
-      // 完整加载卡在 listSessions 里，此时侧栏刷新插进来。
+      // The full load is stuck in listSessions while the sidebar refresh slips in.
       harness.onChannelSessions?.call();
       await tester.pump();
       gate.complete();
@@ -121,7 +121,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 240));
       expect(find.text('一起聊过的'), findsOneWidget);
-      // 标题旁那只单色图标还在，只是不再跟随任务动作。
+      // The monochrome icon remains, just no longer follows task activity.
       final mark = tester.widget<CustomPaint>(
         find.byWidgetPredicate(
             (w) => w is CustomPaint && w.painter is PupuPainter),
@@ -134,7 +134,7 @@ void main() {
       final titleRect = tester.getRect(find.byType(PupuWordmark));
       expect(markRect.right, lessThan(titleRect.left));
       expect(find.text('我在这里，慢慢来。'), findsNothing);
-      // 末行去掉了，输入框不能因此贴到窗口底边：它和底边之间要留出距离。
+      // The version line is gone, so the composer must keep its bottom padding.
       final inputRect = tester.getRect(find.byType(TextField));
       expect(tester.view.physicalSize.height - inputRect.bottom, greaterThan(12));
       expect(find.text('第二段回复'), findsOneWidget);
@@ -168,12 +168,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('会话已隐藏'), findsOneWidget);
-      // 这条带「撤销」，_toast 的时长是 6 秒（带操作或长文本都算）。
+      // This toast has Undo: _toast duration is 6 seconds (actions or long text).
       await tester.pump(const Duration(seconds: 6));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('会话已隐藏'), findsNothing);
       expect(find.text('撤销'), findsNothing);
-      // 任务记录只在「查看任务」里看，侧栏不再列一遍。
+      // Task records live on the Tasks page, not repeated in the sidebar.
       expect(find.text('任务记录样本'), findsNothing);
       await tester.tap(find.text('查看任务'));
       await tester.pump();
@@ -407,13 +407,13 @@ class _HistoryHarness extends CompanionHarness {
   };
   @override
   Future<CompanionHistory> listSessions() async {
-    // 测试可以卡住这一次列表读取，好在它进行中插进别的刷新。
+    // Tests can stall this list read to slip another refresh in.
     final held = gate;
     if (held != null) await held.future;
     return CompanionHistory(sessions, active);
   }
 
-  /// 卡住 listSessions 的闸门，用来复现"完整加载还没落地、侧栏刷新插进来"。
+  /// Gate that stalls listSessions to reproduce full-load-not-landed, sidebar-refresh-slips-in.
   Completer<void>? gate;
   @override
   Future<List<CompanionMessage>> openSession(
@@ -425,8 +425,8 @@ class _HistoryHarness extends CompanionHarness {
     return [...messages[id]!];
   }
 
-  /// 读过哪些会话。删一条旁支会话不该把当前对话从头再读一遍——
-  /// 大会话那一下就是几百 KB、几千条，用户看到的就是「删了没反应」。
+  /// Which sessions were read. Deleting a side session must not re-read the current
+  /// one — that is the delete-seems-dead.
   final openedSessions = <String>[];
 
   @override

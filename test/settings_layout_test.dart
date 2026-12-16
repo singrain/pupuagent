@@ -11,7 +11,7 @@ import 'package:pupu/widgets/remote_settings.dart';
 
 void main() {
   setUp(() {
-    // 设置页最底部现在会读包版本；测试里不 mock 的话它一直拿不到值。
+    // The bottom of settings reads the package version; unmocked it stays empty.
     PackageInfo.setMockInitialValues(
       appName: 'Pupu',
       packageName: 'com.personalagent.pupu',
@@ -93,9 +93,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('微信扫码连接'), findsOneWidget);
-        // 版本号在折叠组外面：不展开也应该看得见。
+        // The version sits outside collapsed groups: visible without expanding.
         expect(find.text('0.1.0 (1)'), findsOneWidget);
-        // 权限与数据默认收起：先展开再看里面的始终允许列表。
+        // Permissions & data collapsed by default: expand to see the always-allow list.
         await tester.ensureVisible(find.text('权限与数据'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('权限与数据'));
@@ -129,8 +129,8 @@ void main() {
   );
 
   testWidgets('设置页按使用频率分组，而且从上到下的顺序是稳定的', (tester) async {
-    // 分组本身是这次重排要守的东西：它决定了用户要滚多久才找到自己要改的那项。
-    // 只断言存在还不够——顺序变了同样是回归，所以比 y 坐标。
+    // The grouping is what this reorder guards; existence alone is not enough —
+    // order matters, so compare y.
     tester.view.physicalSize = const Size(920, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -178,10 +178,10 @@ void main() {
       expect(y, greaterThan(previous), reason: '$label 不在应在的位置');
       previous = y;
     }
-    // 老的两个分组名不能回来：拆开它们就是这次重排本身。
+    // The old two group names must not come back: splitting them is the reorder.
     expect(find.text('陪伴方式'), findsNothing);
     expect(find.text('随身连接'), findsNothing);
-    // 能力已经单独成组，不能再和连接合在一个标题下。
+    // Abilities now have their own group, not under connections.
     expect(find.text('能力与连接'), findsNothing);
     expect(find.text('连接与能力'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -189,8 +189,8 @@ void main() {
   });
 
   testWidgets('组标题和组内文字在同一条竖线上', (tester) async {
-    // 之前组标题缩在 2，面板内容在 4+12=16，左边缘差 14，
-    // 标题看起来是“悬”在框外面的。
+    // Group titles used to be indented 2 vs content 16; the title looked outside
+    // the box.
     tester.view.physicalSize = const Size(920, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -229,7 +229,7 @@ void main() {
   });
 
   testWidgets('设置项是标签左、控件右，而不是上下两行', (tester) async {
-    // 上下两行会把每一项的高度翻倍，一屏只看得到四五项。
+    // Two-line rows double each item's height; only four or five fit per screen.
     tester.view.physicalSize = const Size(920, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -262,9 +262,9 @@ void main() {
     await tester.pumpAndSettle();
     final label = tester.getCenter(find.text('显示模式'));
     final control = tester.getCenter(find.byType(SegmentedButton<String>));
-    // 同一行意味着纵向位置接近；上下排会差出半个行高。
+    // Same row means close y; stacked would differ by half a row.
     expect((label.dy - control.dy).abs(), lessThan(12));
-    // 而且控件应该在标签右边——否则两个挤在一行也没意义。
+    // And the control sits to the right of the label.
     expect(control.dx, greaterThan(label.dx));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

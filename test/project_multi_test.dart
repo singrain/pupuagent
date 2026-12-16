@@ -6,14 +6,14 @@ import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 
-/// 项目不是只能有一个：给第二条会话设成项目，第一条也得还在，而且能一次看到全部。
+/// Projects are not limited to one: a second session becomes a project and the first stays; all visible at once.
 class _ProjectBook extends CompanionHarness {
   final projects = <String, ({String root, String brief, String icon})>{};
   final calls = <String>[];
 
   String activeId = 'main';
 
-  /// 后端拒绝（比如主会话、任务会话）时，界面得说一声，不能默默什么都不发生。
+  /// When the backend refuses (main session, task session) the UI must say so, not sit silent.
   bool refuseCalls = false;
 
   List<CompanionSession> get _sessions => [
@@ -90,7 +90,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  /// 打开某条会话的设置页，把它设成项目。
+  /// Open a session's settings page and make it a project.
   Future<void> makeProject(
     WidgetTester tester,
     String title,
@@ -102,7 +102,7 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    // 权限与数据默认收起，先展开。
+    // Permissions & data collapsed by default: expand first.
     await tester.ensureVisible(find.text('权限与数据'));
     await tester.pump();
     await tester.tap(find.text('权限与数据'));
@@ -143,14 +143,14 @@ void main() {
     );
     expect(harness.projects.keys.toSet(), {'a', 'b'}, reason: '两条都得是项目');
 
-    // 侧栏两行都带项目标签（设置页里那个区块标题不算）。
+    // Both sidebar rows carry a project tag (the settings section heading doesn't count).
     final taggedTiles = find.ancestor(
       of: find.text('项目'),
       matching: find.byType(PupuNavigationTile),
     );
     expect(taggedTiles.evaluate().length, 2, reason: '两条会话都得显示是项目');
 
-    // 设置页把两个项目都列出来，点一行就能跳过去，不用先去侧栏找。
+    // Settings lists both projects; click a row to jump.
     expect(find.text('已有项目'), findsOneWidget);
     expect(find.text('打水漂的玩法'), findsWidgets);
     expect(find.text('结算界面'), findsWidgets);
@@ -183,7 +183,7 @@ void main() {
   testWidgets('the main conversation cannot be made a project', (tester) async {
     await pumpApp(tester);
 
-    // 右侧菜单：主会话没有项目项，图还是能清。
+    // Right-click menu: main session has no project item but can still clear images.
     await tester.tap(find.text('主对话'), buttons: kSecondaryButton);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
@@ -194,14 +194,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 设置页也不再给按钮，而是一句话说明。
+    // Settings shows a sentence instead of a button too.
     await tester.tap(find.text('主对话'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    // 权限与数据默认收起，先展开。
+    // Permissions & data collapsed by default: expand first.
     await tester.ensureVisible(find.text('权限与数据'));
     await tester.pump();
     await tester.tap(find.text('权限与数据'));
@@ -240,7 +240,7 @@ void main() {
     await pumpApp(tester);
     await makeProject(tester, '第一条', '打水漂的玩法');
 
-    // 提示条会盖住侧栏底部几秒，那几秒里点「设置」什么都不该——所以设置成功不弹提示。
+    // The toast would cover the sidebar bottom for seconds (clicks ignored) — so no toast on success.
     expect(find.byType(SnackBar), findsNothing);
   });
 }

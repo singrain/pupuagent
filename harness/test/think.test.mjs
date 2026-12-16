@@ -11,19 +11,19 @@ import {
   turnPrompt,
 } from '../agent/pi-engine.mjs';
 
-// 「三思」不是提示词特产：这句话真的会跑三遍，前两遍只给读工具。
-// 这里守住两件最容易悄悄退化的东西：轮数上限，和草稿轮的手。
+// Triple-think is not a prompt gimmick: it really runs three passes, the first two read-only.
+// Guards rounds cap and the draft tools.
 test('三思只认二到三轮，计划模式永远只跑一轮', () => {
   assert.equal(THINK_ROUNDS, 3);
   assert.equal(thinkRoundsOf({}), 1);
   assert.equal(thinkRoundsOf({ thinkRounds: 1 }), 1);
   assert.equal(thinkRoundsOf({ thinkRounds: 2 }), 2);
   assert.equal(thinkRoundsOf({ thinkRounds: 3 }), 3);
-  // 跑十轮只是贵，不是更想得清楚。
+  // Ten rounds is expensive, not wiser.
   assert.equal(thinkRoundsOf({ thinkRounds: 9 }), 3);
-  // 计划是「只看不动手」，三思是「想三遍再动手」，叠起来语义就糊了：计划优先。
+  // Plan is look-only, triple-think is think-thrice: plan wins when both set.
   assert.equal(thinkRoundsOf({ plan: true, thinkRounds: 3 }), 1);
-  // 小数、负数、非数字都不算数。
+  // Decimals, negatives, non-numbers don't count.
   assert.equal(thinkRoundsOf({ thinkRounds: 2.5 }), 1);
   assert.equal(thinkRoundsOf({ thinkRounds: -3 }), 1);
   assert.equal(thinkRoundsOf({ thinkRounds: 'many' }), 1);
@@ -39,7 +39,7 @@ test('草稿轮只拿到能看能问的那几个工具', () => {
   ];
   const kept = draftTools(toolkit).map(tool => tool.name);
   assert.ok(kept.includes('file_read'));
-  // 想三遍不该把写操作做三遍：一个会留下痕迹的工具都不许进草稿轮。
+  // Thinking thrice must not write thrice: no effectful tool may enter draft rounds.
   for (const forbidden of ['file_write', 'file_edit', 'file_move', 'run_command', 'desktop_call', 'codex_task', 'schedule_task', 'delegate_project', 'remember_fact']) {
     assert.ok(!kept.includes(forbidden), `${forbidden} must not reach a draft round`);
   }
@@ -53,7 +53,7 @@ test('真跑两轮草稿，第三轮才是回答', async () => {
     onRound: step => steps.push(`${step.phase}${step.round}`),
     draft: async ({ round, drafts }) => {
       seen.push(round);
-      // 第二轮必须看得到第一轮的草稿，否则「想三遍」只是把同一句话重复三遍。
+      // Round 2 must see round 1's draft, or three passes is just repeating one sentence.
       assert.equal(drafts.length, round - 1);
       return `草稿${round}`;
     },
@@ -88,7 +88,7 @@ test('一轮草稿出错不拖垮整句，用户叫停则安静收场', async ()
     },
   });
   assert.deepEqual(after, []);
-  // 用户自己按的停，不是故障，不该再报一条「失败」。
+  // The user's stop is not a failure; don't report a failure.
   assert.deepEqual(stoppedNotices, []);
 });
 
@@ -96,12 +96,12 @@ test('草稿只进系统提示，绝不进用户消息、也不多出一条消�
   const note = draftNote(['草稿一', '草稿二']);
   assert.match(note, /草稿一/);
   assert.match(note, /用户看不到/);
-  // 草稿轮数必须对得上，否则「第 1 轮」会标错。
+  // Round numbers must match or round 1 is mislabelled.
   assert.match(note, /第 2 轮草稿/);
   assert.equal(draftNote([]), '');
   assert.equal(draftNote(), '');
 
-  // 发出去的那条消息只有用户原话：气泡里不能出现草稿，历史里也不能。
+  // The sent message is the user's words only: drafts in neither bubble nor history.
   const prompt = turnPrompt({ message: '1+1 等于几', inlined: [{ text: '附件说明' }], turnContext: 'CTX' });
   assert.equal(prompt.includes('草稿'), false);
   assert.match(prompt, /1\+1 等于几/);
@@ -115,7 +115,7 @@ test('草稿轮说清楚自己看不到，定稿轮说清楚不许提过程', ()
   assert.match(first, /看不到/);
   assert.match(first, /只有读工具/);
   assert.match(THINK_DRAFT_PROMPT(2, 3), /第 2 轮/);
-  // 用户不该在回答里看到「我想了三遍」这种过程话术。
+  // The user must not see I thought three times in the answer.
   assert.match(THINK_FINAL_PROMPT, /最后一轮/);
   assert.match(THINK_FINAL_PROMPT, /不要说/);
   assert.match(THINK_FINAL_PROMPT, /草稿/);
