@@ -34,7 +34,7 @@ test('设置页有通知开关', async () => {
 
 test('开关开着就要确保系统授权，不能只显示开着', async () => {
   const main = await read('lib/main.dart');
-  const block = main.slice(main.indexOf('通知开关：没存过就是开'), main.indexOf('return;', main.indexOf('通知开关：没存过就是开')));
+  const block = main.slice(main.indexOf('Notifications: unset means on'), main.indexOf('return;', main.indexOf('Notifications: unset means on')));
   // Default true + never asking = silent failure; the user thinks it's on.
   assert.match(block, /if \(_notificationsEnabled\) unawaited\(_native\('requestNotificationAuth'\)\)/);
 });
