@@ -90,17 +90,16 @@ export class ReadOnlyDriver {
     signal?.throwIfAborted();
     const { resolveDriverLayout } = await import('@amaster.ai/pi-computer-use');
     const bundled = resolveDriverLayout({ mode: 'bundled' });
-    // 跑 embedded 而不是启动她自己的 .app。
+    // Run embedded rather than launching her .app.
     //
-    // bundled 模式用 `/usr/bin/open` 拉起 CuaDriver.app，那个 App 有自己的签名和
-    // bundle id（com.trycua.driver），macOS 就把辅助功能和屏幕录制记在它名下。
-    // 用户在系统设置里看到的是一串从没装过的名字，当然不知道为什么该开。
+    // bundled mode opens CuaDriver.app via /usr/bin/open; macOS attributes TCC to
+    // com.trycua.driver, so Settings shows a name the user never installed.
     //
-    // embedded 模式直接 spawn 二进制、带上 `--embedded`，它就是本进程的子进程，
-    // TCC 的责任链归到宿主，也就是 pupu。代价是重新构建后 cdhash 变、要重新授权。
+    // embedded spawns the binary with --embedded — our child, so TCC blames pupu.
+    // Cost: rebuild changes cdhash, re-grant needed.
     this.layout = resolveDriverLayout({ mode: 'path', binaryPath: bundled.binaryPath });
     const lock = await verifyDriver(bundled.appPath);
-    // 验二进制本身，不再验那个 .app：这里不启动它，它是否可签已无关紧要。
+    // Verify the binary itself, not the .app.
     await exec('/usr/bin/codesign', ['--verify', '--strict', this.layout.binaryPath], { signal, timeout: 10000 });
     const signature = await exec('/usr/bin/codesign', ['-dvv', this.layout.binaryPath], { signal, timeout: 10000 });
     if (!signature.stderr.includes(`TeamIdentifier=${lock.teamId}`)) throw new Error('DESKTOP_RUNTIME_SIGNATURE');
@@ -121,8 +120,8 @@ export class ReadOnlyDriver {
     this.lease.unref(); this.lease.stdin.unref?.();
     // Skip the upstream *setup dialog*, not TCC. Missing AX authorization must remain a refusal;
     // this stage never requests Screen Recording, launches a target, or displays an overlay.
-    // 直接 spawn 二进制，不再经 `/usr/bin/open` 拉起那个 .app。
-    // `--embedded` 是 CuaDriver 自己的开关：告诉它“你在宿主体内跑，别把自己当独立应用”。
+    // Spawn the binary directly, not via /usr/bin/open; --embedded tells CuaDriver
+    // it runs inside the host.
     const args = ['serve', '--embedded',
       '--socket', this.socket, ...(!this.catalogMode ? ['--no-overlay'] : []), '--no-permissions-gate',
       '--permission-mode', this.catalogMode ? 'standard' : 'bounded',
@@ -176,8 +175,8 @@ export class ReadOnlyDriver {
       // An EOF keeps the lease's retry alive if the first stop failed. Keep the private socket
       // directory in that case; unlinking it would strand the process we are trying to stop.
       this.lease?.stdin.end(stopped ? '\n' : undefined);
-      // 这个 daemon 是我们自己 spawn 的，不再由 LaunchServices 托管：
-      // socket 上的 stop 没生效时直接结束它，否则它会活过本进程变成孤儿。
+      // We spawned the daemon; if socket stop fails, kill it or it outlives us as
+      // an orphan.
       if (!stopped) { try { this.daemon?.kill(); } catch { /* Already gone. */ } }
       this.daemon = null;
       if (this.dir && stopped) await rm(this.dir, { recursive: true, force: true });

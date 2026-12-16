@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 //
-// Dart 和 Swift 之间的通道契约检查。
+// Dart-to-Swift channel contract check.
 //
-// 为什么要有这个：`_native('desktopPermissionHelp')` 走的是 pupu/desktop，
-// 而那个 case 当时只挂在 pupu/data 上。两边单独看都正常，编译器也不报错，
-// 只有真点一下才会发现——MissingPluginException 还被 _native 吞掉了。
-// 这个脚本把「谁调了哪个通道的哪个方法」和「每个通道上注册了哪些 case」对上，
-// 对不上直接红，不用等到有人去点。
+// Why: `_native('desktopPermissionHelp')` goes through pupu/desktop while the case was
+// only registered on pupu/data. Each side looked fine and nothing failed to compile; only
+// clicking revealed it (and _native swallowed the exception). This script matches calls
+// against registered cases and turns red before anyone clicks.
 //
-// 只做静态比对，不起 app、不需要原生测试环境。
+// Static comparison only: no app, no native test environment.
 
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -30,9 +29,9 @@ async function dartSources() {
   return files;
 }
 
-// Dart 侧：静态字段 `static const _data = MethodChannel('pupu/x')` 建变量→通道映射，
-// 然后按变量名收 `变量.invokeMethod<...>('方法')`。
-// `_native(...)` 是个包装，它内部走的是 _desktop，所以它的调用点也算到 pupu/desktop。
+// Dart side: build a variable->channel map from `static const _data = MethodChannel('pupu/x')`,
+// then collect `var.invokeMethod<...>('method')`. `_native(...)` wraps _desktop, so its call
+// sites count toward pupu/desktop too.
 function dartCalls(sources) {
   const varToChannel = new Map();
   const calls = new Map(); // `${channel}|${method}` -> Set(文件)
@@ -47,7 +46,7 @@ function dartCalls(sources) {
       varToChannel.set(m[1], m[2]);
     }
   }
-  // _native 包装内部实际用的通道。
+  // The channel the _native wrapper actually uses.
   let nativeChannel = null;
   for (const { text } of sources) {
     const m = text.match(/Future<void> _native\([^)]*\)[^{]*\{([\s\S]*?)\n  \}/);
@@ -58,16 +57,16 @@ function dartCalls(sources) {
   }
 
   for (const { file, text } of sources) {
-    // 变量调用
+    // Variable call
     for (const m of text.matchAll(/(\w+)\.invokeMethod<[^>]*>\(\s*'([^']+)'/g)) {
       const channel = varToChannel.get(m[1]);
       if (channel) add(channel, m[2], file);
     }
-    // 内联：const MethodChannel('pupu/x').invokeMethod<...>('y')
+    // Inline: const MethodChannel('pupu/x').invokeMethod<...>('y')
     for (const m of text.matchAll(/MethodChannel\(\s*'([^']+)'\s*\)\s*\.invokeMethod<[^>]*>\(\s*'([^']+)'/g)) {
       add(m[1], m[2], file);
     }
-    // _native('y') 包装
+    // _native('y') wrapper
     if (nativeChannel) {
       for (const m of text.matchAll(/_native\(\s*'([^']+)'/g)) {
         add(nativeChannel, m[1], file);
@@ -77,8 +76,8 @@ function dartCalls(sources) {
   return { calls, nativeChannel };
 }
 
-// Swift 侧：每个 FlutterMethodChannel 后面第一个 setMethodCallHandler 归它自己，
-// 从 handler 的 { 开始按括号配平截出函数体，取里面的 case "xxx"。
+// Swift side: the first setMethodCallHandler after each FlutterMethodChannel belongs to it;
+// balance braces from the handler's { to cut the body, then read its case "xxx".
 function swiftCases(source) {
   const decls = [...source.matchAll(/FlutterMethodChannel\(name:\s*"([^"]+)"/g)]
     .map(m => ({ name: m[1], at: m.index }));

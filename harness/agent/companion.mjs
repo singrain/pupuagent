@@ -31,23 +31,22 @@ export function friendlyError(error) {
   const status = Number(error?.status) || 0;
   if (/MODEL_RESPONSE_TIMEOUT/.test(message)) return tr("等待模型响应超时了，这次请求已停止；这不代表网络断开。已完成的操作会保留，重试时请只继续剩余步骤。");
   if (/REQUEST_ABORTED|Request aborted/i.test(message)) return tr("这次请求已停止。已完成的操作会保留。");
-  // 这两条失败原因不一样，不能共用一句话：
+  // Two failures, two messages:
   //
-  // RESPONSE_TRUNCATED 是输出被截断（stopReason === 'length'），回答写一半就断了，
-  //   输入根本没超。用户该做的是重试或者拆小，不是新建对话。
-  // CONTEXT_RECOVERY_FAILED 才是真的装不下——压缩试过了也没成。
+  // RESPONSE_TRUNCATED is max_tokens cut (stopReason length) — retry or split;
+  // CONTEXT_RECOVERY_FAILED is really too big after compaction.
   //
-  // 以前两句话合一，写成“对话太长”，把偶发的截断说成会话太大，害得人白白新建对话。
+  // Merging them said conversation too long for a one-off truncation.
   if (/RESPONSE_TRUNCATED/.test(message)) return tr("这次回答写一半被截断了，不是对话太长。重试一次就行；如果一直这样，把任务拆小一点再给我。");
   if (/CONTEXT_RECOVERY_FAILED/.test(message)) return tr("这个对话已经装不下了，压缩也没能成功。可以新建对话（长期记忆仍会保留），或换个窗口更大的模型。");
   if (/EMPTY_RESPONSE/.test(message)) return tr("这次模型没有返回有效内容，请重试。");
-  // 两条入口撞在一起（前台正在跑，企微/手机又发来一条）：不是网络问题，是这边还没说完。
+  // Two entries colliding (foreground running, channel message arriving): it is busy, not the network.
   if (/ENGINE_BUSY/.test(message)) return tr("我这边上一件事还没说完，等它收尾再说这条。");
   if (status === 402 || /402|insufficient.?balance/i.test(message)) return tr("这个账户的余额不够了，充值后就能继续用；重试不会恢复。也可以说「更换模型」。");
   if (/401|403|api.?key|authentication|unauthorized/i.test(message)) return tr("密钥没有通过验证。可以再交给我一次，或说「取消设置」。");
   if (/404|not.found|MODEL_NOT_FOUND/i.test(message)) return tr("没有找到这个模型。检查一下模型名称和服务地址，再说「更换模型」重新设置。");
   if (status === 429 || /429|rate.limit|quota/i.test(message)) return tr("服务暂时限流或额度不足。稍后再试，或者说「更换模型」。");
-  // 带上状态码：同样是「没连上」，502 和超时不是一回事，用户和我都该看得出来。
+  // Include the status code: a 502 and a timeout are not the same cannot connect.
   if (status) return tr("这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。（HTTP {0}）", [status]);
   return tr("这次没连上，可能是网络或服务暂时不可用。可以重试，或说「更换模型」。");
 }
@@ -177,8 +176,8 @@ export class Companion {
           !(url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
         return this.view(tr("请使用不含密钥的 HTTPS API 地址；本机服务也可以用 HTTP。"));
       }
-      // 同一个地址长得像，走的协议却可能不同：把整个端点贴进来的直接认，
-      // 只贴了根地址的（`/openai/v1` 后面既能再接 chat 也能再接 responses）再问一句。
+      // The same URL may speak different protocols: recognise full endpoints, ask for bare
+      // roots (/openai/v1).
       const style = apiStyleForUrl(url.href);
       this.pending.baseUrl = (style?.baseUrl || url.href).replace(/\/$/, '');
       if (style?.api) {
@@ -197,8 +196,8 @@ export class Companion {
     if (this.stage === 'model') {
       const models = this.engine.modelNames(this.pending.provider);
       if (/哪些|列表|推荐/.test(text)) {
-        // 手上有密钥时先问服务端要真清单；要不到就退回内置的那份。
-        // 内置清单只覆盖常见模型，第三方中转上的私有名字只能靠这一步发现。
+        // With a key, ask the server for the real list first; fall back to the built-in one
+        // (third-party names only show up there).
         let remote = [];
         if (this.key && this.engine.remoteModelNames) {
           try { remote = await this.engine.remoteModelNames(this.pending, this.key); } catch { remote = []; }

@@ -2,13 +2,11 @@
 // Keep provider bodies, credentials and raw command output out of this record.
 export const interruptionType = 'pupu-run-interrupted';
 
-// 哪些失败值得再试一次。判据只有一条：**再跑一遍有没有可能不一样**。
+// Which failures are worth retrying: one test — might another run differ?
 //
-// 限流、超时、连接断、模型吐了个空的——都是“此刻不顺”，过一会儿就好了，
-// 让用户为此重说一遍「继续」是不合理的：他没有做错任何事，也没有新信息能提供。
+// Rate limit, timeout, dropped connection, empty reply: transient.
+// Wrong key and overflow never change — that is user changes settings, not say continue again.
 //
-// 反过来，密钥错和上下文超长，重跑一百遍也是同一个结果。这种就不是“重试”，
-// 是“要用户去改设置或换会话”——叫他自己再说一次「继续」只是在浪费他的时间。
 const RECOVERABLE = new Set(['TIMEOUT', 'RATE_LIMIT', 'CONNECTION', 'EMPTY_RESPONSE', 'MODEL_ERROR']);
 
 export function interruptionStatus(error, { stopped = false, timedOut = false, commandCount = 0 } = {}) {
@@ -26,13 +24,12 @@ export function interruptionStatus(error, { stopped = false, timedOut = false, c
     EMPTY_RESPONSE: '模型没有返回有效内容', CONNECTION: '和模型的连接没接上',
     MODEL_ERROR: '模型后续回复出了问题' }[code];
 
-  // 两类失败，两种说法。
+  // Two kinds of failure, two messages.
   //
-  // 可恢复的那几种，内置重试已经自动试过几遍了。再叫用户说「继续」，他并不知道
-  // 已经试过——听上去像是第一次失败就推给他了。所以要说清：按钮已经按过一次。
+  // Recoverable ones already retried internally; saying continue hides that — tell
+  // them we tried.
   //
-  // 不可恢复的那两种，重跑一万遍也是同一个结果，而用户是唯一能解决它的人。
-  // 与其让他白说一句「继续」，不如直接告诉他要去改什么。
+  // Unrecoverable ones: the user can fix it, so say what to change.
   const text = code === 'CANCELLED'
     ? '好，这次先停下啦。已执行的操作和结果都保留着。'
     : code === 'AUTH'
@@ -43,7 +40,7 @@ export function interruptionStatus(error, { stopped = false, timedOut = false, c
   return {
     code, commandCount, text,
     status: code === 'CANCELLED' ? 'cancelled' : 'interrupted',
-    // 这一条决定接下来是“我自己再来一次”还是“交给你”。
+    // Decides retry myself vs hand over to you.
     recoverable: RECOVERABLE.has(code),
   };
 }

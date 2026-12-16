@@ -11,11 +11,10 @@ import { DesktopControl } from './desktop-control.mjs';
 import { ReadOnlyDriver } from './computer-use.mjs';
 import { catalog, catalogReadOnly, catalogArguments, discover, toPiToolResult, browserTools, SanitizingJsonSchemaValidator } from './computer-catalog.mjs';
 
-/// 这个结果是不是因为缺少辅助功能权限才空着的。
+/// Whether the result is empty for lack of Accessibility permission.
 ///
-/// 驱动不会为此报错：它返回一个零元素的窗口树，把原因放在 structuredContent 里。
-/// 只看 content 文本会漏——那段文字只有“elements=0”，上面那句 degraded_reason 是
-/// 外层渲染时补的，驱动自己从来没写过它。
+/// The driver doesn't error: it returns an empty window tree and puts the reason in
+/// structuredContent. Text alone misses it — degraded_reason is added by the outer layer.
 export function needsAccessibilityPermission(raw) {
   const text = (raw?.content || []).filter(item => item?.type === 'text').map(item => item?.text || '').join('\n');
   const structured = raw?.structuredContent || {};
@@ -307,8 +306,8 @@ export class FullComputerUse extends DesktopControl {
       const reference = args.target_id || args.capture_id || args.element_token?.split(':')[0] || (!explicitTarget ? args.session : undefined);
       const reply = await this.ask('desktopConfirmTool', { name, goal, provider, arguments: args, imagesSupported, knownTargets: this.catalogBindings.get(reference) || [], componentPlan: name === 'install_extension' && args.confirm === true ? this.catalogInstallPlans.get(args.name) : undefined, knownContext: [args.tab_id, args.target_id, args.session].map(id => this.catalogLabels.get(id)).filter(Boolean).join('\n').slice(0, 2000) }, signal);
       if (reply?.approved !== true) {
-        // 你在确认框上点了取消：一步没派发，什么都没发生。给个明确的码，日志和界面
-        // 都能说清这是你停下的，而不是权限坏了——但停就是停，本轮不再动你的电脑。
+        // The user cancelled the confirm dialog: nothing dispatched. A clear code says
+        // "you stopped it", not "permissions broken" — and stop means stop.
         const declined = new Error('这一步你没有确认，所以什么也没有执行。');
         declined.code = 'USER_DECLINED';
         throw declined;
@@ -341,14 +340,14 @@ export class FullComputerUse extends DesktopControl {
       dispatched = true; this.catalogDispatched = true;
       const raw = await driver.call(name, recoveringRead && name === 'get_window_state' ? { ...boundArgs, include_screenshot: false } : boundArgs, signal);
       requestReturned = true;
-      // 没有辅助功能权限时，驱动不会报错：它返回一个空窗口树，只在结构化字段里说明原因。
-      // 但窗口在另一个桌面也会有同样的空树，所以再问一次权限本身，
-      // 确认真的没给再弹——否则用户会被一个无关的授权框打断。
+      // No Accessibility: the driver returns an empty tree with the reason in structured
+      // fields; but another desktop gives the same empty tree, so ask the permission
+      // itself before popping a dialog.
       if (needsAccessibilityPermission(raw)) {
         const permissions = await driver.call('check_permissions', {}, signal).catch(() => null);
         const text = String((permissions?.content || []).filter(item => item?.type === 'text').map(item => item?.text || '').join('\n'));
-        // 结构里的布尔值最可靠（实测有 accessibility:false）；文本判断作为兼容。
-        // 连权限查询本身都拿不到时也当作缺失——空树加上问不出权限，已经够明确了。
+        // A boolean in the structure is most reliable (observed accessibility:false);
+        // text checks as fallback. A failed query counts as missing.
         const denied = !permissions
           || permissions.structuredContent?.accessibility === false
           || text.includes('NOT granted');

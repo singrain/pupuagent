@@ -1,15 +1,13 @@
 import 'companion_harness.dart';
 import 'emoji_only.dart';
 
-/// 把一个刚贴上的表情落到消息流里。
+/// Fold a just-attached reaction into the message stream.
 ///
-/// 表情是「挂在你说的话下面」的回执，不是一条新消息。但模型有时会在同一轮里既调了
-/// react、又把表情写成了正文——那样屏幕上会同时出现一个表情和一条顶着「Pupu」的气泡，
-/// 看着像同一个回应说了两遍。这里按回看历史时的同一条规则收口：表情挂到最后一条用户
-/// 消息上，紧跟其后的纯表情气泡一律收走。
+/// A reaction belongs under your message; the model sometimes also writes the emoji as
+/// the reply. Same rule as history: hang it on the last user message and drop an
+/// immediately following emoji-only bubble.
 ///
-/// 只收「只有表情」的：带字的回复（「好的 👍」）照常显示。没找到用户消息时原样返回，
-/// 不凭猜测往别处贴。
+/// Only emoji-only replies; text replies stay. Without a user message, return unchanged.
 List<CompanionMessage> foldReaction(
   List<CompanionMessage> thread,
   CompanionReact react,
@@ -30,11 +28,10 @@ List<CompanionMessage> foldReaction(
   return next;
 }
 
-/// 刚贴过这个表情，模型又把同一个表情写成了正文。
+/// The same emoji just reacted, then written as the reply.
 ///
-/// 顺序可能反过来：工具先执行、那一句话才落盘。贴的那一刻线程里还没有气泡可收，
-/// 于是它随后作为一条「Pupu + 表情」冒出来，同一个回应出现两遍。
-/// 只认一模一样的那一个，也不妨碍真只回一个表情的情形（那时上一条没有 react）。
+/// Order may reverse: the tool runs before the sentence is stored, so it appears later as
+/// a Pupu bubble. Match only the identical emoji, and only when the previous message had a reaction.
 bool isReactionEcho(List<CompanionMessage> thread, String text) {
   if (!isEmojiOnlyReply(text)) return false;
   final trimmed = text.trim();
