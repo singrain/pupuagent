@@ -3,9 +3,8 @@ import 'dart:ui' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/l10n/pupu_localizations.dart';
 
-// 语言偏好的解析。这里改错的表现很具体：用户选了英文，界面只变了
-// 一半（Flutter 的 tr 走一套、发给 harness 的请求走另一套），或者
-// 「跟随系统」根本回不去。
+// Locale preference resolution: a slip shows as half the UI changing,
+// or follow-system never coming back.
 void main() {
   test('跟随系统时，用系统语言', () {
     PupuL10n.applyPreference('system', const [Locale('ja')]);

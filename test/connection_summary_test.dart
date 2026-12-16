@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 侧栏那行要如实报当前连了哪些渠道：只列真的连上的，一个都没连就说未连接。
+/// The sidebar line reports really connected channels; none connected says not connected.
 class SummaryHarness extends PreviewHarness {
   SummaryHarness({
     this.wecomOnline = false,
@@ -54,7 +54,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(PupuApp(harness: harness));
-    // 先在桌面上点开紧凑卡，再从卡里展开成大窗。
+    // Open the compact card on the desktop, then expand to the big window.
     await tester.tapAt(const Offset(190, 464));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 240));
@@ -69,7 +69,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.text('随身连接'), findsOneWidget);
-    // 侧栏用「网页」而不是「手机」：同一个地址 iPad 和笔电也连得上。
+    // The sidebar says web, not phone: iPad and laptops connect too.
     expect(find.text('企业微信 · 网页'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

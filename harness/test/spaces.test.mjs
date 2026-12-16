@@ -93,7 +93,7 @@ test('移除只从列表消失', async () => {
   const got = await spaces.remove(item.id);
   assert.equal(got.ok, true);
   assert.equal((await spaces.list()).length, 0);
-  // 目录还在
+  // The directory is still there
   const check = await spaces.validate(dir);
   assert.equal(check.ok, true, '目录不该被删');
 });
@@ -169,7 +169,7 @@ test('置顶的空间排在前面，取消后回到原顺序', async () => {
   const first = await spaces.add({ path: await makeSpace(root, 'a') });
   const second = await spaces.add({ path: await makeSpace(root, 'b') });
   await spaces.setPinned(first.item.id, true);
-  // 置顶优先于最近打开时间：这条如果不生效，用户会觉得右键点了没用。
+  // Pinned beats recently-opened time: otherwise right-click seems dead.
   assert.equal((await spaces.list())[0].id, first.item.id);
   await spaces.setPinned(first.item.id, false);
   const ids = (await spaces.list()).map(item => item.id);
@@ -191,7 +191,7 @@ test('移除只拆注册，目录和文件都还在', async () => {
   const added = await spaces.add({ path: dir });
   await spaces.remove(added.item.id);
   assert.equal((await spaces.list()).length, 0);
-  // 用户的东西不该被我们删——说“移除”就得真的只是移除。
+  // The user's stuff isn't deleted by us — remove really only removes.
   const { readFile } = await import('node:fs/promises');
   assert.ok((await readFile(join(dir, 'index.html'), 'utf8')).includes('title'));
 });

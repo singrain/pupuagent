@@ -56,7 +56,7 @@ test('外观改完能读回来', async () => {
 });
 
 test('不认识的外观值不存', async () => {
-  // 存进去就会变成一个谁也认不出的值，界面回退到默认，而用户以为他设过了。
+  // Stored, it becomes an unknown value: the UI falls back and the user thinks it saved.
   const { prefs } = await fresh();
   await prefs.set({ themeMode: 'dark' });
   await prefs.set({ themeMode: 'purple' });
@@ -107,8 +107,8 @@ test('通知默认开，关掉后能记住', async () => {
 });
 
 test('分身用哪个模型能存下来', async () => {
-  // 这条以前是坏的：默认值是空字符串，既不是布尔也不在枚举表里，
-  // acceptable 一律判 false，于是选了也存不进去，重启后永远退回跟随。
+  // Used to be broken: the default empty string was neither bool nor enum,
+  // acceptable returned false, so it never saved.
   const { root, prefs } = await fresh();
   await prefs.set({ helperProfileId: 'svc-abc:glm-5.3' });
   assert.equal(prefs.get().helperProfileId, 'svc-abc:glm-5.3');

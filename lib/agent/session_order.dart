@@ -1,9 +1,9 @@
 import 'companion_harness.dart';
 
-/// 侧栏顺序：置顶 → 默认会话 → 项目 → 其他对话。
+/// Sidebar order: pinned -> default -> projects -> other chats.
 ///
-/// 置顶排在最前面，这是它唯一的作用；组内必须保持后端给的顺序（最近钉的在前、
-/// 最近改过的在前），所以只分级、不排序——`sort` 不稳定，会把组内顺序打乱。
+/// Pinned first is its only job; within groups keep the backend order
+/// (recently pinned/edited first), so bucket only — `sort` is unstable.
 List<CompanionSession> orderSessions(List<CompanionSession> sessions) {
   int rankOf(CompanionSession session) => session.pinned
       ? 0

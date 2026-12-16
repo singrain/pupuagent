@@ -1,5 +1,5 @@
-// 项目图标的白名单。前端有一份负责怎么画，后端这份负责拦脏数据；id 是唯一的约定，
-// 不在这里的一律当没选过，回落默认——写进索引的东西必须能被这一版画出来。
+// Project icon whitelist: the front end draws, the back end rejects dirty data; ids are the contract.
+// Unknown ids count as never chosen and fall back to default.
 
 export const PROJECT_ICONS = [
   'code',
@@ -18,7 +18,7 @@ export const PROJECT_ICONS = [
 
 export const DEFAULT_PROJECT_ICON = 'folder';
 
-/// 认不出的 id 一律返回空字符串，由调用方决定是「保留原值」还是「回落默认」。
+/// Unknown id returns empty string; callers decide keep or fall back.
 export function cleanProjectIcon(value) {
   const id = String(value ?? '').trim();
   return PROJECT_ICONS.includes(id) ? id : '';

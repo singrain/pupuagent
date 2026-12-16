@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RemoteBridge } from '../remote/remote.mjs';
 
-// 网页渲染收到的图靠 message.images；后端如果不投影，图片块就永远到不了页面。
+// Images reached the web page via message.images; without projection they'd never arrive.
 async function fixture(t, messages) {
   const root = await mkdtemp(join(tmpdir(), 'pics-'));
   const bridge = new RemoteBridge({
@@ -56,8 +56,8 @@ test('image blocks are announced with their index, without the bytes', async t =
 });
 
 test('the shape history already sends survives untouched', async t => {
-  // history.open 给的是 { id, role, text, images: [{index, mimeType, bytes}] }，
-  // 图片信息已经在那里了；这层不能再动它，否则网页就看不到图。
+  // history.open already gives { id, role, text, images: [{index, mimeType, bytes}] };
+  // this layer must not touch it or the page sees no images.
   const post = await fixture(t, [
     { id: 'm1', role: 'assistant', text: '看这个', images: [{ index: 0, mimeType: 'image/png', bytes: 1234 }] },
   ]);

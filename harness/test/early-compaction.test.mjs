@@ -21,7 +21,7 @@ async function fixture(t, {above = true, failSummary = false, cancelSummary = fa
   const root = await mkdtemp(join(tmpdir(),'pupu-early-compact-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const workspace = join(root, 'workspace'); await mkdir(workspace, { recursive: true });
-  // 压缩后要重读的那份文件。内容短，但足够认出是被重读进来的原文。
+  // The file to re-read after compaction: short but recognisable.
   await writeFile(join(workspace, 'note.dart'), 'class Note {\n  final String text;\n}\n');
   const store = new AppStore(root); await store.init();
   const manager = SessionManager.create(root,join(root,'sessions'));
@@ -30,8 +30,8 @@ async function fixture(t, {above = true, failSummary = false, cancelSummary = fa
     manager.appendMessage({role:'assistant',content:[{type:'text',text:`old-ack-${i}`}],api:'openai-completions',provider:'pupu-custom',model:'deepseek-v4.1-flash',stopReason:'stop',usage:usage(1000),timestamp:Date.now()});
   }
   if (withFile) {
-    // 真实工具名就是 file_read。PI 自己那份 fileOps 只认裸名 read，所以这里顺带验证：
-    // 压缩后的重读不是靠它，而是靠引擎自己扫出来的工作集。
+    // The real tool name is file_read. PI's fileOps only knows `read`, so this
+    // also verifies the working set comes from our own scan.
     manager.appendMessage({role:'assistant',content:[{type:'text',text:'先看一下'},{type:'toolCall',id:'read-note',name:'file_read',arguments:{path:'note.dart'}}],api:'openai-completions',provider:'pupu-custom',model:'deepseek-v4.1-flash',stopReason:'tool_calls',usage:usage(1000),timestamp:Date.now()});
     manager.appendMessage({role:'toolResult',content:[{type:'text',text:'class Note { final String text; }'}],timestamp:Date.now()});
   }

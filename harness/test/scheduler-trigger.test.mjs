@@ -12,7 +12,7 @@ async function scheduler() {
   return s;
 }
 
-// 一个不会真的去跑模型的提醒，只验证状态流转。
+// A reminder that doesn't call a model; only checks state flow.
 async function reminder(s, { dueInMinutes = 60 } = {}) {
   return s.create({
     kind: 'reminder',
@@ -27,7 +27,7 @@ test('触发把还没到点的提醒提前跑掉', async () => {
   const task = await reminder(s);
   const before = s.tasks.find(t => t.id === task.id);
   assert.equal(before.status, 'pending');
-  // 一小时后才到点，现在不该跑。
+  // Due in an hour: must not run now.
   await s.runDue({ directOnly: true });
   assert.equal(s.tasks.find(t => t.id === task.id).status, 'pending');
 
@@ -42,7 +42,7 @@ test('触发不改 dueAt', async () => {
   const task = await reminder(s);
   const originalDue = s.tasks.find(t => t.id === task.id).dueAt;
   await s.trigger(task.id);
-  // 周期任务的节奏不能被一次手动触发打乱。
+  // A manual trigger must not disturb the repeat schedule.
   assert.equal(s.tasks.find(t => t.id === task.id).dueAt ?? originalDue, originalDue);
 });
 

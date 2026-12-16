@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PiEngine } from '../agent/pi-engine.mjs';
 
-// 只借用原型上的调度逻辑：这里验的是「谁能进来」，不是模型调用。
+// Only borrows the prototype scheduling logic: tests who may enter, not model calls.
 const bare = () => Object.create(PiEngine.prototype);
 
 test('a second turn waits for the running one instead of replacing it', async () => {
@@ -15,7 +15,7 @@ test('a second turn waits for the running one instead of replacing it', async ()
   await new Promise(resolve => setTimeout(resolve, 120));
   assert.equal(released, false, 'the second turn must not enter while the first is running');
 
-  engine._activeTurn = false; // 第一轮结束
+  engine._activeTurn = false; // first turn ended
   await waiting;
   assert.equal(released, true);
   assert.equal(engine._activeTurn, true);
@@ -34,7 +34,7 @@ test('the slot is released even when the turn throws', async () => {
   engine._run = async () => { throw new Error('boom'); };
   await assert.rejects(engine.run({}, 'k', 'hi'), /boom/);
   assert.equal(engine._activeTurn, false);
-  // 释放之后下一轮立刻能进来，不需要重试。
+  // After release the next turn enters immediately, no retry.
   engine._run = async () => 'ok';
   assert.equal(await engine.run({}, 'k', 'again'), 'ok');
 });

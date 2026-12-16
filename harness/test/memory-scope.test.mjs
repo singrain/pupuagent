@@ -21,7 +21,7 @@ const silentManager = { getBranch: () => [] };
 test('a project memory follows its session id, not the project name', async t => {
   const areaOf = await area(t), store = await areaOf.open();
   await store.remember('构建用 pnpm', { scope: '看板', project: 's-board' });
-  // 句子没提项目名，项目也改了名：靠 id 仍然召回。
+  // Sentence doesn't name the project and the project was renamed: id still recalls it.
   const hit = store.recallMemories('这个构建怎么跑', { scope: '工位', project: 's-board' });
   assert.ok(hit.some(entry => entry.text === '构建用 pnpm'));
   const miss = store.recallMemories('这个构建怎么跑', { scope: '打水漂', project: 's-game' });
@@ -70,7 +70,7 @@ test('remember_fact refuses a scope that is not a real project and defaults to t
   assert.equal(scoped.scope, '看板');
   assert.equal(scoped.project, 's-board');
 
-  // 在项目会话里不写 scope：默认归当前项目，不是全局。
+  // Project sessions don't write scope: defaults to current project, not global.
   const inProject = toolNamed(engine.memoryTools({ manager: silentManager, memoryProject: { id: 's-board', title: '看板' } }), 'remember_fact');
   const auto = payloadOf(await inProject.execute('id', { fact: '发布走 TestFlight' }));
   assert.equal(auto.project, 's-board');
@@ -99,7 +99,7 @@ test('an existing v1 database gains the project column in place', async t => {
   assert.equal(first.memories[0].project, null);
   first.memory.close();
 
-  // 再开一次：迁移不能重复跑，也不能把旧记录弄丢。
+  // Open again: migration must not repeat or lose old records.
   const again = new AppStore(root); await again.init();
   t.after(() => again.memory.close());
   assert.equal(again.memories[0].text, '旧的一条');

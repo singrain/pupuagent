@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Companion } from '../agent/companion.mjs';
 
-// 设置流程里"有哪些模型"这一步：手上有密钥就该问服务端，没有就退回内置清单。
-// 这里只关心它在两种情况下各走了哪条路，不关心真实网络。
+// Setup's which models: with a key ask the server, without fall back to the built-in list.
+// Only the two paths, no real network.
 
 const store = () => ({
   config: null,
@@ -25,7 +25,7 @@ function engineWith({ remote, builtin = ['b-model', 'a-model'] }) {
 }
 
 async function reachModelStage(companion) {
-  // 直接推进到「等你发模型名」这一步，绕开前面的服务商/地址问答。
+  // Jump straight to waiting for the model name, skipping provider/address Q&A.
   companion.stage = 'model';
   companion.pending = { provider: 'pupu-custom', baseUrl: 'https://relay.example/v1', api: 'openai-completions' };
 }

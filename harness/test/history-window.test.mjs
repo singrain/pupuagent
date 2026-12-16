@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
 
-// 一窗历史：长会话整份投影能到 78MB，跨进程搬一次要在 UI 线程反序列化。
-// 这些测试盯住切片的方向和边界——错一个方向，「更早」就变成「更近」。
+// One window of history: whole long sessions reach 78MB. These tests watch slice
+// direction and bounds — wrong direction turns earlier into nearer.
 async function session(t, count) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-window-'));
   const manager = SessionManager.create(root, join(root, 'sessions'));
@@ -58,7 +58,7 @@ test('一窗比会话还长时就是全部', async t => {
   assert.equal(page.messages.length, 3);
 });
 
-// 手机那条链路用的是绝对位置（before），跟从末尾数的 offset 是两套算法，最终必须落到同一段。
+// The phone path uses absolute positions (before), a different algorithm from offset-from-end; both must land on the same range.
 test('before 指的是「这一页截止在哪」，从那儿往前取', async t => {
   const { history, id } = await session(t, 12);
   const newest = await history.open(id, false, { limit: 4, before: 12 });

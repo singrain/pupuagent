@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory } from '../store/history.mjs';
 
-/// 思考链的落盘与投影。
+/// Reasoning persistence and projection.
 ///
-/// 它写在回答之前（先想后说），所以投影时不能自己变成一条消息——
-/// 那样对话里会凭空多出一段没人说的话。它挂在后面那条回答上。
+/// Written before the answer (think then speak), so projection must not turn it
+/// into a message; it hangs on the following answer.
 
 async function seed() {
   const root = await mkdtemp(join(tmpdir(), 'pupu-reasoning-'));

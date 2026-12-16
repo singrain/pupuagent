@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import '../ui/pupu_ui.dart';
 import 'pupu_icon.dart';
 
-/// 项目编辑弹层：图标 + 目录 + 一句职责。返回 (目录, 职责, 图标)，取消时给 null。
+/// Project edit sheet: icon + folder + one-line role; returns (folder, role, icon), null on cancel.
 ///
-/// 设置页和侧栏右键菜单都用到它，所以它放在公共位置，而不是某个页面的私有类。
+/// Shared by settings and the sidebar menu, so not private to one page.
 class ProjectDialog extends StatefulWidget {
   const ProjectDialog({
     super.key,
@@ -37,7 +37,7 @@ class _ProjectDialogState extends State<ProjectDialog> {
     super.dispose();
   }
 
-  /// 一个可选图标。选中靠底色和字重区分——这里不是开关，不需要外框去抢注意力。
+  /// An icon option: selected by background and weight, no border.
   Widget _choice(String id) {
     final colors = PupuColors.of(context);
     final selected = _icon == id;

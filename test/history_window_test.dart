@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 
-/// 一窗历史的判断逻辑。
+/// The one-window history logic.
 ///
-/// 这里不经过窗口：大窗在 widget 测试里进不去（已知的坑），所以「还有没有更早的」
-/// 这件事做成纯数据判断，能直接测。
+/// No window here (big windows don't open in widget tests), so any-earlier is
+/// pure data and testable.
 void main() {
   group('CompanionHistoryPage', () {
     test('条数比总数少就说明前面还有一段', () {
