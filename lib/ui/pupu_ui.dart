@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
-/// 共享视觉词汇。布局可以不同，交互状态不能。
-/// 中性灰阶：不靠彩色点缀，靠明度差和字重分层次，只有错误/成功保留语义色。
+/// Shared visual vocabulary: layouts may differ, states may not. Neutral greys by
+/// lightness and weight; only error/success keep semantic colour.
 ///
-/// 一套配色。亮色和深色各有自己的一份，界面只问语义，不问现在是哪一档。
+/// One palette: light and dark each their own; the UI asks for a role, not a shade.
 ///
-/// 以前这些是 static const，编译期就定死了，所以只可能有一种外观。改成按主题
-/// 提供之后，同一个名字在深色下自然换成深色那一档，调用处不必自己判断。
+/// These used to be static const (one appearance only); per-theme now, same name.
 class PupuColors extends ThemeExtension<PupuColors> {
   const PupuColors({
     required this.text,
@@ -44,11 +43,10 @@ class PupuColors extends ThemeExtension<PupuColors> {
   final Color hover;
   final Color pressed;
 
-  /// 选中行的底色（侧栏当前会话）。
+  /// Selected row background (current session in the sidebar).
   ///
-  /// 亮色下是一层比侧栏亮的灰，让选中那一行浮起来；深色下得反过来比侧栏亮一
-  /// 档才对。之前这里写死成 0xFFE9EDF1，深色下就是一块白底压着浅色字，标题
-  /// 直接看不见。
+  /// In light, a lighter grey than the sidebar so the row lifts; in dark it must be the
+  /// other way. Hard-coded 0xFFE9EDF1 once made titles invisible on dark.
   final Color selected;
   final Color focus;
   final Color error;
@@ -56,13 +54,13 @@ class PupuColors extends ThemeExtension<PupuColors> {
   final Color success;
   final Color successSoft;
 
-  /// 压在 [accent] 上的前景（图标、字符）。亮色下强调是深灰，写白；深色下强调
-  /// 是浅灰，写深——不然浅底白图标就看不见了。
+  /// Foreground over [accent] (icons, glyphs): white on the dark light-mode accent,
+  /// dark on the light dark-mode accent.
   Color get onAccent => text.computeLuminance() > 0.5
       ? const Color(0xFF1C1E20)
       : const Color(0xFFFFFFFF);
 
-  /// 亮色：白底，靠明度差和字重分层次，只有错误/成功保留语义色。
+  /// Light: white ground, hierarchy by lightness and weight, only error/success coloured.
   static const light = PupuColors(
     text: Color(0xFF28313A),
     secondary: Color(0xFF6A6E73),
@@ -85,11 +83,9 @@ class PupuColors extends ThemeExtension<PupuColors> {
     successSoft: Color(0xFFECF5EF),
   );
 
-  /// 深色：不是把亮色反相，而是另定一组中性灰。
+  /// Dark: its own set of neutrals, not an inversion. Three background layers
   ///
-  /// 背景从外到内分三层（canvas < surface < panel），相邻两档只差一点明度——
-  /// 和亮色下的做法一样，靠层次而不是靠描边区分。文字用近白而不是纯白，
-  /// 长时间盯着不刺眼；accent 反过来用浅灰，否则深底上的按钮和选中态会糊成一团。
+  /// (canvas < surface < panel) one step apart; text near-white, accent light grey.
   static const dark = PupuColors(
     text: Color(0xFFE3E5E7),
     secondary: Color(0xFFA8ACB0),
@@ -104,7 +100,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     border: Color(0xFF2E3134),
     hover: Color(0x14FFFFFF),
     pressed: Color(0x24FFFFFF),
-    // 比 sidebar 亮两档：深底上「选中」要和「悬停」拉开，不能只差一点点。
+    // Two steps lighter than the sidebar: selected and hover must be clearly apart on dark.
     selected: Color(0xFF32363A),
     focus: Color(0xFF9AA0A6),
     error: Color(0xFFE0807B),
@@ -113,8 +109,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     successSoft: Color(0xFF22302A),
   );
 
-  /// 当前主题的那一套。找不到扩展就退回亮色——宁可颜色旧一点，也不要为了
-  /// 一个没挂上扩展的测试环境把界面画成透明。
+  /// The active theme's palette; missing extension falls back to light rather than transparent.
   static PupuColors of(BuildContext context) =>
       Theme.of(context).extension<PupuColors>() ?? light;
 
@@ -161,8 +156,7 @@ class PupuColors extends ThemeExtension<PupuColors> {
     successSoft: successSoft ?? this.successSoft,
   );
 
-  /// 主题切换的过渡。外观是跟着系统走的，系统一变就该顺过来，不该有一帧
-  /// 亮色配深色文字。
+  /// Theme transition: follow the system without a frame of light with dark text.
   @override
   PupuColors lerp(covariant ThemeExtension<PupuColors>? other, double t) {
     if (other is! PupuColors) return this;
@@ -191,10 +185,9 @@ class PupuColors extends ThemeExtension<PupuColors> {
   }
 }
 
-/// 字号、行高、字重不随主题变，只有颜色变。
+/// Sizes, line heights and weights stay constant; only colours change, so each style
 ///
-/// 所以尺寸留在常量上，文字颜色从当前配色里取——每个样式因此变成一个拿 context
-/// 的函数。这样深色下不用去每个调用点改颜色，样式自己就是对的。
+/// takes a context.
 abstract final class PupuType {
   static const fontFamily = '.AppleSystemUIFont';
   static const fallback = [
@@ -206,7 +199,7 @@ abstract final class PupuType {
     'Arial',
   ];
 
-  // 调用点只写 PupuType.hint(context)：颜色从当前主题里取，不必各自判断深浅。
+  // Call sites write PupuType.hint(context): colours come from the theme.
   static TextStyle caption(BuildContext context) =>
       captionFrom(PupuColors.of(context));
   static TextStyle hint(BuildContext context) =>
@@ -222,8 +215,8 @@ abstract final class PupuType {
   static TextStyle title(BuildContext context) =>
       titleFrom(PupuColors.of(context));
 
-  // 建 ThemeData 的时候还没有 Theme widget，拿不到 context，所以另给一份
-  // 直接收配色的版本。两者算出来的是同一个样式，不存在两套字号。
+  // While building ThemeData there is no Theme widget yet, so a second variant takes
+  // the palette directly; same type sizes.
   static TextStyle captionFrom(PupuColors colors) =>
       _base(11, 1.45).copyWith(color: colors.muted);
   static TextStyle hintFrom(PupuColors colors) =>
@@ -259,7 +252,7 @@ abstract final class PupuTheme {
     borderRadius: controlRadius,
   );
 
-  /// 交互叠加层。跟着当前配色走，深色下用白色的低透明度，否则按下去会“变黑洞”。
+  /// Interaction overlay from the palette: low-alpha white on dark, or presses turn black.
   static Color? overlay(BuildContext context, Set<WidgetState> states) {
     final colors = PupuColors.of(context);
     if (states.contains(WidgetState.disabled)) return Colors.transparent;
@@ -273,15 +266,15 @@ abstract final class PupuTheme {
   static ThemeData dark() => _build(Brightness.dark, PupuColors.dark);
 
   static ThemeData _build(Brightness brightness, PupuColors colors) {
-    // fromSeed 会自己派生一整套调色板，其中 secondary/tertiary/secondaryContainer 都带种子的色相；
-    // 只改 primary 不够，Material 组件（选中项、下拉高亮、Chip）会继续渗出蓝色。所以派生色也全部压成中性灰。
+    // fromSeed derives a full palette carrying the seed hue in secondary/tertiary/containers;
+    // overriding primary is not enough — Material widgets leak blue. Neutralise them all.
     final scheme =
         ColorScheme.fromSeed(
           seedColor: colors.focus,
           brightness: brightness,
         ).copyWith(
           primary: colors.accent,
-          // 按钮上的字压在 accent 上：亮色是深底白字，深色是浅底深字。
+          // Button text on accent: white on dark (light) / dark on light (dark).
           onPrimary: brightness == Brightness.light
               ? Colors.white
               : const Color(0xFF1C1E20),
@@ -364,7 +357,7 @@ abstract final class PupuTheme {
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(style: button),
-      // 选中段的底色和描边默认取 secondaryContainer / secondary，不显式指定就仍会带旧色相。
+      // Selected segment defaults to secondaryContainer/secondary, which carry the old hue unless set.
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: button.copyWith(
           backgroundColor: WidgetStateProperty.resolveWith(
@@ -432,7 +425,7 @@ abstract final class PupuTheme {
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 450),
         showDuration: const Duration(seconds: 3),
-        // 提示条一直是「深底浅字」：亮色下是深灰，深色下要比底色更深才分得开。
+        // Tooltips are always dark ground with light text; on dark they need to be darker still.
         textStyle: PupuType.hintFrom(colors).copyWith(color: const Color(0xFFF4F5F6)),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
         decoration: BoxDecoration(
@@ -471,8 +464,7 @@ abstract final class PupuTheme {
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.disabled)
               ? colors.disabled
-              // 亮色下白色滑块压在深色轨道上；深色下反过来，滑块要暗，
-              // 否则浅色轨道配白滑块就分不出开没开。
+              // Light: white thumb on dark track; dark: thumb must be dim or on/off is invisible.
               : brightness == Brightness.light
               ? Colors.white
               : const Color(0xFF1C1E20),
@@ -530,9 +522,7 @@ class PupuPanel extends StatelessWidget {
     child: Material(
       color: PupuColors.of(context).surface,
       shape: RoundedRectangleBorder(
-        // 12 而不是 14：docs/ui-system.md 里面板和输入区就是 10 和 12，
-        // 14 既不在规范里，又和里面 10 的控件贴不匀——两个半径相差太少，
-        // 嵌在一起时四个角的缝隙看着就是“没对齐”。
+        // 12, not 14: docs/ui-system.md uses 10 and 12; two radii too close read as misaligned.
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: PupuColors.of(context).border),
       ),
@@ -743,8 +733,7 @@ class PupuNavigationTile extends StatelessWidget {
   final bool selected, enabled;
   final VoidCallback? onTap;
 
-  /// 行内水平留白。默认 12 是给“面板内再缩一层”的场合；
-  /// 设置页里行直接嵌在组面板里，用 16 才和同组的其他行对齐。
+  /// Row horizontal padding: default 12 for nested panels; settings rows inside a group use 16.
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => ListTile(

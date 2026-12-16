@@ -21,11 +21,10 @@ class ModelSection extends StatefulWidget {
   const ModelSection({super.key, required this.harness, this.onAdd});
   final CompanionHarness harness;
 
-  /// 列表末尾的「＋ 连接新模型」。
+  /// "+ Connect a new model" at the end of the list.
   ///
-  /// 模型以前有两个入口：上面一个导航行“设置模型”，下面一份列表，
-  /// 两处都叫模型，用户分不清哪个是哪个。现在只剩列表，
-  /// 新建就接在列表尾部——同一个东西的两个状态放在一起。
+  /// Models used to have two entries (a set model row + a list). Now only the list,
+  /// with new at the tail.
   final VoidCallback? onAdd;
 
   @override
@@ -40,7 +39,7 @@ class _ModelSectionState extends State<ModelSection> {
   bool _loading = true;
   bool _loaded = false;
   int _generation = 0;
-  /// 分身用的模型（已连接模型的 id）。空就是跟主对话一样。
+  /// Helper model (connected model id); empty means same as main.
   String _helperProfileId = '';
 
   @override
@@ -55,9 +54,8 @@ class _ModelSectionState extends State<ModelSection> {
       _loading = !_loaded;
       _error = null;
     });
-    // 分身用的模型跟模型列表一起回来，不再单独发一个请求：
-    // 第二个请求一旦失败或晚到，界面就只能退回「跟主对话一样」，
-    // 而文件里其实是对的——用户看到的是「设了又变回去」。
+    // The helper model comes with the list, not a second request: a late or failed one
+    // showed same as main.
     try {
       final state = await widget.harness.modelProfiles();
       if (!mounted || generation != _generation) return;
@@ -129,11 +127,10 @@ class _ModelSectionState extends State<ModelSection> {
     }
   }
 
-  /// 忘掉一条设置。
+  /// Forget a profile. Confirm first (address, model, key must be re-entered).
   ///
-  /// 二次确认：这条记录一没，下次就得重新填地址、型号和密钥。
-  /// 正在用的那条不能删：删完就没有“当前模型”了，对话会直接停住。
-  /// 想换掉它，先切到另一条，再删旧的。
+  /// The current one cannot be deleted: there would be no current model and chat stops.
+  /// Switch to another profile first, then delete this one.
   Future<void> _remove(Map<String, dynamic> profile) async {
     if (_switching != null || _removing != null) return;
     final id = profile['id'] as String?;
@@ -174,8 +171,7 @@ class _ModelSectionState extends State<ModelSection> {
       await _load();
     } catch (error) {
       if (!mounted) return;
-      // 后端也拦了“删当前这条”，界面提前拦一次是为了不让请求白白发出去；
-      // 两边都拦是因为后端状态可能比界面新（比如在另一个窗口里切换过）。
+      // The backend also refuses deleting the current one; this early check saves the request.
       final inUse = error.toString().contains('MODEL_PROFILE_IN_USE');
       setState(() {
         _removing = null;
@@ -206,8 +202,7 @@ class _ModelSectionState extends State<ModelSection> {
         if (_loading) const LinearProgressIndicator(),
         if (_error != null)
           Padding(
-            // 这个组件现在直接嵌在零内边距的面板里，每一段要自己带左右留白，
-            // 否则文字会贴着面板边缘。
+            // Embedded in a zero-padding panel: each block brings its own horizontal padding.
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,8 +230,7 @@ class _ModelSectionState extends State<ModelSection> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _row(context, profile),
-                // 行和行之间一条线，而不是每行各套一个圆角框：
-                // 外面已经有一层面板了，再套一层就是框里套框。
+                // Hairlines between rows, not a rounded box per row — the panel is already one.
                 Divider(
                   height: 1,
                   thickness: 1,
@@ -247,8 +241,7 @@ class _ModelSectionState extends State<ModelSection> {
               ],
             ),
           ),
-        // 新建接在列表后面，而不是另占一个入口：模型就这一个地方，
-        // 已有哪些、怎么再加一个，一眼能看完。
+        // New sits after the list, not a separate entry: one place for models.
         if (widget.onAdd != null)
           PupuNavigationTile(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -256,8 +249,8 @@ class _ModelSectionState extends State<ModelSection> {
             title: Text(tr("连接新模型"), style: PupuType.label(context)),
             onTap: widget.onAdd,
           ),
-        // 分身可以单独用一个更便宜的模型：找文件、认代码这类活不需要最强的那个。
-        // 只能换同一个服务下的模型名——换服务商要另一套密钥，那是另一件事。
+        // The helper may use a cheaper model; only within the same service (another
+        // service needs another key).
         Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: colors.border),
         PupuNavigationTile(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -281,11 +274,9 @@ class _ModelSectionState extends State<ModelSection> {
     );
   }
 
-  /// 选分身用的模型：从已经连好的里面选，不让人手输。
+  /// Pick the helper model from connected ones — no typing (a typo would silently
   ///
-  /// 手输的问题是输错了不报错：模型名写错一个字，分身就跟主对话一样跑，
-  /// 用户以为自己配过了。只列同一个服务下的模型，因为分身这一路只带主对话那把钥匙——
-  /// 换服务商要另一套密钥，选过去只会拿错钥匙。
+  /// fall back). Same service only: it uses the main key.
   Future<void> _pickHelperModel() async {
     final chosen = await showDialog<String>(
       context: context,
@@ -298,8 +289,7 @@ class _ModelSectionState extends State<ModelSection> {
             label: tr("跟主对话一样"),
             selected: _helperProfileId.isEmpty,
           ),
-          // 所有连接过的都能选。以前只列同一个端点的，因为那时分身只带着主对话
-          // 那把钥匙；现在选中时会把那个模型自己的钥匙取出来一起交给后端。
+          // Any connected model can be chosen now; its own key is fetched and handed to the backend.
           for (final item in _profiles)
             _helperChoice(
               dialogContext,
@@ -312,7 +302,7 @@ class _ModelSectionState extends State<ModelSection> {
     );
     if (chosen == null || !mounted) return;
     try {
-      // 换端点就得拿那一家的钥匙：只带主对话那把的话，请求会安静地打到别人家。
+      // Another endpoint needs its own key, or the request silently hits the wrong one.
       String? key;
       if (chosen.isNotEmpty) {
         for (final item in _profiles) {
@@ -321,8 +311,7 @@ class _ModelSectionState extends State<ModelSection> {
           if (account != null && account.isNotEmpty) key = await widget.harness.keyFor(account);
           break;
         }
-        // 拿不到钥匙就别存：存下去只会变成「界面写着默认、实际还是主模型」——
-        // 后端拿不到那一把就会退回主模型，用户看到的是设置生效了，其实没有。
+        // No key, no save: otherwise the UI says set while the backend falls back to main.
         if (key == null || key.isEmpty) {
           if (mounted) setState(() => _error = tr("这个模型的密钥没取到，分身用不了它"));
           return;
@@ -341,8 +330,7 @@ class _ModelSectionState extends State<ModelSection> {
     }
   }
 
-  /// 弹窗里的一项。选中那个要有标记——否则用户不知道分身现在到底用哪个，
-  /// 只能靠外面那行去猜。
+  /// One option in the dialog, marked when selected — otherwise the outer row is a guess.
   Widget _helperChoice(
     BuildContext dialogContext, {
     required String value,
@@ -364,7 +352,7 @@ class _ModelSectionState extends State<ModelSection> {
     );
   }
 
-  /// 分身现在用的是哪个模型名。空或找不到就是跟随。
+  /// Which model name the helper uses now; empty or unknown means follow.
   String get _helperModelLabel {
     if (_helperProfileId.isEmpty) return tr("跟主对话一样");
     for (final item in _profiles) {
@@ -380,8 +368,7 @@ class _ModelSectionState extends State<ModelSection> {
     final removing = _removing == id;
     final model = (profile['model'] as String?) ?? '';
     return Material(
-      // 当前那条用一层的选中色标出来，不用再画一个边框：
-      // 边框留给面板，行只靠底色和文字区分。
+      // Mark the current one with a tint, not a border: borders belong to the panel.
       color: current ? colors.selected : Colors.transparent,
       child: InkWell(
         onTap: current || _switching != null ? null : () => _switch(profile),
@@ -417,8 +404,7 @@ class _ModelSectionState extends State<ModelSection> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               else ...[
-                // 行本身就是“点击切换”，所以删除只能是另一个独立的钮，
-                // 不能也挂在整行点击上——两个动作塞进一个手势，一定会误触。
+                // The row itself switches; delete must be a separate button — two actions in one gesture mis-fire.
                 IconButton(
                   tooltip: tr("删掉"),
                   visualDensity: VisualDensity.compact,
