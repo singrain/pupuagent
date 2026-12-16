@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'project_dialog.dart';
 import 'pupu_channel_binding.dart';
+import 'weixin_binding.dart';
 import 'pupu_icon.dart';
 import 'update_row.dart';
 import 'model_section.dart';
@@ -66,6 +67,7 @@ class PupuSettings extends StatelessWidget {
     this.channelStatus,
     this.channelBusy = false,
     this.channelError,
+    this.onWeixin,
     this.onChannelConnect,
     this.onChannelDisconnect,
     this.onChannelRefresh,
@@ -78,6 +80,7 @@ class PupuSettings extends StatelessWidget {
   final CompanionHarness? harness;
   final Map<String, dynamic>? channelStatus;
   final bool channelBusy;
+  final WeixinAction? onWeixin;
   final String? channelError;
   final Future<void> Function(String botId, String secret)? onChannelConnect;
   final ValueChanged<bool>? onChannelDisconnect;
@@ -463,10 +466,16 @@ class PupuSettings extends StatelessWidget {
                     onTap: () => onAction('手机远程连接'),
                   ),
                 ]),
-              // 企业微信以前裸挂在“随身连接”下面，看着像一种连接方式。
-              // 它其实是推送渠道：提醒、结果往哪里发，是另一个问题。
               _GroupLabel(tr("推送渠道")),
               _section([
+                if (onWeixin != null) ...[
+                  WeixinBinding(
+                    status: channelStatus,
+                    action: onWeixin!,
+                    onRefresh: onChannelRefresh,
+                  ),
+                  const Divider(height: 24),
+                ],
                 WecomBinding(
                   status: channelStatus,
                   busy: channelBusy,

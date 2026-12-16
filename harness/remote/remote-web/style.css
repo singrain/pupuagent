@@ -576,3 +576,32 @@ body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; pa
   .space-top #spaceFallback { margin-left:auto }
   #spaceList:empty { display:none }
 }
+
+/* Linux administration uses the existing settings palette on both layouts. */
+#channelOpen[hidden], #linuxManage[hidden], :is(#linuxDialog, #channelDialog) [hidden] { display:none }
+:is(#linuxDialog, #channelDialog) { color:var(--text); max-width:460px }
+:is(#linuxDialog, #channelDialog) .linux-heading, :is(#linuxDialog, #channelDialog) .device-row { display:flex; align-items:center; justify-content:space-between; gap:12px }
+:is(#linuxDialog, #channelDialog) h2, :is(#linuxDialog, #channelDialog) h3 { margin:0 }
+:is(#linuxDialog, #channelDialog) h3 { font-size:16px }
+:is(#linuxDialog, #channelDialog) button:not(#linuxSave) { color:var(--secondary); background:var(--panel); padding:6px 12px; min-height:34px; font-size:14px }
+:is(#linuxDialog, #channelDialog) :is(#linuxClose,#channelClose) { font-size:21px; line-height:1 }
+:is(#linuxDialog, #channelDialog) label { display:block; font-size:14px; font-weight:500 }
+:is(#linuxDialog, #channelDialog) input { margin:6px 0 14px; font-size:16px; font-weight:400 }
+:is(#linuxDialog, #channelDialog) small, #linuxNotice { color:var(--secondary); font-size:13px; line-height:1.55 }
+#linuxSave { width:100%; margin-top:16px }
+#linuxAccess { border-top:1px solid var(--border); margin-top:20px; padding-top:16px }
+:is(#linuxDialog, #channelDialog) .profile-row { padding:12px 0 }
+:is(#linuxDialog, #channelDialog) .device-row button { flex-shrink:0; color:var(--error) }
+#linuxError { color:var(--error) }
+#linuxError:empty { display:none }
+#channelDialog section { border-top:1px solid var(--border); padding:16px 0 }
+#channelDialog h3 { flex-shrink:0 }
+#channelDialog .linux-heading small { text-align:right }
+#channelDialog form, #weixinActions:not(:empty) { margin-top:14px }
+#channelDialog button + button { margin-left:8px }
+#channelDialog[aria-busy] section, #channelDialog[aria-busy] #channelRefresh { opacity:.6; pointer-events:none }
+#channelDialog form button, #channelDialog #channelRefresh { width:100% }
+#weixinScan { text-align:center; font-size:14px }
+#weixinQr { margin-top:12px; border-radius:12px }
+#channelError { color:var(--error) }
+#channelError:empty { display:none }

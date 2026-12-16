@@ -1,4 +1,5 @@
 'use strict';
+const linuxHost = globalThis.document?.documentElement?.dataset?.host === 'linux';
 function resolveUILocale(raw) {
   const tag = String(raw || 'en').replaceAll('_', '-').toLowerCase();
   const language = tag.split('-')[0];
@@ -14,7 +15,8 @@ try {
 } catch {}
 function tr(source, args = []) {
   const template = uiLocale === 'zh-Hans' ? source : localeMessages[source]?.[uiLocale] || localeMessages[source]?.en || source;
-  return template.replace(/\{(\d+)\}/g, (whole, index) => index < args.length ? String(args[index] ?? '') : whole);
+  const label = linuxHost && source.includes('Mac') ? template.replaceAll('Mac', 'Linux') : template;
+  return label.replace(/\{(\d+)\}/g, (whole, index) => index < args.length ? String(args[index] ?? '') : whole);
 }
 async function loadLanguage() {
   const response = await fetch('/localization.json', { credentials: 'same-origin' });
@@ -25,7 +27,7 @@ async function loadLanguage() {
 function applyLanguage() {
   uiLocale = languageOverride || resolveUILocale(navigator.languages?.[0] || navigator.language);
   document.documentElement.lang = uiLocale;
-  document.querySelectorAll('[data-l10n]').forEach(el => { el.textContent = tr(el.dataset.l10n); });
+  document.querySelectorAll('[data-l10n]').forEach(el => { el.textContent = tr((linuxHost && el.dataset.linuxL10n) || el.dataset.l10n); });
   document.querySelectorAll('[data-l10n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.l10nPlaceholder); });
   document.querySelectorAll('[data-l10n-label]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.l10nLabel)); });
   document.title = tr('Pupu · 随身陪伴');
@@ -58,6 +60,12 @@ function error(message) {
   showToast(message, tr('关闭'));
 }
 const errors = {
+  CHANNEL_FAILED:'连接失败，稍后再试。', CHANNEL_BUSY:'正在忙',
+  CHANNEL_QR_EXPIRED:'二维码已失效，请刷新后重试。',
+  MODEL_CHECK_FAILED:'验证失败，请检查地址、模型和密钥。',
+  PUPU_BASE_URL_INVALID:'请填写有效的 HTTPS 服务地址。',
+  PUPU_API_KEY_REQUIRED:'API 密钥', PUPU_MODEL_REQUIRED:'模型',
+  MODEL_BUSY:'正在忙',
   SESSION_ACTIVE: tr('请先在 Mac 上切换到其他会话'),
   SESSION_BUSY: tr('请等待当前任务完成再修改会话'),
   SESSION_NOT_FOUND: tr('来源对话已删除或不可用'),
@@ -752,7 +760,7 @@ function progressStatus(state) {
     parts.push(browsing() ? tr('浏览中 · 任务继续运行') : tr('可排队发送'));
   } else if (state.busySource) {
     parts.push(state.busySource === 'remote' ? tr('另一台设备正在使用 Pupu') : state.busySource === 'scheduler' ? tr('定时任务') : state.busySource === 'approval'
-      ? tr('等待你的确认') : state.busySource === 'setup' ? tr('请在 Mac 上检查模型设置') : tr('Mac 正在工作'), tr('可只读浏览'));
+      ? tr('等待你的确认') : state.busySource === 'setup' ? tr(linuxHost ? '请用管理员配对码登录并配置模型。' : '请在 Mac 上检查模型设置') : tr('Mac 正在工作'), tr('可只读浏览'));
   }
   line.hidden = !parts.length;
   line.textContent = parts.join(' · ');
@@ -765,7 +773,14 @@ async function poll() {
   try {
     const beforeSend = deliveryVersion, viewed = current;
     const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
-    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = false;
+    const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = false;
+    $('foldersButton').hidden = false;
+    $('permissionsButton').hidden = linuxHost;
+    if (linuxHost) {
+      $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
+      $('linuxManage').hidden = !state.linux?.admin;
+      if (wasPaired && state.linux?.admin && !state.linux.configured) void openLinuxSettings();
+    }
     $('pairHeader').hidden = true;
     if (wideWindow?.matches && (wasPaired || Date.now() - lastSpaceList > 60000) && !$('sideSpaceList').hidden) void loadSpaceList();
     connectionStatus(state.active.length || (state.busySource && state.busySource !== 'setup') ? 'busy' : 'online');
@@ -1423,7 +1438,7 @@ async function abilityList() {
       jump.onclick = item.id === 'memory' ? openMemory : openTasks;
       body.append(jump);
     }
-    if (item.manage === 'permissions') {
+    if (item.manage === 'permissions' && (!linuxHost || item.id === 'files')) {
       const manage = document.createElement('button'); manage.textContent = tr("管理权限");
       manage.onclick = () => {
         $('abilities').close();
@@ -1459,6 +1474,215 @@ $('quickActions').addEventListener('scroll', hintChips);
 $('scrollChips').onclick = () => $('quickActions').scrollBy({ left: $('quickActions').clientWidth * .7 });
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(hintChips).observe($('quickActions'));
 
+if (linuxHost) {
+  const dialog = $('channelDialog');
+  let generation = 0, ticket = '', pending = false, refreshTimer;
+  const call = body => api('linux/channels', body, 48000);
+  function clearScan() {
+    ticket = '';
+    $('weixinScan').hidden = $('weixinVerify').hidden = true;
+    $('weixinQr').removeAttribute('src');
+    $('weixinVerify').reset();
+  }
+  function display(items) {
+    clearTimeout(refreshTimer);
+    if (items.some(item => item.enabled && ['connecting','reconnecting','disconnected'].includes(item.status))) {
+      refreshTimer = setTimeout(() => {
+        if (!pending && !ticket && dialog.open) void run({action:'list'});
+      }, 5000);
+    }
+    for (const item of items) {
+      const box = $(item.id + 'Actions');
+      box.replaceChildren();
+      const labels = { online:'已连接', disabled:'未连接', expired:'登录已过期，请忘记后重新扫码。',
+        connecting:'连接中', reconnecting:'等待重新连接', disconnected:'等待重新连接' };
+      $(item.id + 'Status').textContent = tr(labels[item.status] || '未连接');
+      if (item.id === 'wecom') $('wecomForm').hidden = item.configured;
+      const action = (label, name) => {
+        const button = node('button', '', tr(label));
+        button.onclick = () => {
+          if (name === 'forget' && !confirm(tr('忘记后需重新绑定，原会话和提醒不会转到新账号。'))) return;
+          void run({action:name, channelId:item.id});
+        };
+        box.append(button);
+      };
+      if (item.configured) {
+        const profile = node('div', 'profile-row');
+        profile.append(node('strong','', item.owner));
+        if (item.lastMessageAt) profile.append(node('small','', tr('最近访问 {0}', [new Date(item.lastMessageAt).toLocaleString(uiLocale)])));
+        if (item.failed) profile.append(node('small','', tr('发送失败')));
+        box.append(profile);
+        if (item.status !== 'expired') action(item.enabled ? '断开' : '连接', item.enabled ? 'disconnect' : 'resume');
+        action('忘记', 'forget');
+      } else if (item.id === 'weixin' && !ticket) action('微信扫码连接', 'qr');
+    }
+  }
+  async function run(body) {
+    if (!dialog.open) return;
+    if (pending) {
+      if (body.action === 'poll') setTimeout(() => { if (ticket === body.ticket) void run(body); }, 500);
+      return;
+    }
+    const at = generation;
+    pending = true;
+    $('channelError').textContent = '';
+    dialog.setAttribute('aria-busy', 'true');
+    const poll = () => setTimeout(() => {
+      if (generation === at && ticket) void run({action:'poll', channelId:'weixin', ticket});
+    }, 900);
+    try {
+      const data = await call(body);
+      if (generation !== at) return;
+      if (data.channels) {
+        if (body.action === 'poll') clearScan();
+        display(data.channels);
+      } else if (data.ticket) {
+        ticket = data.ticket;
+        $('weixinActions').replaceChildren();
+        $('weixinQr').src = data.image;
+        $('weixinScan').hidden = false;
+        $('weixinPrompt').textContent = tr('微信扫码连接');
+        $('weixinScan').scrollIntoView({block:'nearest'});
+        poll();
+      } else if (data.status === 'need_verifycode') {
+        $('weixinVerify').hidden = false;
+        $('weixinPrompt').textContent = '';
+        $('weixinDigits').focus();
+      } else if (data.status === 'expired') {
+        throw Error(tr('二维码已失效，请刷新后重试。'));
+      } else {
+        if (data.status === 'scaned') $('weixinPrompt').textContent = tr('等待你的确认');
+        poll();
+      }
+    } catch (e) {
+      if (generation !== at) return;
+      if (body.action === 'poll') clearScan();
+      $('channelError').textContent = e.message;
+    } finally {
+      if (generation === at) {
+        pending = false;
+        dialog.removeAttribute('aria-busy');
+      }
+    }
+  }
+  $('channelOpen').onclick = () => {
+    returnToChat();
+    endDictation(true);
+    dialog.showModal();
+    void run({action:'list'});
+  };
+  $('channelClose').onclick = () => dialog.close();
+  $('channelRefresh').onclick = () => run({action:'list'});
+  $('wecomForm').onsubmit = e => {
+    e.preventDefault();
+    if (pending) return;
+    void run({action:'connect', channelId:'wecom', botId:$('wecomId').value,
+      secret:$('wecomSecret').value, owner:$('wecomOwner').value});
+    $('wecomSecret').value = '';
+  };
+  $('weixinVerify').onsubmit = e => {
+    e.preventDefault();
+    if (pending) return;
+    void run({action:'poll', channelId:'weixin', ticket, verification:$('weixinDigits').value});
+    $('weixinVerify').hidden = true;
+    $('weixinVerify').reset();
+  };
+  dialog.onclose = () => {
+    if (ticket) void call({action:'cancel', channelId:'weixin', ticket}).catch(() => {});
+    generation++;
+    clearTimeout(refreshTimer);
+    pending = false;
+    clearScan();
+    $('wecomForm').reset();
+    $('wecomForm').hidden = true;
+    for (const id of ['weixin','wecom']) {
+      $(id + 'Actions').replaceChildren();
+      $(id + 'Status').textContent = '';
+    }
+  };
+}
+
+async function openLinuxSettings() {
+  returnToChat();
+  endDictation(true);
+  const dialog = $('linuxDialog'), form = $('linuxModel');
+  form.hidden = $('linuxAccess').hidden = true;
+  $('linuxError').textContent = '';
+  $('linuxNotice').textContent = 'Linux';
+  dialog.showModal();
+  try {
+    const info = await api('linux', { action:'list' });
+    if (!dialog.open) return;
+    $('linuxTitle').textContent = info.configured ? tr('模型与设备') : tr('连接第一个模型');
+    $('linuxNotice').textContent = info.managed ? tr('模型由服务器环境变量管理。') : 'Linux · OpenAI API';
+    $('linuxName').value = info.model;
+    $('linuxUrl').value = info.baseUrl || 'https://api.openai.com/v1';
+    $('linuxName').readOnly = $('linuxUrl').readOnly = info.managed;
+    $('linuxKey').disabled = $('linuxKeyLabel').hidden = $('linuxHint').hidden = $('linuxSave').hidden = info.managed;
+    form.hidden = $('linuxAccess').hidden = false;
+    renderLinuxDevices(info.devices);
+  } catch (e) { $('linuxError').textContent = e.message; }
+}
+
+function renderLinuxDevices(devices) {
+  const list = $('linuxDevices');
+  list.replaceChildren();
+  for (const d of devices) {
+    const row = node('div', 'device-row'), profile = node('div', 'profile-row');
+    const name = [d.label || 'Web', d.current && tr('当前设备'), d.admin && tr('管理员')].filter(Boolean).join(' · ');
+    profile.append(node('strong', '', name), node('small', '', tr('最近访问 {0}', [new Date(d.lastSeen).toLocaleString(uiLocale)])));
+    row.append(profile);
+    if (!d.current) {
+      const revoke = node('button', '', tr('撤销'));
+      revoke.onclick = () => {
+        if (confirm(tr('撤销后，{0} 需要重新配对。', [name]))) void updateLinuxDevices({action:'revoke', id:d.id});
+      };
+      row.append(revoke);
+    }
+    list.append(row);
+  }
+}
+
+async function updateLinuxDevices(body) {
+  $('linuxError').textContent = '';
+  try { renderLinuxDevices((await api('linux', body)).devices); }
+  catch (e) { $('linuxError').textContent = e.message; }
+}
+
+if (linuxHost) {
+  $('linuxManage').onclick = openLinuxSettings;
+  $('linuxRefresh').onclick = () => updateLinuxDevices({action:'list'});
+  $('linuxClose').onclick = () => $('linuxDialog').close();
+  $('linuxDialog').oncancel = event => { if ($('linuxSave').disabled) event.preventDefault(); };
+  $('linuxDialog').onclose = () => {
+    $('linuxModel').reset();
+    $('linuxDevices').replaceChildren();
+  };
+  $('linuxModel').onsubmit = async event => {
+    event.preventDefault();
+    const save = $('linuxSave');
+    if (save.disabled || save.hidden) return;
+    save.disabled = $('linuxClose').disabled = true;
+    $('linuxName').readOnly = $('linuxUrl').readOnly = $('linuxKey').readOnly = true;
+    save.textContent = tr('我正在验证连接…');
+    $('linuxError').textContent = '';
+    try {
+      await api('linux', { action:'configure', baseUrl:$('linuxUrl').value.trim(),
+        model:$('linuxName').value.trim(), key:$('linuxKey').value.trim() }, 45000);
+      $('linuxDialog').close();
+      showToast(tr('模型已连接'), tr('关闭'));
+      await poll();
+    } catch (e) {
+      $('linuxError').textContent = e.message;
+    } finally {
+      $('linuxKey').value = '';
+      save.disabled = $('linuxClose').disabled = false;
+      $('linuxName').readOnly = $('linuxUrl').readOnly = $('linuxKey').readOnly = false;
+      save.textContent = tr('验证并保存');
+    }
+  };
+}
+
 async function openSettings() {
   openPanel('settingsDialog');
   const models = $('modelList');
@@ -1473,7 +1697,7 @@ async function openSettings() {
         [item.provider, item.current && tr('使用中'), item.current && data.imageInput && tr('图片')].filter(Boolean).join(' · ')));
       models.append(row);
     }
-    if (!items.length) models.textContent = tr('请在 Mac 上检查模型设置');
+    if (!items.length) models.textContent = tr(linuxHost ? '请用管理员配对码登录并配置模型。' : '请在 Mac 上检查模型设置');
   } catch { models.textContent = tr('模型列表暂时没读到，请重试。'); }
 }
 $('uiLanguage').onchange = async () => {
@@ -1627,7 +1851,7 @@ function mountSpace(panel, space, bundle) {
     };
     frame.src = '/space-frame';
     panel.replaceChildren(frame);
-    if (bundle.storage !== undefined) panel.append(node('small', 'space-warning', bundle.storage === null
+    if (bundle.storage !== undefined) panel.append(node('small', 'space-warning', linuxHost ? tr('此空间的交互数据仅在当前标签内有效，刷新后重置。') : bundle.storage === null
       ? tr('未能读取 Mac 保存的内容。可切换到只读预览。')
       : tr('来自 Mac 的副本，修改仅在当前标签内有效，刷新后重置。')));
     if (bundle.incomplete) panel.append(node('small', 'space-warning', tr('部分资源不可用')));
@@ -1683,9 +1907,9 @@ async function showSpace(space, mode = 'open') {
     const article = node('article', 'space-static');
     staticSpace(result.content, article);
     if (result.tooLarge && !result.snapshot) {
-      panel.append(node('small', '', tr('页面过大，请先在 Mac 上打开此空间，再刷新查看快照。')));
+      panel.append(node('small', '', linuxHost ? tr('空间暂时无法预览') : tr('页面过大，请先在 Mac 上打开此空间，再刷新查看快照。')));
     } else if (!result.snapshot || article.textContent.trim()) {
-      panel.append(node('small', '', tr('静态预览，不运行脚本。动态内容请先在 Mac 上打开，再刷新。')));
+      panel.append(node('small', '', linuxHost ? tr('静态预览，不运行脚本。') : tr('静态预览，不运行脚本。动态内容请先在 Mac 上打开，再刷新。')));
       if (article.textContent.trim()) panel.append(article);
     }
     panel.scrollTop = 0;
@@ -1930,7 +2154,7 @@ async function loadTasks() {
 function taskCard(item, options) {
   const card = node('article', 'record'), feedback = node('div', 'feedback');
   const channel = options.find(o => o.id === item.destination)?.label ||
-    ({ local: tr('本机'), wecom: tr('企业微信'), feishu: tr('飞书') })[item.channel];
+    ({ local: tr('本机'), wecom: tr('企业微信'), weixin: tr('微信'), feishu: tr('飞书') })[item.channel];
   const title = item.title || item.text || tr('未命名任务');
   const repeat = item.repeatMinutes > 0 && tr('每 {0} 分钟', [item.repeatMinutes]);
   card.append(node('strong', '', title), node('small', '', [
@@ -2029,6 +2253,10 @@ function initHubBack() {
 // sprite 的加载交给页面；图标按钮等它就绪再写引用。
 const iconsReady = loadIcons();
 // BROWSER_BOOTSTRAP
+if (linuxHost) {
+  $('folderForm').hidden = true;
+  $('folderForm').nextElementSibling.hidden = true;
+}
 initHubBack();
 initQuoteSelection();
 void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));

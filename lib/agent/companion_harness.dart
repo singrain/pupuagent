@@ -915,6 +915,7 @@ abstract class CompanionHarness {
 
   /// 渠道（企业微信/飞书）里开始了新的对话：侧栏需要重新读一次会话列表才能看到它。
   void Function()? onChannelSessions;
+  void Function()? onChannelStatus;
   void Function(String)? onRemoteRead;
   void Function(CompanionCollaboration)? onCollaboration;
 
@@ -1014,6 +1015,9 @@ abstract class CompanionHarness {
   /// Channel (企业微信/飞书) bindings. Defaults describe "no such capability" instead of
   /// pretending the channel is simply disconnected, so the settings page can say which it is.
   Future<Map<String, dynamic>> channelState() async => const {'channels': []};
+  Future<Map<String, dynamic>> weixin(
+    String action, {String? ticket, String? verification}
+  ) async => throw UnimplementedError('weixin');
   Future<void> channelConnect({
     required String botId,
     required String secret,

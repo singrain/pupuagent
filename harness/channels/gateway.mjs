@@ -8,6 +8,7 @@ export const MAX_QUEUE = 5;
 export const STREAM_THROTTLE_MS = 700;
 export const SEEN_LIMIT = 500;
 export const APPROVAL_TIMEOUT_MS = 300_000;
+const channelName = id => id === 'weixin' ? tr('微信') : id === 'wecom' ? tr('企业微信') : tr('飞书');
 const CHUNK_BYTES = 18_000;
 
 /// 聊天渠道里回不了弹窗，只能回字。除了数字，也认最常见的几个肯定/否定说法，
@@ -70,7 +71,7 @@ export class ChannelGateway {
       const config = await this.registry.channel(channelId);
       const live = this.connections.get(channelId);
       const secret = await this.registry.secret(channelId);
-      configs.push({ channelId, label: channelId === 'wecom' ? tr('企业微信') : tr('飞书'),
+      configs.push({ channelId, label: channelName(channelId),
         configured: Boolean(config?.botId && secret), enabled: config?.enabled === true,
         botId: config?.botId || '', secret: secret ? maskSecret(secret) : '',
         supported: channelId === 'wecom',
@@ -154,7 +155,9 @@ export class ChannelGateway {
     const [chatType, target] = String(chatKey).split(':');
     const chatId = chatType === 'group' ? target : binding.userId;
     if (!chatId) return { ok: false, reason: chatType === 'group' ? 'NO_CHAT_ID' : 'NO_USER_ID' };
-    const sent = live.bot.sendActive({
+    if (live.chatKey && (live.chatKey !== chatKey || live.owner !== chatId || !live.ready)) return {ok:false, reason:'NO_BINDING'};
+    const send = live.chatKey && live.bot.sendConfirmed ? live.bot.sendConfirmed : live.bot.sendActive;
+    const sent = await send.call(live.bot, {
       chatId,
       chatType: chatType === 'group' ? 'group' : 'single',
       content,
@@ -166,15 +169,18 @@ export class ChannelGateway {
   async handleMessage(channelId, message, bot = this.connections.get(channelId)?.bot) {
     if (!bot) return;
     if (message.unsupported) {
-      bot.replyStream(message.reqId, randomUUID(), tr('现在只能读文字，图片和文件还看不了。'), true);
+      bot.replyStream(message.reqId, randomUUID(), message.missingTranscript
+        ? tr('这条语音没有收到转写文字，请再说一次或发文字。')
+        : channelId === 'weixin' ? '暂时读不了这种微信消息，请发送文字、图片或文档。'
+        : tr('现在只能读文字，图片和文件还看不了。'), true);
       return;
     }
-    if (!message.text) return;
-    if (!this.remember(`${channelId}:${message.messageId}`)) return;
+    if (!message.text && !message.loadAttachments) return;
+    if (!this.remember(`${channelId}:${message.chatKey}:${message.messageId}`)) return;
     const queueKey = `${channelId}:${message.chatKey}`;
     // 正在等确认时，这个人下一句先当作答案，不再当成新的一轮：否则答案会被当成新消息排队，
     // 而等待的那个请求要等到超时才失败。
-    if (this.answer && this.answer.queueKey === queueKey) {
+    if (!message.loadAttachments && this.answer && this.answer.queueKey === queueKey) {
       const choice = parseChoice(message.text, this.answer.size);
       if (choice === null) {
         bot.replyStream(message.reqId, randomUUID(), tr('没看懂，回复 1 到 {0} 之间的数字就行。', [String(this.answer.size)]), true);
@@ -194,6 +200,14 @@ export class ChannelGateway {
     await next;
   }
 
+  // Different channels can deliver their first messages in the same tick.
+  // Serialize only index/binding changes, never hold this while waiting for a reply.
+  _index(operation) {
+    const next = (this.indexWrite || Promise.resolve()).then(operation);
+    this.indexWrite = next.catch(() => {});
+    return next;
+  }
+
   async _session(channelId, message) {
     const binding = await this.registry.binding(channelId, message.chatKey);
     if (binding) {
@@ -201,8 +215,8 @@ export class ChannelGateway {
       if (target) return { session: target, binding };
     }
     const name = message.chatType === 'group' ? `群 ${String(message.chatId || '').slice(-6)}` : (message.userId || '对话');
-    const title = `${channelId === 'wecom' ? tr('企业微信') : tr('飞书')} · ${name}`;
-    const session = await this.history.createDetached({ title, source: { channelId, chatKey: message.chatKey, label: channelId === 'wecom' ? tr('企业微信') : tr('飞书') } });
+    const title = `${channelName(channelId)} · ${name}`;
+    const session = await this.history.createDetached({ title, source: { channelId, chatKey: message.chatKey, label: channelName(channelId) } });
     const record = await this.registry.bind({ channelId, chatKey: message.chatKey, sessionId: session.id, title, userId: message.userId });
     this.emit({ channel: channelId, session: { id: session.id, title }, created: true });
     return { session, binding: record };
@@ -223,30 +237,54 @@ export class ChannelGateway {
   }
 
   async _run(channelId, message, bot) {
-    const { session } = await this._session(channelId, message);
+    if (bot.current && !bot.current()) return;
+    const { session } = await this._index(() => this._session(channelId, message));
+    if (bot.current && !bot.current()) return;
     const streamId = randomUUID();
     const queueKey = `${channelId}:${message.chatKey}`;
     let streamed = '', lastSent = 0, closed = false;
     const flush = (content, finish) => { if (closed) return; bot.replyStream(message.reqId, streamId, content, finish); if (finish) closed = true; };
     try {
-      const result = await this.runTurn({ session, text: message.text,
+      const attachments = await message.loadAttachments?.();
+      const isCurrent = () => !bot.current || bot.current();
+      if (!isCurrent()) return;
+      const result = await this.runTurn({ session, text: message.text, attachments, isCurrent,
         channel: { channelId, chatKey: message.chatKey, userId: message.userId, chatType: message.chatType },
-        ask: question => this._ask(queueKey, question, flush),
+        ask: question => this._ask(queueKey, question, bot.sendText
+          ? text => void bot.sendText(text, message.reqId) : flush),
         onDelta: text => {
           // 流式只做"看得见在动"，真正的成文在结束时一次性补齐，避免半句话反复覆盖。
           const now = Date.now();
-          if (text.length > CHUNK_BYTES || now - lastSent < STREAM_THROTTLE_MS) return;
+          if (bot.sendText || text.length > CHUNK_BYTES || now - lastSent < STREAM_THROTTLE_MS) return;
           lastSent = now; streamed = text;
           flush(text, false);
         } });
       const answer = typeof result === 'string' ? result : result?.text || '';
-      const chunks = splitReply(answer || tr('（这一轮没有文字回复）'));
+      if (bot.sendText) {
+        await bot.sendText(answer || tr('（这一轮没有文字回复）'), message.reqId);
+        closed = true;
+      }
+      const chunks = closed ? [] : splitReply(answer || tr('（这一轮没有文字回复）'));
       for (let index = 0; index < chunks.length; index += 1) {
         flush(chunks[index], index === chunks.length - 1);
         if (index < chunks.length - 1) await new Promise(done => setTimeout(done, 120));
       }
-      await this.registry.touch({ channelId, chatKey: message.chatKey });
+      await this._index(() => this.registry.touch({ channelId, chatKey: message.chatKey }));
     } catch (error) {
+      if (message.loadAttachments) {
+        if (bot.current && !bot.current()) return;
+        const reason = {
+          ATTACHMENT_TOO_LARGE:'附件太大了。一次最多 5 个，单个 10 MB，合计 20 MB，纯文本每个 256 KB。',
+          ATTACHMENT_INVALID:'附件内容为空、已损坏或与文件格式不符，请检查后重发。',
+          MEDIA_TYPE:'暂时读不了这种格式。请发 JPG、PNG、GIF、WebP、PDF、DOCX、XLSX 或文本文件。',
+          MEDIA_DOWNLOAD:'微信附件下载失败或已过期，请重新发送。',
+          MEDIA_DECRYPT:'微信附件解密失败，请重新发送原图或原文件。',
+        }[error?.message];
+        if (typeof reason === 'string') return flush(reason, true);
+        if (/image_url|image input|vision|multimodal|support.{0,30}image|image.{0,30}support|不支持.{0,10}图/i.test(error.message))
+          return flush('当前模型未能接收图片，请换用支持图片的模型后重发。', true);
+        return flush('附件处理没有完成，请稍后重新发送。', true);
+      }
       this.logger(`channel turn error: ${error?.message || error}`);
       flush(tr('这次没做完，稍后再发一次试试。'), true);
     } finally {

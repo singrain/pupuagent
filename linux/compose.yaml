@@ -1,0 +1,26 @@
+name: pupu
+services:
+  pupu:
+    build: ../harness
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges=true
+    environment:
+      PUPU_MODEL: ${PUPU_MODEL:-}
+      PUPU_BASE_URL: ${PUPU_BASE_URL:-}
+      PUPU_API_KEY: ${PUPU_API_KEY:-}
+      PUPU_PUBLIC_URL: ${PUPU_PUBLIC_URL:-}
+      PUPU_TIME_ZONE: ${PUPU_TIME_ZONE:-Asia/Shanghai}
+      PUPU_LOCALE: ${PUPU_LOCALE:-zh-Hans}
+      PUPU_REMOTE_PORT: ${PUPU_REMOTE_PORT:-39431}
+    ports:
+      - "127.0.0.1:${PUPU_REMOTE_PORT:-39431}:${PUPU_REMOTE_PORT:-39431}"
+    volumes:
+      - data:/var/lib/pupu
+volumes:
+  data:

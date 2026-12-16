@@ -158,7 +158,7 @@ export class Scheduler {
   async setChannel(id, channelId, chatKey, { pendingReminderOnly = false } = {}) {
     const task = this.tasks.find(t => t.id === id);
     if (!task) throw new Error('TASK_NOT_FOUND');
-    if (!['local', 'wecom', 'feishu'].includes(channelId)) throw new Error('INVALID_CHANNEL');
+    if (!['local', 'wecom', 'weixin', 'feishu'].includes(channelId)) throw new Error('INVALID_CHANNEL');
     if (task.kind === 'codex_notify') throw new Error('TASK_KIND_FIXED');
     const checkTarget = () => {
       if (pendingReminderOnly && (task.kind !== 'reminder' || task.status !== 'pending' || !this.tasks.includes(task))) {
@@ -320,7 +320,20 @@ export class Scheduler {
     return withLocale(task.locale || currentLocale(), async () => {
     const isAction = task.kind === 'action';
     task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
-    if (isAction) { this.running = true; this.onActivity?.(true); }
+    if (isAction) {
+      // A previous read-only occurrence may have exhausted its budget or stopped
+      // on a network error. Retries and suspended actions retain their journal.
+      const prior = task.execution;
+      if (task.repeatMinutes && task.attempts === 1 && prior && !prior.pending &&
+          !prior.verification?.length && !Object.keys(prior.records).length && !Object.keys(prior.actionScopes || {}).length &&
+          !task.checkpoint?.sideEffectStarted && ['completed', 'failed'].includes(task.lastRunStatus)) {
+        delete task.execution;
+        delete task.checkpoint;
+      }
+      delete task.queryUnverified;
+      if (task.lastRunStatus) delete task.toolErrors;
+      this.running = true; this.onActivity?.(true);
+    }
     try {
       await this.save();
       try {
@@ -336,8 +349,12 @@ export class Scheduler {
           const notes = (task.toolErrors || []).length
             ? tr("\n\n（过程中 {0} 次工具报错，结果按可用信息给出：{1}）", [task.toolErrors.length, task.toolErrors.map(e => e.tool).join('、')])
             : '';
-          task.result = await this.deliverOutcome(task, tr("「{0}」已完成：\n{1}{2}", [task.title, produced, notes]));
+          const outcome = task.queryUnverified
+            ? tr('「{0}」查询结果（未通过最终核验）\n{1}{2}', [task.title, produced, notes])
+            : tr("「{0}」已完成：\n{1}{2}", [task.title, produced, notes]);
+          task.result = await this.deliverOutcome(task, outcome);
         }
+        delete task.lastError;
         task.status = 'completed';
       } catch (error) {
         const paused = taskSuspension(error);
@@ -399,7 +416,7 @@ export class Scheduler {
             "只有创建成功才说安排好了；后续用list_tasks取真实ID，cancel_task取消。Pupu退出或睡眠时不保证准时。"
           ]
         },
-        parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action'), Type.Literal('codex_notify')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()), deliveryChannel: Type.Optional(Type.Union([Type.Literal('local'), Type.Literal('wecom'), Type.Literal('feishu')])) }),
+        parameters: Type.Object({ kind: Type.Union([Type.Literal('reminder'), Type.Literal('action'), Type.Literal('codex_notify')]), title: Type.String(), text: Type.String(), dueAt: Type.String(), repeatMinutes: Type.Optional(Type.Integer()), deliveryChannel: Type.Optional(Type.Union([Type.Literal('local'), Type.Literal('wecom'), Type.Literal('weixin'), Type.Literal('feishu')])) }),
         execute: async (_id, args) => content(await this.create(args, context)) },
       { name: 'list_tasks', label: '查看任务', description: '查看应用内保存的定时任务和状态。includeArchived 为 true 时额外返回归档总条数与最近的归档任务；归档是无损的，不淘汰历史。', parameters: Type.Object({ includeArchived: Type.Optional(Type.Boolean()), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }), execute: async (_id, args) => content(await this.listForAgent(args)) },
       { name: 'cancel_task', label: '取消任务', description: '取消用户指定的待执行任务。先查询真实任务 ID，不要猜测。', parameters: Type.Object({ id: Type.String() }), execute: async (_id, { id }) => content(await this.cancel(id)) },
@@ -409,6 +426,7 @@ export class Scheduler {
 
 /// 渠道名给用户看。用固定的 channelId 映射，不靠本地化的 label。
 export function channelLabel(channelId) {
+  if (channelId === 'weixin') return tr('微信');
   if (channelId === 'wecom') return tr('企业微信');
   if (channelId === 'feishu') return tr('飞书');
   return tr('本机');
@@ -428,6 +446,8 @@ export function failureText(reason) {
 // Store a stable, non-secret diagnostic rather than provider bodies or API credentials.
 export function taskFailure(error) {
   const value = String(error?.code || error?.message || '');
+  if (/TASK_QUERY_FAILED|网页返回 HTTP/i.test(value)) return { code: 'QUERY', message: '查询失败，未能从数据源获取可用结果' };
+  if (/TASK_INCOMPLETE/.test(value)) return { code: 'EXECUTION', message: '任务未通过完成检查，请查看任务会话' };
   if (/401|403|AUTH|API.?KEY|MODEL_NOT_CONFIGURED/i.test(value)) return { code: 'AUTH', message: '模型未配置或认证失败，请检查模型设置' };
   if (/ROUTE|NOT_BOUND|REQUEST_ID_CONFLICT/.test(value)) return { code: 'ROUTE', message: '通知绑定已变化或回执冲突，请检查协作绑定' };
   if (/ABORT|STOP|取消|停止|denied/i.test(value)) return { code: 'STOPPED', message: '已停止或未获授权' };

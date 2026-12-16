@@ -63,3 +63,74 @@ test('a task flag or forged runtime cannot introduce desktop tools or memory wri
  assert.ok(scoped.includes('desktop_fixture'));assert.ok(scoped.includes('codex_task_status'));assert.ok(!scoped.includes('codex_task'));assert.ok(!scoped.includes('codex_task_cancel'));assert.ok(!scoped.includes('edit_memory'));
  await assert.rejects(engine.run({},'PUBLIC','PUBLIC',()=>{},false,{taskId:'forged',taskRuntime:{}}),/INVALID_TASK_CONTEXT/);
 });
+
+for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked', 'verified']) {
+  test('scheduled lookup through PI and scheduler: ' + scenario, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'pupu-query-'));
+    t.after(() => rm(root, {recursive:true, force:true}));
+    const store = new AppStore(root);
+    await store.init();
+    const engine = new PiEngine(store);
+    await engine.init();
+    const reads = [];
+    engine.network.weather = async () => ({city:'邵阳', temperature:0.7});
+    engine.network.read = async url => {
+      reads.push(url);
+      if (scenario === 'empty') return {body:'   ', type:'text/plain'};
+      if (url.includes('denied')) throw new Error('网页返回 HTTP 403');
+      return {body:'News from alternate source',type:'text/plain'};
+    };
+    let step = 0;
+    const provider = createServer(async (req, res) => {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      const audit = body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state';
+      const call = (name, args) => ({role:'assistant', tool_calls:[{index:0, id:'call'+step, type:'function',
+        function:{name, arguments:JSON.stringify(args)}}]});
+      let delta;
+      if (audit) delta = scenario === 'verified' ? call('report_task_state', {state:'completed',reason:'source checked'})
+        : scenario === 'blocked' ? call('report_task_state', {state:'blocked',reason:'waiting for input'})
+        : {role:'assistant', content:'invalid audit'};
+      else if (++step === 1) delta = ['weather','blocked'].includes(scenario)
+        ? call('weather_query',{city:'邵阳'}) : call('web_read',{url:'https://denied.example/'});
+      else if (step === 2 && ['alternate', 'verified'].includes(scenario)) delta = call('web_read',{url:'https://alternate.example/'});
+      else delta = {role:'assistant',content:scenario === 'weather' ? '邵阳 0.7°C' : 'News reply'};
+      const choices = [{index:0,delta,finish_reason:delta.tool_calls ? 'tool_calls' : 'stop'}];
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.end('data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',model:'fixture',choices})+'\n\ndata: [DONE]\n\n');
+    });
+    await new Promise(resolve => provider.listen(0,'127.0.0.1',resolve));
+    t.after(() => {provider.closeAllConnections();provider.close()});
+    const config = {provider:'pupu-custom', model:'fixture', baseUrl:'http://127.0.0.1:'+provider.address().port+'/v1'};
+    const scheduler = new Scheduler(root,{execute:async task => {
+      const runtime = new ScheduledExecution(task, () => scheduler.save());
+      try {
+        return await scheduledContext.run(runtime, () => engine.run(config,'PUBLIC_KEY',runtime.prompt(),()=>{},false,
+          {taskId:task.id, taskRuntime:runtime}));
+      } finally {
+        task.toolErrors = engine.lastRunToolErrors;
+        await runtime.finishSlice();
+      }
+    }});
+    await scheduler.init();
+    const task = await scheduler.create({kind:'action', title:'lookup', text:'query '+scenario, dueAt:new Date().toISOString(),
+      repeatMinutes:1440},{sessionId:'origin'});
+    Object.assign(task,{lastRunStatus:'failed', lastError:{code:'AUTH'},execution:{stopped:true,records:{},actionScopes:{}}});
+    await scheduler.runDue();
+    if (['all denied', 'empty', 'blocked'].includes(scenario)) {
+      assert.equal(task.lastRunStatus,'failed',task.result);
+      assert.equal(task.lastError.code,scenario === 'blocked' ? 'EXECUTION' : 'QUERY',task.result);
+      assert.doesNotMatch(task.result,/认证失败|News reply/);
+    } else {
+      assert.equal(task.lastRunStatus,'completed',task.result);
+      assert.equal(task.lastError,undefined);
+      assert.match(task.result,scenario === 'verified' ? /已完成/ : /未通过最终核验/);
+      assert.match(task.result,scenario === 'weather' ? /邵阳 0.7°C/ : /News reply/);
+      if (scenario === 'alternate') {
+        assert.equal(reads.length,2);
+        assert.match(task.toolErrors[0].message,/403/);
+      }
+    }
+  });
+}

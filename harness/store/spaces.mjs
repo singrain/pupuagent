@@ -47,7 +47,11 @@ export class Spaces {
 
   /// 目录里有没有入口文件。没有就别让人导入——点开必然白屏。
   async validate(dir) {
-    const target = resolve(String(dir || ''));
+    const target = this.files ? await this.files.guard(dir) : resolve(String(dir || ''));
+    if (this.files) {
+      const entry = await this.files.guard(join(target, ENTRY));
+      if (!(await lstat(entry).catch(() => null))?.isFile()) return {ok:false,error:'NO_ENTRY'};
+    }
     if (!await exists(target)) return { ok: false, error: 'NOT_FOUND', detail: '这个目录不存在' };
     const info = await stat(target).catch(() => null);
     if (!info?.isDirectory()) return { ok: false, error: 'NOT_DIR', detail: '要选一个目录' };
@@ -101,6 +105,7 @@ export class Spaces {
   /// 跳过隐藏文件：编辑器存盘时会先写 `.index.html.swp` 这类临时文件，
   /// 把它们算进去会让一次保存亮两次红点。
   async fingerprint(dir, metadata) {
+    if (this.files && !await this.files.guard(dir).catch(() => null)) return '';
     const parts = [];
     const walk = async (current, prefix) => {
       let entries;
@@ -147,11 +152,13 @@ export class Spaces {
     const item = this.items.find(entry => entry.id === id);
     if (!item) throw Error('SPACE_UNAVAILABLE');
     const { spaceBundle } = await import('./space-bundle.mjs');
+    if (this.files) await this.files.guard(item.path);
     return spaceBundle(item.path);
   }
 
   async preview(id) {
     const item = this.items.find(entry => entry.id === id);
+    if (this.files && item) await this.files.guard(join(item.path, ENTRY));
     if (!item || !(await lstat(item.path)).isDirectory()) throw Error('SPACE_UNAVAILABLE');
     const file = await open(join(item.path, ENTRY), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -212,6 +219,7 @@ export class Spaces {
   /// 没有清单的空间是完全合法的，只是没有刷新按钮。
   async manifest(dir) {
     try {
+      if (this.files) await this.files.guard(join(dir, MANIFEST));
       const raw = await readFile(join(dir, MANIFEST), 'utf8');
       const parsed = JSON.parse(raw);
       const refresh = typeof parsed?.refresh === 'string' ? parsed.refresh.trim() : '';

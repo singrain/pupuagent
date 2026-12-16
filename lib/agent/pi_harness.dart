@@ -445,7 +445,11 @@ class PiHarness extends CompanionHarness {
                   // 渠道里来了新对话，或者连接状态变了。侧栏需要重读列表，否则用户会以为消息没到。
                   final read = event['channel']['remoteRead'];
                   if (read is String) onRemoteRead?.call(read);
-                  onChannelSessions?.call();
+                  if (event['channel']['status'] != null) {
+                    onChannelStatus?.call();
+                  } else {
+                    onChannelSessions?.call();
+                  }
                 } else if (event['dream'] is Map) {
                   final id = event['dream']['sessionId'];
                   if (id is String && id.isNotEmpty) onDream?.call(id);
@@ -970,6 +974,18 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<Map<String, dynamic>> weixin(
+    String action, {String? ticket, String? verification}
+  ) async {
+    await initialize();
+    return _request('channel_weixin', {
+      'action': action,
+      'ticket': ?ticket,
+      'verification': ?verification,
+    });
+  }
+
+  @override
   Future<void> channelConnect({
     required String botId,
     required String secret,
@@ -1365,6 +1381,7 @@ class PiHarness extends CompanionHarness {
     onDream = null;
     onRemoteRead = null;
     onChannelSessions = null;
+    onChannelStatus = null;
     onActivity = null;
     onThinking = null;
     _process?.kill();

@@ -6,14 +6,21 @@ import 'package:pupu/main.dart';
 
 /// 侧栏那行要如实报当前连了哪些渠道：只列真的连上的，一个都没连就说未连接。
 class SummaryHarness extends PreviewHarness {
-  SummaryHarness({this.wecomOnline = false, this.remoteOn = false});
+  SummaryHarness({
+    this.wecomOnline = false,
+    this.weixinOnline = false,
+    this.remoteOn = false,
+  });
 
   final bool wecomOnline;
+  final bool weixinOnline;
   final bool remoteOn;
 
   @override
   Future<Map<String, dynamic>> channelState() async => {
     'channels': [
+      if (weixinOnline)
+        {'channelId': 'weixin', 'configured': true, 'status': 'online'},
       {
         'channelId': 'wecom',
         'configured': wecomOnline,
@@ -64,6 +71,16 @@ void main() {
     expect(find.text('随身连接'), findsOneWidget);
     // 侧栏用「网页」而不是「手机」：同一个地址 iPad 和笔电也连得上。
     expect(find.text('企业微信 · 网页'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Weixin and WeCom stay separate', (tester) async {
+    await openWide(
+      tester,
+      SummaryHarness(wecomOnline: true, weixinOnline: true),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('微信 · 企业微信'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
