@@ -4,11 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/main.dart';
 
-/// 后端那边的会话变了，界面自己发现。
+/// The interface notices session changes by itself.
 ///
-/// 我另一头（派出去的活、定时任务）干完会往会话里写一轮，那时候界面上没有任何
-/// 请求在跑。没有主动发现的路，人就得等到下次自己说话才看得见——看上去就像
-/// 「做完了没人告诉你」。
+/// Work finished elsewhere writes a turn while nothing is running locally.
+/// Without polling the user would only see it next time they speak.
 class _WatchingHarness extends CompanionHarness {
   String revision = '100:1';
   int opens = 0;
@@ -107,7 +106,7 @@ void main() {
     final harness = _WatchingHarness();
     await pumpApp(tester, harness);
     final opens = harness.opens;
-    // 三秒一查，但修订号没动就不该重读整段会话
+    // Polls every 3s, but an unchanged revision must not re-read the session.
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
@@ -124,7 +123,7 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     final opens = harness.opens;
-    // 另一头刚往这个会话里写了一轮
+    // Another head just wrote a turn into this session.
     harness.revision = '200:2';
     harness.messages = const [
       CompanionMessage('user', '早', id: 'm1'),

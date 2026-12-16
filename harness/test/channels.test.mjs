@@ -49,7 +49,7 @@ test('wecom long connection subscribes, keeps alive, and answers with the callba
   bot.replyStream('cb-1', 'stream-1', '收到', true);
   const reply = socket.sent.at(-1);
   assert.equal(reply.cmd, 'aibot_respond_msg');
-  assert.equal(reply.headers.req_id, 'cb-1'); // 必须透传回调的 req_id
+  assert.equal(reply.headers.req_id, 'cb-1'); // must echo the callback's req_id
   assert.deepEqual(reply.body.stream, { id: 'stream-1', finish: true, content: '收到' });
   bot.close();
   assert.equal(bot.status, 'idle');
@@ -90,7 +90,7 @@ test('a channel session is created once per chat and turns never interleave', as
   assert.equal(bindings.length, 1, '同一个人只应有一条渠道会话');
   assert.match(bindings[0].title, /企业微信/);
   assert.deepEqual(replies.sort(), ['答：一', '答：二']);
-  // 同一条回调重投时不能重复回答。
+  // Redelivered callback must not be answered twice.
   await gateway.handleMessage('wecom', message('1', '一'), bot);
   assert.equal(replies.length, 2);
 });
@@ -142,7 +142,7 @@ test('a channel turn is labelled and gets the same tools as the Mac and the phon
   const local = names({});
   const phone = names({ remoteUser: true });
   const chat = names({ channel });
-  // 对齐：渠道不是降级账号，与本机、手机拿到的是同一套工具。
+  // Alignment: a channel is not a reduced account — same tool set as Mac and phone.
   assert.deepEqual(chat, local);
   assert.deepEqual(chat, phone);
   assert.ok(chat.includes('run_command'));
@@ -160,7 +160,7 @@ test('a WeCom connection is only saved after a real handshake, and disconnecting
   const history = new SessionHistory(root);
   const gateway = new ChannelGateway({ root, history, runTurn: async () => '', socketFactory: socketFactory(sockets) });
   const connecting = gateway.connect('wecom', { botId: 'bot-7', secret: 'key-7' });
-  // connect() 先读磁盘再建连接，所以 socket 不是同步牛成的。
+  // connect() reads disk before connecting, so socket is not built synchronously.
   while (!sockets.length) await new Promise(done => setTimeout(done, 2));
   const socket = sockets[0];
   socket.emit('open');
@@ -177,7 +177,7 @@ test('a WeCom connection is only saved after a real handshake, and disconnecting
   assert.equal(afterStop.channels.find(item => item.channelId === 'wecom').configured, true, '断开不应该把机器人忘掉');
   const afterForget = await gateway.disconnect('wecom', { forget: true });
   assert.equal(afterForget.channels.find(item => item.channelId === 'wecom').configured, false);
-  // 连接失败时不能把坏凭证落盘，否则下次启动会拿它反复重试。
+  // A failed connect must not persist bad credentials, or the next launch retries with them.
   const failing = gateway.connect('wecom', { botId: 'bot-8', secret: 'bad' });
   while (sockets.length < 2) await new Promise(done => setTimeout(done, 2));
   const dead = sockets[1];

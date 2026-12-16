@@ -71,7 +71,7 @@ test('下载整包：列树、取文件、标出脚本', async () => {
   const bundle = await fetchSkillBundle('o/r', 'demo', { fetchImpl });
   const paths = bundle.listing.map(item => item.path);
   assert.deepEqual(paths.sort(), ['SKILL.md', 'scripts/run.py']);
-  // png 不是文本，不收——我们装的是能读的东西。
+  // png is not text: we install readable things.
   assert.equal(paths.includes('logo.png'), false);
   assert.equal(bundle.listing.find(item => item.path === 'scripts/run.py').script, true);
 });
@@ -116,8 +116,7 @@ test('安装拒绝越界路径', async () => {
     { path: 'SKILL.md', text: 'x' },
     { path: '../escape.txt', text: 'x' },
   ] }), /SKILL_BAD_PATH/);
-  // 绝对路径：必须带 SKILL.md，否则会先被 SKILL_NO_ENTRY 拦住，
-  // 测不到路径校验这一段。
+  // Absolute path: must include SKILL.md or SKILL_NO_ENTRY intercepts before path checks.
   await assert.rejects(() => skills.install({ id: 'demo', files: [
     { path: 'SKILL.md', text: 'x' },
     { path: '/etc/passwd', text: 'x' },
@@ -204,13 +203,13 @@ test('装东西的入口不在能力列表里，但工具照常归属和开关',
   const center = new AbilityCenter(root);
   await center.init();
   const ids = center.list().items.map(item => item.id);
-  // 它们是「怎么装」，不是「能做什么」，占一行反而让人以为这是个能力。
+  // They are how to install, not what it can do; showing them implies an ability.
   assert.equal(ids.includes('mcp'), false);
   assert.equal(ids.includes('skills'), false);
-  // 但工具必须还能找到自己的组，否则对话里就装不了东西了。
+  // The tool still needs its group for chat installs.
   assert.equal(center.abilityFor({ name: 'mcp_install' })?.id, 'mcp');
   assert.equal(center.abilityFor({ name: 'skill_install' })?.id, 'skills');
-  // 开关也仍然有效。
+  // The switch still works.
   assert.equal(center.enabled('skills'), true);
 });
 
@@ -219,7 +218,7 @@ test('装进来的 Skill 仍然显示在列表里', async () => {
   const center = new AbilityCenter(root);
   await center.init();
   center.registerExternal([{ id: 'skill:demo', kind: 'skill', title: '演示' }]);
-  // 隐藏的是「Skill 管理」这个入口，不是用户装的具体 skill。
+  // What's hidden is the Skill management entry, not the user's skills.
   const item = center.list().items.find(entry => entry.id === 'skill:demo');
   assert.ok(item);
   assert.equal(item.source, 'Skill');

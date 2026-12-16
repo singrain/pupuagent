@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// hub.js 是浏览器脚本，这里照着 remote-poll 的做法：真实源码 + 小 DOM + 脚本化 fetch，
-// 验证的是页面自己的渲染和点击，不是复制一份逻辑再测。
+// hub.js is a browser script: like remote-poll, real source + small DOM + scripted fetch,
+// testing the page's own rendering and clicks, not a copy.
 const source = readFileSync(new URL('../remote/remote-web/toast.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../remote/remote-web/hub.js', import.meta.url), 'utf8');
 
 class Node {
@@ -55,10 +55,10 @@ test('the hub renders one cell per machine with its state and picture', async ()
   assert.match(markup, /hub-cell online/);
   assert.match(markup, /hub-cell offline/);
   assert.match(markup, /hub-cell stale/);
-  // 工作中用工作形象，在线用待机形象。
+  // Working mascot when busy, idle mascot when online.
   assert.match(markup, /pupu-working\.png/);
   assert.match(markup, /pupu-idle\.png/);
-  // 离线的那台给重新连接按钮，在线的不给。
+  // Offline gets a reconnect button, online doesn't.
   assert.match(markup, /data-role="reconnect"/);
   assert.equal((markup.match(/data-role="reconnect"/g) || []).length, 2, 'only the two offline cells offer it');
 });

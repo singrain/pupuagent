@@ -8,14 +8,14 @@ import '../l10n/pupu_localizations.dart';
 import '../ui/pupu_ui.dart';
 import 'pupu_icon.dart';
 
-/// 设置页顶部那一行：手动检查新版本。
+/// Top row in settings: manual update check.
 ///
-/// 不做后台轮询——只有用户点它才发请求。点一次走完 检查 → 下载 → 安装，
-/// 每一步都用同一行显示当前状态，不弹额外窗口。
+/// No background polling; one click does check -> download -> install with state
+/// in the same row.
 class UpdateRow extends StatefulWidget {
   const UpdateRow({super.key, this.checker});
 
-  /// 测试里换成假的，省掉真实网络。
+  /// Tests swap in a fake to skip the network.
   final UpdateChecker? checker;
 
   @override
@@ -42,7 +42,7 @@ class _UpdateRowState extends State<UpdateRow> {
     }).catchError((_) => null);
   }
 
-  /// 从可执行文件反推 .app 路径：/x/pupu.app/Contents/MacOS/pupu。
+  /// Recover the .app path from the executable: /x/pupu.app/Contents/MacOS/pupu.
   String get _appPath {
     final exe = Platform.resolvedExecutable;
     final index = exe.indexOf('.app/');
@@ -104,7 +104,7 @@ class _UpdateRowState extends State<UpdateRow> {
   Future<void> _install() async {
     final file = _file;
     if (file == null) return;
-    // 先把替换脚本挂出去，再退出；脚本会等这个 pid 消失后才动手。
+    // Arm the swap script then exit; the script waits for this pid to disappear.
     await _checker.install(file, _appPath);
     exit(0);
   }

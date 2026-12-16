@@ -13,18 +13,17 @@ const say = async (root, role, text) => {
   manager.appendMessage({ role, content: text, timestamp: Date.now() });
 };
 
-/// 新的轻量扫描必须和原来那份逐会话全文解析得出同样的列表。
+/// The new lightweight scan must give the same list as per-session full parsing.
 ///
-/// 换掉 SessionManager.list 的理由是它把每个会话从头读到尾；但如果为了快就把
-/// 标题、时间、条数读错，那还不如不换。这里拿真实写出来的会话文件对一遍：
-/// 读的方式不同，答案必须一致。
+/// Replacing SessionManager.list (which read every session whole) is only worth it if
+/// titles, times and counts stay right: compare real files.
 test('the light summary says the same thing as the full read', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-summary-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const history = new SessionHistory(root);
   const directory = join(root, 'sessions');
 
-  // 三段会话，其中一段带显式改名，一段靠第一句用户消息当标题。
+  // Three sessions: one explicitly renamed, one titled by the first user message.
   const first = await history.create();
   await say(root, 'user', '帮我整理一下这周的安排');
   await say(root, 'assistant', '好的，我来看看');
@@ -56,7 +55,7 @@ test('the light summary says the same thing as the full read', async t => {
   assert.equal(third.id.length > 0, true);
 });
 
-/// 长会话的标题和时间要落在首尾两段里，而不是因为“没读全文”就退化。
+/// Long session title and time must land in head/tail windows.
 test('a long session keeps its title and its latest activity', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-summary-long-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -64,7 +63,7 @@ test('a long session keeps its title and its latest activity', async t => {
   const chat = await history.create();
   await say(root, 'user', '这是一段很长的对话的开头');
 
-  // 撑过首段窗口，让最后一行落在尾部窗口里。
+  // Exceed the head window so the last line falls in the tail window.
   const filler = '填充内容'.repeat(200);
   for (let turn = 0; turn < 400; turn++) {
     await say(root, 'assistant', `${filler}${turn}`);

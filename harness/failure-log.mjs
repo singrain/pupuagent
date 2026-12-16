@@ -1,15 +1,15 @@
 import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// 一次失败只要留下「哪个阶段、什么状态码、哪个模型」这三样，事后就能判断是限流、
-// 超时还是服务自己挂了。以前这些信息只活在错误对象里，用户看到「没连上」之后就没了。
+// One failure needs stage, status code, model: enough to tell rate limit, timeout
+// or outage. Used to live only in error objects.
 const KEEP_DAYS = 7;
 
 const stamp = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
-// 错误消息里可能带着用户刚输入的密钥（连接失败时最典型），日志落盘前必须洗掉。
-// 「任何文件里都不留 sk-」是现有集成测试守的硬规则，日志也不能破例。
+// Error messages may carry the user's key (connect failures): scrub before writing.
+// No sk- in any file is a hard rule; logs included.
 const SECRET = /\b(sk-[A-Za-z0-9_-]{4,}|Bearer\s+[A-Za-z0-9._-]{8,}|AIza[A-Za-z0-9_-]{10,})\b/gi;
 
 const brief = value =>
@@ -44,7 +44,7 @@ async function prune(dir, today) {
   );
 }
 
-/// 记一条失败。日志坏了也不能影响这次回答，所以整段兜住。
+/// Record one failure; a broken log must not affect the reply — wrap it all.
 export async function recordFailure(root, entry) {
   if (!root) return;
   try {
@@ -54,6 +54,6 @@ export async function recordFailure(root, entry) {
     await appendFile(join(dir, `harness-${today}.log`), `${JSON.stringify(failureEntry(entry))}\n`);
     await prune(dir, today);
   } catch {
-    // 写不进去就算了：用户等的是回答，不是日志。
+    // Writing fails is fine: the user wants the reply, not the log.
   }
 }

@@ -5,10 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Spaces } from '../store/spaces.mjs';
 
-/// 空间的“内容变过了”红点。
+/// The content-changed dot: directory fingerprint, not a task ran.
 ///
-/// 判据是目录指纹，不是“定时任务跑过”——任务跑完但什么也没写，不该打扰用户。
-/// 这里守的是：不变不亮、变了才亮、看过就灭、没看过不亮。
+/// Guards: unchanged no dot, changed dot, seen clears, never opened no dot.
 
 async function makeSpace(t, { files = { 'index.html': '<h1>hi</h1>' } } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'pupu-space-badge-'));
@@ -25,7 +24,7 @@ test('没打开过的空间不算「有更新」', async t => {
   await spaces.init();
   await spaces.add({ path: dir, title: '看板' });
   const [item] = await spaces.list();
-  // 刚导入就亮红点会让人以为错过了什么，实际上他还没看过任何一版。
+  // Dots on import imply missed content before anything was seen.
   assert.equal(item.updated, false);
 });
 
@@ -45,7 +44,7 @@ test('打开过之后内容变了，就亮', async t => {
   await spaces.init();
   const added = await spaces.add({ path: dir, title: '看板' });
   await spaces.touch(added.item.id);
-  // 改文件，并把修改时间推后，避免同一毫秒内测不出差别。
+  // Change the file and bump mtime so the same millisecond differs.
   await writeFile(join(dir, 'index.html'), '<h1>换了一批数据</h1>');
   const later = new Date(Date.now() + 5000);
   await utimes(join(dir, 'index.html'), later, later);
@@ -72,7 +71,7 @@ test('看过之后红点灭掉', async t => {
   await spaces.touch(added.item.id);
   await writeFile(join(dir, 'data.json'), '{"n":1}');
   assert.equal((await spaces.list())[0].updated, true);
-  // 用户点开看了：指纹重新记一遍，红点该灭。
+  // User opened it: fingerprint recorded, dot clears.
   await spaces.touch(added.item.id);
   assert.equal((await spaces.list())[0].updated, false);
 });
