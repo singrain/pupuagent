@@ -1,21 +1,21 @@
-/// 一个搜索框，两个源。
+/// One search box, two sources.
 ///
-/// 用户不需要知道 MCP 和 Skill 的区别，所以搜索也只给一份结果列表。
-/// 每一条带 kind，界面上标一行小字就够了。
+/// Users needn't know MCP from skills, so search returns one list; each entry carries
+/// kind for a small label.
 ///
-/// 关键约束：**一个源挂了不能拖垮另一个**。用 allSettled，各自失败就返回空，
-/// 只显示能查到的那部分——搜不到东西比"搜索失败"更接近事实。
+/// Key constraint: **one source failing must not sink the other**. allSettled, empty on
+/// failure — showing what was found is truer than an error.
 
 import { searchRegistry, MIN_QUERY as MCP_MIN } from './mcp-registry.mjs';
 import { searchSkills, MIN_QUERY as SKILL_MIN } from './skills-registry.mjs';
 
-/// 两个源里门槛高的那个。低于它谁都查不了。
+/// The stricter threshold of the two sources; below it neither can search.
 export const MIN_QUERY = Math.max(MCP_MIN, SKILL_MIN);
 
 const lower = value => String(value ?? '').toLowerCase();
 
-/// 相关度打分：名字完全匹配 > 名字包含 > 描述包含。
-/// 同分时 MCP 在前——它能一键装，对用户更有用。
+/// Relevance: exact name > name contains > description contains. Ties favour MCP
+/// (one-click install).
 function score(item, term) {
   const t = lower(term);
   const name = lower(item.title || item.name);
@@ -31,7 +31,7 @@ const normalizeMcp = entry => ({
   title: entry.title || entry.registryName,
   description: entry.description || '',
   installs: null,
-  // 装的时候要用
+  // Needed when installing
   registryName: entry.registryName,
   suggestedId: entry.suggestedId,
   version: entry.version,
@@ -42,18 +42,18 @@ const normalizeSkill = entry => ({
   kind: 'skill',
   id: `skill:${entry.id}`,
   title: entry.name,
-  // skills.sh 的搜索接口不给描述，只有详情页有渲染后的 HTML。
-  // 硬编一句比留空诚实：用户知道这里本来就没有说明。
+  // The skills.sh search API gives no description (only the detail page's HTML does):
+  // a fixed line is more honest than blank.
   description: '',
   installs: entry.installs,
   repo: entry.source,
   skillId: entry.skillId,
 });
 
-/// 搜两个源，合并成一份。
+/// Search both sources and merge into one list.
 ///
-/// 返回 { results, failed }：failed 里是没查成功的源，界面上可以用来
-/// 解释"为什么只有一种结果"，但不要弹错误——用户要的是能用的东西。
+/// Returns { results, failed }: failed lists the sources that errored — the UI can explain
+/// why only one kind, but must not pop an error.
 export async function searchAbilities(query, { fetchImpl = fetch } = {}) {
   const term = String(query ?? '').trim();
   if (term.length < MIN_QUERY) throw new Error('SEARCH_QUERY_TOO_SHORT');
@@ -70,7 +70,7 @@ export async function searchAbilities(query, { fetchImpl = fetch } = {}) {
   if (skillResult.status === 'fulfilled') merged.push(...skillResult.value.map(normalizeSkill));
   else failed.push('skill');
 
-  // 两个源都没查通，说明是网络问题，这时候该报错而不是假装没结果。
+  // Both sources failed: that's a network problem — throw instead of pretending empty.
   if (failed.length === 2) throw new Error('SEARCH_UNREACHABLE');
 
   merged.sort((a, b) => {

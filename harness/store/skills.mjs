@@ -1,19 +1,18 @@
 import { readFile, writeFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 
-/// 用户装的 Skill。
+/// User-installed skills.
 ///
-/// 一个 skill = `<root>/skills/<id>/` 下的一个目录，里面至少有 SKILL.md，
-/// 可能还有 scripts/、references/。**不建注册表**：目录在就是装了，删了就是没装。
-/// 少一份需要同步的状态，就少一处会不一致的地方。
+/// A skill is a directory `<root>/skills/<id>/` with at least SKILL.md, maybe scripts/
+/// and references/. **No registry**: the directory is the state — one less thing to sync.
 ///
-/// 开关状态不在这里——那在 abilities.json 的 disabled 里，id 是 `skill:<id>`。
+/// Switches live in abilities.json disabled as `skill:<id>`, not here.
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_BYTES = 2 * 1024 * 1024;
 
-/// frontmatter 只认 name 和 description。多行值（`description: >`）也接住，
-/// 因为社区 skill 里这两种写法都常见。
+/// Frontmatter reads name and description only; folded values (`description: >`) too —
+/// both styles are common in community skills.
 export function parseFrontmatter(text) {
   const raw = String(text ?? '');
   if (!raw.startsWith('---')) return { meta: {}, body: raw };
@@ -30,7 +29,7 @@ export function parseFrontmatter(text) {
     if (!match) continue;
     const [, key, rawValue] = match;
     let value = rawValue.trim();
-    // 折叠块：`description: >` 或 `|`，值在后面的缩进行里。
+    // Folded block: `description: >` or `|`, value in the following indented lines.
     if (value === '>' || value === '|' || value === '>-' || value === '|-') {
       const parts = [];
       while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) {
@@ -65,7 +64,7 @@ export class Skills {
     return join(this.dir, id);
   }
 
-  /// 已装的 skill。读不到 SKILL.md 的目录跳过——那不是我们装的。
+  /// Installed skills. Directories whose SKILL.md cannot be read are skipped.
   async list() {
     let entries;
     try {
@@ -81,7 +80,7 @@ export class Skills {
       try { text = await readFile(file, 'utf8'); } catch { continue; }
       const { meta } = parseFrontmatter(text);
       let installedAt = null;
-      try { installedAt = (await stat(file)).mtime.toISOString(); } catch { /* 读不到就算了 */ }
+      try { installedAt = (await stat(file)).mtime.toISOString(); } catch { /* unreadable is fine */ }
       items.push({
         id: entry.name,
         title: meta.name || entry.name,
@@ -93,8 +92,8 @@ export class Skills {
     return items;
   }
 
-  /// 装。文件已经在内存里（下载和校验都在 skills-registry 做过了），
-  /// 这里只负责落盘：路径校验、大小校验、写。
+  /// Install: files are already in memory (download and checks happen in skills-registry);
+  /// here we only validate paths and sizes, then write.
   async install({ id, files }) {
     const dir = this.dirOf(id);
     if (!Array.isArray(files) || !files.length) throw new Error('SKILL_EMPTY');
@@ -103,7 +102,7 @@ export class Skills {
     let total = 0;
     for (const file of files) {
       const relative = String(file.path ?? '');
-      // 拒绝绝对路径和 ..，否则一个恶意的 skill 能写到目录外面去。
+      // Refuse absolute paths and .., or a hostile skill could escape the directory.
       if (!relative || relative.startsWith('/') || relative.split('/').includes('..')) {
         throw new Error('SKILL_BAD_PATH');
       }
@@ -115,7 +114,7 @@ export class Skills {
     await mkdir(dir, { recursive: true });
     for (const file of files) {
       const target = join(dir, file.path);
-      // 二次确认：拼出来的路径必须还在这个 skill 目录里。
+      // Double-check: the joined path must stay inside this skill's directory.
       if (!target.startsWith(`${dir}/`)) throw new Error('SKILL_BAD_PATH');
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, String(file.text ?? ''), 'utf8');
@@ -129,8 +128,8 @@ export class Skills {
     await rm(dir, { recursive: true, force: true });
   }
 
-  /// 读正文。占位符在这里替换——外部 skill 里写的是 `${CLAUDE_SKILL_DIR}`，
-  /// 不换掉的话里面的脚本路径全是死的，装进来也跑不通。
+  /// Read the body, substituting placeholders — external skills use `${CLAUDE_SKILL_DIR}`;
+  /// without it their script paths are dead.
   async read(id) {
     const dir = this.dirOf(id);
     let text;
@@ -151,7 +150,7 @@ export class Skills {
     };
   }
 
-  /// 有哪些文件。装之前给用户看，装之后可以再查。
+  /// Which files exist — shown before install and queryable after.
   async files(id) {
     const dir = this.dirOf(id);
     const out = [];
@@ -162,7 +161,7 @@ export class Skills {
         const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (entry.isDirectory()) { await walk(join(current, entry.name), relative); continue; }
         let bytes = 0;
-        try { bytes = (await stat(join(current, entry.name))).size; } catch { /* 忽略 */ }
+        try { bytes = (await stat(join(current, entry.name))).size; } catch { /* ignore */ }
         out.push({
           path: relative,
           bytes,

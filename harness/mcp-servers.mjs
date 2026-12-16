@@ -1,26 +1,25 @@
 import { join } from 'node:path';
 import { readJson, writeJson } from './store.mjs';
 
-/// 第三方 MCP 服务器的连接与工具探测。
+/// Connections and tool discovery for third-party MCP servers.
 ///
-/// 只做两件事：把"怎么连"存下来，连上之后问它有哪些工具。
-/// 开关不在这里——那是能力中心的事（abilities.json），两边分开存：
-/// 重置开关不会丢连接信息，删连接也不会留下一个开着但连不上的能力。
+/// Two jobs: store how to connect, and ask for its tools once connected.
+/// Switches live in the ability centre (abilities.json): resetting switches keeps
+/// connections, deleting a connection leaves no dangling enabled ability.
 
 const CONNECT_TIMEOUT_MS = 12000;
 const CALL_TIMEOUT_MS = 30000;
 
-/// 工具名前缀。加了它，两个 MCP 都叫 search 也不会打架，
-/// 日志里也能一眼看出这次调用属于哪个服务。
+/// Tool name prefix: two MCPs both named search don't clash, and logs show the owner.
 export const toolPrefix = id => `mcp__${id}__`;
 
-/// 从 MCP 工具名反推属于哪个服务；不是 MCP 工具就返回 null。
+/// Recover the server from an MCP tool name; null for non-MCP tools.
 export function serverIdOfTool(toolName) {
   const match = /^mcp__([a-z0-9-]+)__/.exec(String(toolName || ''));
   return match ? match[1] : null;
 }
 
-/// 校验并规整一条连接信息。抛错即拒绝，不猜。
+/// Validate and normalise one connection entry; throws on refusal, never guesses.
 export function normalizeServer(input) {
   const id = String(input?.id || '').trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) throw new Error('MCP_BAD_ID');
@@ -31,7 +30,7 @@ export function normalizeServer(input) {
   if (source.type === 'remote') {
     let url;
     try { url = new URL(String(source.url)); } catch { throw new Error('MCP_BAD_URL'); }
-    // 远程 MCP 必须走 https；本机回环允许 http。
+    // Remote MCP must use https; loopback may use http.
     const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('MCP_BAD_URL');
     return { id, title, source: { type: 'remote', url: url.href, ...(source.headers && typeof source.headers === 'object' ? { headers: source.headers } : {}) } };
@@ -56,7 +55,7 @@ export class McpServers {
     this.path = root ? join(root, 'mcp-servers.json') : null;
     this.servers = [];
     this.sessions = new Map();   // id -> { client, transport, tools }
-    this.errors = new Map();     // id -> 一句话原因
+    this.errors = new Map();     // id -> one-line reason
   }
 
   async init() {
@@ -65,7 +64,7 @@ export class McpServers {
     const rows = Array.isArray(saved?.servers) ? saved.servers : [];
     this.servers = [];
     for (const row of rows) {
-      try { this.servers.push(normalizeServer(row)); } catch { /* 单条坏了就跳过，不拖垮整张表 */ }
+      try { this.servers.push(normalizeServer(row)); } catch { /* skip a bad row, keep the rest */ }
     }
   }
 
@@ -87,8 +86,8 @@ export class McpServers {
     }));
   }
 
-  /// 连上去并列出工具。失败只记在 errors 里，不抛给调用方——
-  /// 一个连不上的 MCP 不该让设置页或对话崩掉。
+  /// Connect and list tools; failures land in errors, never thrown — an unreachable
+  /// MCP must not break the settings page or the chat.
   async connect(id) {
     const server = this.servers.find(item => item.id === id);
     if (!server) throw new Error('MCP_NOT_FOUND');
@@ -111,7 +110,7 @@ export class McpServers {
           env: { ...process.env, ...server.source.env },
           stderr: 'pipe',
         });
-        // 第三方进程的输出不进我们的日志：里面可能有用户的密钥或数据。
+        // Third-party process output stays out of our logs: it may hold user keys or data.
         transport.stderr?.on('data', () => {});
       }
       const client = new Client({ name: 'pupu', version: '1' }, { capabilities: {} });
@@ -136,8 +135,8 @@ export class McpServers {
     this.sessions.delete(id);
     this.errors.delete(id);
     if (!session) return;
-    try { await session.client?.close(); } catch { /* 关不掉也不影响移除 */ }
-    try { await session.transport?.close?.(); } catch { /* 同上 */ }
+    try { await session.client?.close(); } catch { /* close failure does not block removal */ }
+    try { await session.transport?.close?.(); } catch { /* same */ }
   }
 
   async add(input) {
@@ -148,7 +147,7 @@ export class McpServers {
     return server;
   }
 
-  /// 移除：先断开，再删记录。留着连接会变成删不掉的孤儿进程。
+  /// Remove: disconnect first, then delete the record — a kept connection becomes an orphan.
   async remove(id) {
     const index = this.servers.findIndex(item => item.id === id);
     if (index < 0) throw new Error('MCP_NOT_FOUND');
@@ -167,8 +166,8 @@ export class McpServers {
     return session.client.callTool({ name: tool.originalName, arguments: args ?? {} }, undefined, { timeout: CALL_TIMEOUT_MS });
   }
 
-  /// 所有已连接服务器的工具汇总，带上前缀。没连上的跳过——
-  /// 一个连不上的 MCP 不该让整轮对话没有工具可用。
+  /// All connected servers' tools with prefixes. Unreachable ones are skipped —
+  /// one bad MCP must not leave the turn without tools.
   tools() {
     const rows = [];
     for (const session of this.sessions.values()) rows.push(...session.tools);
@@ -180,7 +179,7 @@ export class McpServers {
   }
 }
 
-/// 把底层错误翻成一句人能读懂的话，并保留错误码供排查。
+/// Turn a low-level error into one readable line, keeping the code for diagnosis.
 function explain(error) {
   const message = String(error?.message || error || '');
   if (/ENOENT/i.test(message)) return '找不到这个命令';
