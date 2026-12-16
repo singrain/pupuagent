@@ -11,7 +11,7 @@ const items = [
   { id: 'app', title: 'APP 开发', kind: 'project', project: { root: '/tmp/app', brief: '客户端' } },
 ];
 
-/** 同步抛错的用例：拿 code 来断言。assert.throws 不返回错误对象，这里自己接。 */
+/** Sync-throw cases: assert the code yourself since assert.throws gives no error object. */
 function fails(fn, code) {
   try {
     fn();
@@ -22,7 +22,7 @@ function fails(fn, code) {
   throw new Error(`没有拒绝（期望 ${code}）`);
 }
 
-/** 异步拒绝的用例。start 是 async，同步的 assert.throws 抓不到它。 */
+/** Async rejection cases: start is async, sync assert.throws cannot catch it. */
 async function rejects(fn, code) {
   try {
     await fn();
@@ -33,7 +33,7 @@ async function rejects(fn, code) {
   throw new Error(`没有拒绝（期望 ${code}）`);
 }
 
-/** 让后台那条 promise 走完：执行体是异步的，账本落盘要等它一拍。 */
+/** Let the background promise finish: the worker is async and the ledger write waits a tick. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
 async function fixture({ table = items, runWorker = async () => {}, onFinish } = {}) {
@@ -55,9 +55,9 @@ async function fixture({ table = items, runWorker = async () => {}, onFinish } =
 test('a project is resolved by id, never by an approximate name', () => {
   assert.equal(resolveProject(items, 'xhs').id, 'xhs');
   assert.equal(resolveProject(items, '小红书小工具开发').id, 'xhs');
-  // 名字对不上就是没有，不挑最像的
+  // Unknown name means none — never pick the closest
   fails(() => resolveProject(items, '小红书'), 'PROJECT_NOT_FOUND');
-  // 主会话没有项目身份，也就无从派给它
+  // The main session has no project identity, so nothing to delegate to
   fails(() => resolveProject(items, 'main'), 'PROJECT_NOT_FOUND');
   fails(() => resolveProject(items, ''), 'PROJECT_REQUIRED');
 });
@@ -85,13 +85,13 @@ test('delegation returns immediately with a run id, and the workspace travels wi
 });
 
 test('one conversation keeps one worker, and the whole machine keeps three', async t => {
-  // 这条会话上的一件故意不结束：只有在真的还在跑时才谈得上“忙”。
+  // Deliberately unfinished on this session: busy only when truly running.
   const f = await fixture({ runWorker: () => new Promise(() => {}) });
   t.after(f.cleanup);
   await f.runs.start({ project: 'xhs', task: '先做一件' });
   await rejects(() => f.runs.start({ project: 'xhs', task: '再来一件' }), 'DELEGATION_BUSY');
 
-  // 换成一张更大的项目表：已有的 xhs 也算一件，再填两件就到上限。
+  // Swap in a bigger project table: xhs counts too; two more reach the limit.
   const many = await fixture({
     table: [...items, ...Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, title: `项目 ${i}`, kind: 'project' }))],
     runWorker: () => new Promise(() => {}),
@@ -111,13 +111,13 @@ test('a worker that blows up turns into a failed run, not a phantom', async t =>
     },
   });
   t.after(f.cleanup);
-  // 派活本身照样成功：主会话不该因为对方起不来就卡住
+  // The delegation still succeeds: the main session must not hang on the failure.
   const run = await f.runs.start({ project: 'xhs', task: '做点事' });
   await settle();
   const checked = await f.runs.status(run.runId);
   assert.equal(checked.status, 'failed');
   assert.match(checked.error, /model offline/);
-  // 失败不占名额：同一条会话可以立刻再派
+  // Failures take no slot: the same session can be delegated again at once.
   await f.runs.start({ project: 'xhs', task: '重试一次' });
 });
 
@@ -130,7 +130,7 @@ test('finishing is one way, and a real report is capped', async t => {
   assert.equal(done.status, 'done');
   assert.equal(done.summary, '改完了，测试通过。');
 
-  // 迟到的第二次收尾不能把已有结果盖掉
+  // A late second finish must not overwrite an existing result.
   const again = await f.runs.finish(run.runId, { status: 'failed', error: 'oops' });
   assert.equal(again.status, 'done');
   assert.equal(again.summary, '改完了，测试通过。');
@@ -146,7 +146,7 @@ test('a run left behind by a restarted process reads as interrupted', async t =>
   t.after(f.cleanup);
   const run = await f.runs.start({ project: 'xhs', task: '会中断的一件' });
   await settle();
-  // 重启后的新账本：目录里还写着 running，但这个进程并没有在跑它
+  // A fresh ledger after restart: still says running, but this process isn't running it.
   const fresh = new ProjectRuns(f.root, {
     history: { inventory: async () => ({ items }), target: async id => ({ id, path: join(f.root, 'sessions', `${id}.json`) }) },
     runWorker: async () => {},
@@ -154,7 +154,7 @@ test('a run left behind by a restarted process reads as interrupted', async t =>
   const checked = await fresh.status(run.runId);
   assert.equal(checked.status, 'failed');
   assert.equal(checked.error, 'INTERRUPTED');
-  // 而且它不再占着这条会话
+  // And it no longer holds the session.
   await fresh.start({ project: 'xhs', task: '换个新的' });
 });
 
@@ -178,12 +178,12 @@ test('a running job says how long it has been quiet, not just "running"', async 
   const f = await fixture({ runWorker: () => new Promise(() => {}) });
   t.after(f.cleanup);
   const run = await f.runs.start({ project: 'xhs', task: '核对关注入口' });
-  // 刚开始跑：刚心跳过，空闲时间应当很小
+  // Just started: just heartbeat, so quiet time should be tiny.
   const fresh = await f.runs.status(run.runId);
   assert.equal(fresh.status, 'running');
   assert.ok(fresh.idleSeconds <= 1, `刚派出去就说闲置 ${fresh.idleSeconds}s`);
 
-  // 把心跳拉到 40 秒前：账本必须能说出“它已经 40 秒没动静了”
+  // Move the heartbeat 40s back: the ledger must report 40s of silence.
   const file = join(f.root, 'project-runs', `${run.runId}.json`);
   const record = JSON.parse(await readFile(file, 'utf8'));
   await writeFile(file, JSON.stringify({ ...record, updatedAt: new Date(Date.now() - 40_000).toISOString() }));
@@ -195,7 +195,7 @@ test('a heartbeat is throttled and never touches a finished run', async t => {
   const f = await fixture({ runWorker: () => new Promise(() => {}) });
   t.after(f.cleanup);
   const run = await f.runs.start({ project: 'xhs', task: '核对入口' });
-  // 5 秒内的第二次心跳不再写盘（一轮里 delta 很多，不值得每条都落）
+  // The second heartbeat within 5s is not written (many deltas per turn).
   assert.equal(await f.runs.touch(run.runId), null);
   const done = await f.runs.finish(run.runId, { status: 'done', summary: '好了' });
   const before = JSON.parse(await readFile(join(f.root, 'project-runs', `${run.runId}.json`), 'utf8')).updatedAt;
@@ -205,7 +205,7 @@ test('a heartbeat is throttled and never touches a finished run', async t => {
   assert.equal(done.status, 'done');
 });
 
-// 跑完了不等于交代了：没被报过的回执要在主会话下一轮自己冒出来。
+// Finished is not reported: unreported receipts surface on their own in the next main turn.
 test('a finished job stays pending until it is actually reported', async t => {
   const f = await fixture({
     runWorker: async run => {
@@ -220,12 +220,12 @@ test('a finished job stays pending until it is actually reported', async t => {
   assert.equal(before.ids.length, 1);
   assert.match(before.text, /赞赏接上了/);
   assert.match(before.text, /小红书/);
-  // 用户面前只有一个人格：这些回执是我分头做的活，不是「它们」交来的报告。
+  // One persona in front of the user: these receipts are my own work, not their reports.
   assert.match(before.text, /我分头做的那部分做完了/);
   assert.ok(!/它们|执行体/.test(before.text));
 
   await f.runs.reported(before.ids);
-  // 报过一次就不再提，否则每轮都在催同一件事
+  // Report once, not every turn.
   assert.equal((await f.runs.notes()).text, '');
   assert.equal((await f.runs.unreported()).length, 0);
 });
@@ -237,8 +237,8 @@ test('a job still running is not a report yet', async t => {
   assert.equal((await f.runs.notes()).text, '');
 });
 
-// 执行体最容易出的假故障：新引擎实例自己 init 出来是空的授权目录，于是回一句
-// 「本轮没有文件读取能力」，看起来像模型能力不行，其实是没接上主引擎的 roots。
+// The worker's classic fake failure: a fresh engine instance starts with empty roots
+// and answers no file access this turn.
 test('the worker inherits the dispatcher\'s folders and command channel', async t => {
   const f = await fixture();
   t.after(f.cleanup);
@@ -264,18 +264,18 @@ test('the worker inherits the dispatcher\'s folders and command channel', async 
   const run = await f.runs.start({ project: 'xhs', task: '核对关注入口' });
   await runWorker({ ...run, task: '核对关注入口' });
   assert.equal(seen.length, 1);
-  // 同一对实例，而不是自己的空壳——这是这条用例真正盯的东西
+  // Same pair of instances, not a fresh shell — what this test is really watching.
   assert.equal(seen[0].files, files);
   assert.equal(seen[0].commands, commands);
   assert.equal(seen[0].options.delegated, true);
   assert.equal(seen[0].options.existingSession.path, '/sessions/xhs.json');
-  // 回执落到账本上，不是只在内存里说了一声
+  // The receipt lands in the ledger, not just in memory.
   const checked = await f.runs.status(run.runId);
   assert.equal(checked.status, 'done');
   assert.equal(checked.summary, '看过了，三处都在。');
 });
 
-// 「做完没人说」的另一半：账本上写了不算交代，得让主会话知道。回调是那条链的起点。
+// The other half of nobody reports: the callback is where the chain starts.
 test('finishing hands the run to the conversation once', async t => {
   const seen = [];
   const f = await fixture({
@@ -299,37 +299,37 @@ test('prepareTurn blocks chatting in a project that has a live background worker
   t.after(async () => { release(); await settle(); await f.cleanup(); });
 
   const running = await f.runs.start({ project: 'xhs', task: '后台改样式' });
-  // 正在后台跑派活的项目会话不能同时在前台聊，否则两个引擎实例会同时写同一份 .jsonl
+  // A project session with a background run must not be chat meanwhile: two engines writing one .jsonl.
   const busyErr = await rejects(
     () => f.runs.prepareTurn({ sessionId: 'xhs', defaultId: 'main' }),
     'PROJECT_BUSY',
   );
   assert.ok(busyErr.message.includes(running.runId));
 
-  // 先让这件活做完，产生一条待通报回执
+  // Let the job finish to produce an unreported receipt.
   await f.runs.finish(running.runId, { status: 'done', summary: '样式改好了。' });
   release();
   await settle();
 
-  // 切在别的项目会话或远程会话时：既不能拿到派活工具，也不能把待通报回执提前领走
+  // On another project or remote session: no delegation tools and no receipts taken early.
   const subTurn = await f.runs.prepareTurn({ sessionId: 'app', defaultId: 'main' });
   assert.equal(subTurn.isMain, false);
   assert.equal(subTurn.projectTools.length, 0);
   assert.equal(subTurn.delegationNotes, '');
   assert.equal(subTurn.reportedIds.length, 0);
 
-  // 人在外面（手机远程 / 企业微信）停在主会话上，就是同一个调度方：派活口子要给，回执也要给。
+  // Out and about (phone/web) on the main session is the same dispatcher: tools and receipts allowed.
   const remoteTurn = await f.runs.prepareTurn({ sessionId: 'main', defaultId: 'main', remoteSession: true });
   assert.equal(remoteTurn.isMain, true);
   assert.equal(remoteTurn.projectTools.length, 2);
   assert.deepEqual(remoteTurn.reportedIds, [running.runId]);
 
-  // 但远程停在项目会话上时仍然不行：项目会话是被派活的一方，不能自己再派。
+  // But remote on a project session is not: a delegated side cannot delegate.
   const remoteSub = await f.runs.prepareTurn({ sessionId: 'app', defaultId: 'main', remoteSession: true });
   assert.equal(remoteSub.isMain, false);
   assert.equal(remoteSub.projectTools.length, 0);
 
-  // 回到 Mac 主会话：拿到派活工具，且刚才那条回执完好无损地交到主会话手上
+  // Back on the Mac main session: delegation tools and the receipt intact.
   const mainTurn = await f.runs.prepareTurn({ sessionId: 'main', defaultId: 'main' });
   assert.equal(mainTurn.isMain, true);
   assert.equal(mainTurn.projectTools.length, 2);
@@ -360,7 +360,7 @@ test('createAnnouncer defers while pending, skips already-reported runs, and bin
     history: {
       inventory: async () => ({
         defaultId: 'main',
-        activeId: 'xhs', // 哪怕前台正停在项目会话，通报也必须绑回 main
+        activeId: 'xhs', // even with a project session in front, announcements bind to main
         items: [
           { id: 'main', title: '主会话', kind: 'chat', isDefault: true, path: '/sessions/main.jsonl' },
           { id: 'xhs', title: '小红书', kind: 'project', isDefault: false, path: '/sessions/xhs.jsonl' },
@@ -375,7 +375,7 @@ test('createAnnouncer defers while pending, skips already-reported runs, and bin
   await settle();
   const finished1 = await f.runs.status(run1.runId);
 
-  // 1) companion.pending 为真时不抢话，但不能丢；flush 之后补报，且显式落到主会话
+  // 1) companion.pending true means don't interrupt but don't drop; report after flush.
   await announce(finished1);
   assert.equal(calls.length, 0);
   companion.pending = null;
@@ -385,7 +385,7 @@ test('createAnnouncer defers while pending, skips already-reported runs, and bin
   assert.equal(calls[0].options?.existingSession?.id, 'main');
   assert.equal((await f.runs.status(run1.runId)).notified, true);
 
-  // 2) 已经报过的（比如排在前面的主会话那一轮顺带报掉了），轮到 announce 时不再说第二遍
+  // 2) Already reported (e.g. the main turn ahead reported it): announce must not say it twice.
   await announce(finished1);
   await queue;
   assert.equal(calls.length, 1);

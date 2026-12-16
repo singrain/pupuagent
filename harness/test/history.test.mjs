@@ -7,9 +7,8 @@ import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { SessionHistory, withIndex } from '../store/history.mjs';
 import { writeJson } from '../store.mjs';
 
-// 大图被缩放时，SDK 会在消息里插一段尺寸换算说明。它是给模型看的，不是用户打的字。
-// 留着它，同一句话在界面上会变成两条：本地那条是原文，后端这条多了这一段，
-// 对齐靠 role + text 对不上，就当成本地更新又追加一份。
+// When a large image is scaled, the SDK inserts a size note into the message.
+// Keep it and the same sentence appears twice (role + text mismatch).
 test('a resized picture does not add words the user never typed', async t => {
   const note = '[Image: original 2120x1520, displayed at 2000x1434. Multiply coordinates by 1.06 to map to original image.]';
   const root = await mkdtemp(join(tmpdir(), 'pupu-history-dimension-test-'));
@@ -105,8 +104,8 @@ test('session deletion protects the first chat, restores safely and keeps memori
   await assert.rejects(history.remove('../../memory.json'), /SESSION_NOT_FOUND/);
   await history.remove(second.id);
   assert.equal((await history.list()).activeId, first.id);
-  // 同一个会话再删一次：它已经隐起来了，结果和第一次一样，不该报错。
-  // 忙碌时点一下、忙完再点一下就会走到这里。
+  // Deleting the same session again: already hidden, same result, no error.
+  // Busy click then retry reaches here.
   await history.remove(second.id);
   assert.equal((await new SessionHistory(root).list()).items.length, 1);
   await assert.rejects(history.open(second.id, true), /SESSION_NOT_FOUND/);
@@ -125,7 +124,7 @@ test('a project is the same conversation with two facts attached, and removing i
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeJson(join(root, 'memory.json'), [{ text: '测试偏好' }]);
   const history = new SessionHistory(root);
-  // 第一条是主会话，它不能当项目；要升格的是第二条普通对话。
+  // The first is the main session, cannot be a project; promote the second chat.
   await history.create();
   const chat = await history.create();
   const sessions = join(root, 'sessions');
@@ -133,7 +132,7 @@ test('a project is the same conversation with two facts attached, and removing i
   manager.appendMessage({ role: 'user', content: '把结算改成按距离算分', timestamp: Date.now() });
   manager.appendMessage({ role: 'assistant', content: '好，已经改好。', timestamp: Date.now() });
 
-  // 升格前就是一条普通对话。
+  // Was an ordinary chat before promotion.
   assert.equal((await history.inventory()).items.find(s => s.id === chat.id).kind, 'chat');
 
   const saved = await history.setProject(chat.id, { root: '/tmp/../tmp', brief: '  打水漂   的玩法  ' });
@@ -142,14 +141,14 @@ test('a project is the same conversation with two facts attached, and removing i
   const upgraded = (await history.inventory()).items.find(s => s.id === chat.id);
   assert.equal(upgraded.kind, 'project');
   assert.deepEqual(upgraded.project, { root: '/tmp', brief: '打水漂 的玩法' });
-  // 没有手动标题时，标题取自第一条消息；升格不会给它另起一个名字。
+  // Without a manual title, the title comes from the first message; promotion doesn't rename it.
   assert.equal(upgraded.title, '把结算改成按距离算分');
 
-  // 历史原封不动：升格只动索引，不剪接也不重写会话文件。
+  // History untouched: promotion only changes the index.
   const opened = await history.open(chat.id, true);
   assert.equal(opened.kind, 'project');
   assert.deepEqual(opened.messages.map(m => m.text), ['把结算改成按距离算分', '好，已经改好。']);
-  // 项目会话仍然是能激活、能改名的会话，只有任务会话是只读的。
+  // Project sessions are still activatable and renamable; only task sessions are read-only.
   await history.rename(chat.id, '打水漂小游戏');
   assert.equal((await history.inventory()).items.find(s => s.id === chat.id).title, '打水漂小游戏');
 
@@ -159,12 +158,12 @@ test('a project is the same conversation with two facts attached, and removing i
   assert.equal(back.project, null);
   assert.deepEqual((await history.open(chat.id)).messages.map(m => m.text), ['把结算改成按距离算分', '好，已经改好。']);
 
-  // 相对路径会被解释成进程 cwd，不是用户选的那个目录，所以直接拒。
+  // Relative paths would resolve to the process cwd, not the chosen directory: refuse.
   await assert.rejects(history.setProject(chat.id, { root: 'relative/dir' }), /PROJECT_ROOT_INVALID/);
   await assert.rejects(history.setProject('../../memory.json', { root: '/tmp' }), /SESSION_NOT_FOUND/);
   await assert.rejects(history.setProject('00000000-0000-0000-0000-000000000000'), /SESSION_NOT_FOUND/);
 
-  // 主会话是派活的那一方，不能自己变成项目。
+  // The main session dispatches; it cannot become a project.
   const { defaultId } = await history.inventory();
   await assert.rejects(
     history.setProject(defaultId, { root: '/tmp', brief: '不该成' }),
@@ -179,36 +178,36 @@ test('deleting the open session hands the window to another one and stays gone',
   const history = new SessionHistory(root);
   const first = await history.create();
   const second = await history.create();
-  // second 是当前打开的（create 会把 active 指过去）。
+  // second is the current one (create points active at it).
   const afterDelete = await history.remove(second.id);
   assert.equal(afterDelete.activeId, first.id);
   assert.equal(afterDelete.items.some(item => item.id === second.id), false);
-  // 再读一次，模拟下一次刷新：已删的会话不能回来。
+  // Read again, simulating the next refresh: a deleted session must not come back.
   const again = await history.list();
   assert.equal(again.items.some(item => item.id === second.id), false);
   assert.equal(again.activeId, first.id);
-  // 重启后也一样，索引是落到磁盘上的。
+  // Same after restart: the index is on disk.
   const reopened = new SessionHistory(root);
   assert.equal((await reopened.list()).items.some(item => item.id === second.id), false);
 });
 
 test('a delete survives updates that run at the same time', async t => {
-  // 真机上「删了又出来了」：删除和标已读几乎同时落盘。两个都先读索引再写回，
-  // 后写的那个拿着旧副本把 deleted 抹掉，几秒后刷新那一行就回来了。
+  // Real-world delete-then-reappear: delete and mark-read write at nearly the same time;
+  // the second read-modify-write lost deleted.
   const root = await mkdtemp(join(tmpdir(), 'pupu-history-race-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const history = new SessionHistory(root);
   await history.create();
   const doomed = await history.create();
 
-  // 不 await：让它们真的交叠。
+  // Not awaited: let them really overlap.
   await Promise.all([
     history.remove(doomed.id),
     history.markRead(doomed.id),
     history.markRead('some-other-session'),
   ]);
 
-  // 看磁盘上的索引本身：deleted 不能被同时发生的 readAt 抹掉。
+  // Look at the on-disk index: deleted must not be erased by a concurrent readAt.
   const index = JSON.parse(await readFile(join(root, 'session-history.json'), 'utf8'));
   assert.ok(
     index.deleted.includes(doomed.id),
@@ -225,9 +224,8 @@ test('a delete survives updates that run at the same time', async t => {
 });
 
 test('overlapping index updates never lose each other', async t => {
-  // 这里是确定性的：两次更新都先把 index 读到手、再改、再写。
-  // 没有串行化时，后写的那个拿的是自己那份旧副本，会把前一笔抹掉；
-  // 串行化之后，后一次读到的就是前一次刚写完的结果。
+  // Deterministic: both updates read the index, then write. Without serialisation
+  // the later one erases the earlier.
   const root = await mkdtemp(join(tmpdir(), 'pupu-index-lock-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const path = join(root, 'session-history.json');
