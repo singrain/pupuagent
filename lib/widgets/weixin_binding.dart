@@ -116,7 +116,7 @@ class _WeixinBindingState extends State<WeixinBinding> {
               ),
             ),
             const SizedBox(width: 4),
-            Flexible(child: Text(status, style: PupuType.caption(context))),
+            Text(status, style: PupuType.caption(context)),
             const Spacer(),
             IconButton(
               visualDensity: VisualDensity.compact,
