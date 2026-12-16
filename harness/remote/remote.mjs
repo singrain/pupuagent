@@ -12,8 +12,8 @@ import { readJson, writeJson } from '../store.mjs';
 const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
-// 设备标签：配对时记下浏览器自己怎么说，好在设置里分清是手机还是电脑。
-// 不引解析库：认得出常见的几种就够，认不出的留空，前端自己兜底。
+// Device label: record what the browser said at pairing, so Settings can tell phone from desktop.
+// No parser library: a few common cases suffice; unknown stays blank, the UI copes.
 function deviceLabel(userAgent) {
   const ua = String(userAgent || '');
   if (!ua) return '';
@@ -33,14 +33,14 @@ function deviceLabel(userAgent) {
     : '';
   return [platform, browser].filter(Boolean).join(' · ');
 }
-// “永久登录”不会到期，但不代表永远有用：换浏览器、清缓存之后那条就再也不会回来。
-// 超过这么久没响应的就当作不要了，免得到最后只剩一串删不完的旧记录。
+// "Permanent login" never expires, yet may never be used again after a browser change.
+// So long without a heartbeat counts as abandoned — otherwise old records pile up.
 const DEVICE_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
-// lastSeen 只在展示和回收时用，不必每个请求都落盘。
+// lastSeen is only for display and pruning; no need to persist every request.
 const LAST_SEEN_PERSIST_MS = 60 * 60 * 1000;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
 
-/// 手机上一次取多少条。窗口一直就是这个数，只是以前在本机取完整份再切。
+/// How many messages the phone fetches at once; the window was always this — just cut after projecting.
 const PAGE = 60;
 // One bridge belongs to the existing harness. There is no second agent or data writer.
 const destinationId = ({ channelId, chatKey }) => hash(JSON.stringify([channelId || 'local', chatKey || ''])).toString('hex');
@@ -67,9 +67,9 @@ export class RemoteBridge {
   async restore() {
     if (!this.root) return;
     const saved = await readJson(join(this.root, 'remote-access.json'), null);
-    // 本机服务总是起来：总控页（/hub）只跑在 127.0.0.1 上，
-    // 跟「这台机器能不能被远程连接」是两件事。
-    // 起不来也不能拖垮整个应用：对话、记忆、工具都不依赖它。
+    // The local service always starts: the hub page (/hub) runs on 127.0.0.1 only and
+    // is separate from whether this machine can be reached remotely. A failure must not
+    // take the app down — chat, memory and tools don't depend on it.
     if (!this.headless) {
       try { await this.listen(); } catch (_) {}
     }
@@ -97,11 +97,11 @@ export class RemoteBridge {
     } catch (error) {
       this.server = null;
       if (!this.headless && error.code === 'EADDRINUSE') {
-        // 上一轮退出时（强退、崩溃、关机）可能留下一个僵死的 harness，
-        // 它占着端口却不应答，新的进程就永远起不来。先确认它真的不应答再清掉，
-        // 免得误杀一台正在用的实例。
+        // A killed or crashed run may leave a dead harness holding the port without
+        // answering, blocking the new one. Confirm it really doesn't answer before
+        // clearing it, so a live instance isn't killed by mistake.
         if (attempt === 0 && await this.reapStaleListener()) return this.listen(1);
-        // 端口刚释放时内核有时还会短暂占用，给它一点时间。
+        // The kernel may hold a just-released port briefly; give it a moment.
         if (attempt < 6) {
           await new Promise(resolve => setTimeout(resolve, 800));
           return this.listen(attempt + 1);
@@ -111,8 +111,8 @@ export class RemoteBridge {
     }
     this.port = this.server.address().port;
   }
-  // 端口被占时，判断占着它的进程到底是不是活的：只要能回一个 HTTP 状态，
-  // 无论是 200 还是 401，都说明有服务在听，不该动它。
+  // When the port is taken, ask whether the holder is alive: any HTTP status (200 or
+  // 401) means something is listening and must not be touched.
   async reapStaleListener() {
     const pids = await new Promise(resolve => {
       execFile('/usr/sbin/lsof', ['-ti', `tcp:${this.port}`, '-sTCP:LISTEN'], (error, stdout) => {
@@ -148,7 +148,7 @@ export class RemoteBridge {
     this.codeExpires = this.clock() + 300000;
     return { ...this.status(), code: this.code, codeExpires: this.codeExpires };
   }
-  // ---- 总控（本机页面，列多台机器） ----
+  // ---- Hub (local page listing several machines) ----
   hubPath() { return this.root ? join(this.root, 'hub.json') : null; }
   async readHub() {
     const path = this.hubPath();
@@ -160,7 +160,7 @@ export class RemoteBridge {
     const path = this.hubPath();
     if (path) await writeJson(path, { machines: data.machines });
   }
-  /// 用配对码拿对方的 cookie。服务端持有它，才能在本机探测在线状态。
+  /// Exchange a pairing code for a cookie; holding it lets the hub probe online state.
   async pairWith(base, code) {
     const response = await fetch(`${base}/api/pair`, {
       method: 'POST',
@@ -175,8 +175,8 @@ export class RemoteBridge {
     const value = await response.json().catch(() => ({}));
     return { token, csrf: value.csrf || '' };
   }
-  /// 探一次就在线一次：拿不到就是离线，401 说明对方把我们忘了。
-  /// 顺带看它手上有没有未结束的一轮，用来决定卡片上画工作还是待机。
+  /// Probe = online: no answer is offline, 401 means the peer forgot us. Also check
+  /// whether a turn is running, for the card's busy/idle state.
   async probe(machine) {
     const base = { id: machine.id, name: machine.name, url: machine.url, checkedAt: this.clock() };
     try {
@@ -200,8 +200,8 @@ export class RemoteBridge {
       return this.json(res, 200, { machines: await Promise.all(data.machines.map(m => this.probe(m))) });
     }
     if (req.method === 'GET' && url.pathname === '/api/hub/open') {
-      // 跳转过去种种就把 cookie 带上，不用在浏览器里再配对一次。
-      // 代价是 token 会出现在这一跳的 URL 里（本机浏览器历史、无 Referer 外泄）。
+      // The jump hands over the cookie so the browser needn't pair again. The cost: the
+      // token appears in the URL (local history; no Referer leak).
       const machine = data.machines.find(m => m.id === url.searchParams.get('id'));
       if (!machine || !machine.token) throw failure('HUB_MACHINE_INVALID');
       const back = `http://127.0.0.1:${this.port}/hub`;
@@ -224,8 +224,8 @@ export class RemoteBridge {
       return this.json(res, 200, { ok: true });
     }
     if (url.pathname === '/api/hub/reconnect') {
-      // 临时隧道重启就换域名，旧地址必然失效。这里允许改地址、重拿凭证，
-      // 不用把整条记录删了重加。
+      // A quick tunnel gets a new domain on restart, so an old address dies: allow changing
+      // the address and re-taking credentials instead of deleting the record.
       const machine = data.machines.find(m => m.id === String(body.id || ''));
       if (!machine) throw failure('HUB_MACHINE_INVALID');
       const raw = String(body.url || '').trim();
@@ -284,13 +284,13 @@ export class RemoteBridge {
   }
   async disable() {
     this.enabled = false; this.code = null; this.tunnel.stop(); this.temporary = false;
-    // 关掉远程就真的关掉服务：本机不再留监听端口。总控页也要先开远程才能进。
+    // Turning remote off really stops the service: no listening port. The hub needs it on too.
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();
   }
   close() { this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
   deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
-  /// 设备在用：记下这次心跳。顺带把长期没动的清掉。
+  /// Device active: record this heartbeat and prune stale ones.
   touchDevice(id) {
     const device = this.deviceById(id);
     if (!device) return null;
@@ -410,8 +410,8 @@ export class RemoteBridge {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     const local = `http://127.0.0.1:${this.port}`;
     const url = new URL(req.url, local);
-    // 总控页只跑在本机：它跟「这台机器能不能被远程连接」无关，
-    // 所以远程关着也放行，只放行 127.0.0.1 上的总控及其依赖资源。
+    // The hub is local-only and unrelated to remote access: allow it even when remote is
+    // off, for 127.0.0.1 hub and its assets only.
     // The desktop hub trusts a local operator. A container port must not expose it.
     if (this.headless && (url.pathname === '/hub' || url.pathname === '/hub.js' ||
         url.pathname.startsWith('/api/hub'))) throw failure('NOT_FOUND', 404);
@@ -473,8 +473,8 @@ export class RemoteBridge {
         ? bytes.toString().replace('<html ', '<html data-host="linux" ') : bytes); return;
     }
     if (url.pathname.startsWith('/api/hub')) return this.handleHub(req, res, url);
-    // 别的机器拿总控里的 token 来换 cookie：不带 token 就还是普通配对流程。
-    // 这个端点必须在对账之前，它本身就是“已经配过”的凭证。
+    // Other machines exchange a hub token for a cookie; no token falls back to normal
+    // pairing. This endpoint must run before the auth check — the token is the credential.
     if (req.method === 'GET' && url.pathname === '/api/adopt') {
       const token = url.searchParams.get('token') || '';
       const key = hash(token).toString('hex');
@@ -483,8 +483,8 @@ export class RemoteBridge {
       device.lastSeen = this.clock();
       const maxAge = device.expires === null ? 34560000 : Math.max(0, Math.floor((device.expires - this.clock()) / 1000));
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${expected.startsWith('https:') ? '; Secure' : ''}`);
-      // 带着来源回去：那台页面右上角就会出现「回总控」。地址必须是我们自己传的 http(s)，
-      // 不认识的就不带，等同于用户直接从浏览器打开。
+      // Redirect back with the origin so that page shows back to hub. Only accept the
+      // http(s) origin we passed in; otherwise treat it as a direct browser visit.
       const hub = url.searchParams.get('hub') || '';
       const back = /^https?:\/\/[^\s]+$/.test(hub) ? `?hub=${encodeURIComponent(hub)}` : '';
       res.writeHead(302, { Location: `/${back}` }); res.end(); return;
@@ -509,9 +509,8 @@ export class RemoteBridge {
     const token = /(?:^|;\s*)pupu_remote=([^;]+)/.exec(req.headers.cookie || '')?.[1] || '';
     const device = this.devices.get(hash(token).toString('hex'));
     if (!device || !deviceValid(device, this.clock())) throw failure('PAIR_REQUIRED', 401);
-    // 手机看图：图本身不进消息列表——一张近 1MB，跟着每次轮询传会把对话拖慢。
-    // 这里按「会话 + 消息 + 第几张」单独取，字节就是当时那张。
-    // 参数只接受 id 形状的字符串，拼不出路径；取不到的图一律 404，不回细节。
+    // Phone image fetch: images stay out of the message list (near 1MB each). Fetched by
+    // session + message + index. Args are id-shaped only, no paths; missing -> 404.
     if (req.method === 'GET' && url.pathname === '/api/image') {
       const sessionId = String(url.searchParams.get('sessionId') || '');
       const messageId = String(url.searchParams.get('messageId') || '');
@@ -519,15 +518,15 @@ export class RemoteBridge {
       const shaped = value => /^[\w-]{1,64}$/.test(value);
       if (!shaped(sessionId) || !shaped(messageId) || !Number.isSafeInteger(index) || index < 0 || index > 8) throw failure('IMAGE_NOT_FOUND', 404);
       let image;
-      // 必须走只读查询口：主请求处理不返回结果（它只往 stdout 丢一行），
-      // 从那里拿图永远是空的，于是每张图都成了「没读到」。
+      // Must use the read-only query path: the main handler returns nothing (one stdout
+      // line), so images taken from there were always empty.
       try { image = await this.dispatch({ method: 'message_image', sessionId, messageId, index }, true); }
       catch { throw failure('IMAGE_NOT_FOUND', 404); }
       const base64 = typeof image?.data === 'string' ? image.data : '';
       const bytes = base64 ? Buffer.from(base64, 'base64') : Buffer.alloc(0);
       if (!bytes.length) throw failure('IMAGE_NOT_FOUND', 404);
       const mimeType = typeof image.mimeType === 'string' && /^image\/[a-z0-9.+-]{1,40}$/i.test(image.mimeType) ? image.mimeType : 'application/octet-stream';
-      // 图跟着消息走，消息不改图也不会变，所以能长久缓存；private 保证只在这台设备上。
+      // An image never changes once written, so cache long; private keeps it on this device.
       res.writeHead(200, { 'Content-Type': mimeType, 'Content-Length': bytes.length,
         'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
       res.end(bytes); return;
@@ -668,7 +667,7 @@ export class RemoteBridge {
         return;
       }
       if (body.method === 'touch_space' && typeof body.spaceId === 'string') {
-        // 看过之后记下指纹，否则「有更新」在手机上永远不会消失。
+        // Record the fingerprint after viewing, or the has-update badge never clears on the phone.
         const result = await this.dispatch({ method: 'touch_space', spaceId: body.spaceId }, true);
         if (!result?.ok) throw failure('SPACE_UNAVAILABLE', 404);
         this.json(res, 200, { ok: true }); return;
@@ -750,8 +749,8 @@ export class RemoteBridge {
       }
       if (!['list_sessions', 'open_session'].includes(body.method) || (body.method === 'open_session' && typeof body.sessionId !== 'string')) throw failure('METHOD_NOT_ALLOWED');
       if (body.before !== undefined && (!Number.isSafeInteger(body.before) || body.before < 0)) throw failure('INVALID_HISTORY_CURSOR');
-      // 只取这一页。以前是先让后端把整个会话投影出来、再把 60 条切出去——手机流量省了，
-      // Mac 那边每次都照样付 78MB 的代价。窗口直接下给读取方，切的就在源头。
+      // Fetch this page only. The backend used to project the whole session and cut 60 —
+      // the Mac paid 78MB each time. The window is passed down to the reader now.
       const window = { limit: PAGE };
       if (typeof body.anchor === 'string' && body.before === undefined) window.anchor = body.anchor.slice(0, 128);
       if (body.before !== undefined) window.before = body.before;
@@ -760,8 +759,8 @@ export class RemoteBridge {
         const total = Number.isSafeInteger(value.total) ? value.total : value.messages.length;
         const end = value.windowEnd ?? (body.before === undefined ? total : Math.min(body.before, total));
         const nextBefore = end - value.messages.length;
-        // 消息里的图不能把 base64 塞进 JSON：只告诉网页哪一条消息的第几张是图，
-        // 真正的字节走 /api/image 按需取。没有这一层，网页永远画不出收到的图。
+        // No base64 in message JSON: tell the page which message/index holds an image and
+        // let /api/image fetch the bytes. Without it the page could never draw received images.
         const visibleReasoning = this.showReasoning();
         const messages = value.messages.map(({ reasoning, ...message }) => {
           if (visibleReasoning && reasoning) message.reasoning = reasoning;
@@ -771,8 +770,8 @@ export class RemoteBridge {
           const content = blocks.map((block, index) => {
             if (!block || block.type !== 'image') return block;
             images.push({ index });
-            // 字节走 /api/image 按需取；把 base64 跟着每条历史发一遍，
-            // 一条消息带两张图就能把整页撑到几 MB。
+            // Bytes come from /api/image on demand; base64 in every history row would
+            // blow a page up to several MB.
             return { type: 'image', mimeType: block.mimeType, redacted: true };
           });
           return { ...message, content, images };
@@ -787,7 +786,7 @@ export class RemoteBridge {
       if (this.headless && url.pathname === '/api/folder') throw failure('HOST_UNSUPPORTED', 400);
       const text = typeof body.message === 'string' ? body.message : '';
       if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
-      // 图也算这条消息的一部分：同一句文字配上不同的图是两个请求，不能被当成重放。
+      // Images are part of the message: same text with different images is two requests, not a replay.
       const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, text, body.path,
         pictures.map(file => file.mime.startsWith('image/') && !file.id
           ? hash(file.bytesBase64).toString('hex') : [file.id, file.name, file.mime, hash(file.bytesBase64).toString('hex')]),
@@ -823,13 +822,13 @@ export class RemoteBridge {
       for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
       const runId = `remote_${randomBytes(16).toString('hex')}`;
-      // 只发图不打字也算一句话：图上那一轮本来就不需要文字。
+      // Images without text still count as a message.
       if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !body.path.startsWith('/') || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
       const context = this.newContext(device, runId, resolveLocale(body.locale));
       this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, startedAt: this.clock(), sessionId: url.pathname === '/api/send' ? body.sessionId : null, ended: false });
       const admission = this.persist(); this.admissions.set(key, admission);
       try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
-      // 手机上也能选「计划」和「三思」：同一句话的两种说法，不是另一套能力。
+      // The phone offers Plan and Triple-think too: the same sentence in another mode.
       const mode = body.mode === 'plan' ? 'plan' : body.mode === 'think' ? 'think' : null;
       const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: text, sessionId: body.sessionId, ...(mode === 'plan' ? { plan: true } : {}), ...(mode === 'think' ? { think: 3 } : {}), ...(pictures.length ? { attachments: pictures } : {}) } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
       this.context.run(context, () => this.dispatch(request));

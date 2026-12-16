@@ -4,14 +4,14 @@ import { Type } from '@earendil-works/pi-ai';
 import { jsonToolResult } from '../tool-result.mjs';
 
 /**
- * 派活的账本与路由。
+ * Ledger and routing for delegated project runs.
  *
- * 路由只做确定性的判断：项目由 id 认，不由名字猜。名字对不上、或者对上了两个，
- * 一律拒绝并把候选交回去——「挑了个最像的」这种失败方式，用户是看不出来的。
+ * Routing is deterministic: a project is found by id, never guessed by name. No match
+ * or two matches is refused with candidates — picked the closest is invisible to the user.
  *
- * 执行体是同一个后端进程里的一次独立引擎实例，不是子进程：模型密钥只活在进程内存里
- * （由宿主注入，不落盘），子进程拿不到它，也就无从认证。实例用完即释放，不与主会话
- * 共享状态；「并发 3」就是三个实例。
+ * A worker is a separate engine instance inside the same backend process, not a child:
+ * the model key lives only in memory (host-injected), a child could not authenticate.
+ * Released after use, sharing no state with the main session; concurrency 3 = three instances.
  */
 
 export const MAX_WORKERS = 3;
@@ -26,7 +26,7 @@ function fail(code, message) {
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 
-/** 一条记录对外的样子：进行中的带上「多久没动静」，这就是「在跑」与「卡死」的分界线。 */
+/** Public shape of a record: a running one carries how long quiet — the line between running and stuck. */
 function withIdle(run) {
   if (!run || run.status !== 'running') return run;
   const last = Date.parse(run.updatedAt || run.startedAt) || Date.now();
@@ -34,9 +34,8 @@ function withIdle(run) {
 }
 
 /**
- * 把一个输入解析成唯一的一条项目会话。
- * - 形如 id 的先按 id 精确匹配；
- * - 否则按标题匹配，命中多条就是歧义，绝不替用户选。
+ * Resolve an input to exactly one project session: id-like input matches by id,
+ * otherwise by title — several hits is ambiguous and never chosen for the user.
  */
 export function resolveProject(items, input) {
   const wanted = clean(input);
@@ -55,7 +54,7 @@ export function resolveProject(items, input) {
 
 export class ProjectRuns {
   /**
-   * @param {string} root 应用数据根
+   * @param {string} root app data root
    * @param {{history: {inventory: () => Promise<{items: object[]}>, target: (id: string) => Promise<object>},
    *          runWorker: (run: object) => Promise<void>}} options
    */
@@ -63,13 +62,13 @@ export class ProjectRuns {
     this.root = root;
     this.history = history;
     this.runWorker = runWorker;
-    // 干完之后的回调：让主会话主动开口。不是「等人来问」——交付好了却没人说一声，
-    // 看上去就跟没做一样。
+    // Callback after finishing: lets the main session speak up — not wait to be asked.
+    // Work delivered silently looks like not done.
     this.onFinish = onFinish;
     this.dir = join(root, RUN_DIR);
-    // 本进程里真正在跑的 runId。进程没了它就没了，这正是「重启后不会假装还在跑」的依据。
+    // runIds actually running in this process; gone when the process is — hence no fake still-running after restart.
     this.active = new Set();
-    // 心跳写盘节流用：runId → 上次落盘时刻。
+    // Heartbeat write throttle: runId -> last write time.
     this.touched = new Map();
   }
 
@@ -88,7 +87,7 @@ export class ProjectRuns {
     return run;
   }
 
-  /** 全量记录，新的在前。目录不存在就是没有派过活。 */
+  /** All records, newest first. A missing directory means nothing was delegated. */
   async list() {
     let names = [];
     try {
@@ -102,20 +101,20 @@ export class ProjectRuns {
       try {
         runs.push(JSON.parse(await readFile(join(this.dir, name), 'utf8')));
       } catch {
-        // 半个文件不算一次派活：读不出来的记录不该变成一条假的进行中。
+        // A half-written file is not a run: an unreadable record must not become a fake running one.
       }
     }
     return runs.sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')));
   }
 
-  /** 还活着的派活。写着 running 但本进程并没有在跑它，就是上次进程留下的。 */
+  /** Live runs. running without an in-process entry is a leftover from a previous process. */
   async live() {
     const runs = await this.list();
     return runs.filter(run => !TERMINAL.has(run.status) && this.active.has(run.runId));
   }
 
   /**
-   * 派活。立即返回 runId，执行体在后台跑，这一轮对话不用等它。
+   * Delegate: returns runId at once; the worker runs in the background.
    */
   async start({ project, task }) {
     const wanted = clean(task);
@@ -126,7 +125,7 @@ export class ProjectRuns {
     const target = resolveProject(items, project);
 
     const live = await this.live();
-    // 同一条会话不能有两张嘴在说话：两个执行体写同一份会话文件，历史会串。
+    // One session cannot have two mouths: two workers writing one file scramble the history.
     const busy = live.find(run => run.projectId === target.id);
     if (busy) {
       throw fail('DELEGATION_BUSY', `「${target.title}」手上还有一件没做完（${busy.runId}）。`);
@@ -150,10 +149,10 @@ export class ProjectRuns {
     };
     await this._write(run);
     this.active.add(run.runId);
-    // 派出去那一刻就算一次心跳：开头这几秒不该再写一次同样的时间。
+    // Dispatch counts as a heartbeat; don't rewrite the same time in the first seconds.
     this.touched.set(run.runId, Date.now());
 
-    // 不 await：派活是异步的，主会话立刻能继续聊天。跑完由 finish 落到账本。
+    // Not awaited: delegation is async; the main chat goes on. finish writes the ledger.
     Promise.resolve()
       .then(() => this.runWorker({ ...run }))
       .catch(async error => {
@@ -165,8 +164,8 @@ export class ProjectRuns {
   }
 
   /**
-   * 查一次。写着 running 却没在本进程跑，说明是上次进程留下的残局，
-   * 记成失败而不是永远进行中——否则这个项目会被一条幽灵记录永久占住。
+   * Check once: running with no in-process entry is a leftover from the last process —
+   * mark failed, or a ghost record would hold the project forever.
    */
   async status(runId) {
     const run = await this._read(runId);
@@ -174,7 +173,7 @@ export class ProjectRuns {
     return this._write({ ...run, status: 'failed', endedAt: new Date().toISOString(), error: 'INTERRUPTED' });
   }
 
-  /** 收尾：执行体自己调用。只允许从进行中改成终态，重复收尾不覆盖已有结果。 */
+  /** Finish: called by the worker. Only running -> terminal; a repeat never overwrites a result. */
   async finish(runId, { status, summary, error }) {
     const run = await this._read(runId);
     if (TERMINAL.has(run.status)) return run;
@@ -186,15 +185,15 @@ export class ProjectRuns {
       summary: status === 'done' ? String(summary ?? '').trim().slice(0, 1200) : null,
       error: status === 'done' ? null : clean(error || 'UNKNOWN'),
       endedAt: new Date().toISOString(),
-      // 跑完了不等于交代了。留着这个标记，主会话下一次开口就能自己提起来——
-      // 否则交付得好好的活只能等用户想起问一句，看上去就像没做完。
+      // Finished is not reported: keep the flag so the main session can raise it next time.
+      // Otherwise good work waits for the user to ask and looks unfinished.
       notified: false,
     });
     if (this.onFinish) Promise.resolve().then(() => this.onFinish(done)).catch(() => {});
     return done;
   }
 
-  /// 已经跑完、还没告诉主会话的那些。
+  /// Runs finished but not yet reported to the main session.
   async unreported() {
     let files = [];
     try {
@@ -209,13 +208,13 @@ export class ProjectRuns {
         const run = JSON.parse(await readFile(join(this.dir, file), 'utf8'));
         if (TERMINAL.has(run.status) && run.status !== 'running' && !run.notified) runs.push(run);
       } catch {
-        // 一份读不动的账不影响别的
+        // One unreadable record does not affect the rest
       }
     }
     return runs.sort((a, b) => String(a.endedAt || '').localeCompare(String(b.endedAt || '')));
   }
 
-  /** 给主会话每轮开头用的一段话。没有可说的事就返回空。 */
+  /** A note for the main session at the start of a turn; empty when there is nothing to say. */
   async notes(limit = 3) {
     const pending = (await this.unreported()).slice(-limit);
     if (!pending.length) return { text: '', ids: [] };
@@ -233,7 +232,7 @@ export class ProjectRuns {
     return { text, ids: pending.map(run => run.runId) };
   }
 
-  /// 报过一次就不再提：不然每轮都在催同一件事。
+  /// Reported once is enough; otherwise it nags every turn.
   async reported(ids) {
     for (const id of ids) {
       const run = await this._read(id).catch(() => null);
@@ -243,11 +242,10 @@ export class ProjectRuns {
   }
 
   /**
-   * 摸一下：执行体还活着、还在干活。
+   * Touch: the worker is alive and working. Without it, running 5 min and stuck 5 min
    *
-   * 没有这个，账本上「在跑第 5 分钟」与「卡死第 5 分钟」长得一模一样——
-   * 而这种长相会让人（包括写它的人）把正常运行误判成挂死。
-   * 写盘节流到 5 秒一次：一轮里 delta 是几十上百条，不值得每条都落一次盘。
+   * look the same — and that look gets healthy runs killed. Disk writes throttled to 5s:
+   * one turn has dozens of deltas.
    */
   async touch(runId) {
     const now = Date.now();
@@ -258,7 +256,7 @@ export class ProjectRuns {
     return this._write({ ...run, updatedAt: new Date(now).toISOString() });
   }
 
-  /** 交给主会话看的名单：只给项目，不给一切会话。 */
+  /** Roster for the main session: projects only, not every session. */
   async roster() {
     const { items } = await this.history.inventory();
     return items
@@ -266,7 +264,7 @@ export class ProjectRuns {
       .map(item => ({ id: item.id, title: clean(item.title), brief: clean(item.project?.brief), root: item.project?.root || '' }));
   }
 
-  /** 这条会话上现在有没有后台派活在写。同一份会话文件不能两头同时写。 */
+  /** Whether a background run is writing this session; one file cannot have two writers. */
   async busyFor(sessionId) {
     if (!sessionId) return null;
     const live = await this.live();
@@ -274,9 +272,9 @@ export class ProjectRuns {
   }
 
   /**
-   * 一轮对话开始前的派活门卫：
-   * 1) 目标会话正在后台跑派活 → 直接拦住，防止前台与执行体同时写同一份 .jsonl；
-   * 2) 只有 Mac 主会话才是调度方，才拿派活工具和待通报回执；切到项目会话或子会话时不给工具、也不提前把回执领走。
+   * Delegation gate before a turn: (1) target session has a background run -> block,
+   * so front and worker don't write one .jsonl; (2) only the Mac main session dispatches
+   * and receives receipts — project or child sessions get neither.
    */
   async prepareTurn({ sessionId = null, defaultId = null, remoteSession = false } = {}) {
     const busy = sessionId ? await this.busyFor(sessionId) : null;
@@ -296,11 +294,10 @@ export class ProjectRuns {
 }
 
 /**
- * 派活完成后的主动通报器。
+ * Proactive reporter after a run finishes: (1) joins the main queue — if the main
  *
- * 1) 排进主串行队列：如果主会话正在忙，等当前这轮结束立刻补报，而不是直接丢掉；
- * 2) 报之前再核一次账本：如果刚才那一轮已经顺带报过了（notified=true），不再重复开口；
- * 3) 显式绑回主会话（defaultId）：哪怕用户此刻在侧栏切到了别的会话，通报也只写进主会话。
+ * session is busy, report right after that turn; (2) re-check the ledger and skip if
+ * already reported; (3) explicitly bound to the main session (defaultId).
  */
 export function createAnnouncer({ store, companion, engine, history, runs, enqueue = fn => Promise.resolve().then(fn), contextOpen = '[PUPU-CONTEXT]', contextClose = '[/PUPU-CONTEXT]' }) {
   const deferred = [];
@@ -329,7 +326,7 @@ export function createAnnouncer({ store, companion, engine, history, runs, enque
       await engine.run(store.config, companion.key, prompt, () => {}, false, mainSession ? { existingSession: mainSession } : {});
       await runs().reported([latest.runId]);
     } catch {
-      // 说不上就不说：留着 notified=false，下一轮开头还会提一次。
+      // Nothing to say: leave notified=false; next turn's opening mentions it again.
     }
   };
   const announce = run => {
@@ -345,11 +342,11 @@ export function createAnnouncer({ store, companion, engine, history, runs, enque
 }
 
 /**
- * 执行体怎么跑：一次独立引擎实例，干完即释放。
+ * How a worker runs: a separate engine instance, released when done. The new instance
  *
- * 关键一点是新实例不继承授权目录与命令通道——roots 只活在内存里（宿主 set_roots
- * 注入给主引擎），新引擎自己 init 出来的是空的。不接过来，执行体就会回一句
- * 「本轮没有文件读取能力」，那是最容易被误认为「模型能力不行」的假故障。
+ * does not inherit authorized folders or the command channel (roots live in the main
+ * engine's memory) — otherwise the worker answers no file access this turn, a fake
+ * failure easily mistaken for a model limit.
  */
 export function createRunWorker({ store, engine, history, runs, key, createEngine }) {
   return async run => {
@@ -360,12 +357,12 @@ export function createRunWorker({ store, engine, history, runs, key, createEngin
     worker.files = engine.files;
     worker.commands = engine.commands;
     try {
-      // 流式输出和工具消息都算「还在动」：账本上才不会把长任务读成挂死。
+      // Streaming dumps and tool messages count as activity, so long tasks don't read as stuck.
       const beat = () => { void runs().touch(run.runId).catch(() => {}); };
       const reply = await worker.run(store.config, key(), run.task, beat, false, {
         existingSession: target,
         onMessage: beat,
-        // 执行体不许写记忆、不许再派活、不许弹卡片：没人在它那一头看着。
+        // A worker may not write memory, delegate further, or pop cards: nobody is watching its side.
         delegated: true,
       });
       const summary = typeof reply === 'string' ? reply : reply?.text || '';
@@ -377,8 +374,8 @@ export function createRunWorker({ store, engine, history, runs, key, createEngin
 }
 
 /**
- * 主会话手里的两个口子：派活、查活。
- * 执行体（自己）不拿这两个工具，否则派活可以无限套娃。
+ * Two doors for the main session: delegate and inspect. Workers don't get them,
+ * or delegation could nest forever.
  */
 export function projectTools(runs) {
   const describe = run => ({

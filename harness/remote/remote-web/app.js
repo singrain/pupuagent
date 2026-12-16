@@ -131,7 +131,7 @@ function copyButton(getText, className, label) {
     const code = getText();
     let done = false;
     try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
-    // 老浏览器或非安全上下文下剪贴板接口会被拒，退回选区复制。
+    // Old or insecure contexts reject the clipboard API: fall back to selection copy.
     if (!done) {
       const area = document.createElement('textarea');
       area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
@@ -151,7 +151,7 @@ function render(el, text) {
   const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
   for (let index = 0; index < parts.length; index++) {
     if (index % 2) {
-      // 代码块：右上角一个复制按钮，悬停才出现，触屏上一直显示。
+      // Code block: a copy button top-right, on hover, always on touch.
       const wrap = document.createElement('div');
       wrap.className = 'code-block';
       const pre = document.createElement('pre');
@@ -242,8 +242,7 @@ function bubble(role, text, message, sessionId, pane = $('messages')) {
   return el;
 }
 
-// 选项卡片。Mac 上点一下就发一句话，手机上做同一件事：把选项原话送出去，
-// 而不是另造一套只有手机认识的协议。
+// Choice cards: same as the Mac — send the option's own text, not a phone-only protocol.
 function choices(message, readOnly = false) {
   const box = document.createElement('div'); box.className = 'choices'; box.dataset.messageId = message.id || '';
   for (const option of message.choice.options) {
@@ -278,16 +277,16 @@ function pick(button, label) {
   paintQueued();
   return flushQueued();
 }
-// 刚发出去的那张在本地就能看到（对象 URL），不必等 Mac 把文件写完再回来取。
-// 图不进消息列表，只在这里按「会话 + 消息 + 第几张」去取。取值在浏览器里做：
-// 图和文字分开抵达，一张图没读到不该把整条消息变成错误；点一下就能放大看。
+// A just-sent image shows locally (object URL). Images stay out of the message list:
+// fetched by session + message + index in the browser, so one missing image does not
+// break the message; click to enlarge.
 function picture(sessionId, message, image) {
   const frame = document.createElement('button'); frame.type = 'button'; frame.className = 'message-image';
   const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.alt = tr('图片');
-  // 刚发出去的那张先在本地显示（手机自己有对象 URL），别等 Mac 回来才看得见。
+  // Show the just-sent image locally first; don't wait for the Mac round trip.
   const source = image.url || `api/image?sessionId=${encodeURIComponent(sessionId)}&messageId=${encodeURIComponent(message.id)}&index=${image.index}`;
   const load = source => { img.onerror = () => fail(); img.onload = () => { frame.classList.remove('broken'); frame.append(img); }; img.src = source; };
-  // 一次没读到不该变成永久失败：点一下重取（带个参数绕开失败缓存）。
+  // A miss must not be permanent: click retries (query param bypasses the failed cache).
   const fail = () => {
     frame.classList.add('broken'); frame.disabled = false; frame.textContent = tr("这张图没读到，动手点一下重试。");
     frame.onclick = () => { frame.replaceChildren(); frame.classList.remove('broken'); frame.onclick = null; load(`${source}${source.includes('?') ? '&' : '?'}retry=${Date.now()}`); };
@@ -335,9 +334,9 @@ async function history(older = false, force = false, follow = false) {
   if (!older) void markVisible();
 }
 let sessionItems = [];
-// 侧栏每一行和客户端一样：左边一个类型图标，右边标题加一行小字说它是什么。
-// 与客户端 sessionSymbol 同一套规则：项目用自己的图标，任务用时钟，
-// 企微用渠道标志，其余是聊天气泡。
+// Sidebar rows match the client: a kind icon on the left, title plus a small line on the right.
+// Same rules as the client sessionSymbol: a project its icon, a task a clock, a channel its
+// mark, the rest a chat bubble.
 const PROJECT_ICONS = ['code', 'gamepad', 'doc', 'chart', 'brush', 'cube', 'terminal', 'globe', 'monitor', 'spark', 'chat', 'folder'];
 function sessionIcon(item) {
   const icon = item?.project?.icon;
@@ -414,8 +413,8 @@ function renderSessionList() {
     button.onclick = () => {
       if ($('sessionPicker').open) $('sessionPicker').close();
       returnToChat();
-      // 搜索命中还是弹预览去定位那一条；其余情况直接切过去。
-      // 任务在跑时也能切（跟 Mac 一样），只是那边只能看不能发。
+      // Search hits preview to locate the match; otherwise switch straight in.
+      // Switching is allowed during a run (like the Mac) — read-only there.
       if (hit) return preview(item, hit?.messageId);
       return selectSession(item.id);
     };
@@ -612,12 +611,12 @@ function switchTo(id) {
   restore(draft);
   paintQueued();
 }
-// 任务在跑、而你看的是另一个会话：只能看，不能在那里发（和 Mac 一样）。
+// A run is going and you are viewing another chat: read-only (same as the Mac).
 function browsing() {
   return !!runId && !!activeRunSession && current !== activeRunSession;
 }
 function canSwitch() {
-  // 任务在跑也能切过去看（只是不能在那边发）——和 Mac 一样。
+  // Switching during a run is allowed (just cannot send there) — same as the Mac.
   if (!sending && !creating) return true;
   error(tr('先等待当前任务完成，再切换对话。'));
   return false;
@@ -628,7 +627,7 @@ async function selectSession(id) {
   switchTo(id);
   renderSessionList();
   paintSend();
-  // 任务在跑时切回正在工作的那个会话：上面已经清空了消息，这次得强读一次。
+  // Back to the working session during a run: messages were cleared, so force-reload.
   await history(false, !!runId).catch(e => error(e.message));
 }
 let lastList = 0, lastCatalog, reading = false;
@@ -938,10 +937,10 @@ function showAttachmentStatus(items, run) {
   close.onclick = () => { box.hidden = true; pendingAttachments = null; };
   box.append(close); box.hidden = !items.length;
 }
-// 只降尺寸，不换格式：截图保持无损，照片本来就能压。
+// Resize only, keep the format: screenshots stay lossless, photos compress anyway.
 async function shrink(file) {
   let bitmap;
-  // iPhone 相册里的 HEIC 有时会原样递过来，浏览器解不了：说人能看懂的话，不漏原始错误。
+  // HEIC from the iPhone album may arrive raw and the browser can't decode it: say so plainly.
   try { bitmap = await createImageBitmap(file); } catch { throw Error(tr("这张图读不出来，换一张试试。")); }
   const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
@@ -954,9 +953,9 @@ async function shrink(file) {
   return { name: file.name || '照片', mime, bytesBase64: data.slice(data.indexOf(',') + 1) };
 }
 $('pick').onclick = () => $('pictureInput').click();
-// 输入框跟着字长高，但不超过六行左右：手机上不要一开始就占掉半屏。
+// The composer grows with text up to ~6 lines: don't take half the phone screen.
 const grow = () => { const el = $('message'); el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; };
-// 这一句用什么方式问：一次只挂一个，发出去就摘。和输入框里的 #计划 / #三思 是同一件事。
+// How this sentence is asked: one at a time, cleared on send. Same as #plan / #triple-think.
 let turnMode = null;
 const modeButtons = () => [...($('quickActions')?.querySelectorAll('.chip') || [])];
 function paintModes() {
@@ -978,19 +977,19 @@ for (const b of modeButtons()) b.onclick = () => { turnMode = turnMode === b.dat
 $('message').addEventListener('input', grow);
 $('pictureInput').onchange = event => { stage([...event.target.files]); event.target.value = ''; };
 
-// 这一轮还没结束时按回车：先排着，等它收尾再自动发；⌘/Ctrl+回车才是现在就插进去。
+// Enter while a run is active: queue and auto-send later; Cmd/Ctrl+Enter steers now.
 let queued = [];
-// 引用：从消息里选一段文字存下来，发送时以 > 块引用跟在前面。
-// 和客户端一样，只存指针，每条封顶，重复的不再添。
+// Quote: selection saved from a message, sent as a > block first.
+// Like the client: pointers only, capped, no duplicates.
 const quotes = [];
 const QUOTE_LIMIT = 1200;
-// 插话（引导）待采纳的文字：和排队分开，它已经在那一轮里了，只是还没落成一条消息。
+// Steer (guidance) pending adoption: separate from the queue — it is in the run but not yet a message.
 const guidance = [];
 let lastComposedAt = 0;
 $('message').addEventListener('compositionend', () => { lastComposedAt = Date.now(); });
 
-// 排队中的消息放在输入框上方，和附件一样属于「还没发出去」的东西：
-// 不进消息流（那会让它看起来像已经说过的话），最多摆 3 条，多了进弹窗。
+// Queued messages sit above the composer like attachments (not sent yet): not in the message
+// stream, at most 3 visible, the rest in a dialog.
 const QUEUED_VISIBLE = 3;
 function iconButton(name, label, onclick) {
   const button = document.createElement('button');
@@ -1001,7 +1000,7 @@ function iconButton(name, label, onclick) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'icon');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  // Safari 不认外部 <use>：等 sprite 进来之后改成同文档引用。
+  // Safari rejects external <use>: rewrite to in-document refs once the sprite loads.
   iconsReady.then(() => use.setAttribute('href', `#${name}`)).catch(() => {});
   svg.append(use);
   button.append(svg);
@@ -1157,14 +1156,14 @@ function paintQuotes() {
   });
 }
 
-// 选中消息里的文字时，在选区下方浮一个小「引用」。
-// 浏览器自带的选区菜单管不到我们，所以自己算位置。
+// Selecting text in a message floats a small Quote button below the selection;
+// the browser's own menu is not ours to control, so position it ourselves.
 function initQuoteSelection() {
   const pill = $('quotePill'), pane = $('messages');
   if (!pill || !pane) return;
   const hide = () => { pill.hidden = true; pill.dataset.text = ''; };
   const sync = () => {
-    // 触摸设备上长按要选词，浮层会挡住；让系统菜单先走。
+    // On touch, long-press selects words and the popup would cover them: let the system menu go first.
     if (window.matchMedia?.('(hover: none)').matches) { hide(); return; }
     const selection = window.getSelection?.();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) { hide(); return; }
@@ -1216,8 +1215,8 @@ function paintQueued() {
     more.onclick = openQueueSheet;
     box.append(more);
   }
-  // 有排队时提示怎么插话，和客户端同一句话。
-  // 任务在跑、而你看的是另一段会话：这段是只读的（跟 Mac 一样）。
+  // With a queue, hint how to steer — same wording as the client.
+  // A run is going and this is another chat: read-only (like the Mac).
   const field = $('message');
   if (field) {
     field.placeholder = browsing()
@@ -1334,7 +1333,7 @@ async function deliver(job, targetRunId = null) {
 
 function submit(steer = false) {
   if (!current || creating || (!runId && !available && !sending)) return;
-  // 任务在跑、你看的是别的会话：只能看，不能在那里发（和 Mac 一样）。
+  // A run is going and this is another chat: view only, cannot send (like the Mac).
   if (browsing()) { error(tr('正在浏览；任务仍在进行，完成后可在此继续对话')); return; }
   endDictation(true);
   const job = snapshot();
@@ -1858,18 +1857,18 @@ function mountSpace(panel, space, bundle) {
   });
 }
 
-// 看过就算看过了：跟 Mac 一样记下此刻的内容指纹，列表里的「有更新」才会灭。
-// 记不上也不打扰正在看的内容，下次打开还会再试。
+// Seen counts as seen: record the fingerprint like the Mac, clearing the badge.
+// A failure doesn't disturb the view; retried next time.
 async function markSpaceSeen(space) {
   try {
     const result = await api('query', { method: 'touch_space', spaceId: space.id });
     if (!result?.ok) return;
     space.updated = false;
     paintSpaces();
-    // 这期间可能有一条早先发出的 list_spaces 响应回来把列表盖回旧样子；
-    // 再向服务端要一次当前列表，保证徽章不会因为竞态又亮回来。
+    // An earlier list_spaces response may land and restore the old badge state;
+    // ask again so the badge cannot pop back via a race.
     void loadSpaceList();
-  } catch { /* 下次再记 */ }
+  } catch { /* try again next time */ }
 }
 
 async function showSpace(space, mode = 'open') {
@@ -2020,7 +2019,7 @@ $('searchToggle')?.addEventListener('click', () => {
   else { $('sessionSearch').value = ''; searchSessions(); }
 });
 
-// 输入框上方那排入口：能做就在网页里做，做不到的才不摆。
+// The row above the composer: whatever the web can do is offered; the rest is left out.
 function actionButton(label, action, feedback) {
   const button = node('button', '', label);
   button.type = 'button';
@@ -2209,8 +2208,8 @@ $('closeTasks')?.addEventListener('click', () => $('tasksDialog')?.close());
 $('planStrip')?.addEventListener('click', openPlan);
 $('closePlan')?.addEventListener('click', () => $('planDialog')?.close());
 
-// Safari 不支持 <use> 指向外部 svg 文件，会整片空白。启动时把 sprite 取回来
-// 插进本文档，再把外链换成同文档引用，图标就都有了。
+// Safari does not support <use> to an external svg (all blank). At startup the sprite is
+// fetched into this document and external refs become in-document refs.
 async function loadIcons() {
   try {
     const response = await fetch('/icons.svg');
@@ -2225,7 +2224,7 @@ async function loadIcons() {
       use.setAttribute('href', use.getAttribute('href').replace('/icons.svg', ''));
     }
   } catch (_) {
-    // 图标缺失不影响使用。
+    // Missing icons don't break usage.
   }
 }
 // The Mac hub is loopback-only. Never guess a phone's localhost or follow an arbitrary URL.
@@ -2250,7 +2249,7 @@ function initHubBack() {
   }
 }
 
-// sprite 的加载交给页面；图标按钮等它就绪再写引用。
+// The page loads the sprite; icon buttons write refs once it is ready.
 const iconsReady = loadIcons();
 // BROWSER_BOOTSTRAP
 if (linuxHost) {
