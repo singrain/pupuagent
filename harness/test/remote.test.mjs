@@ -234,8 +234,8 @@ test('a reader that answers with everything is still paged, not truncated silent
   assert.equal(value.nextBefore, null);
 });
 
-// 最关键的一条：手机那一半（窗口参数）和读取那一半（真实会话文件）真的对得上吗。
-// 走到真实 history.open，逐页往回翻，检查有没有漏条、重复、或跳过。
+// The key question: does the phone half (window params) match the reading half (real session file)?
+// Walk history.open page by page: no gaps, duplicates or skips.
 test('paging back over a real session reaches every message exactly once', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pupu-remote-window-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -248,7 +248,7 @@ test('paging back over a real session reaches every message exactly once', async
   const { items } = await history.inventory();
   const id = items[0].id;
   const f = await fixture(t); await f.pair(f.info.code);
-  // 跟 server.mjs 里那条分发一模一样：窗口原样下给读取方。
+  // Same dispatch as server.mjs: the window is passed straight to the reader.
   f.bridge.dispatch = (request, query) => query
     ? history.open(request.sessionId, false, request.limit ? { limit: request.limit, before: request.before } : null)
     : undefined;
@@ -257,7 +257,7 @@ test('paging back over a real session reaches every message exactly once', async
   let pages = 0;
   for (let guard = 0; guard < 20; guard += 1) {
     const value = (await f.request('/api/query', { method: 'open_session', sessionId: id, ...(before === undefined ? {} : { before }) })).value;
-    // 第一页就得是 60 条，不是整份：不查这个的话，一次性把 130 条全返回也能让下面的断言通过。
+    // First page must be 60, not the whole thing: otherwise returning all 130 would pass.
     if (pages === 0) assert.equal(value.messages.length, 60, '一页就是 60 条');
     pages += 1;
     seen.unshift(...value.messages.map(m => m.text));
@@ -422,8 +422,8 @@ test('scheduled approvals use an explicit paired-device binding, offered windows
   await f.bridge.revoke(); assert.equal((await f.request('/api/task', { action: 'decide', decision })).response.status, 401);
 });
 
-// 手机看图：图不进消息列表，按「会话 + 消息 + 第几张」单独取。
-// 一条图近 1MB，跟着每次轮询传会把对话拖慢；而取图这一跳必须是同一道鉴权门。
+// Phone images: not in the message list, fetched by session + message + index;
+// same auth gate.
 test('a picture is fetched by message id, and only for a paired device', async t => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const seen = [];
@@ -446,7 +446,7 @@ test('a picture is fetched by message id, and only for a paired device', async t
     });
     req.on('error', reject); req.end();
   });
-  // 没配对：连字节都不给。
+  // Unpaired: not even bytes.
   assert.equal((await raw('/api/image?sessionId=s1&messageId=m1')).status, 401);
   const paired = await new Promise((resolve, reject) => {
     const req = httpRequest(base + '/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base } }, response => {
@@ -461,22 +461,22 @@ test('a picture is fetched by message id, and only for a paired device', async t
   assert.equal(hit.type, 'image/png', '取回来必须是图本身，不是 base64 文本');
   assert.equal(hit.body.toString('base64'), png, '字节要和写进去那张一模一样');
   assert.match(hit.cache, /max-age=31536000/, '图跟着消息走，可以长久缓存');
-  // 取不到的就是 404，消息里不夹带任何细节。
+  // Missing -> 404, no detail in the body.
   assert.equal((await raw('/api/image?sessionId=s1&messageId=nope')).status, 404);
-  // id 只认形状，拼不出别的路径，也不会把请求带给后端。
+  // Ids are shape-checked only; can't form a path or reach the backend.
   seen.length = 0;
   assert.equal((await raw('/api/image?sessionId=../etc&messageId=m1')).status, 404);
   assert.equal((await raw('/api/image?sessionId=s1&messageId=m1&index=9')).status, 404);
   assert.deepEqual(seen, [], '形状不对就不该走到读盘');
 });
 
-// 手机发图：图跟着这条消息一起进来，走到 Mac 上同一段附件通道。
-// 这里只验运输层（形状、大小、身份）；能不能真进模型由引擎再判一次。
+// Phone-sent images ride the message itself into the same Mac attachment channel;
+// this checks transport only (shape, size, identity).
 test('a picture from the phone travels with the message, and changes its identity', async t => {
   const f = await fixture(t); await f.pair(f.info.code);
   const picture = { name: 'shot.png', mime: 'image/png', bytesBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' };
   const send = body => f.request('/api/send', { requestId: 'picture_request_0001', sessionId: 'fixture-session', ...body });
-  // 只发图不打字也算一句话；形状不对的（不是图、不是 base64）就整条拒掉，不能把半个东西带下去。
+  // Images without text count as a message; wrong shape rejects the whole thing.
   assert.equal((await send({ attachments: [{ ...picture, mime: 'application/zip' }] })).response.status, 400);
   assert.equal((await send({ attachments: [{ ...picture, bytesBase64: 'not base64!!' }] })).response.status, 400);
   assert.equal((await send({ attachments: [1, 2, 3, 4, 5, 6] })).response.status, 400);
@@ -493,7 +493,7 @@ test('a picture from the phone travels with the message, and changes its identit
   assert.equal(first.response.status, 202);
   assert.deepEqual(f.calls[0].request.attachments, [{ name: 'shot.png', mime: 'image/png', bytesBase64: picture.bytesBase64 }]);
   assert.equal(f.calls[0].request.message, '');
-  // 同一句文字、换一张图，是另一个请求——不能被当成上一次的重放。
+  // Same text with a different image is another request — not a replay.
   const other = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AARAAJ/wH0mB0AAAAASUVORK5CYII=';
   f.bridge.operations.forEach(op => { op.ended = true; });
   const second = await send({ attachments: [{ ...picture, bytesBase64: other }] });
@@ -503,10 +503,10 @@ test('a picture from the phone travels with the message, and changes its identit
 
 test('the upload cap is a picture cap, not a hole in the text limit', async t => {
   const f = await fixture(t); await f.pair(f.info.code);
-  // 文字上限还是 30000：读大一点不等于什么都收。
+  // Text limit stays 30000: reading more does not mean accepting everything.
   const long = '一'.repeat(30001);
   assert.equal((await f.request('/api/send', { requestId: 'picture_request_0002', sessionId: 'fixture-session', message: long })).response.status, 400);
-  // 单张超过 10MB 拒，合计超过 20MB 也拒。
+  // Reject a single image over 10MB and a total over 20MB.
   const huge = { name: 'huge.png', mime: 'image/png', bytesBase64: Buffer.alloc(11 * 1024 * 1024).toString('base64') };
   const over = await f.request('/api/send', { requestId: 'picture_request_0003', sessionId: 'fixture-session', attachments: [huge] });
   assert.equal(over.response.status, 413);

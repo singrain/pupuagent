@@ -31,21 +31,19 @@ test('a known model keeps its capacity behind any relay hostname', () => {
   }
 });
 
-// 不认识的模型往大估，不是往小估。
+// Unknown models overestimate, not underestimate.
 //
-// 估小：明明能聊的会话被判装不下，压缩也装不下，直接报「对话太长」，用户
-// 根本不知道是窗口的问题。估大：最坏是压缩晚一点，到真超限时报错，还能换
-// 模型或手动写窗口。Claude Code 对不认识的 ID 也是按 1M 假设。
+// Underestimating says conversation too long; overestimating at worst compacts late.
+// Claude Code assumes 1M for unknown IDs.
 test('an unknown model on an unknown endpoint falls back to a generous window', () => {
   for (const model of ['custom-model', 'deepseek-v4.1', undefined]) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
     assert.equal(limits.contextWindow, 1000000);
-    // 输出上限也要够：写代码、写页面、写长文档，四千 token 一撞就断。
-    // 窗口大而输出小，就会出现“读得进、写不下”——用户看到的报错还归错到长对话上。
+    // Output limit must be enough too: 4k tokens cuts off code, pages and long docs.
     assert.equal(limits.maxTokens, 16384);
     assert.equal(limits.source, 'conservative-fallback');
   }
-  // 预算跟着窗口走：1M 的窗口能装下比 32K 多得多的历史。
+  // Budget scales with window: 1M fits far more history than 32K.
   const generous = compactionBudget({ contextWindow: 1000000, maxTokens: 16384 });
   const tight = compactionBudget({ contextWindow: 32000, maxTokens: 4096 });
   assert.ok(generous.reserveTokens > tight.reserveTokens,
@@ -53,8 +51,8 @@ test('an unknown model on an unknown endpoint falls back to a generous window', 
 });
 
 test('a known model is recognised however its name is spelled', () => {
-  // 用户填的是自由文本。同一模型写成 `deepseek/xxx`、`DeepSeek-Xxx`、`4-1` 都应该
-  // 拿到真实容量；认不出来就会退到 32K，长会话直接超窗。
+  // Users type free text: deepseek/xxx, DeepSeek-Xxx, 4-1 should all get real capacity.
+  // Unrecognised falls to 32K and long chats overflow.
   for (const model of [
     'deepseek-v4.1-flash',
     'deepseek/deepseek-v4.1-flash',
@@ -71,7 +69,7 @@ test('a known model is recognised however its name is spelled', () => {
 });
 
 test('normalising the name does not make unknown models look known', () => {
-  // 归一化要窄：不能把 `deepseek-v4.1`、`deepseek-v4.1-pro` 这种也当成 flash。
+  // Normalisation must be narrow: deepseek-v4.1 and deepseek-v4.1-pro are not flash.
   for (const model of [
     'deepseek-v4.1',
     'deepseek-v4.1-pro',
@@ -79,16 +77,15 @@ test('normalising the name does not make unknown models look known', () => {
     'claude/deepseek-v4.1-flash-32k',
   ]) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
-    // 这条测的是「别认错模型」，不是「退到多大的窗口」——所以断言 source
-    // 和「不是 flash 那套数」，窗口具体多大交给上一条管。
+    // This checks don't mistake the model, not the fallback size.
     assert.equal(limits.source, 'conservative-fallback', model);
     assert.notEqual(limits.contextWindow, 1048576, model);
   }
 });
 
 test('the old name for the same model keeps its capacity on any endpoint', () => {
-  // `deepseek-flash` 是官方接口的叫法，`deepseek-v4.1-flash` 是 opencode 的叫法。
-  // 改地址时名字往往还是旧的，不能因为换了服务商就当陌生模型退回 32K。
+  // deepseek-flash is the official name, deepseek-v4.1-flash the opencode name.
+  // Renaming the endpoint keeps the old name; don't fall to 32K.
   for (const baseUrl of [
     'https://opencode.ai/zen/go/v1',
     'https://opencode.ai/inference/go/v1',
@@ -115,7 +112,7 @@ test('a declared capacity outranks the bundled catalog', () => {
 });
 
 test('a GLM model gets its real 1M window instead of the 32K fallback', () => {
-  // 认不出来就退回 32K：长会话一进去就超窗，模型只能反复说“这轮还没做完”。
+  // Unknown falls back to 32K: long chats overflow immediately.
   for (const model of ['glm-5.3', 'GLM-5.3', 'zai-org/GLM-5.3', 'glm-5-3']) {
     const limits = customModelLimits({ baseUrl: 'https://relay.example/v1', model });
     assert.equal(limits.contextWindow, 1000000, model);
@@ -129,10 +126,10 @@ test('a GLM model gets its real 1M window instead of the 32K fallback', () => {
 });
 
 test('a model the SDK catalog knows brings its own capacity to a custom endpoint', () => {
-  // 自定义地址时手上只有一个名字。以前只能查手写的表，表里没有就按 32K 算，
-  // 一个 1M 上下文的模型被当成 32K，长会话一进去就超窗。
+  // Custom endpoints give only a name; previously the 32K table made 1M models
+  // overflow.
   const catalog = [
-    // 同一个名字也会挂在写小了的中转下，而且可能排在前面：不能因为它把长会话当成超窗。
+    // The same name may appear under a relay that wrote a smaller number, even first: don't trust it.
     { id: 'glm-5.3', type: 'chat', contextWindow: 200000, maxTokens: 64000 },
     { id: 'glm-5.3', type: 'chat', contextWindow: 1000000, maxTokens: 131072 },
     { id: 'glm-5.3', type: 'chat', contextWindow: 4096, maxTokens: 1024 },
