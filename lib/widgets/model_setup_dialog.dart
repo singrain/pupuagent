@@ -6,16 +6,15 @@ import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 import 'pupu_icon.dart';
 
-/// 传统表单式的模型设置。
+/// Traditional form-style model setup.
 ///
-/// 对话式那条路能走，但有人就是想一次填完、点一下确定，而不是被一句句问。
-/// 两条路的目标是同一个：配置能用。所以这里保存成功就等于切换成功——
-/// 不再让用户回列表里点第二次。
+/// Some people just want to fill it all in and press OK in one go.
+/// Same goal: saving equals switching, no second trip to the list.
 class ModelSetupDialog extends StatefulWidget {
   const ModelSetupDialog({super.key, required this.harness});
   final CompanionHarness harness;
 
-  /// 返回 true 表示这次真的连上了并已切换。
+  /// True means connected and switched.
   static Future<bool?> show(BuildContext context, CompanionHarness harness) =>
       showDialog<bool>(
         context: context,
@@ -31,8 +30,8 @@ class ModelSetupDialog extends StatefulWidget {
   State<ModelSetupDialog> createState() => _ModelSetupDialogState();
 }
 
-/// 服务商目录。id 必须和 harness/agent/companion.mjs 里的 providers 对齐：
-/// 两边不一致的话，表单存下的 provider 到了对话那边就成了不认识的名字。
+/// Provider catalogue. Ids must match providers in harness/agent/companion.mjs:
+/// otherwise a saved provider is an unknown name in chat.
 const _providers = [
   ('deepseek', 'DeepSeek'),
   ('openai', 'OpenAI'),
@@ -64,8 +63,8 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
     final model = _model.text.trim();
     final key = _key.text.trim();
     final baseUrl = _baseUrl.text.trim();
-    // 先在本地挡一道：空字段发给后端只会换回一个错误码，
-    // 而用户需要知道的是「哪一栏没填」，不是「MODEL_NAME_MISSING」。
+    // Check locally first: an empty field would only return an error code,
+    // while the user needs to know which field.
     if (model.isEmpty) {
       setState(() => _error = tr("先填模型名。"));
       return;
@@ -108,7 +107,7 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
     }
   }
 
-  /// 失败原因要分开说。全都报「连不上」的话，用户只能挨个改字段试。
+  /// Say what each failure is; cannot connect for everything leaves only trial and error.
   String _explain(Object error) {
     final text = error.toString();
     if (text.contains('MODEL_BUSY')) return tr("pupu 正在干活，等这一轮结束再换。");
