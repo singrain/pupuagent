@@ -3,7 +3,7 @@ import { WecomBot } from './wecom-aibot.mjs';
 import { ChannelRegistry, maskSecret } from './registry.mjs';
 import { tr } from '../localization.mjs';
 
-/// 一个聊天窗口里最多堆这么多条尚未处理的消息；再多就明确拒掉，而不是排出一小时的队。
+/// Max pending chat messages per conversation; beyond that, refuse clearly instead of queueing for an hour.
 export const MAX_QUEUE = 5;
 export const STREAM_THROTTLE_MS = 700;
 export const SEEN_LIMIT = 500;
@@ -11,8 +11,8 @@ export const APPROVAL_TIMEOUT_MS = 300_000;
 const channelName = id => id === 'weixin' ? tr('微信') : id === 'wecom' ? tr('企业微信') : tr('飞书');
 const CHUNK_BYTES = 18_000;
 
-/// 聊天渠道里回不了弹窗，只能回字。除了数字，也认最常见的几个肯定/否定说法，
-/// 但只认整句，避免把一句“不用管我”当成批准。
+/// Chat channels cannot show dialogs, only text. Besides digits, the common yes/no words
+/// count — whole matches only, so "never mind me" is not approval.
 export function parseChoice(text, size) {
   const raw = String(text || '').trim().toLowerCase().replace(/[。！!，,.]/g, '');
   if (/^[0-9]+$/.test(raw)) {
@@ -24,7 +24,7 @@ export function parseChoice(text, size) {
   return null;
 }
 
-/// 企业微信文本按 UTF-8 字节算长度，直接 slice 会切坏汉字，所以按字节切。
+/// WeCom counts text in UTF-8 bytes; slicing chars would cut Hanzi — slice bytes.
 export function splitReply(text, limit = CHUNK_BYTES) {
   const chunks = [];
   let current = '';
@@ -39,7 +39,7 @@ export function splitReply(text, limit = CHUNK_BYTES) {
 }
 
 export class ChannelGateway {
-  /// runTurn 由宿主注入，网关不直接依赖引擎：这样渠道消息、定时任务、远程对话可以共用同一套执行与确认逻辑。
+  /// runTurn is injected by the host; the gateway does not depend on the engine, so channel messages, scheduled tasks and remote chat share one execution/approval path.
   constructor({ root, history, runTurn, onEvent = () => {}, logger = () => {}, socketFactory }) {
     this.registry = new ChannelRegistry(root);
     this.socketFactory = socketFactory;
@@ -50,7 +50,7 @@ export class ChannelGateway {
     this.connections = new Map();
     this.queues = new Map();
     this.depth = new Map();
-    // 正在等用户回一句数字的那一轮。同一个会话里同一时间只能有一个，否则“1”到底批哪条就无法解释。
+    // The turn waiting for the user to reply a digit — one per conversation at a time.
     this.answer = null;
     this.seen = new Set();
     this.seenOrder = [];
@@ -94,7 +94,7 @@ export class ChannelGateway {
     return bot;
   }
 
-  /// 连接前先真的握一次手：填错 Secret 时立刻报错，比"保存成功但永远收不到消息"好排查。
+  /// Really handshake before connecting: a wrong secret errors at once instead of "saved but silent".
   async connect(channelId, { botId, secret } = {}) {
     if (channelId !== 'wecom') throw new Error('CHANNEL_UNSUPPORTED');
     const stored = await this.registry.channel(channelId);
@@ -128,7 +128,7 @@ export class ChannelGateway {
     return this.state();
   }
 
-  /// 启动时按已保存的配置恢复连接；失败只记录，不阻塞应用启动。
+  /// Restore saved connections on start; failures only log and never block startup.
   async start() {
     const config = await this.registry.channel('wecom');
     const secret = await this.registry.secret('wecom');
@@ -139,14 +139,14 @@ export class ChannelGateway {
 
   async stopAll() { for (const channelId of [...this.connections.keys()]) await this.stop(channelId); }
 
-  /// 往一个已有的渠道会话主动推一条消息（定时提醒用）。
+  /// Push a message to an existing channel conversation (for scheduled reminders).
   ///
-  /// chatKey 形如 `single:DengYuXing` 或 `group:xxx`，它就是当初绑定会话时
-  /// 从回调里拿到的那个值：群聊里的 chatid，或单聊里发送人的 userid。
-  /// 单聊的 chatid 就是 userid（官方主动推送文档 path/101837），不是“没有目标”。
+  /// chatKey looks like `single:DengYuXing` or `group:xxx` — the value captured from
+  /// the callback on bind (group chatid, or the sender's userid). For single chat the
+  /// chatid is the userid (push docs path/101837), not "no target".
   ///
-  /// 推不出去要说真话：连接不在、没这个绑定、平台拒绝，都返回原因，
-  /// 不能假装已发出——提醒最怕的就是“以为发了”。
+  /// When it cannot be pushed, say so: no connection, no binding, platform refusal —
+  /// each returns a reason instead of pretending it was sent.
   async sendToChat({ channelId, chatKey, content }) {
     const live = this.connections.get(channelId);
     if (!live?.bot) return { ok: false, reason: 'CHANNEL_OFFLINE' };
@@ -165,7 +165,7 @@ export class ChannelGateway {
     return sent ? { ok: true } : { ok: false, reason: 'SEND_FAILED' };
   }
 
-  /// 一台机器人只允许一条长连接，所以同一 chatKey 的消息必须串行；并发会让两轮写进同一条会话。
+  /// One bot allows one long connection: same chatKey messages serialise, or two turns write one session.
   async handleMessage(channelId, message, bot = this.connections.get(channelId)?.bot) {
     if (!bot) return;
     if (message.unsupported) {
@@ -178,8 +178,8 @@ export class ChannelGateway {
     if (!message.text && !message.loadAttachments) return;
     if (!this.remember(`${channelId}:${message.chatKey}:${message.messageId}`)) return;
     const queueKey = `${channelId}:${message.chatKey}`;
-    // 正在等确认时，这个人下一句先当作答案，不再当成新的一轮：否则答案会被当成新消息排队，
-    // 而等待的那个请求要等到超时才失败。
+    // While waiting for an answer, the next message is the answer, not a new turn:
+    // otherwise it queues as a new message and the waiting request times out.
     if (!message.loadAttachments && this.answer && this.answer.queueKey === queueKey) {
       const choice = parseChoice(message.text, this.answer.size);
       if (choice === null) {
@@ -222,8 +222,8 @@ export class ChannelGateway {
     return { session, binding: record };
   }
 
-  /// 在聊天里问一个需要用户选的问题，答案是他回的下一个数字。返回选项下标，超时返回 -1。
-  /// 问题直接接着当前这条流式消息往下写，所以用户看到的是一段连续的对话，而不是两条互不相干的推送。
+  /// Ask a choice question in chat: the answer is the next digit the user sends; returns
+  /// the option index, or -1 on timeout. Written into the streaming message, so it reads as one conversation rather than two unrelated pushes.
   async _ask(queueKey, { title, detail, options, timeoutMs = APPROVAL_TIMEOUT_MS }, flush) {
     if (this.answer) throw new Error('CHANNEL_APPROVAL_BUSY');
     const lines = [title, '', detail, '', ...options.map((label, index) => `${index + 1}. ${label}`), '',
@@ -253,7 +253,7 @@ export class ChannelGateway {
         ask: question => this._ask(queueKey, question, bot.sendText
           ? text => void bot.sendText(text, message.reqId) : flush),
         onDelta: text => {
-          // 流式只做"看得见在动"，真正的成文在结束时一次性补齐，避免半句话反复覆盖。
+          // Streaming only shows motion; the full text lands at the end, so half-sentences don't overwrite.
           const now = Date.now();
           if (bot.sendText || text.length > CHUNK_BYTES || now - lastSent < STREAM_THROTTLE_MS) return;
           lastSent = now; streamed = text;
@@ -288,7 +288,7 @@ export class ChannelGateway {
       this.logger(`channel turn error: ${error?.message || error}`);
       flush(tr('这次没做完，稍后再发一次试试。'), true);
     } finally {
-      // 这一轮结束了还没等到答案（被取消、报错或超时），把等待中的请求放掉，否则下一句话会被误会成答案。
+      // The turn ended without an answer (cancelled, error, timeout): release the waiting prompt, or the next sentence reads as the answer.
       if (this.answer?.queueKey === queueKey) this.answer.resolve(-1);
     }
   }
