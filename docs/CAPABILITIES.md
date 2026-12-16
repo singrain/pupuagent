@@ -1,31 +1,31 @@
-# 能力声明与工具用法
+# Capability declarations and tool usage
 
-工具名称、说明和参数schema原本已通过PI传给模型，但过去“我的能力”的手写文案和runtimeInfo默认工具列表会落后于新功能。现在执行、模型能力目录和“我的能力”共用 PiEngine.collectTools 的实际注册结果。
+Tool names, descriptions and parameter schemas were already passed to the model through PI, but the hand-written "my abilities" copy and the runtimeInfo default tool list fell behind. Now execution, the model capability catalog and "my abilities" share the actual registrations from PiEngine.collectTools.
 
-## 模型收到什么
+## What the model receives
 
-1. 每轮精确工具定义：名称、用途、参数schema，按聊天/定时/协作/探测模式筛选。
-2. 简短选择指南：天气/搜索/网页、项目文件/命令、电脑子工具发现、Codex委托/旧通知、定时任务的入口区别。只出现该回合实际提供的入口。
-3. capability_help只读查询：无参数列名称和简要用途；tool返回完整说明、当前参数schema及可选usage流程/示例；query可搜索。它不能开放被隐藏的工具，不读取窗口、启动依赖或申请系统权限。
-4. 能力修订号：由实际定义/schema/用法和当前模式、目录、模型图像能力派生。增加/删除工具、改schema或授权会刷新；旧会话恢复和压缩后继续使用当前权威system内容，不靠旧对话记忆。
+1. Per-turn exact tool definitions: name, purpose, parameter schema, filtered by chat/scheduled/collab/probe mode.
+2. Short selection guide: weather/search/web, project files/commands, desktop sub-tool discovery, Codex delegation/old notify, scheduled task entry differences. Only entries actually offered that turn.
+3. capability_help read-only query: no args lists names and brief purposes; tool returns full docs, current schema and optional usage flow/examples; query searches. It cannot expose hidden tools, read windows, start dependencies or request system permissions.
+4. Capability revision: derived from definitions/schema/usage plus mode, folder, model image support. Adding/removing tools, schema or grant changes refresh it; resumed sessions and post-compaction use the current authoritative system content, not old memory.
 
-“已接入/本轮提供”与“系统已授权/依赖已安装/网络可用/实际已完成”分开。能力查询不进行网络/权限可用性探测；未知条件留到真实调用检查，失败不能被总结成永久不具备能力。
+"Wired / offered this turn" is separate from "system-granted / dependency installed / network available / actually done". Capability queries don't probe network or permissions; unknowns wait for a real call, and a failure must not be summed up as permanently incapable.
 
-电脑组件子工具仍用desktop_tools按需发现，不把60份schema塞进每次系统提示。复杂操作先读对应schema和流程，不能凭自然语言描述猜参数。目录帮助调用不计作执行进展，也不会在定时任务里被误记为副作用操作。
+Desktop sub-tools are still discovered on demand with desktop_tools; 60 schemas are not stuffed into every system prompt. Complex actions read the matching schema and flow first. Catalog help calls don't count as progress and are not recorded as side-effect operations in scheduled tasks.
 
-## 后续增加能力
+## Adding capabilities later
 
-- 在所属模块的tools()中注册真实工具，写清name、description、parameters。tools()必须只构造定义，不在生成目录时访问网络、启动进程、执行动作或申请系统权限。
-- collectTools是模型注册与能力展示的同一入口；新增模块只在这里接入一次，不再给“我的能力”或system另写一份工具名称列表。现有模块新增工具会自动进入目录；未知分类仍以实际标签出现在其他工具组中，不会悄悄遗漏。
-- 简单工具使用已有description/schema即可。复杂工具在同一工具对象旁补usage：when、workflow、examples。示例展示参数格式；真实调用必须换成用户授权的目录/ID/时刻/内容，不是执行授权。
-- validateCapabilityExamples对当前所有模块示例做schema校验。schema调整而示例未同步会让测试失败。运行时遇到坏的可选示例只省略并标记，避免一条文档错误阻断整个聊天；不改真实工具校验。
-- 修改模式过滤时检查普通、定时、协作和探测四种目录；文档查询不扩大权限。功能被隐藏是“本回合未提供”，不能据此说产品从未接入。
-- 添功能不需要复制能力文案；实际依赖/权限/登录门禁仍在各工具执行端实现，不用提示词替代。
+- Register the real tool in the owning module's tools(), with clear name, description, parameters. tools() must only build definitions — no network, process, action or permission request while building the catalog.
+- collectTools is the one entry for model registration and capability display; new modules plug in once, no separate tool name list for "my abilities" or system. New tools in existing modules enter the catalog automatically; unknown categories appear under other tools with their real tags.
+- Simple tools only need description/schema. Complex tools add usage next to the tool object: when, workflow, examples. Examples show argument shapes; real calls must substitute authorized dir/ID/time/content — not execution authorization.
+- validateCapabilityExamples schema-checks all module examples. Changing a schema without syncing examples fails tests. A bad optional example at runtime is omitted and flagged, not blocking the whole chat; real tool validation is unchanged.
+- When changing mode filters check all four catalogs: normal, scheduled, collab and probe; docs queries don't widen permissions. Hidden means "not offered this turn", never "never wired".
+- Adding features needs no copy-pasted capability text; real dependency/permission/login gates stay at each tool's execution end, never replaced by prompt text.
 
-## 验证
+## Verification
 
-capability-catalog.test覆盖新增/移除自动发现、授权增删、schema帮助、坏示例、无副作用查询、我的能力同源和模式过滤；capability-request.test使用真实PI+本机假模型，在同一个旧会话里先加工具→查询说明→准确调用一次→移除工具→当前目录不再声明。旧文件、任务和协作回归保留。
+capability-catalog.test covers add/remove auto-discovery, grant changes, schema help, bad examples, side-effect-free queries, same-source abilities and mode filters; capability-request.test uses real PI + local fake model in one old session: add tool → query docs → call once correctly → remove tool → not declared in the current catalog. Old file, task and collab regressions remain.
 
-这能减少工具发现和能力误判，但不能保证任何底层模型都永远选对工具。实际模型的选用成功率需要用代表性任务另做评估，不把模拟模型回归当成真实模型效果提升的量化证据。
+This reduces tool discovery mistakes and capability misjudgements, but cannot guarantee every underlying model picks tools right forever. Real model success rates need separate evaluation on representative tasks; simulated regressions are not quantitative proof of real model improvement.
 
-参考：[OpenAI工具定义建议](https://developers.openai.com/api/docs/guides/function-calling)、[Anthropic工具定义建议](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)。
+References: [OpenAI tool definitions](https://developers.openai.com/api/docs/guides/function-calling), [Anthropic tool definitions](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools).

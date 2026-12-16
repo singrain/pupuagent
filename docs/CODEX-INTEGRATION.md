@@ -1,50 +1,50 @@
-# 通用 Codex 委托与回传
+# General Codex delegation and reporting
 
-Pupu 的通用入口不绑定开发者、项目目录或固定对话 ID，不需要安装开发项目里的 LaunchAgent。安装本机 Codex CLI 并登录，或使用已安装 Codex 客户端附带的可执行程序；Pupu 不打包下载 Codex，不读取/复制登录密钥。模型费用、账户访问与工具可用性沿用用户自己的 Codex。
+Pupu's general entry isn't bound to a developer, project folder or fixed conversation ID, and needs no LaunchAgent from a dev project. Install and log in to a local Codex CLI, or use the executable bundled with the installed Codex client; Pupu doesn't bundle, download or copy Codex credentials. Model cost, account access and tool availability stay with the user's own Codex.
 
-可以直接告诉 Pupu：
+You can tell Pupu directly:
 
-- 「让 Codex 在这个已授权项目新开一个任务，检查这次修改，结果告诉我。」
-- 「把这些问题交给 Codex 的这个对话 ID 继续处理。」
-- 「查一下刚才交给 Codex 的任务。」
-- 「停止刚才那个 Codex 任务。」
+- "Have Codex open a new task in this authorized project, check this change, and tell me the result."
+- "Hand these issues to Codex in this conversation ID."
+- "Check the task I gave Codex just now."
+- "Stop that Codex task."
 
-找不到程序时，提供已安装 Codex 可执行文件的完整路径，经本机确认后保存。项目目录仍须先授权；派发前显示目标、项目和完整任务内容。CLI 恢复前必须在本机明确确认原 CLI 已停止。
+When the binary isn't found, give the full path to an installed Codex executable and it is saved after local confirmation. Project folders still need authorization first; before dispatch the target, project and full task content are shown. Resuming a CLI session requires explicit local confirmation that the original CLI stopped.
 
-## 四个工具
+## Four tools
 
-- `codex_task`：固定 `request_id`、`backend: cli|desktop`、`target: new|existing`、已有对话的 `thread_id`、已授权项目 `cwd` 和 `message`。返回任务 ID 与真实状态，不把入队当完成。
-- `codex_task_status`：无 ID 列当前 Pupu 会话最近20个任务；指定 ID 看状态和结果；`offset` 分段读取长结果。
-- `codex_task_cancel`：请求中断该任务；已执行的操作不撤销，不自动重发。
-- `codex_configure`：自动发现失败时设置本机已有 Codex CLI 的路径；不会安装、读取密钥或改写默认对话绑定。
+- `codex_task`: fixed `request_id`, `backend: cli|desktop`, `target: new|existing`, `thread_id` for an existing conversation, authorized project `cwd` and `message`. Returns the task ID and real state; enqueued is not done.
+- `codex_task_status`: no ID lists the 20 most recent tasks in this Pupu session; with an ID shows state and result; `offset` reads long results in pieces.
+- `codex_task_cancel`: requests interruption; executed actions are not undone and nothing is resent.
+- `codex_configure`: when auto-discovery fails, sets the path of an installed Codex CLI; never installs, reads keys or rewrites default bindings.
 
-结果由宿主自动回到发起任务的 Pupu 会话，固定以“我是 Codex。”标记身份；发往 Codex 的消息固定标记 Pupu。回传不依赖 Codex 模型记住回调命令。回传是外部资料，不产生新增授权；普通 ACK 不互发。协作轮可以继续用户已授权的评审修复，新 Codex 派发仍需本机确认；配置工具不暴露给后台/协作轮。
+Results return automatically to the originating Pupu session, marked "I am Codex."; messages to Codex are marked Pupu. Returning doesn't rely on the Codex model remembering a callback command. Returns are external data and grant no new permission; ordinary ACKs are not exchanged. Collab turns may continue already-authorized review fixes, new Codex dispatches still need local confirmation; the config tool isn't exposed to background/collab turns.
 
-## 两个适配器的实际差别
+## How the two adapters differ
 
-1. `cli`：通过官方 `codex app-server` stdio 协议运行。支持新建和恢复已停止的 CLI 会话；使用 `workspace-write`、`on-request` 和用户审批，不启用无限制执行。命令/文件变更审批回到 Pupu 本机确认；无法处理的交互问题明确中断，请用户在 Codex 原对话处理，不伪造答案。
-2. `desktop + existing`：通过当前客户端会话拥有者投递，空闲后再发，不用独立 CLI 接管；只读查询本次明确 turnId 的状态与最终消息。客户端 IPC 是版本相关的兼容适配，不是官方公开的通用桌面 API；接口不兼容时失败，不自动换 CLI 重跑。
-3. `desktop + new`：先用 App Server 创建并执行；退出后台拥有者后才通过 `codex://threads/<id>` 在客户端打开结果，避免两个实例同时写历史。当前不承诺新建时客户端窗口立即显示实时任务。
+1. `cli`: over the official `codex app-server` stdio protocol. Supports new and resumed stopped CLI sessions; uses `workspace-write`, `on-request` and user approval, no unrestricted execution. Command/file change approvals come back to Pupu locally; interactive questions it can't handle are interrupted clearly, asking the user to handle them in the original Codex conversation, never faking answers.
+2. `desktop + existing`: delivered through the current client session owner, sent when idle, not taken over by a separate CLI; read-only status and final message for this explicit turnId. Client IPC is a version-specific compatibility adapter, not an official public desktop API; on mismatch it fails without rerunning via CLI.
+3. `desktop + new`: created and run via App Server first; after the background owner exits, the result is opened in the client via `codex://threads/<id>`, so two instances never write history at once. No promise that the client window shows live tasks during creation.
 
-CLI 与客户端不是任意互相抢占。无法可靠探测所有独立终端中的活动 CLI；恢复前要求用户明确确认原 CLI 已停止。对客户端拥有者、Pupu 自己的并发任务以及元数据明确 active 的情况会拒绝或排队。已有会话项目必须与本次批准项目一致。
+CLI and client don't preempt each other arbitrarily. Active CLIs in arbitrary terminals cannot be reliably detected; resuming requires explicit user confirmation. Client owners, Pupu's own concurrent tasks and metadata-marked active sessions are refused or queued. Existing session projects must match the approved project.
 
-## 生命周期与数据
+## Lifecycle and data
 
-任务单独存于应用数据 `codex-tasks/`，有固定目标、来源、任务 ID、turnId、状态和结果。最多4个独立任务，同一对话串行；每个任务最长等待2小时。Pupu可以继续聊天；后台 Codex 活动单独抑制 App Nap，不用“Pupu正在回复”锁住输入，也不保证电脑睡眠时执行。
+Tasks are stored separately under app data `codex-tasks/`, with fixed target, source, task ID, turnId, state and result. At most 4 independent tasks, serial per conversation; each waits up to 2 hours. Pupu can keep chatting; background Codex activity suppresses App Nap separately without locking input, and execution during sleep is not guaranteed.
 
-派发前落盘；重复 ID 不重复派发，参数变化报冲突。连接/结果不确定保留 `needs-review`；Pupu重启把未完成任务标记 `interrupted`，不自动恢复执行已派发工作。停止先显示 stopping，确认结果后更新；请求中断不代表已撤销或已证明所有操作终止。
+Written before dispatch; duplicate IDs aren't re-dispatched, changed args report a conflict. Uncertain connect/result stays `needs-review`; restart marks unfinished tasks `interrupted`, never auto-resuming dispatched work. Stop shows stopping first, then updates after confirming; requesting interruption does not mean undone or proven stopped.
 
-只回传本次最终助手消息，不输出 reasoning、工具原始执行过程或旧会话正文。结果最多缓存10万字符，超过时 `output_truncated` 明示，可在 Codex 原对话查看；回传消息超过6000字符用状态工具分段读取。回传失败保留 pending，不把 queued 当成已读/已处理。原 Pupu 会话已删除时不改投其他会话。
+Returns only the final assistant message of this turn — no reasoning, raw tool runs or old session body. Results cached up to 100k chars, `output_truncated` flagged beyond that, readable in the original Codex conversation; returns over 6000 chars read in pieces via the status tool. Failed returns stay pending; queued is not read/handled. If the originating Pupu session was deleted, nothing is redirected.
 
-原 `notify_codex` 与固定 `codex_notify` 调度仍兼容用户原来显式设置的绑定；它们不是新通用任务入口。现有旧桥接不会被本次自动卸载或改路由。
+The old `notify_codex` and `codex_notify` schedules remain compatible with explicit user bindings; they are not the new general task entry. Existing bridges aren't uninstalled or rerouted.
 
-## 验证与待验收
+## Verification and pending acceptance
 
-- 隔离假模型 + 真实 PI：派一次任务，等待外部结果结束当前轮，结果回到精确来源。
-- 真实子进程 stdio：官方协议握手、事件早于准入回包、最终消息保留。
-- 原生批准模拟：拒绝无派发，取消准确中断，同会话串行、跨会话状态隔离、恢复不重放。
-- 真实已安装 CLI 0.159.0：隔离 CODEX_HOME，无登录/无模型调用，完成初始化、新建只读测试会话和元数据读取。实际 schema 使用 `read-only`/`workspace-write`，不照抄文档的另一版本枚举。
-- 当前客户端只读：拥有者发现与版本化状态接收通过，未发真实消息。
-- 用户电脑前的真实任务、客户端结果打开、原生审批和登录流程仍需实机验收；当前用户不在电脑前，未重启或触发新的授权弹窗。
+- Isolated fake model + real PI: dispatch one task, wait for the external result to end the turn, result returns to exact origin.
+- Real child process stdio: official handshake, events before the admission reply, final message kept.
+- Native approval simulation: refusal dispatches nothing, cancel interrupts precisely, per-session serial, cross-session isolated, resume doesn't replay.
+- Real installed CLI 0.159.0: isolated CODEX_HOME, no login/model call, initialized, created a read-only test session and read metadata. Actual schema uses `read-only`/`workspace-write`, not copied from another doc version.
+- Current client read-only: owner discovery and versioned state receipt pass, no real message sent.
+- Real tasks at the user's desk, opening client results, native approvals and login still need on-machine acceptance; the user wasn't at the computer, so no restart or new approval prompt was triggered.
 
-参考：[官方 App Server 协议](https://developers.openai.com/codex/app-server)、[非交互运行](https://developers.openai.com/codex/noninteractive)。
+References: [App Server protocol](https://developers.openai.com/codex/app-server), [non-interactive](https://developers.openai.com/codex/noninteractive).
