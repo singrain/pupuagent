@@ -40,7 +40,7 @@ class PupuSettings extends StatelessWidget {
     // Attachment management lives here rather than in the conversation list: the list is for
     // choosing a conversation, and the user asked for one place to manage attachments.
     this.onClearAttachments,
-    // 项目：一条普通会话多一层身份（绑定目录 + 一句职责），主会话以后可以往它里面派活。
+    // Project: an ordinary session plus a folder and a one-line role, so the main session can delegate to it.
     this.projectSession,
     this.projectSessions = const [],
     this.onOpenProject,
@@ -63,7 +63,7 @@ class PupuSettings extends StatelessWidget {
     this.onRevokeCommandTrust,
     this.trustedOperations = const [],
     this.onRevokeOperationTrust,
-    // 渠道（企业微信/飞书）绑定：只在设置页展示，不参与对话流程。
+    // Channel (WeCom/Feishu) bindings: shown in settings only, not part of chat.
     this.channelStatus,
     this.channelBusy = false,
     this.channelError,
@@ -71,8 +71,8 @@ class PupuSettings extends StatelessWidget {
     this.onChannelConnect,
     this.onChannelDisconnect,
     this.onChannelRefresh,
-    // 屏幕操作权限：macOS 的辅助功能不在应用里管，
-    // 但我们至少能替用户把系统授权框弹出来，而不是让他去列表里翻。
+    // Screen control permission: macOS Accessibility lives in System Settings, but
+    // we can at least open the prompt for the user.
     this.onRequestScreenPermission,
     // The model list is optional so the layout tests can build this page without a backend.
     this.harness,
@@ -91,8 +91,8 @@ class PupuSettings extends StatelessWidget {
   final Key? scrollStorageKey;
   final Key? folderSectionKey, commandSectionKey, operationSectionKey, connectionSectionKey;
 
-  /// 从能力中心「管理权限」跳过来时，先把权限那一块展开，
-  /// 否则跳到一个收起的标题上，等于什么都没发生。
+  /// Arriving from Ability Center manage permissions: expand that section first —
+  /// landing on a collapsed header looks like nothing happened.
   final bool expandAdvanced;
   final List<String> trustedCommandFolders;
   final ValueChanged<String>? onRevokeCommandTrust;
@@ -105,22 +105,21 @@ class PupuSettings extends StatelessWidget {
   final ValueChanged<String> onDisplayMode;
   final bool dockIcon;
 
-  /// 是否显示模型的思考链。只影响显示，不影响回答本身。
+  /// Show model reasoning. Display only.
   final bool showReasoning;
 
-  /// 界面语言：`system` 跟随系统，其余是指定语言。
-  /// 和 themeMode 一样用字符串：这个值要原样存进 ui-prefs.json。
+  /// UI language: `system`, or a specific language.
+  /// A string (stored as-is in ui-prefs.json) like themeMode.
   final String locale;
   final ValueChanged<String>? onLocale;
 
-  /// 有新消息时要不要发系统通知。
+  /// Send system notifications on new messages.
   final bool notifications;
   final ValueChanged<bool>? onNotifications;
 
-  /// 外观：'system' 跟随系统 / 'light' 浅色 / 'dark' 深色。
+  /// Appearance: 'system' / 'light' / 'dark'.
   ///
-  /// 用字符串而不是 ThemeMode：这个值要原样存进 ui-prefs.json，
-  /// 中间转一道枚举再转回来，只会多一处可以写错的地方。
+  /// A string, not ThemeMode: it is stored as-is in ui-prefs.json.
   final String themeMode;
   final ValueChanged<String>? onThemeMode;
   final ValueChanged<bool>? onShowReasoning;
@@ -129,7 +128,7 @@ class PupuSettings extends StatelessWidget {
   /// switch has nothing to talk to and is therefore shown disabled rather than faked.
   final ValueChanged<bool>? onDockIcon;
 
-  /// 左上角 X 的去处：'' 每次问 / 'collapse' 收起 / 'close' 只留 Dock 图标。
+  /// What the top-left X does: '' ask every time / 'collapse' collapse / 'close' dock icon only.
   final String closeAction;
   final ValueChanged<String>? onCloseAction;
   final String shortcut;
@@ -140,10 +139,10 @@ class PupuSettings extends StatelessWidget {
   final VoidCallback onKeyboardSettings;
   final VoidCallback? onClearAttachments;
 
-  /// 当前窗口那条会话。非项目时显示「设为项目」，是项目时显示它绑定的目录与职责。
+  /// The foreground session: not a project → offer make project; else show its folder and role.
   final CompanionSession? projectSession;
 
-  /// 所有已经有项目身份的会话。设项目不必先把那一条打开：这里能直接跳过去。
+  /// All project sessions — jump to any without opening it in the sidebar first.
   final List<CompanionSession> projectSessions;
   final void Function(CompanionSession session)? onOpenProject;
   final Future<void> Function({
@@ -162,13 +161,13 @@ class PupuSettings extends StatelessWidget {
     'commandOption': 'Command + Option',
     'off': '关闭快捷键',
   };
-  /// 总控页由本机 harness 提供，只跑在 127.0.0.1 上。用户在 Mac 上打开，默认用 Safari。
+  /// The hub page is served by the local harness on 127.0.0.1; opened on the Mac with Safari by default.
   Future<void> _openHub() async {
     const url = 'http://127.0.0.1:39431/hub';
     try {
       await Process.start('open', ['-a', 'Safari', url]);
     } catch (_) {
-      // 打不开浏览器就只能靠用户自己粘地址，不弹窗打断。
+      // If the browser cannot open, the user can paste the address; no dialog.
     }
   }
 
@@ -194,9 +193,8 @@ class PupuSettings extends StatelessWidget {
                 title: tr("设置"),
                 subtitle: tr("把 Pupu 调整成你习惯的样子。"),
               ),
-              // 手动检查更新：和下面那些行同一个样子，不另造控件。
-              // 留在顶部：用户是来找“我这是不是最新”的，把它沉到底部
-              // 等于让他先滚过整页设置。
+              // Manual update check sits at the top like the other rows: someone looking for
+              // am I current should not scroll the whole page.
               _section([const UpdateRow()], compact: true),
               _GroupLabel(tr("外观与显示")),
               _SettingsGroup([
@@ -233,8 +231,8 @@ class PupuSettings extends StatelessWidget {
                         value: 'system',
                         child: Text(tr("跟随系统")),
                       ),
-                      // 语言名用各自的语言写：找不到自己语言的人，多半也认不出
-                      // 用当前界面语言写的语言名。
+                      // Language names in their own language — someone lost in the UI will
+                      // not recognise its name in the current UI language.
                       const DropdownMenuItem(
                         value: 'zh-Hans',
                         child: Text('简体中文'),
@@ -289,8 +287,7 @@ class PupuSettings extends StatelessWidget {
                   onChanged: onDockIcon,
                   detail: tr("关掉后 Pupu 只保留窗口，不再占用 Dock。"),
                 ),
-                // 思考过程：只有模型真的会思考时才有东西可显示，
-                // 所以这个开关不保证打开就有内容，文案要说清。
+                // Reasoning only shows when the model actually reasons; the copy says so.
                 _SettingToggle(
                   label: tr("显示思考过程"),
                   value: showReasoning,
@@ -317,8 +314,8 @@ class PupuSettings extends StatelessWidget {
                   detail: tr("收起回到灵动岛；关闭只留 Dock 图标。"),
                 ),
               ]),
-              // 通知放在显示之后、语音之前：它和上面那些一样是“多久改一次”
-              // 的低频项，但比语音常用得多——用户会因为开会把它关掉。
+              // Notifications sit after display and before voice: low-frequency like
+              // the rest, but far more used than voice.
               _GroupLabel(tr("通知")),
               _SettingsGroup([
                 _SettingRow(
@@ -332,8 +329,8 @@ class PupuSettings extends StatelessWidget {
                   detail: tr("有新回复时弹通知。关掉只剩 Dock 数字。"),
                 ),
               ]),
-              // 语音从“陪伴方式”里拆出来：它一年改一次，而上面那些是
-              // 常用的显示选项，混在一组里会把常用的推到很远。
+              // Voice is split out from display: changed once a year, but mixing
+              // pushes the common options far down.
               _GroupLabel(tr("语音输入")),
               _SettingsGroup([
                 _SettingRow(
@@ -369,13 +366,11 @@ class PupuSettings extends StatelessWidget {
                   detail: tr("首次使用需要在系统里允许 pupu 使用语音识别。"),
                 ),
               ]),
-              // 模型只有这一个入口：已有的列表，末尾接“连接新模型”。
-              // 以前上面还有一个“设置模型”导航行，两处都叫模型，
-              // 用户得先分清“哪个是新的、哪个是已有的”才能点对。
+              // One model entry only: the list, ending in connect a new model.
               _GroupLabel(tr("模型")),
               if (harness != null)
                 PupuPanel(
-                  // 零内边距：每一行自己带 16，面板只负责背景和那条外框。
+                  // Zero padding: rows carry their own 16; the panel only draws background and border.
                   padding: EdgeInsets.zero,
                   margin: const EdgeInsets.only(bottom: 16),
                   child: ModelSection(
@@ -392,9 +387,8 @@ class PupuSettings extends StatelessWidget {
                     onTap: () => onAction('设置模型'),
                   ),
                 ], compact: true),
-              // 能力单独一块，不和连接混在一起：
-              // 「pupu 能做什么」和「还能从哪里找到 pupu」是两个问题，
-              // 放在同一个标题下，用户找能力时得先读一遍连接。
+              // Abilities are a separate block from connections:
+              // what pupu can do and where else pupu is are different questions.
               _GroupLabel(tr("能力")),
               if (harness != null)
                 _SettingsGroup([
@@ -424,7 +418,7 @@ class PupuSettings extends StatelessWidget {
                 key: connectionSectionKey,
                 child: _GroupLabel(tr("连接")),
               ),
-              // 从别处打开 pupu 的几条路：网页（手机/平板/别的电脑）和总控页。
+              // Other ways to reach pupu: web (phone/tablet/another computer) and hub.
               if (harness != null)
                 _SettingsGroup([
                   PupuNavigationTile(
@@ -506,8 +500,7 @@ class PupuSettings extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      // 说清楚“为什么”和“什么时候用”：用户拒绝的往往不是权限，
-                      // 而是不知道它拿来干什么。
+                      // Say why and when: refusals usually come from not knowing what it is for.
                       tr("需要系统的辅助功能权限，随时可以在系统设置里关掉。"),
                       style: PupuType.hint(context),
                     ),
@@ -717,7 +710,7 @@ class PupuSettings extends StatelessWidget {
                         ],
                       ),
                     ] else if (projectSession!.isDefault)
-                      // 主会话是派活的那一方：它能派活，就不能同时接活。
+                      // The main session dispatches; it cannot also receive.
                       Text(
                         tr("主会话不参与项目：它负责派活，不接活。"),
                         style: PupuType.hint(context),
@@ -730,7 +723,7 @@ class PupuSettings extends StatelessWidget {
                           style: PupuType.hint(context),
                         ),
                       ),
-                    // 项目不止一个：列出来，点一行就跳过去，不用先在侧栏里找它。
+                    // More than one project: list them; click to jump.
                     if (projectSessions.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Text(tr("已有项目"), style: PupuType.hint(context)),
@@ -787,8 +780,7 @@ class PupuSettings extends StatelessWidget {
                   ]),
                 ],
               ),
-              // 最底部一行小字：跑的是哪一版，一眼能对。放在折叠组外面，
-              // 不然要先展开「权限与数据」才看得见。
+              // Small version line at the very bottom, outside the collapsed group.
               const _VersionFooter(),
             ],
           ),
@@ -797,7 +789,7 @@ class PupuSettings extends StatelessWidget {
     ),
   );
 
-  /// 编辑项目：图标、目录与职责。目录能选就选，选不了也能手写（比如挂在外置盘上的路径）。
+  /// Edit project: icon, folder and role. Pick a folder when possible; typing a path works too (e.g. an external disk).
   Future<void> _editProject(
     BuildContext context,
     CompanionSession session,
@@ -820,8 +812,7 @@ class PupuSettings extends StatelessWidget {
       PupuPanel(
         key: anchor,
         padding: EdgeInsets.all(compact ? 4 : 16),
-        // 16 而不是 12：和 _SettingsGroup 的组间距对齐。
-        // 两种间距混用，页面上的留白就会时紧时松。
+        // 16, not 12: matches _SettingsGroup spacing.
         margin: const EdgeInsets.only(bottom: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -830,10 +821,9 @@ class PupuSettings extends StatelessWidget {
       );
 }
 
-/// 一个设置组：一个面板装下整组，行与行之间一条细线，不再每行一个框。
+/// One settings group in one panel, hairline between rows — no more a box per row;
 ///
-/// 以前每项各自一个描边圆角面板，里面再套圆角的开关和下拉，一屏十几个
-/// 圆角矩形互相嵌套。组内分线之后，圆角只出现在两个层级：组和控件。
+/// rounded corners only on the group and the controls.
 class _SettingsGroup extends StatelessWidget {
   const _SettingsGroup(this.children);
   final List<Widget> children;
@@ -844,7 +834,7 @@ class _SettingsGroup extends StatelessWidget {
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
-        // 分隔线缩进 16，和文字左边缘对齐；不然线比字还靠左，像多了一条边。
+        // Indent the hairline 16 to align with text, or it looks like an extra border.
         rows.add(
           Divider(
             height: 1,
@@ -868,9 +858,8 @@ class _SettingsGroup extends StatelessWidget {
   }
 }
 
-/// 一行设置：标签在左、控件在右，一行一件事。
+/// One settings row: label left, control right — one row instead of two, which doubled height.
 ///
-/// 以前是“标签一行 + 控件一行”，高度翻倍，一屏只能放四五项。
 class _SettingRow extends StatelessWidget {
   const _SettingRow({
     required this.label,
@@ -898,8 +887,8 @@ class _SettingRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              // 控件按内容取宽，但不要宽到把标签挤没：
-              // 下拉是 isExpanded 的，不卡宽度会直接撑满整行。
+              // Controls size to content but must not squeeze the label: an expanded
+              // dropdown would fill the row.
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 180),
                 child: control,
@@ -916,7 +905,7 @@ class _SettingRow extends StatelessWidget {
   }
 }
 
-/// 一个开关小行：整行可点，不只能点那个小拔杆。
+/// A switch row: the whole row is clickable, not just the toggle.
 class _SettingToggle extends StatelessWidget {
   const _SettingToggle({
     required this.label,
@@ -932,7 +921,7 @@ class _SettingToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InkWell(
-    // 点标签和点拔杆都算数。拔杆自己也会消费手势，两边不会双触发。
+    // Tapping the label or the switch both count; the switch consumes its own gesture.
     onTap: onChanged == null ? null : () => onChanged!(!value),
     child: _SettingRow(
       label: label,
@@ -942,7 +931,7 @@ class _SettingToggle extends StatelessWidget {
   );
 }
 
-/// 组标题。和面板内容同一条左边线（16），而不是缩在 2。
+/// Group title sharing the panel's 16pt left edge.
 class _GroupLabel extends StatelessWidget {
   const _GroupLabel(this.text);
   final String text;
@@ -1032,8 +1021,8 @@ class _OperationGrantsState extends State<_OperationGrants> {
   );
 }
 
-/// 平时不动的配置收在这里，默认收起：一屏看到的都是常改的那几项。
-/// 收起时标题旁给一句摘要，不用点开也知道里面有什么。
+/// Rarely changed settings collapse by default; a summary beside the title says what
+/// is inside.
 class _CollapsibleGroup extends StatefulWidget {
   const _CollapsibleGroup({
     required this.label,
@@ -1103,7 +1092,7 @@ class _CollapsibleGroupState extends State<_CollapsibleGroup> {
   }
 }
 
-/// 设置页最底部的版本号。读不到就不占位，不让它把布局摸下来。
+/// Version number at the bottom of settings; stays empty if unreadable.
 class _VersionFooter extends StatefulWidget {
   const _VersionFooter();
 
@@ -1122,7 +1111,7 @@ class _VersionFooterState extends State<_VersionFooter> {
       final build = info.buildNumber.isEmpty ? '' : ' (${info.buildNumber})';
       setState(() => _label = '${info.version}$build');
     }).catchError((_) {
-      // 版本号读不到不是错误，静静不显示。
+      // Unreadable version is not an error — just hide it.
       return null;
     });
   }
