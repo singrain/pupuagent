@@ -2,11 +2,11 @@ import Cocoa
 import FlutterMacOS
 import WebKit
 
-/// 空间（Spaces）的渲染视图。
+/// Rendering view for Spaces.
 ///
-/// 为什么自己写而不是用 webview_flutter：那个包不暴露 `WKURLSchemeHandler`，
-/// 拿不到自定义 scheme，就没法让每个空间跑在自己的源上。源隔离是这个功能的
-/// 安全底线——本地 HTML 能跑 JS，但绝不能碰到主应用。
+/// Hand-written rather than webview_flutter, which does not expose WKURLSchemeHandler —
+/// without a custom scheme each space would share an origin. Origin isolation is the
+/// security floor here: local HTML runs JS but must not touch the app.
 final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   // A paired viewer can request the visible page of an already open space.
   // Do not navigate, evaluate page code, capture the desktop, or retain closed views.
@@ -30,19 +30,19 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   private let spaceId: String
   private let rootURL: URL
   private var channel: FlutterMethodChannel?
-  /// 日得文件变化：用户用编辑器改完存盘，页面自己就更新了。
+  /// Watch the directory for changes: editor saves reload the page.
   private var watcher: DispatchSourceFileSystemObject?
   private var reloadWork: DispatchWorkItem?
 
-  /// 往 Dart 发页面消息的通道。
+  /// Channel that sends page messages to Dart.
   var events: FlutterMethodChannel?
 
-  /// 宿主与页面之间唯一的桥名。页面用
-  /// `window.webkit.messageHandlers.pupu.postMessage({...})` 发过来。
+  /// The only bridge name between page and host, used by
+  /// window.webkit.messageHandlers.pupu.postMessage({...}).
   static let bridgeName = "pupu"
 
-  /// 允许子请求的扩展名之外，一律按二进制回。清单短是故意的：
-  /// 页面只需要能加载自己的标记、样式、脚本和图片。
+  /// Only these extensions are served as text; everything else binary. The short list
+  /// is deliberate: markup, styles, scripts and images are all a page needs.
   private static let textTypes: [String: String] = [
     "html": "text/html", "htm": "text/html",
     "css": "text/css",
@@ -59,22 +59,19 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
 
     super.init(frame: frame)
 
-    // 顺序很要紧：WKWebView 在创建时就把 configuration 拷一份走，
-    // 之后再改 webView.configuration 是改在副本上，一律无效。
-    // 所以先把 scheme handler 和桥挂到 config 上，再拿它建 webView。
-    // 而这两件事都要用 self，所以 super.init 必须排在它们前面。
+    // Order matters: WKWebView copies the configuration on init, so later changes to
+    // webView.configuration are lost. Attach the scheme handler and bridge to config
+    // first, then create the webView (super.init before both, since they need self).
     let config = WKWebViewConfiguration()
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    // 页面得能存自己的状态（localStorage/IndexedDB）：待办、筛选项这类东西，
-    // 关掉再打开还在才算能用。
+    // The page must persist its own state (localStorage/IndexedDB): todos, filters.
+    // This used to be .nonPersistent() — isolation comes from the custom origin, not
     //
-    // 以前这里用的是 .nonPersistent()——每次重建页面都是干净状态，什么也存不住。
-    // 那条注释当时写的却是「允许页面自己存状态」，两回事：隔离靠的是下面的自定义源，
-    // 不是把存储丢掉。
+    // from discarding storage.
     config.websiteDataStore = .default()
-    // 自定义 scheme：每个空间一个独立源，天然读不到主应用的东西。
+    // Custom scheme: one origin per space, unable to read the app.
     config.setURLSchemeHandler(self, forURLScheme: "pupu-space")
-    // 桥：页面只能通过这个口子跟宿主说话，宿主收到后按 kind 白名单处理。
+    // Bridge: the only way out; the host filters by kind whitelist.
     config.userContentController.add(self, name: PupuSpaceView.bridgeName)
 
     webView = WKWebView(frame: frame, configuration: config)
@@ -91,8 +88,8 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     watcher?.cancel()
   }
 
-  /// 盯住空间目录。改了、新建了、删了都会触发；防抖合并成一次重载，
-  /// 因为编辑器存一次文件往往伴随好几个事件（临时文件、重命名、写内容）。
+  /// Watch the space directory (change/add/remove) and debounce into one reload —
+  /// an editor save fires several events (temp file, rename, write).
   private func startWatching() {
     let fd = open(rootURL.path, O_EVTONLY)
     guard fd >= 0 else { return }
@@ -111,7 +108,7 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
 
   private func scheduleReload() {
     reloadWork?.cancel()
-    // 300ms 防抖：写到一半就加载会拿到残缺的 HTML。
+    // 300ms debounce: loading mid-write gives truncated HTML.
     let work = DispatchWorkItem { [weak self] in
       guard let self = self, self.webView.url != nil else { return }
       self.webView.reload()
@@ -129,12 +126,11 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   }
 
   private func loadEntry() {
-    // host 用 spaceId 而不是固定写 "space"。
+    // host is the spaceId, not a fixed "space":
     //
-    // localStorage 按源（scheme + host + port）隔离。所有空间都用同一个 host 的话，
-    // 它们就是同一个源，两个页面用了同名 key 会互相覆盖。
+    // localStorage is per origin (scheme + host + port), so shared hosts collide.
     //
-    // 文件解析只看 path，不看 host，所以换 host 不影响读文件。
+    // File resolution ignores host.
     let host = spaceId.isEmpty ? "space" : spaceId.lowercased()
     guard var comps = URLComponents(string: "pupu-space://\(host)/") else { return }
     comps.path = "/index.html"
@@ -142,10 +138,10 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     webView.load(URLRequest(url: url))
   }
 
-  // MARK: - 文件服务
+  // MARK: - File serving
 
-  /// 把 `pupu-space://space/<相对路径>` 映射到空间目录里的文件。
-  /// 任何爬出目录的尝试（`..`、绝对路径、符号链接）都直接拒绝。
+  /// Map `pupu-space://<space>/<path>` into the space directory.
+  /// Anything escaping the directory (.., absolute paths, symlinks) is refused.
   private func resolve(_ path: String) -> URL? {
     let trimmed = path.hasPrefix("/") ? String(path.dropFirst()) : path
     guard !trimmed.isEmpty, !trimmed.contains("..") else { return nil }
@@ -184,10 +180,10 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
 
   func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 
-  // MARK: - 页面 → 宿主
+  // MARK: - Page -> host
 
-  /// 页面发来的消息在这里落地。只转交给 Dart，不在这里执行任何动作：
-  /// 权限、白名单、副作用都在 Dart 侧一处判断，两面各写一份迟早会不一致。
+  /// Page messages land here and are forwarded to Dart only; permissions, whitelists
+  /// and side effects live in one place.
   func userContentController(
     _ userContentController: WKUserContentController,
     didReceive message: WKScriptMessage
@@ -203,7 +199,7 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     self.channel = channel
   }
 
-  // MARK: - 从 Dart 侧进来的调用
+  // MARK: - Calls from Dart
 
   func handle(_ method: String, args: [String: Any], result: @escaping FlutterResult) {
     switch method {
@@ -233,11 +229,9 @@ extension PupuSpaceView: WKNavigationDelegate {
     injectBridge()
   }
 
-  /// 页面一加载完就把 SDK 注入进去，而不是等页面来问。
+  /// Inject the SDK as soon as the page loads, rather than letting it ask.
   ///
-  /// 反过来（页面先发 initialize、宿主再回）要两轮往返，页面得先写个
-  /// pending 队列；而页面在拿到 SDK 之前本来什么也干不了，直接送过去最简单。
-  /// 注入的是一个普通对象，没有 dom 操作、没有事件，只能调两个白名单方法。
+  /// Only two whitelisted methods, no DOM or events; injecting is simplest.
   private func injectBridge() {
     let script = """
     (function(){
@@ -251,14 +245,13 @@ extension PupuSpaceView: WKNavigationDelegate {
       window.pupuSpace = Object.freeze({
         version: 1,
         spaceId: \(jsString(spaceId)),
-        // 把一份状态推给模型，让它知道你现在在看什么。
-        // 只是陈述，不是指令：模型会把它当资料读。
+        // Push state to the model: a statement read as data, not an instruction.
         updateModelContext: function(context) {
           send('pupu-space/context', { context: context });
         },
-        // 请求刷新。宿主会重载整个页面，调用后不用再做什么。
+        // Request refresh: the host reloads the whole page; nothing else to do.
         requestRefresh: function() { send('pupu-space/refresh'); },
-        // 请求触发已声明的定时任务。不在空间的 tasks 白名单里会被丢掉。
+        // Request a declared scheduled task; ids outside the tasks whitelist are dropped.
         runTask: function(taskId) {
           send('pupu-space/run_task', { taskId: String(taskId) });
         }
@@ -272,8 +265,8 @@ extension PupuSpaceView: WKNavigationDelegate {
     }
   }
 
-  /// 把字符串安全地嵌进 JS 字面量。空间 id 是我们自己生成的 UUID，
-  /// 这里仍然转义——注入的代码不应该依赖「调用方一定传了什么」。
+  /// Escape strings for JS literals.
+  /// Even our own UUIDs are escaped.
   private func jsString(_ value: String) -> String {
     let escaped = value
       .replacingOccurrences(of: "\\\\", with: "\\\\\\\\")
@@ -281,8 +274,8 @@ extension PupuSpaceView: WKNavigationDelegate {
     return "\"\(escaped)\""
   }
 
-  /// 页面不能把整个窗口导航走，也不能自己开新窗口。
-  /// 这些能力对数据看板没用，但一个坏页面能靠它们把界面占掉。
+  /// A page cannot navigate the window away or open new windows:
+  /// useless for dashboards, dangerous otherwise.
   func webView(
     _ webView: WKWebView,
     decidePolicyFor navigationAction: WKNavigationAction,
@@ -293,7 +286,7 @@ extension PupuSpaceView: WKNavigationDelegate {
       return
     }
     if navigationAction.targetFrame == nil {
-      // target=_blank：拦下来，不开新窗口。
+      // target=_blank: intercept, no new window.
       decisionHandler(.cancel)
       return
     }
@@ -301,7 +294,7 @@ extension PupuSpaceView: WKNavigationDelegate {
       decisionHandler(.allow)
       return
     }
-    // 外链不让页面自己跳，避免它把视图换成别的东西。
+    // External links don't navigate the view away.
     decisionHandler(.cancel)
   }
 
@@ -313,7 +306,7 @@ extension PupuSpaceView: WKNavigationDelegate {
     showFailure(error.localizedDescription)
   }
 
-  /// 加载失败就把原因画在页面上：白屏对用户毫无信息量，而这里本来就知道原因。
+  /// Draw load errors on the page: a blank screen tells nothing.
   private func showFailure(_ reason: String) {
     let escaped = reason
       .replacingOccurrences(of: "&", with: "&amp;")
@@ -334,10 +327,10 @@ extension PupuSpaceView: WKNavigationDelegate {
   }
 }
 
-/// PlatformView 工厂。id 用 "pupu/space"。
+/// PlatformView factory; id "pupu/space".
 ///
-/// 页面发来的消息统一走一个全局通道（pupu/space-events），不按视图 id 分开：
-/// Dart 侧拿不到原生分配的 viewId，而消息里本来就带着 spaceId，按它分发够了。
+/// Page messages use one global channel (pupu/space-events), dispatched by spaceId —
+/// Dart has no viewId.
 final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
   private let messenger: FlutterBinaryMessenger
 
@@ -358,7 +351,7 @@ final class PupuSpaceViewFactory: NSObject, FlutterPlatformViewFactory {
       binaryMessenger: messenger
     )
     view.bind(channel)
-    // 页面 → Dart 的单一出口。多个空间同时开着也只有一条通道，按 spaceId 区分。
+    // Single page -> Dart exit; one channel even with several spaces, keyed by spaceId.
     view.events = FlutterMethodChannel(
       name: "pupu/space-events",
       binaryMessenger: messenger

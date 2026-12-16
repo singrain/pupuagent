@@ -5,7 +5,7 @@ import PDFKit
 import Security
 import Speech
 import AVFoundation
-// 屏幕权限的请求 API 在 ApplicationServices 里。
+// The screen permission request API lives in ApplicationServices.
 import ApplicationServices
 import UserNotifications
 
@@ -646,11 +646,10 @@ private final class PupuWindowChoice: NSObject {
 // Product copy is shared with Flutter and the remote web client. Formatting only
 // substitutes explicit arguments; it never rewrites user content or tool payloads.
 enum PupuNative {
-  /// 用户在设置里选的语言。nil 就是跟随系统。
+  /// Language chosen in settings; nil follows the system.
   ///
-  /// 原生弹框（确认、权限、文件选择）有自己的一份文案，不经过 Flutter；
-  /// Flutter 改了语言之后通过 setUiLocale 告诉它一声，否则会出现
-  /// “界面是英文、弹框还是中文”这种割裂。
+  /// Native dialogs have their own copy outside Flutter: setUiLocale tells them
+  /// when the language changes, or the UI and dialogs disagree.
   static var manualLocale: String?
   static var systemLocale: String { resolve(manualLocale ?? Locale.preferredLanguages.first ?? "en") }
   static func resolve(_ raw: String) -> String {
@@ -821,20 +820,19 @@ struct PupuRecoveryAuthority {
 class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private var channel: FlutterMethodChannel?
   private var dataChannel: FlutterMethodChannel?
-  /// 拆出去的空间窗口，按 spaceId 记。
+  /// Detached space windows by spaceId.
   ///
-  /// 同一个空间再点一次「独立窗口」就把它拎到前面，不新开第二个——
-  /// 两个窗口写同一份 localStorage，开两个只会让人猜谁覆盖了谁。
+  /// A second request brings the window forward: two would fight over localStorage.
   private var spaceWindows: [String: NSWindow] = [:]
-  /// 主引擎的 messenger。独立空间窗口要用它建通道，而 FlutterMethodChannel
-  /// 不往回暴露 messenger，所以初始化时存一份。
+  /// The main engine's messenger, kept since FlutterMethodChannel doesn't
+  /// expose it back.
   private var flutterMessenger: FlutterBinaryMessenger?
   private let fileAccess = PupuFileAccess()
 
-  /// 清掉某个权限对当前 bundle 的旧记录。
+  /// Clear old permission records for this bundle.
   ///
-  /// ad-hoc 签名下每次构建都是一个新身份，旧记录留着会让系统误以为
-  /// “已经授权过”，设置里那个开关看着开着、实际对不上这个二进制。
+  /// Each ad-hoc build is a new identity; old records make the system think it
+  /// was already granted.
   private static func resetGrant(_ service: String, _ bundleId: String) {
     let reset = Process()
     reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
@@ -891,9 +889,9 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           Bundle(url: url)?.bundleIdentifier == bundle else { return nil }
     return .application(bundle: bundle, path: url.resolvingSymlinksInPath().path, provider: provider, images: images)
   }
-  // MARK: - 系统通知
+  // MARK: - System notifications
 
-  /// 用户点通知时，告诉 Flutter 该打开哪个会话。
+  /// On notification click, tell Flutter which session to open.
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                               withCompletionHandler completionHandler: @escaping () -> Void) {
     let sessionId = response.notification.request.content.userInfo["sessionId"] as? String ?? ""
@@ -906,39 +904,38 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     }
   }
 
-  /// 应用在前台时也把横幅显示出来。
+  /// Show banners even in the foreground.
   ///
-  /// 不发不代表打扰更少：用户正在做别的事时，一条通知比一个默默涨上去的红点
-  /// 更容易被看到。该不该发已经在上层按“是不是正在看这个会话”判断过了。
+  /// The decision not to disturb is already made above by whether this session is
+  /// being watched.
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                               withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
     completionHandler([.banner, .sound])
   }
 
-  /// 弹出「说清楚用途」的对话框，再引导系统授权。
+  /// Explain purpose then guide to system permission.
   ///
-  /// 两个通道都要能调：设置页走 pupu/desktop，而这段逻辑原本只挂在 pupu/data 上，
-  /// 结果就是点「去授权」没有任何反应——MissingPluginException 被 Dart 那边静默吞掉。
+  /// Must be callable on both channels: settings uses pupu/desktop, and the old
+  /// pupu/data-only registration made the button do nothing.
   private func presentPermissionHelp(_ incoming: [String: Any], result: @escaping FlutterResult) {
     var args = incoming
-    // 这不是一个“要不要允许某次操作”的请求，而是“去系统里把权限给我”。
-    // 所以它不能有“始终允许”按钮，也不该被缓存：
-    // 缓存它等于关掉提醒，权限却一点没给。
+    // This is not an allow-this-action request but go grant the permission:
+    // so no always-allow button, and no caching.
     args["_notice"] = true
     let uiLocale = PupuNative.resolve(args["_locale"] as? String ?? PupuNative.systemLocale)
     let alert = NSAlert()
-    // 权限记在 pupu 自己名下（驱动以 embedded 方式跑在宿主体内），
-    // 所以这里说的是 pupu，不再把用户引到一个他们从没安装过的第三方应用。
+    // Permission is attributed to pupu (driver runs embedded),
+    // not a third-party app name the user never installed.
     alert.messageText = PupuNative.text("pupu 需要辅助功能权限", locale: uiLocale)
     alert.informativeText = PupuNative.text("读屏幕上的按钮和文字、替你点按，需要辅助功能；截图需要屏幕录制。两个都只在你让它操作电脑时才会用到，随时可以在系统设置里关掉。点「去授权」会弹出系统授权框，同意后再发一次请求就行。", locale: uiLocale)
     alert.addButton(withTitle: PupuNative.text("稍后", locale: uiLocale))
     alert.addButton(withTitle: PupuNative.text("去授权", locale: uiLocale))
     self.showDesktopAlert(alert, args: args) { response in
       if response == .alertSecondButtonReturn {
-        // 弹窗回调不在主线程，而系统授权提示必须在主线程发起，
-        // 否则它不发也不报错：用户点了“去授权”，什么都没发生。
+        // The dialog callback is off the main thread; the system prompt must be
+        // requested on it, or it silently does nothing.
         DispatchQueue.main.async {
-          // 两个权限都清：屏幕录制也会粘旧记录，开关看着开着、对不上当前二进制。
+          // Clear both: screen recording also sticks to old records.
           if let bundleId = Bundle.main.bundleIdentifier {
             if !AXIsProcessTrusted() { Self.resetGrant("Accessibility", bundleId) }
             if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() { Self.resetGrant("ScreenCapture", bundleId) }
@@ -946,7 +943,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
           _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
           if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
-          // 系统框不一定每次都带你去，自己开一次设置页更稳。
+          // The system prompt may not lead there; open Settings yourself too.
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
           }
@@ -972,8 +969,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     let key = trust?.key ?? exactKey
     // Exact v1 grants still work for the exact same invocation. They never become a v2 grant.
     let saved = trust.flatMap { PupuPersistentGrant.saved($0, in: operationTrust) } ?? exactKey.flatMap { operationTrust[$0] } ?? legacyKey.flatMap { operationTrust[$0] }
-    // 纯告知类的框（比如缺系统权限时的那一个）不参与“始终允许”：
-    // 记住了只会让下次不再提醒，而权限仍然没给。
+    // Informational dialogs have no always-allow:
+    // remembering it would silence the reminder without granting anything.
     let isNotice = args["_notice"] as? Bool == true
     let savedGrant: [String: Any]? = isNotice ? nil : saved
     if args["_scheduledTask"] is [String: Any] {
@@ -1012,7 +1009,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       ?? alert.informativeText
     let savedScope = trust?.detail ?? String(summary.prefix(2000))
     alert.informativeText += "\n\n" + trustScope
-    // 告知框不加“始终允许”：它没有可信任的操作，只有一个待你去系统里完成的动作。
+    // Informational dialog gets no always-allow: nothing trustworthy to remember.
     if key != nil && !isNotice { alert.addButton(withTitle: trustLabel) }
     let finish: (NSApplication.ModalResponse) -> Void = { response in
       guard self.desktopCancelled.remove(id) == nil else { completion(.cancel); return }
@@ -1062,10 +1059,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     ignoresMouseEvents = false
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
-    // 挂 sheet 必须挂到一个“现在真的在前面”的窗口。之前固定挂 self：
-    // 只要当前活跃窗口不是它（独立窗口、全屏、刚激活时 keyWindow 还没换），
-    // beginSheetModal 不报错也不显示——点了“去授权”就是什么都没发生。
-    // 子窗口也算：独立窗口的 sheet 属于它自己，不是主窗。
+    // Attach the sheet to a window actually in front (sub-windows included);
+    // attaching to self silently does nothing otherwise.
     let host = NSApp.keyWindow ?? self.attachedSheet ?? self
     alert.beginSheetModal(for: host) { response in
       self.desktopAlerts.removeValue(forKey: id)
@@ -1116,18 +1111,17 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private let speechInput = PupuSpeechInput()
   private var expandedMode = false
 
-  /// 按当前窗口的真实形态记一次。
+  /// Record the real current window form.
   ///
-  /// 平时靠 setExpandedMode 里的写入就够，但那条路要求那个分支真的跑到；
-  /// 退出时再按实际形态覆写一次，才不会出现「人明明在大窗、偏好里却没有记录」。
+  /// Exit overwrites once so prefs never miss a big window.
   func persistExpandedState() {
     UserDefaults.standard.set(expandedMode, forKey: "pupu.expanded")
     UserDefaults.standard.synchronize()
   }
   private var displayMode = "desktop"
 
-  /// 窗口左上角那个 X 该干什么。空串 = 还没问过，第一次点的时候问一句；
-  /// 之后按用户选的来，设置里也能改回来。
+  /// What the top-left X does: empty = unset, ask once,
+  /// then honour the answer (changeable in settings).
   private var closeAction: String {
     get {
       switch UserDefaults.standard.string(forKey: "pupu.closeAction") ?? "" {
@@ -1138,7 +1132,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     }
     set { UserDefaults.standard.set(newValue, forKey: "pupu.closeAction") }
   }
-  /// 已经请 Dart 弹过窗了，等它回话。这期间再点 X 不重复弹。
+  /// Already asked Dart for the dialog; further clicks wait.
   private var closePromptPending = false
 
   /// Whether Pupu keeps a Dock icon. On by default: the app is a normal app unless the user says
@@ -1153,11 +1147,11 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   /// deciding the activation policy — a stored value and a plist value cannot disagree.
   private func applyDockIconVisibility() {
     NSApp.setActivationPolicy(dockIconVisible ? .regular : .accessory)
-    // 切无图标模式时 Dock 角标没有意义，一并清掉，免得恢复后再冒出旧红点。
+    // Clear the dock badge in iconless mode so it doesn't reappear later.
     if !dockIconVisible { NSApp.dockTile.badgeLabel = nil }
   }
 
-  /// 未读红点：没有数字就传空串/null 清掉。Dock 图标关着的时候不画。
+  /// Unread badge: empty/null clears. Not drawn when the dock icon is off.
   private func setDockBadge(_ text: String?) {
     guard dockIconVisible else { return }
     let value = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1175,8 +1169,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private var petBounds = NSRect(x: 140.8, y: 425.6, width: 98.4, height: 82.8)
   private var dockedOrigin: NSPoint?
   private var dockScreen: NSScreen?
-  // 打开卡片那一刻宠物的样子。收起时按这个恢复，而不是无条件贴边：
-  // 用户点叉只是想关掉卡片，不是让宠物跳去边上。
+  // The pet's state when the card opened: closing restores it rather than
+  // snapping to the edge.
   private var preChatOrigin: NSPoint?
   private var preChatWasDocked = false
 
@@ -1201,8 +1195,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
 
   override func becomeKey() {
     super.becomeKey()
-    // 窗口真的拿到焦点了。但不一定等于「全都看过了」：别的会话里的未读还在，
-    // 所以这里不直接清角标，而是请 UI 重新算一次，算出来是 0 才由它清。
+    // Window focused, not everything read: ask the UI to recount.
     channel?.invokeMethod("badgeCleared", arguments: nil)
   }
 
@@ -1237,7 +1230,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     setContentSize(NSSize(width: 380, height: 524))
     setFrame(NSRect(x: visible.maxX - 390, y: visible.minY + 20, width: 380, height: 524), display: true)
     RegisterGeneratedPlugins(registry: controller)
-    // 空间视图：每个空间一个 WKWebView，走自定义 scheme 做源隔离。
+    // Space view: one WKWebView per space with a custom scheme for origin isolation.
     let spaceRegistrar = controller.registrar(forPlugin: "PupuSpacePlugin")
     spaceRegistrar.register(
       PupuSpaceViewFactory(messenger: controller.engine.binaryMessenger),
@@ -1245,7 +1238,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     )
     NSLog("[pupu] space view factory registered")
     dataChannel = FlutterMethodChannel(name: "pupu/data", binaryMessenger: controller.engine.binaryMessenger)
-    // 通知的点击要回到对应的会话，所以 delegate 是本窗口。
+    // Notification clicks open their session, so the delegate is this window.
     UNUserNotificationCenter.current().delegate = self
     dataChannel?.setMethodCallHandler { call, rawResult in
       let incoming = call.arguments as? [String: Any] ?? [:]
@@ -1596,8 +1589,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           catch { result(FlutterError(code: "folder", message: PupuNative.text("系统未允许访问此文件夹，请在 Mac 检查权限。", locale: uiLocale), details: nil)) }
         }
       case "requestFolder":
-        // 模型自己发起的授权请求。它知道要哪个目录、也知道为什么，但权限只能从用户手里拿：
-        // 给了具体且合法的目录就弹一次确认；没给或者路径不可用，就让他自己选一个。
+        // Model-initiated permission request: confirm if a valid folder is given,
+        // else let the user pick.
         guard let args = call.arguments as? [String: Any] else {
           result(FlutterError(code: "folder", message: PupuNative.text("文件夹请求无效。", locale: uiLocale), details: nil)); return
         }
@@ -1860,12 +1853,11 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           return ["id": id, "label": view.label, "scope": view.detail]
         })
       case "commandTrust":
-        // 聊天渠道里问“要不要执行”之前，先确认这个文件夹是不是已经被允许过。
-        // 已经允许过就直接执行：不然每次动手都在聊天里重问，“始终允许”等于没生效。
+        // Before asking in chat, check folder trust; sandbox-external commands always
+        // ask.
         guard let args = call.arguments as? [String: Any], let cwd = args["cwd"] as? String else {
           result(FlutterError(code: "trust", message: PupuNative.text("授权请求不正确。", locale: uiLocale), details: nil)); return
         }
-        // 沙箱外命令不靠文件夹信任，每次都要单独批准。
         guard (args["execution"] as? String) != "host" else { result(["trusted": false]); return }
         self.pruneCommandTrust()
         do {
@@ -1942,7 +1934,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
               try process.run()
               // The initial payload goes FIRST. The worker takes the first line it reads as its
               // command, so writing the sleep frame ahead of it made the worker parse the frame as
-              // a command ("命令参数不正确") — proven by the reviewer's A/B: payload first exited 0,
+              // a command (invalid command arguments) — proven by the reviewer's A/B: payload first exited 0,
               // frame first exited 1.
               input.fileHandleForWriting.write(payload + Data([10]))
               // Then the inherited sleep, through the same pipe: a worker created while the machine
@@ -1977,8 +1969,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           }
           let trusted = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
           if args["_channelApproved"] as? Bool == true {
-            // 审批已经在聊天渠道里用文字确认过了（后台问过、用户回过数字）。这里不能再弹窗：
-            // 弹窗没人点，命令会挂到超时，等于“批了却没执行”。
+            // Already approved via chat text: no dialog — nobody would click it and
+            // the command would hang.
             if args["_channelTrust"] as? Bool == true, !outside, trustRoot != nil { perform(.alertThirdButtonReturn) }
             else { perform(.alertSecondButtonReturn) }
           }
@@ -2075,13 +2067,13 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       case "getDisplaySettings":
         result(self.displaySettings())
       case "setUiLocale":
-        // 参数是纯字符串（已经 resolve 过的语言标记），不需要再拆。
+        // The argument is a plain string (a resolved locale tag); nothing to unwrap.
         if let locale = call.arguments as? String, !locale.isEmpty {
           PupuNative.manualLocale = locale
         }
         result(nil)
       case "requestNotificationAuth":
-        // 只问一次。已经决定了就不能再弹，只能由用户去系统设置里改。
+        // Ask once; after that only System Settings can change it.
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
           DispatchQueue.main.async { result(granted) }
         }
@@ -2093,31 +2085,26 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        // 会话 id 跟通知一起存：点进来才能知道该打开哪一个。
+        // Store the session id with the notification so a click knows where to go.
         if !sessionId.isEmpty { content.userInfo = ["sessionId": sessionId] }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
           if let error = error { NSLog("[pupu] notification failed: \(error.localizedDescription)") }
         }
         result(nil)
-      // 双击标题栏放大/缩小。macOS 的默认行为是 NSWindow 自己处理双击，
-      // 但我们用了 fullSizeContentView，Flutter 的内容盖住了标题栏，
-      // 双击落到了 Flutter 那边。所以这里接一个显式入口，由 Dart 在顶部
-      // 空白区双击时调过来。
+      // Double-click title band to zoom: fullSizeContentView covers the title bar,
+      // so Flutter forwards it from the top band.
       case "zoomWindow":
         self.zoom(nil)
         result(nil)
-      // 选一个目录作为空间。只返回路径，不改文件；导入是否合法由 harness 判断，
-      // 因为那边才知道「是不是已经在列表里了」。
+      // Pick a directory for a space: return the path only; the harness decides
+      // validity.
       //
-      // 这个方法一度被写在 pupu/data 的 handler 里，而 Dart 调的是 pupu/desktop，
-      // 结果就是侧栏那个 + 号永远回“这个版本不支持导入空间”。
-      // 把一个空间从聊天窗口里拆出来，单独开一个窗口。
+      // Once registered only on pupu/data while Dart calls pupu/desktop, this always
+      // answered unsupported.
+      // Detach a space into its own window.
       //
-      // 数据是同一份，不是副本：新窗口里的 PupuSpaceView 用同样的 .default() 存储、
-      // 同样的 spaceId 当 host，所以 localStorage 就是同一个。用户在独立窗口里改了
-      // 待办，切回聊天窗口那一页看到的就是改过的——它们本来就是一个空间，
-      // 只是换了个地方看。
+      // Same storage, not a copy: same spaceId as host, so localStorage is shared.
       case "openSpaceWindow":
         guard let args = call.arguments as? [String: Any],
               let spaceId = args["spaceId"] as? String, !spaceId.isEmpty,
@@ -2138,7 +2125,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           defer: false
         )
         window.title = args["title"] as? String ?? "空间"
-        // 关掉不销毁：再点一次时要能拿回原来那个，包括它的滚动位置和页面状态。
+        // Closing doesn't destroy it: reuse the window next time, keeping scroll and page state.
         window.isReleasedWhenClosed = false
         window.delegate = self
         let view = PupuSpaceView(frame: NSRect(origin: .zero, size: frame.size), args: args)
@@ -2148,7 +2135,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
             binaryMessenger: messenger
           )
           view.bind(channel)
-          // 页面 → Dart 走同一条出口，Dart 按 spaceId 区分是哪个空间在说话。
+          // Page -> Dart uses the same exit; Dart tells spaces apart by spaceId.
           view.events = FlutterMethodChannel(name: "pupu/space-events", binaryMessenger: messenger)
           channel.setMethodCallHandler { [weak view] call, res in
             guard let view = view else {
@@ -2163,7 +2150,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         NSApp.activate(ignoringOtherApps: true)
         result(true)
       case "pickSpaceFolder":
-        // 这个 handler 不像 pupu/data 那样先把 locale 解出来，所以在这里单独取一次。
+        // This handler doesn't unwrap the locale like pupu/data does, so take it here.
         let locale = PupuNative.resolve((call.arguments as? [String: Any])?["_locale"] as? String ?? PupuNative.systemLocale)
         self.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)
@@ -2178,10 +2165,9 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           guard response == .OK, let url = panel.urls.first else { result(nil); return }
           result(url.path)
         }
-      // 在访达里打开空间所在的目录。
+      // Open the space folder in Finder.
       //
-      // 只接受绝对路径，且必须真是一个目录：这里是用户自己的文件，弹到错地方
-      // 或者把文件当目录打开都没意义。
+      // Absolute paths only, directories only: these are the user's own files.
       case "openSpaceFolder":
         guard let args = call.arguments as? [String: Any],
               let path = args["path"] as? String,
@@ -2194,10 +2180,9 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
         result(nil)
-      // 把空间目录整个丢进废纸篓。
+      // Trash the whole space directory.
       //
-      // 用 recycle 而不是 removeItem：用户能在废纸篓里找回来。删自己的文件是
-      // 不可撤销的动作，即使界面已经二次确认过，也留一道后悔的余地。
+      // Use recycle (recoverable) even after confirmation.
       case "trashSpaceFolder":
         guard let args = call.arguments as? [String: Any],
               let path = args["path"] as? String,
@@ -2219,8 +2204,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
             }
           }
         }
-      // 侧栏两个分组的折叠状态。默认都展开，用户动过就记住——这是「用户动过才算数」，
-      // 所以缺省返回 false，不返回一个猜出来的偏好。
+      // Sidebar group collapse state: default expanded, remember only user toggles,
+      // so default false, not a guessed preference.
       case "getSidebarSections":
         let defaults = UserDefaults.standard
         result([
@@ -2257,7 +2242,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         self.applyDockIconVisibility()
         result(self.dockIconVisible)
       case "setDockBadge":
-        // null 或空串 = 没有未读；传 "•" 就是那个小红点。
+        // null or empty = no unread; "•" is the small red dot.
         self.setDockBadge(call.arguments as? String)
         result(nil)
       case "setDisplayMode":
@@ -2281,10 +2266,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         result(self.displaySettings())
       case "settlePet":
-        // 从大窗口回到宠物状态时，不希望它落回原来那个位置而是贴在最近的侧边：
-        // 这里直接算一个贴边坐标，比先恢复原帧再模拟拖拽可靠，也不会闪一下。
+        // Back from the big window: snap to the nearest edge (compute directly, no
+        // flicker).
         guard self.displayMode == "desktop" else { result(nil); return }
-        // 主动要求贴边，就等于放弃了“回到原位”：收起卡片时不能再拉回去。
+        // Snap means forgetting the original slot: closing the card must not pull it back.
         self.preChatOrigin = nil
         self.preChatWasDocked = true
         guard let side = self.settleToEdge(of: self.screen) else { result(nil); return }
@@ -2308,8 +2293,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           result(nil); return
         }
         if open && !self.chatOpen {
-          // 记住开卡片前的样子，收起时原样还回去。
-          // 吸附状态看 dockedOrigin：非空就说明宠物此刻正贴着某条边。
+          // Remember the pre-card state and restore it; docked if dockedOrigin is set.
           self.preChatOrigin = self.frame.origin
           self.preChatWasDocked = self.dockedOrigin != nil
           self.clearDockClip()
@@ -2406,8 +2390,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     longPressVoice = UserDefaults.standard.object(forKey: "longPressVoice") as? Bool ?? true
     displayMode = UserDefaults.standard.string(forKey: "displayMode") == "island" ? "island" : "desktop"
     applyDockIconVisibility()
-    // 上次关在大窗时不要先把岛摆出来：Dart 首帧就会恢复大窗，
-    // 先 placeIsland 会让人先看到一条岛再跳成窗口。
+    // Don't show the island first if the last close was a big window: Dart restores
+    // it on first frame.
     if displayMode == "island" && !UserDefaults.standard.bool(forKey: "pupu.expanded") { placeIsland() }
     screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self, self.displayMode == "island" else { return }
@@ -2501,9 +2485,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   }
 
   private func setExpandedMode(_ expanded: Bool) {
-    // 收起不是幂等空操作：Dart 侧和原生侧可能对上不上（原生还停在大窗口，
-    // 而 Dart 已经以为收起了），此时期望值跟现存状态一样也不能直接 return，
-    // 否则大窗口永远留在屏幕上。所以收起分支始终把几何/样式拉回常驻形态。
+    // Collapse is not an idempotent no-op: Dart and native can disagree, so always pull
+    // the window back to the resting form.
     if expanded && expandedMode { return }
     transitionTimer?.invalidate()
     transitionTimer = nil
@@ -2529,13 +2512,13 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       ignoresMouseEvents = false
       makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
-      // 关掉时是大窗，下次启动就回到大窗。立刻落盘：UserDefaults 默认只写
-      // 内存缓存，进程被强杀或卡在退出流程时这一条会丢，下次启动就回岛了。
+      // Closed as a big window → open as one next time. Write to disk now (UserDefaults
+      // buffers, a force-kill loses it).
       UserDefaults.standard.set(true, forKey: "pupu.expanded")
       UserDefaults.standard.synchronize()
     } else {
-      // 只在真正从展开态收起时记住大窗口的几何，否则重复的 false 会把这个
-      // 记录覆盖成已经变小的帧。
+      // Only record the expanded geometry when actually collapsing, or a repeated false
+      // overwrites it with the small frame.
       if expandedMode { expandedFrame = frame }
       expandedMode = false
       contentMinSize = .zero
@@ -2566,14 +2549,14 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     if expandedMode { requestClose() } else { super.performClose(sender) }
   }
 
-  /// X 的三种去处：收起回常驻、只留 Dock 图标、或者还没定就先问一句。
-  /// 问的那一半交给 Dart：原生弹窗画不出 app 的样式，两套观感会很跳。
+  /// The three X actions: collapse, close (dock only), ask once.
+  /// The asking half is Dart's (native dialogs don't match the app look).
   private func requestClose() {
     switch closeAction {
     case "close": hideCompanion()
     case "collapse": collapseFromExpanded()
     default:
-      // 等 Dart 回话的这段时间再点几下 X，不重复弹窗。
+      // Don't re-ask while waiting for Dart's answer.
       if closePromptPending { return }
       closePromptPending = true
       channel?.invokeMethod("closeRequested", arguments: nil)
@@ -2585,16 +2568,15 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     channel?.invokeMethod("setExpanded", arguments: false)
   }
 
-  /// 「关闭」不是退出，也不是「收起」：窗口原样藏起来，形态一动不动。
-  /// 再点 Dock 图标回来，还是关之前那个大窗——先把形态拉回宠物态的话，
-  /// 用户会以为「关闭」把他刚放大的窗口弄丢了。
+  /// Close is not quit and not collapse: hide the window as-is, so Dock brings the
+  /// same big window back instead of losing the expanded state.
   private func hideCompanion() {
     speechInput.cancel()
     orderOut(nil)
     syncVisibilityMenu()
   }
 
-  /// Dart 问完了：照答案执行，顺手记住下次别再问。
+  /// Dart answered: do it and remember not to ask again.
   private func resolveCloseRequest(_ action: String?) {
     closePromptPending = false
     switch action {
@@ -2605,11 +2587,11 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       closeAction = "collapse"
       collapseFromExpanded()
     default:
-      break  // 取消了：什么都不做，也不记，下次仍旧问。
+      break  // cancelled: do nothing, remember nothing, ask again next time.
     }
   }
 
-  /// 从 Dock 图标回来。窗口可能已经被「关闭」藏起来，这是把它找回屏幕的入口。
+  /// Back from the dock icon: recover a window hidden by Close.
   func restoreCompanion() {
     if displayMode == "island" { placeIsland() }
     orderFrontRegardless()
@@ -2717,29 +2699,27 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     channel?.invokeMethod("setDockClip", arguments: nil)
   }
 
-  /// 收起卡片。两种去向：
-  /// - 普通关闭（点叉、再点宠物）：回到开卡片前的样子。原本贴着边就还贴边，
-  ///   原本浮在中间就回中间——用户只是关个卡片，没让它搬家。
-  /// - “休息一下”走 settlePet：不管之前什么状态，一律贴到最近的侧边。
+  /// Collapse the card. Two outcomes:
+  /// - plain close (x, click pet): restore the pre-card state;
+  /// - rest goes through settlePet: always snap to the nearest edge.
   private func foldChat() {
     if preChatWasDocked {
-      // 之前就贴着边：重新算一次最近边，屏幕尺寸可能变过。
+      // Was docked: recompute the nearest edge (screen may have changed).
       settleToEdge(of: screen)
     } else if let origin = preChatOrigin {
       clearDockClip()
       setFrameOrigin(origin)
     } else {
-      // 不知道开之前在哪（比如模式刚切过），才退回贴边当兵。
+      // Unknown prior state (mode just switched): fall back to snapping.
       settleToEdge(of: screen)
     }
     preChatOrigin = nil
     preChatWasDocked = false
   }
 
-  /// 把宠物窗口贴到最近的侧边，返回落在哪一边。
+  /// Snap the pet window to the nearest edge and return which side.
   ///
-  /// 收起卡片和从大窗口退回都用这个：两条路要的是同一个结果（贴着边），
-  /// 分别算两份坐标只会在其中一条上出错。
+  /// Used by both collapse and big-window return: one computation, one result.
   @discardableResult
   private func settleToEdge(of preferred: NSScreen?) -> String? {
     let body = PupuDesktopGeometry.bodyRect(
@@ -2869,7 +2849,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   }
 
   /// The menu title has to follow the window no matter which entrance brought it back:
-  /// 找 pupu 聊聊 / 设置 / 带回角落 all make it visible too, and a stale 「显示 pupu」 would
+  /// Find pupu to chat / settings / bring back all make it visible too, and a stale "Show pupu" would
   /// then hide a window the user is looking at.
   private func syncVisibilityMenu() {
     statusItem?.menu?.items
@@ -3069,20 +3049,19 @@ final class PupuSpeechInput {
 }
 
 
-// MARK: - 独立空间窗口的收尾
+// MARK: - Cleaning up detached space windows
 
-/// 拆出去的空间窗口关掉时要把它从表里忘掉。
+/// Forget a detached space window when it closes.
 ///
-/// 不清理的后果不是泄漏一个对象，而是「关了再点打不开」——表里还留着那个
-/// 已经关掉的窗口，`makeKeyAndOrderFront` 对一个关着的窗口什么也不做。
+/// Otherwise reopening does nothing: a closed window ignores makeKeyAndOrderFront.
 extension MainFlutterWindow: NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSWindow else { return }
     for (spaceId, window) in spaceWindows where window === closing {
       spaceWindows.removeValue(forKey: spaceId)
-      // 告诉 Dart 侧：这个空间回到内嵌渲染了。
-      // 不通知的话，聊天窗口那边会一直停在「在独立窗口里开着」的提示上，
-      // 而那个窗口已经不存在了——用户怎么点也唤不回来。
+      // Tell Dart this space is back to embedded rendering.
+      // Otherwise the chat window keeps showing the detached notice after the window
+      // is gone.
       if let messenger = flutterMessenger {
         FlutterMethodChannel(name: "pupu/space-events", binaryMessenger: messenger)
           .invokeMethod("spaceWindowClosed", arguments: ["spaceId": spaceId])
