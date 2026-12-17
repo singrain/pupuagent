@@ -499,7 +499,19 @@ export class Live {
     let images = [];
     let frame = null;
     let front = null;
-    const prior = this.conversation.map(entry => ({ role: entry.role === 'assistant' ? 'assistant' : 'user', content: entry.content }));
+    // Assistant history must use content blocks: the SDK token estimator and
+    // provider converters iterate assistant blocks rather than a plain string.
+    const prior = this.conversation.map(entry => entry.role === 'assistant'
+      ? {
+          role: 'assistant', content: [{ type: 'text', text: entry.content }],
+          timestamp: this.now(), stopReason: 'stop',
+          api: modelInfo?.config?.api || 'openai-completions',
+          provider: modelInfo?.config?.provider || 'pupu-custom',
+          model: modelInfo?.config?.model || 'pupu',
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        }
+      : { role: 'user', content: entry.content });
     if (screenMode) {
       this._setPhase('observing', true);
       const captured = await this._captureForTurn({ signal });

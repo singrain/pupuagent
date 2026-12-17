@@ -11,6 +11,7 @@ import { SpeechChunker, ScreenReplyParser, stripMarkdownForSpeech } from '../liv
 import { sceneSignature, sameScene, elementLines, sceneChange } from '../live/screen.mjs';
 import { cleanOpenTarget } from '../live/actuator.mjs';
 import { PNG } from 'pngjs';
+import { estimateMessageTokens } from '../node_modules/@earendil-works/pi-ai/dist/utils/estimate.js';
 
 // --- commands -------------------------------------------------------------
 
@@ -906,7 +907,13 @@ test('voice conversation keeps context across capability switches without recrea
   assert.match(screenText, /Screen|Screenshot|Accessibility/i);
   const lastMessages = runtimeCalls[2].context.messages;
   assert.ok(lastMessages.some(m => m.role === 'user' && /我叫小明/.test(m.content)));
-  assert.ok(lastMessages.some(m => m.role === 'assistant' && /记住啦/.test(m.content)));
+  const priorAssistant = lastMessages.find(m => m.role === 'assistant');
+  assert.ok(priorAssistant, 'assistant history is present');
+  assert.ok(Array.isArray(priorAssistant.content), 'assistant history uses content blocks required by the SDK');
+  assert.match(priorAssistant.content[0].text, /记住啦/);
+  assert.equal(priorAssistant.stopReason, 'stop');
+  assert.ok(priorAssistant.usage, 'assistant history carries usage fields for the token estimator');
+  assert.ok(estimateMessageTokens(priorAssistant) > 0, 'SDK token estimator accepts the history message');
   const beforeSwitch = live.status();
   assert.equal(beforeSwitch.mode, 'voice');
   await live.stop();
