@@ -3380,12 +3380,19 @@ final class PupuLiveSpeech {
     guard listening, !finalizing else { return }
     guard let db = db else { return }
     energySeen = true
-    let voiced = db > max(Self.voiceMinDb, noiseDb + Self.voiceMarginDb)
+    // While our own TTS is playing the speaker output can return through the
+    // microphone. Require a louder, longer voice before treating it as the
+    // user barging in, so Pupu does not interrupt itself.
+    let ownVoice = synthesizer.isSpeaking
+    let margin = Self.voiceMarginDb + (ownVoice ? 8 : 0)
+    let floor = Self.voiceMinDb + (ownVoice ? 6 : 0)
+    let voiced = db > max(floor, noiseDb + margin)
     if !utteranceActive {
       if !voiced { noiseDb = 0.95 * noiseDb + 0.05 * db }
       voicedSeconds = voiced ? voicedSeconds + duration : 0
       peakDb = voiced ? max(peakDb, db) : -120
-      if voicedSeconds >= Self.startSeconds {
+      let requiredStart = ownVoice ? Self.startSeconds * 2 : Self.startSeconds
+      if voicedSeconds >= requiredStart {
         utteranceActive = true
         silentSeconds = 0
         steadySeconds = 0
