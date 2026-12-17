@@ -163,10 +163,9 @@ class _LivePanelState extends State<LivePanel> {
                         onPressed: widget.onInterrupt,
                         child: Text(tr('打断')),
                       ),
-                      IconButton(
-                        tooltip: tr('退出 Live'),
+                      TextButton(
                         onPressed: widget.onStop,
-                        icon: const PupuIcon(PupuSymbol.close, size: 16),
+                        child: Text(tr('退出 Live')),
                       ),
                     ],
                   ),

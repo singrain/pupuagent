@@ -170,8 +170,16 @@ export class Live {
     this._runTask(value, run, abort.signal, modelInfo)
       .catch(error => {
         if (run !== this.runId) return;
-        this._trace({ type: 'failure', error: String(error?.message || error).slice(0, 300) });
-        this._emitLive({ kind: 'notice', text: String(error?.message || error).slice(0, 200), code: 'LIVE_FAILED' });
+        const raw = String(error?.message || error);
+        this._trace({ type: 'failure', error: raw.slice(0, 300) });
+        if (raw.startsWith('LIVE_CAPTURE_FAILED') || /screencapture failed|could not create image from display/i.test(raw)) {
+          this._emitLive({
+            kind: 'notice', code: 'LIVE_PERMISSION',
+            text: '没能读取屏幕：请在弹窗里点「去授权」重新允许屏幕录制，授权后重启 pupu 再开 Live。',
+          });
+        } else {
+          this._emitLive({ kind: 'notice', text: raw.slice(0, 200), code: 'LIVE_FAILED' });
+        }
         this._emitLive({ kind: 'turn', phase: 'end', reason: 'error' });
         this._setPhase('listening', true);
       });
@@ -348,7 +356,12 @@ export class Live {
     } else {
       commands = instant.commands || [];
     }
-    const frame = this.latestFrame || await this._rememberFrame(await this.screen.capture({ signal }));
+    // Only pointer/draw commands need a picture; open/type/press must keep
+    // working even when screen capture permission is unavailable.
+    const needsFrame = commands.some(cmd => ['click', 'double', 'drag', 'scroll', 'move', 'point', 'box', 'circle', 'arrow', 'highlight'].includes(cmd.verb));
+    const frame = needsFrame
+      ? (this.latestFrame || await this._rememberFrame(await this.screen.capture({ signal })))
+      : this.latestFrame;
     for (const cmd of commands) {
       if (!this.running || run !== this.runId || signal?.aborted) return true;
       const outcome = await this._handleParsed({ command: cmd }, { frame, run, signal, instant: true });

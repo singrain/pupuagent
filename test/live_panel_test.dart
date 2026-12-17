@@ -107,7 +107,7 @@ void main() {
       ),
     );
     await tester.tap(find.text('打断'));
-    await tester.tap(find.byTooltip('退出 Live'));
+    await tester.tap(find.text('退出 Live'));
     expect(interrupted, 1);
     expect(stopped, 1);
   });

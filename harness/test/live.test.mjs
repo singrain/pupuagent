@@ -256,6 +256,26 @@ test('Live runs instant commands with no model call', async () => {
   await live.stop();
 });
 
+test('a capture permission failure tells the UI to stop instead of retrying forever', async () => {
+  const events = [];
+  const screen = {
+    async start() {}, async close() {},
+    async capture() { throw new Error('LIVE_CAPTURE_FAILED: Desktop screenshot failed: screencapture failed'); },
+    async frontWindow() { return null; }, async accessibility() { return null; },
+    async call() { return {}; }, async act() { return {}; },
+  };
+  const engine = { async model() { return { provider: 'p', id: 'm' }; }, runtime: { streamSimple() { throw new Error('should not call the model'); } } };
+  const live = new Live({ screen, engine, emit: event => events.push(event), getModel: () => ({ config: { provider: 'p', model: 'm' }, key: 'k' }), actuatorFactory: () => ({ async execute() { return { ok: true }; }, async cursor() { return null; } }) });
+  await live.start();
+  live.ask('帮我点一下中间那个按钮');
+  await tick(80);
+  const notice = events.find(event => event.live?.kind === 'notice');
+  assert.ok(notice);
+  assert.equal(notice.live.code, 'LIVE_PERMISSION');
+  assert.match(notice.live.text, /屏幕录制/);
+  await live.stop();
+});
+
 test('a confirm is required before a send shortcut', async () => {
   const { live, calls } = makeHarness(() => 'type "hello"\npress cmd+return\ndone');
   await live.start();

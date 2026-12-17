@@ -27,6 +27,7 @@ import { Spaces } from './store/spaces.mjs';
 import { ProjectRuns, createAnnouncer, createRunWorker } from './store/projects.mjs';
 import { CallbackInbox, collaborationEvent } from './channels/callbacks.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { OwnerChannels } from './channels/owner-channels.mjs';
 import { ChannelGateway } from './channels/gateway.mjs';
 import { approveCommand } from './channels/approval.mjs';
@@ -263,7 +264,16 @@ let liveModelChoice = null;
 const live = linux ? null : new Live({
   screen: new LiveScreen(root),
   engine,
-  emit: value => output(value),
+  emit: value => {
+    output(value);
+    if (value?.live?.kind === 'notice' && value.live.code === 'LIVE_PERMISSION') {
+      // Same recovery as computer use: an ad-hoc rebuild leaves a stale TCC record
+      // that System Settings still shows as on. Clear it, then ask macOS again from
+      // the "去授权" alert (also clears Accessibility when that one is stale).
+      const requestId = randomUUID();
+      void requestHost('desktopPermissionHelp', { requestId }).catch(() => {});
+    }
+  },
   onTrace: entry => { void recordLiveLog(root, entry); },
   getModel: () => {
     if (liveModelChoice?.config && liveModelChoice?.key) return liveModelChoice;

@@ -1442,6 +1442,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } else if (kind == 'interrupt') {
       unawaited(_liveStopSpeaking());
     } else if (kind == 'notice') {
+      if (event['code'] == 'LIVE_PERMISSION') {
+        // Screen capture is impossible without the system grant: release the
+        // microphone right away instead of staying in listening forever.
+        _toast(event['text'] as String? ?? '');
+        unawaited(_stopLive());
+        return;
+      }
       setState(() => _liveNotice = event['text'] as String? ?? '');
     }
   }
@@ -3979,6 +3986,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // forceNative for explicit collapse: state may already match while the native
     // window is still open.
     if (_expanded == expanded && !forceNative) return;
+    // Collapsing to the desktop hides the Live panel; leaving Live listening in
+    // the background would hold the microphone without any visible sign.
+    if (!expanded && _liveActive) unawaited(_stopLive());
     if (expanded && !_chat) await _setChat(true);
     // A failed native notify must not block Dart state; _syncRegions retries next frame.
     if (notifyNative) {
