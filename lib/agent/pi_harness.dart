@@ -493,6 +493,8 @@ class PiHarness extends CompanionHarness {
                       text: notice['text'] as String,
                       kind: notice['kind'] as String,
                       completed: notice['completed'] == true,
+                      sessionId: notice['sessionId'] as String?,
+                      messageId: notice['messageId'] as String?,
                     ),
                   );
                 } else if (event['assistantMessage'] is String) {
@@ -1278,6 +1280,7 @@ class PiHarness extends CompanionHarness {
                 ),
           mode: item['mode'] as String?,
           reasoning: item['reasoning'] as String?,
+          scheduled: item['scheduled'] is Map,
         ),
       )
       .toList();

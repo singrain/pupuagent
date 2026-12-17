@@ -16,9 +16,15 @@ class CompanionNotice {
     required this.text,
     required this.kind,
     this.completed = false,
+    this.sessionId,
+    this.messageId,
   });
   final String id, title, text, kind;
   final bool completed;
+
+  /// Where this outcome was written in conversation history; absent for legacy notices.
+  final String? sessionId;
+  final String? messageId;
 }
 
 /// A collaboration turn runs inside one of this app's sessions but is started by an
@@ -214,8 +220,12 @@ class CompanionMessage {
     this.react,
     this.mode,
     this.reasoning,
+    this.scheduled = false,
   });
   final String role, text;
+
+  /// A finished scheduled task outcome written into this conversation, not a model answer.
+  final bool scheduled;
 
   /// Reasoning text the model emitted; non-null only when "show reasoning" is on and the turn had any.
   ///
@@ -264,6 +274,7 @@ class CompanionMessage {
     choice: choice,
     react: react,
     mode: mode,
+    scheduled: scheduled,
   );
 
   /// Same message with a reaction attached; same rule live and on reload.

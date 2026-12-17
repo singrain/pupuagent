@@ -66,6 +66,35 @@ export async function taskSessionTitles(root) {
   return titles;
 }
 
+/// Append a scheduled outcome to an already-open SessionManager.
+///
+/// Exported so the engine can use its live manager when that exact session is mid-turn;
+/// opening a second manager on the same file would create a sibling branch and make the
+/// outcome disappear from the model's next context.
+export function appendScheduledToManager(manager, sessionId, { eventId, taskId, kind, title, text, createdAt } = {}) {
+  const body = String(text ?? '').trim();
+  if (!body) return null;
+  const branch = manager.getBranch();
+  if (eventId) {
+    const existing = branch.find(e => e.type === 'message' && e.message?.pupuScheduled?.eventId === eventId);
+    if (existing) return { sessionId, messageId: existing.id };
+  }
+  const previous = branch.findLast(e => e.message?.role === 'assistant')?.message;
+  const stamp = Date.parse(createdAt || '');
+  const messageId = manager.appendMessage({
+    role: 'assistant', content: [{ type: 'text', text: body }],
+    timestamp: Number.isFinite(stamp) ? stamp : Date.now(), stopReason: 'stop',
+    pupuScheduled: { eventId: String(eventId || ''), taskId: String(taskId || ''),
+      kind: String(kind || ''), title: String(title || ''), createdAt: String(createdAt || '') },
+    api: previous?.api ?? 'openai-completions',
+    provider: previous?.provider ?? 'pupu-custom',
+    model: previous?.model ?? 'pupu',
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  });
+  return { sessionId, messageId };
+}
+
 export class SessionHistory {
   constructor(root) { this.root = root; this.directory = join(root, 'sessions'); this.activePath = join(root, 'active-session.json'); this.indexPath = join(root, 'session-history.json'); this.paths = new Map(); }
   /// A durable marker for "this session's messages changed". A phone polls every ~1.2s, so a turn
@@ -319,7 +348,13 @@ export class SessionHistory {
       // Reasoning belongs to the next answer, not the chat above: only an assistant message takes it.
       const reasoning = e.message.role === 'assistant' ? pendingReasoning : null;
       if (e.message.role === 'assistant') pendingReasoning = null;
-      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp, ...(turnMode ? { mode: turnMode } : {}), ...(reasoning ? { reasoning } : {}) }];
+      const scheduled = e.message.role === 'assistant' && e.message.pupuScheduled && typeof e.message.pupuScheduled === 'object'
+        ? { taskId: String(e.message.pupuScheduled.taskId || ''), kind: String(e.message.pupuScheduled.kind || ''),
+            title: String(e.message.pupuScheduled.title || ''), createdAt: String(e.message.pupuScheduled.createdAt || '') }
+        : null;
+      return [{ id: e.id, role: e.message.role, text, images, createdAt: e.timestamp,
+        ...(turnMode ? { mode: turnMode } : {}), ...(reasoning ? { reasoning } : {}),
+        ...(scheduled ? { scheduled } : {}) }];
       };
       manager.getBranch().forEach(e => {
         // A checklist is UI state, not conversation: record the last one and attach it.
@@ -502,6 +537,20 @@ export class SessionHistory {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
     });
     return true;
+  }
+
+  /// Write a finished scheduled task outcome into a conversation as a real assistant message.
+  ///
+  /// A notice card is transient and a task session is a separate log, so without this the
+  /// model had no idea what the user was replying to. A persisted message is visible in the
+  /// chat and becomes part of the next turn's context. Repeated calls with the same event id
+  /// return the existing message instead of appending duplicates.
+  async appendScheduledNotice(sessionId, payload = {}) {
+    if (!/^[\w-]+$/.test(sessionId || '')) return null;
+    const { items } = await this.inventory();
+    const item = items.find(s => s.id === sessionId);
+    if (!item || item.kind === 'task') return null;
+    return appendScheduledToManager(SessionManager.open(item.path, this.directory, this.root), sessionId, payload);
   }
 
   async rename(id, title) {

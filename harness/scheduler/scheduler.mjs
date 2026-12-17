@@ -21,8 +21,8 @@ export const NOTICE_MAX_AGE_DAYS = 30;
 const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
 
 export class Scheduler {
-  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, sendToChat, bindings, findBinding, canRun = () => true } = {}) {
-    this.canRun = canRun; this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus; this.sendToChat = sendToChat; this.bindings = bindings; this.findBinding = findBinding;
+  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, sendToChat, bindings, findBinding, recordEvent, canRun = () => true } = {}) {
+    this.canRun = canRun; this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus; this.sendToChat = sendToChat; this.bindings = bindings; this.findBinding = findBinding; this.recordEvent = recordEvent;
     this.tasks = []; this.events = []; this.running = false;
   }
   async init() {
@@ -115,7 +115,7 @@ export class Scheduler {
     this.saving = saving;
     return saving;
   }
-  event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, completed: task.status === 'completed', title: task.title, text, createdAt: new Date(this.now()).toISOString() }; }
+  event(task, text) { return { id: randomUUID(), taskId: task.id, kind: task.kind, completed: task.status === 'completed', title: task.title, text, createdAt: new Date(this.now()).toISOString(), ownerSessionId: task.ownerSessionId || null }; }
   async create({ kind, title, text, dueAt, repeatMinutes, deliveryChannel }, context = {}) {
     if (!['reminder', 'action', 'codex_notify'].includes(kind)) throw new Error('任务类型必须是 reminder、action 或 codex_notify。');
     if (typeof title !== 'string' || !title.trim()) throw new Error('任务标题不能为空。');
@@ -372,6 +372,13 @@ export class Scheduler {
         if (isAction) task.result = await this.deliverOutcome(task, task.result);
       }
       const event = this.event(task, task.result);
+      // Record the outcome into conversation history before saving/notifying, so the notice
+      // carries the message id and a restart does not lose the link between card and chat.
+      let recorded = null;
+      try { recorded = await this.recordEvent?.(task, event); } catch { recorded = null; }
+      if (recorded?.sessionId && recorded?.messageId) {
+        event.sessionId = recorded.sessionId; event.messageId = recorded.messageId;
+      }
       this.events.push(event);
       task.lastRunStatus = task.status;
       if (task.repeatMinutes) {

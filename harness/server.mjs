@@ -22,6 +22,7 @@ import { LiveScreen } from './live/screen.mjs';
 import { CodexTasks } from './channels/codex-tasks.mjs';
 import { Scheduler } from './scheduler/scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduler/scheduled-delivery.mjs';
+import { recordScheduledNotice } from './scheduler/scheduled-history.mjs';
 import { SessionHistory } from './store/history.mjs';
 import { Spaces } from './store/spaces.mjs';
 import { ProjectRuns, createAnnouncer, createRunWorker } from './store/projects.mjs';
@@ -303,7 +304,7 @@ const scheduler = new Scheduler(root, {
     try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
     // Tool errors are diagnostics and must stay on the task, or a failure is just "not done".
     finally { task.toolErrors = (engine.lastRunToolErrors || []).slice(0, 5); await runtime.finishSlice(); }
-  }, notify: notice => output({ notice }), onActivity: busy => output({ activity: busy }),
+  }, notify: notice => output({ notice }), recordEvent: (task, event) => recordScheduledNotice(history, task, event, (sessionId, payload) => engine.appendScheduledNotice(sessionId, payload)), onActivity: busy => output({ activity: busy }),
   sendToChat: args => channels.sendToChat(args),
   bindings: async () => (await channels.registry.bindings()).filter(currentBinding),
   findBinding: async (channelId, chatKey) => {

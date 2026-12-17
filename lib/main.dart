@@ -713,6 +713,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (notice.completed) _completed();
       // Background finishes or items needing review: recount unread.
       unawaited(_refreshUnread());
+      // The outcome was written into its conversation as a real message; show it now
+      // when that conversation is already on screen.
+      if (notice.sessionId == _selectedSession && !_working) {
+        unawaited(_loadHistory(allowActivate: false));
+      }
       unawaited(_revealNotice());
     };
     // The backend may deliver on launch: decide whether to expand after the display mode restores.
@@ -2177,6 +2182,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (notice == null) return;
     setState(() => _notices.removeFirst());
     unawaited(_harness.acknowledgeNotice(notice.id));
+  }
+
+  /// Open the conversation where this notice was persisted. Dismissing the card only
+  /// acknowledges the toast; the message itself stays in history.
+  Future<void> _openNotice(CompanionNotice notice) async {
+    if (_notice?.id == notice.id) {
+      setState(() => _notices.removeFirst());
+      unawaited(_harness.acknowledgeNotice(notice.id));
+    }
+    final id = notice.sessionId;
+    if (id == null || id.isEmpty) return;
+    if (id == _selectedSession && _conversation == null && !_viewingTask) {
+      await _loadHistory();
+      return;
+    }
+    final local = _sessions.where((s) => s.id == id).toList();
+    if (local.isNotEmpty) {
+      await _selectSession(local.first);
+      return;
+    }
+    await _openSessionById(id);
   }
 
   Future<void> _focusInput() async {
@@ -6433,26 +6459,32 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           if (_notice != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _notice!.title,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  // Tell the user when later queued rows were dropped: they go to the task
-                  // list, not gone.
-                  if (_notices.overflowed > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        tr("还有 {0} 条更早的提醒，在任务列表里可以看", [
-                          '${_notices.overflowed}',
-                        ]),
-                        style: PupuType.hint(context),
-                      ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _notice!.sessionId == null
+                    ? null
+                    : () => _openNotice(_notice!),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _notice!.title,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                     ),
-                ],
+                    // Tell the user when later queued rows were dropped: they go to the task
+                    // list, not gone.
+                    if (_notices.overflowed > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          tr("还有 {0} 条更早的提醒，在任务列表里可以看", [
+                            '${_notices.overflowed}',
+                          ]),
+                          style: PupuType.hint(context),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           if (_notice == null && _lastMessage != null)

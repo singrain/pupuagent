@@ -2084,6 +2084,14 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       await this.desktop?.closeControl?.();
     }
   }
+  /// Persist a scheduled outcome; when this exact conversation is live mid-turn, append
+  /// through its active manager so the later assistant answer parents after it instead of
+  /// creating a sibling branch that would hide the notification.
+  async appendScheduledNotice(sessionId, payload) {
+    const live = this.session?.sessionManager;
+    if (live?.getSessionId?.() === sessionId) return appendScheduledToManager(live, sessionId, payload);
+    return this.history?.appendScheduledNotice(sessionId, payload) ?? null;
+  }
   /// The current plan and its session; the UI shows 3/12 from it.
   /// Live while running, last snapshot afterwards (timestamped so old plans drop).
   get currentPlan() {
