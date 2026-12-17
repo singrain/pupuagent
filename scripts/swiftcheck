@@ -55,6 +55,11 @@ else
   echo "ok: typechecks"
 fi
 
+echo "== endpointing rules =="
+if ! node "$root/scripts/voice-quality-check.mjs"; then
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "swiftcheck: FAILED"
   exit 1

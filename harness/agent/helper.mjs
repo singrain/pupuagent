@@ -26,6 +26,17 @@ export const MAX_HELPER_ROUNDS = 2;
 /// Time cap for a helper: it may run longer than a normal turn, but it must end.
 export const HELPER_TIMEOUT_MS = 5 * 60 * 1000;
 
+/// How long the main turn's watchdog waits while one tool is executing.
+///
+/// spawn_helper runs longer than an ordinary tool; using the generic 90 s
+/// budget aborted healthy main turns while a helper was still reading, and the
+/// user saw a false "model response timed out" after every helper round.
+export function toolBudgetMs(toolName) {
+  if (toolName === 'run_command') return 300000;
+  if (toolName === 'spawn_helper') return HELPER_TIMEOUT_MS + 60000;
+  return 90000;
+}
+
 /// The words handed to a helper.
 ///
 /// Not "you are an expert" — Claude Code learned that adds nothing. What helps is the

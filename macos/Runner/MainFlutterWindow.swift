@@ -3193,6 +3193,47 @@ final class PupuPcmPlayer {
   }
 }
 
+// VOICE_ENDPOINTING_BEGIN
+/// Stops a spoken turn at a natural boundary instead of a fixed silence cut.
+///
+/// Live standard mode turns energy VAD into an utterance; cutting exactly at
+/// 0.5 s made short pauses in the middle of a sentence send half a request.
+/// This keeps a complete sentence quick, waits a little longer when the
+/// transcript looks unfinished, and gives a still-changing transcript time to
+/// settle (the same idea as Smart Turn, without another model dependency).
+struct PupuVoiceEndpointing {
+  static let baseHangover: TimeInterval = 0.55
+  static let continuationHangover: TimeInterval = 1.45
+  static let transcriptSettle: TimeInterval = 0.85
+  static let maxGrace: TimeInterval = 2.2
+  static let maxUtterance: TimeInterval = 20
+
+  static func shouldEnd(silentSeconds: TimeInterval, sinceTextChange: TimeInterval, transcript: String, utteranceDuration: TimeInterval) -> Bool {
+    if utteranceDuration >= maxUtterance { return true }
+    guard silentSeconds >= baseHangover else { return false }
+    let incomplete = isIncomplete(transcript)
+    let needed = incomplete ? continuationHangover : baseHangover
+    if silentSeconds < needed { return false }
+    if incomplete && sinceTextChange < 0.35 && silentSeconds < maxGrace { return false }
+    if !incomplete && sinceTextChange < transcriptSettle && silentSeconds < baseHangover + 0.45 { return false }
+    return true
+  }
+
+  static func isIncomplete(_ raw: String) -> Bool {
+    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.isEmpty { return false }
+    let pausePunctuation = ["，", ",", "、", "：", ":", "；", ";", "—", "-", "（", "(", "【", "[", "…", "..."]
+    if pausePunctuation.contains(where: { text.hasSuffix($0) }) { return true }
+    let chineseDangling = ["然后", "但是", "不过", "因为", "所以", "如果", "就是", "还有", "而且", "或者", "比如", "那个", "这个", "我想", "我要", "帮我", "请", "把", "给", "跟", "和", "对", "在", "从", "到", "被", "让", "以及", "与"]
+    if chineseDangling.contains(where: { text.hasSuffix($0) }) { return true }
+    let words = text.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    let englishDangling: Set<String> = ["and", "but", "or", "so", "because", "if", "then", "that", "which", "who", "to", "of", "for", "with", "the", "a", "an", "is", "are", "was", "were", "will", "would", "can", "could", "should", "i", "you", "we", "they", "my", "your"]
+    if let last = words.last, englishDangling.contains(last) { return true }
+    return false
+  }
+}
+// VOICE_ENDPOINTING_END
+
 final class PupuLiveSpeech {
   var event: (([String: Any]) -> Void)?
   private var recognizer: SFSpeechRecognizer?
@@ -3249,7 +3290,6 @@ final class PupuLiveSpeech {
   private static let voiceMarginDb: Float = 12
   private static let voiceMinDb: Float = -45
   private static let startSeconds: TimeInterval = 0.09
-  private static let hangoverSeconds: TimeInterval = 0.5
   private static let noiseEscapeSeconds: TimeInterval = 0.75
   private static let noiseEscapeDb: Float = 10
   private static let noiseSteadyDb: Float = 6
@@ -3584,7 +3624,13 @@ final class PupuLiveSpeech {
     } else {
       steadySeconds = 0
     }
-    if silentSeconds >= Self.hangoverSeconds {
+    let sinceTextChange = lastTextAt > 0 ? now - lastTextAt : 999
+    if PupuVoiceEndpointing.shouldEnd(
+      silentSeconds: silentSeconds,
+      sinceTextChange: sinceTextChange,
+      transcript: text,
+      utteranceDuration: max(0, now - utteranceStartedAt)
+    ) {
       endUtterance()
     }
   }
@@ -3647,6 +3693,7 @@ final class PupuLiveSpeech {
     buffer.shouldReportPartialResults = true
     buffer.requiresOnDeviceRecognition = true
     buffer.taskHint = .dictation
+    if #available(macOS 13.0, *) { buffer.addsPunctuation = true }
     buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "WeChat", "微信", "Finder", "设置", "bilibili", "tab", "Tab", "Live"]
     return buffer
   }
@@ -3859,13 +3906,30 @@ final class PupuLiveSpeech {
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  /// Prefer the best installed voice for the active language: enhanced or
+  /// premium voices sound much more natural than the default compact one.
+  private static func preferredVoice(for language: String) -> AVSpeechSynthesisVoice? {
+    let normalized = language.lowercased().replacingOccurrences(of: "_", with: "-")
+    let prefix = normalized.split(separator: "-").first.map(String.init) ?? normalized
+    let candidates = AVSpeechSynthesisVoice.speechVoices().filter {
+      let id = $0.language.lowercased().replacingOccurrences(of: "_", with: "-")
+      return id.hasPrefix(normalized) || id.hasPrefix(prefix)
+    }
+    guard !candidates.isEmpty else { return nil }
+    func score(_ voice: AVSpeechSynthesisVoice) -> Int {
+      let exact = voice.language.lowercased().replacingOccurrences(of: "_", with: "-").hasPrefix(normalized) ? 10 : 0
+      return Int(voice.quality.rawValue) * 100 + exact
+    }
+    return candidates.max { score($0) < score($1) }
+  }
+
   func speak(_ text: String) {
     if nativeStreaming { return }
     let value = speakable(text)
     guard !value.isEmpty else { return }
     lastSpeechActivityAt = Date().timeIntervalSince1970
-    let language = Locale.preferredLanguages.first ?? "zh-CN"
-    let voice = AVSpeechSynthesisVoice(language: language)
+    let language = resolvedLanguage()
+    let voice = Self.preferredVoice(for: language) ?? AVSpeechSynthesisVoice(language: language)
     // Queue sentence-sized pieces instead of replacing the current utterance:
     // a long reply starts speaking from the first sentence and the rest follows
     // without a gap. Barge-in/interrupt calls stopSpeaking explicitly.

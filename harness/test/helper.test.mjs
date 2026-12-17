@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HELPER_TOOLS, MAX_HELPERS, helperPrompt, helperDiagnosis, helperStatus } from '../agent/helper.mjs';
+import { HELPER_TOOLS, HELPER_TIMEOUT_MS, MAX_HELPERS, toolBudgetMs, helperPrompt, helperDiagnosis, helperStatus } from '../agent/helper.mjs';
 import { PiEngine } from '../agent/pi-engine.mjs';
 
 /// Helper is read-only: one write tool leaking in means it changed my files.
@@ -116,6 +116,33 @@ test('一轮里反复派会被拦住', async () => {
     if (round < 2) assert.equal(payload.ok, true, );
     else assert.match(payload.error, /HELPER_LIMIT/, '第三次该拦住');
   }
+});
+
+test('分身运行时主回合按分身上限等待，不会被 90 秒通用工具超时掐断', () => {
+  assert.ok(toolBudgetMs('spawn_helper') > HELPER_TIMEOUT_MS, '主回合预算必须比分身自己的超时更长');
+  assert.equal(toolBudgetMs('file_read'), 90000);
+  assert.equal(toolBudgetMs('run_command'), 300000);
+});
+
+test('主回合取消时正在运行的分身也会收到中止信号', async () => {
+  let seen = null;
+  const tools = build(engineWith({
+    run: ({ signal }) => {
+      seen = signal;
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('HELPER_ABORTED')), { once: true });
+      });
+    },
+  }));
+  const controller = new AbortController();
+  const pending = tools[0].execute('call', { tasks: [{ task: '查点东西' }] }, controller.signal);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  controller.abort();
+  const payload = JSON.parse((await pending).content[0].text);
+  assert.equal(seen?.aborted, true);
+  assert.equal(payload.results[0].ok, false);
+  assert.match(payload.results[0].error, /已取消/);
+  assert.doesNotMatch(payload.results[0].error, /超时/);
 });
 
 test('结果里带上这次用的模型，别再让人猜', async () => {

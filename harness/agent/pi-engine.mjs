@@ -5,7 +5,7 @@ import { jsonToolResult } from '../tool-result.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
 import { interactionContext, capabilityCatalog, capabilityHelp, capabilityMode, capabilityPrompt, capabilitySummary } from '../tool/capabilities.mjs';
 import { observeModelStream } from './stream-diagnostics.mjs';
-import { helperPrompt, helperDiagnosis, HELPER_TOOLS, MAX_HELPERS, MAX_HELPER_ROUNDS, HELPER_TIMEOUT_MS } from './helper.mjs';
+import { helperPrompt, helperDiagnosis, HELPER_TOOLS, MAX_HELPERS, MAX_HELPER_ROUNDS, HELPER_TIMEOUT_MS, toolBudgetMs } from './helper.mjs';
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
@@ -1235,7 +1235,8 @@ export class PiEngine {
         const outcomes = await Promise.all(list.map(async item => {
           const toolCalls = [];
           const timeout = new AbortController();
-          const timer = setTimeout(() => timeout.abort(), HELPER_TIMEOUT_MS);
+          let expired = false;
+          const timer = setTimeout(() => { expired = true; timeout.abort(); }, HELPER_TIMEOUT_MS);
           timer.unref?.();
           const stop = () => timeout.abort();
           signal?.addEventListener?.('abort', stop, { once: true });
@@ -1251,7 +1252,7 @@ export class PiEngine {
           } catch (error) {
             // Failures still report how far it got and what it saw; a bare failed makes
             // the main chat resend or invent.
-            const reason = timeout.signal.aborted ? '超时了' : (error?.message || '没跑完');
+            const reason = expired ? '超时了' : signal?.aborted ? '已取消' : (error?.message || '没跑完');
             return { task: item.task, ok: false, error: reason, diagnosis: helperDiagnosis({ reason, toolCalls }) };
           } finally {
             clearTimeout(timer);
@@ -1770,7 +1771,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
         && !['error', 'aborted'].includes(event.message.stopReason);
       const streamedText = event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta';
       if (assistantEndedWithOutput || streamedText || event.type === 'tool_execution_start') confirmDelivery?.();
-      if (event.type === 'tool_execution_start') armTimeout(event.toolName === 'run_command' ? 300000 : 90000);
+      if (event.type === 'tool_execution_start') armTimeout(toolBudgetMs(event.toolName));
       if (event.type === 'tool_execution_end') continuation?.recordTool(event);
       // Real tool output: the judge wants what ran and what came out, not my retelling —
       // written into an array passed in, not my prompt.
@@ -2190,6 +2191,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
     const sessions = join(arena, 'sessions');
     await mkdir(sessions, { recursive: true });
     let session = null;
+    let abortHelper = null;
     try {
       const manager = SessionManager.create(arena, sessions);
       const created = await createAgentSession({ cwd: root, agentDir: join(root, 'pi'),
@@ -2200,6 +2202,9 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       });
       session = created.session;
       session.setActiveToolsByName(customTools.map(tool => tool.name));
+      abortHelper = () => { try { session?.abort?.(); } catch { /* best effort */ } };
+      if (signal?.aborted) abortHelper();
+      else signal?.addEventListener?.('abort', abortHelper, { once: true });
       let settled = '';
       const unsubscribe = session.subscribe(event => {
         // Record what it looked at: on failure, say how far it got, not just failed.
@@ -2220,6 +2225,7 @@ ${options.taskId ? '这是已安排任务的实际执行，完成目标，不再
       if (!settled.trim()) throw new Error('HELPER_EMPTY');
       return settled.trim();
     } finally {
+      if (abortHelper) signal?.removeEventListener?.('abort', abortHelper);
       try { session?.dispose(); } catch { /* already released */ }
       await rm(arena, { recursive: true, force: true });
     }
