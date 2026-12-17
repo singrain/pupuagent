@@ -859,7 +859,9 @@ function handleLocalizedRequest(request) {
       return;
     }
     if (request.method === 'live_ask') {
-      const outcome = live.ask(request.text, { source: request.source === 'voice' ? 'voice' : 'text' });
+      const outcome = live.ask(request.text, {
+        source: request.source === 'voice' ? 'voice' : request.source === 'partial' ? 'partial' : 'text',
+      });
       if (!outcome.accepted) reply(null, outcome.reason === 'NOT_RUNNING' ? 'Live 还没开启。' : '没有听清，再说一次。');
       else reply({ accepted: true, run: outcome.run });
       return;

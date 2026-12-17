@@ -198,6 +198,14 @@ export class Live {
     const value = String(text ?? '').trim().slice(0, MAX_INPUT_CHARS);
     if (!this.running) return { accepted: false, reason: 'NOT_RUNNING' };
     if (!value) return { accepted: false, reason: 'EMPTY' };
+    // Partial voice results may start a deterministic local scroll before the
+    // final transcript arrives. Only scrolls qualify: re-running one is
+    // harmless, whereas a premature click/type would be a real side effect.
+    if (source === 'partial') {
+      const preview = instantCommand(value);
+      if (!preview || !preview.name.startsWith('scroll')) return { accepted: false, reason: 'NOT_EARLY' };
+      if (this.phase !== 'listening') return { accepted: false, reason: 'BUSY' };
+    }
     // While a confirmation is waiting, a spoken yes/no answers it instead of
     // becoming a brand new task ("允许" / "拒绝").
     if (this.pendingConfirms.size) {

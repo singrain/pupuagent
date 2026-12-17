@@ -632,3 +632,22 @@ test('Live makes no screen or model calls while idle after an answer', async () 
   assert.equal(runtimeCalls.length, 1);
   await live.stop();
 });
+
+test('partial voice results only start local scrolls while idle', async () => {
+  const { live, calls, runtimeCalls, events } = makeHarness(() => 'say "x"\n');
+  await live.start();
+  const accepted = live.ask('往下滑', { source: 'partial' });
+  assert.equal(accepted.accepted, true);
+  await tick(40);
+  assert.equal(runtimeCalls.length, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd.verb, 'scroll');
+  assert.equal(calls[0].cmd.dy > 0, true);
+  assert.ok(events.some(event => event.live?.kind === 'input' && event.live.source === 'partial'));
+  const rejected = live.ask('打开 Safari', { source: 'partial' });
+  assert.equal(rejected.accepted, false);
+  assert.equal(rejected.reason, 'NOT_EARLY');
+  assert.equal(runtimeCalls.length, 0);
+  assert.equal(calls.length, 1);
+  await live.stop();
+});

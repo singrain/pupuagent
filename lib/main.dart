@@ -251,6 +251,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _liveNotice = '';
   bool _liveListening = false;
   String _liveSpeechLang = 'auto'; // auto | zh | en — Apple Speech has no auto-detect
+  String _livePartialText = '';
+  String? _liveEarlyText;
   Map<String, dynamic>? _liveConfirm;
   final List<LiveLine> _liveLines = [];
   int? _voiceSession;
@@ -1472,20 +1474,34 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (!mounted || !_liveActive) return;
     final type = event['type'] as String? ?? '';
     if (type == 'listening') {
+      _livePartialText = '';
+      _liveEarlyText = null;
       setState(() => _liveListening = true);
     } else if (type == 'stopped') {
+      _livePartialText = '';
+      _liveEarlyText = null;
       setState(() => _liveListening = false);
     } else if (type == 'speechStart') {
       // Barge-in: stop speaking at once, but keep the pending request until the
       // sentence actually arrives — a stray noise or a slow recognizer must not
       // cancel the model call on its own.
+      _livePartialText = '';
+      _liveEarlyText = null;
       if (_liveSay.isNotEmpty) {
         setState(() => _liveSay = '');
         unawaited(_liveStopSpeaking());
       }
+    } else if (type == 'partial') {
+      final text = (event['text'] as String? ?? '').trim();
+      if (text.isNotEmpty) unawaited(_maybeEarlyLive(text));
     } else if (type == 'utterance') {
-      final text = event['text'] as String? ?? '';
-      if (text.trim().isNotEmpty) unawaited(_sendLive(text, fromVoice: true));
+      final text = (event['text'] as String? ?? '').trim();
+      final early = _liveEarlyText;
+      _liveEarlyText = null;
+      _livePartialText = '';
+      if (text.isNotEmpty && text != early) {
+        unawaited(_sendLive(text, fromVoice: true));
+      }
     } else if (type == 'error') {
       setState(
         () => _liveListening = false,
@@ -1493,6 +1509,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _toast(event['message'] as String? ?? tr('麦克风暂时不可用。'));
     }
     unawaited(_syncLiveHud());
+  }
+
+  /// Partial transcripts may start a local scroll before the sentence ends
+  /// (the backend accepts only deterministic scroll commands here); the final
+  /// transcript is then skipped when it is the same words.
+  Future<void> _maybeEarlyLive(String text) async {
+    if (!_liveActive || _livePhase != 'listening' || _liveEarlyText != null) return;
+    final value = text.trim();
+    if (value.isEmpty || value == _livePartialText) return;
+    _livePartialText = value;
+    try {
+      final result = await _harness.liveAsk(value, source: 'partial');
+      if (!mounted || !_liveActive || result['accepted'] != true) return;
+      _liveEarlyText = value;
+    } catch (_) {
+      // Not an early scroll command: wait for the final transcript.
+    }
   }
 
   /// Localized phase line shown by the native system-wide HUD.

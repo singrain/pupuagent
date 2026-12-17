@@ -3432,7 +3432,7 @@ final class PupuLiveSpeech {
     buffer.shouldReportPartialResults = true
     buffer.requiresOnDeviceRecognition = true
     buffer.taskHint = .dictation
-    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "tab", "Tab", "Live"]
+    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "WeChat", "微信", "Finder", "设置", "bilibili", "tab", "Tab", "Live"]
     requestLock.lock()
     request = buffer
     let preRoll = pendingPreRoll
