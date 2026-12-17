@@ -816,7 +816,7 @@ abstract class CompanionHarness {
   /// Live mode: real-time voice/text assistant. Defaults are no-ops so preview
   /// backends and test fakes keep compiling.
   Future<Map<String, dynamic>> liveStart({Map<String, dynamic>? model}) async =>
-      {'running': false};
+      {'running': false, 'runtime': 'standard'};
   Future<Map<String, dynamic>> liveStop() async => {'running': false};
   Future<Map<String, dynamic>> liveAsk(
     String text, {
@@ -824,6 +824,7 @@ abstract class CompanionHarness {
   }) async => {'accepted': false};
   Future<void> liveInterrupt() async {}
   Future<void> liveConfirm(String confirmId, bool approved) async {}
+  Future<void> liveAudio(String data) async {}
   Future<Map<String, dynamic>> liveSetCapabilities(Map<String, dynamic> capabilities) async =>
       {'capabilities': {'screen': false, 'control': false}};
 
@@ -837,6 +838,16 @@ abstract class CompanionHarness {
     required String profileId,
     String? key,
   }) async {}
+
+  /// Connect a dedicated native realtime model for Live only.
+  Future<Map<String, dynamic>?> createLiveModel({
+    required String provider,
+    required String model,
+    required String key,
+    String? baseUrl,
+    String? api,
+    String? realtimeProvider,
+  }) async => null;
   Future<Map<String, dynamic>> setUiPref(String key, Object value) async => const {};
 
   /// Third-party MCP servers: list, add, remove, reconnect.

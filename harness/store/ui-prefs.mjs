@@ -30,6 +30,12 @@ const DEFAULTS = {
   /// Store the id, not the name: a typo'd name fails silently and falls back to the main
   /// model. An id must match something really connected.
   helperProfileId: '',
+
+  /// Dedicated Live model: either a connected profile id, or a dedicated
+  /// realtime config (JSON string, non-secret) plus its keychain account.
+  liveProfileId: '',
+  liveModelConfig: '',
+  liveModelAccount: '',
 };
 
 /// Valid values for enum preferences; anything else is refused — a typo would fall back
@@ -48,6 +54,7 @@ const acceptable = (key, value) => {
   const fallback = DEFAULTS[key];
   if (typeof fallback === 'boolean') return typeof value === 'boolean';
   if (ENUMS[key]) return ENUMS[key].includes(value);
+  if (key === 'liveModelConfig') return typeof value === 'string' && value.length <= 2000;
   // The rest is free text (like the helper model): accept strings, cap length.
   return typeof fallback === 'string' && typeof value === 'string' && value.length <= 200;
 };

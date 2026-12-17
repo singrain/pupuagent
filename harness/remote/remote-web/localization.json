@@ -8790,5 +8790,69 @@
     "ja": "この機能を切り替えられませんでした。もう一度お試しください。",
     "ko": "이 기능을 전환하지 못했어요. 다시 시도해 주세요.",
     "zh-Hant": "無法切換這項能力，請重試。"
+  },
+  "Live 用的模型": {
+    "en": "Model for Live",
+    "es": "Modelo para Live",
+    "ja": "Live で使うモデル",
+    "ko": "Live에서 쓰는 모델",
+    "pt": "Modelo para o Live",
+    "zh-Hant": "Live 用的模型"
+  },
+  "这个模型的密钥没取到，Live 用不了它": {
+    "en": "Could not read this model’s key, so Live cannot use it.",
+    "es": "No se pudo leer la clave de este modelo, así que Live no puede usarlo.",
+    "ja": "このモデルのキーを取得できないため、Live では使えません。",
+    "ko": "이 모델의 키를 가져올 수 없어 Live에서 사용할 수 없습니다.",
+    "pt": "Não foi possível ler a chave deste modelo, então o Live não pode usá-lo.",
+    "zh-Hant": "這個模型的密鑰沒取到，Live 用不了它"
+  },
+  "连接 Live 专用模型": {
+    "en": "Connect a dedicated Live model",
+    "es": "Conectar un modelo dedicado para Live",
+    "ja": "Live 専用モデルを接続",
+    "ko": "Live 전용 모델 연결",
+    "pt": "Conectar um modelo dedicado ao Live",
+    "zh-Hant": "連接 Live 專用模型"
+  },
+  "给 Live 单独配一个实时语音模型，不会改动主对话模型。密钥只存在系统钥匙串里。": {
+    "en": "Set up a realtime voice model just for Live without changing the main chat model. The key stays in the system keychain.",
+    "es": "Configura un modelo de voz en tiempo real solo para Live sin cambiar el modelo principal del chat. La clave se guarda en el llavero del sistema.",
+    "ja": "メインの会話モデルを変えずに、Live 専用のリアルタイム音声モデルを設定します。キーはシステムのキーチェーンにだけ保存されます。",
+    "ko": "주 대화 모델은 바꾸지 않고 Live 전용 실시간 음성 모델을 설정합니다. 키는 시스템 키체인에만 저장됩니다.",
+    "pt": "Configure um modelo de voz em tempo real só para o Live sem alterar o modelo principal do chat. A chave fica apenas no Keychain do sistema.",
+    "zh-Hant": "給 Live 單獨配一個即時語音模型，不會改動主對話模型。密鑰只存在系統鑰匙圈裡。"
+  },
+  "这个模型不是受支持的实时语音模型，请检查模型名或选择实时语音协议。": {
+    "en": "This model is not a supported realtime voice model. Check the model name or choose the realtime protocol.",
+    "es": "Este modelo no es un modelo de voz en tiempo real compatible. Revisa el nombre del modelo o elige el protocolo en tiempo real.",
+    "ja": "このモデルは対応しているリアルタイム音声モデルではありません。モデル名を確認するか、リアルタイム音声プロトコルを選んでください。",
+    "ko": "이 모델은 지원되는 실시간 음성 모델이 아닙니다. 모델 이름을 확인하거나 실시간 음성 프로토콜을 선택하세요.",
+    "pt": "Este modelo não é um modelo de voz em tempo real compatível. Verifique o nome do modelo ou escolha o protocolo em tempo real.",
+    "zh-Hant": "這個模型不是受支援的即時語音模型，請檢查模型名或選擇即時語音協定。"
+  },
+  "实时语音协议": {
+    "en": "Realtime voice protocol",
+    "es": "Protocolo de voz en tiempo real",
+    "ja": "リアルタイム音声プロトコル",
+    "ko": "실시간 음성 프로토콜",
+    "pt": "Protocolo de voz em tempo real",
+    "zh-Hant": "即時語音協定"
+  },
+  "自动识别": {
+    "en": "Auto-detect",
+    "es": "Detectar automáticamente",
+    "ja": "自動検出",
+    "ko": "자동 인식",
+    "pt": "Detectar automaticamente",
+    "zh-Hant": "自動識別"
+  },
+  "Live 专用": {
+    "en": "Live only",
+    "es": "Solo para Live",
+    "ja": "Live 専用",
+    "ko": "Live 전용",
+    "pt": "Só para o Live",
+    "zh-Hant": "Live 專用"
   }
 }

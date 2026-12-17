@@ -996,6 +996,112 @@ test('control mode speaks prose and done summaries, and retries a malformed line
   await live.stop();
 });
 
+function nativeHarness({ failConnect = false } = {}) {
+  const events = [];
+  const actions = [];
+  const provider = {
+    features: { inputSampleRate: 24000, outputSampleRate: 24000, tools: true, clientInterrupt: true },
+    connected: false, callbacks: null, audioSent: [], texts: [], images: [], toolResults: [], updates: [], interrupts: 0,
+    async connect() { if (failConnect) throw new Error('connect denied'); this.connected = true; },
+    async disconnect() { this.connected = false; },
+    sendAudio(data) { this.audioSent.push(data); return true; },
+    sendText(text) { this.texts.push(text); return true; },
+    sendImage(image) { this.images.push(image); return true; },
+    updateCapabilities(caps, options) { this.updates.push({ caps: { ...caps }, options: { ...options } }); return true; },
+    sendToolResult(id, result, options) { this.toolResults.push({ id, result, options }); return true; },
+    interrupt() { this.interrupts += 1; return true; },
+  };
+  const screenState = { starts: 0, closes: 0, captures: 0 };
+  const screen = {
+    async start() { screenState.starts += 1; },
+    async close() { screenState.closes += 1; },
+    async capture() { screenState.captures += 1; return fakeFrame(); },
+    async frontWindow() { screenState.captures += 1; return null; },
+    async accessibility() { return null; },
+    async call() { return { structuredContent: { x: 100, y: 120 } }; },
+    async act() { return { content: [{ type: 'text', text: 'ok' }] }; },
+  };
+  const live = new Live({
+    screen, engine: {},
+    emit: event => events.push(event),
+    getModel: () => ({ config: { model: 'gpt-realtime-2.1', provider: 'openai' }, key: 'sk-test' }),
+    realtimeFactory: (_config, _key, callbacks) => {
+      provider.callbacks = callbacks;
+      return provider;
+    },
+    actuatorFactory: (_scr, onEvent) => ({
+      setElementTokens() {}, async cursor() { return { x: 100, y: 120 }; },
+      async execute(cmd) { actions.push({ verb: cmd.verb }); onEvent({ type: 'noop' }); return { ok: true, text: '' }; },
+    }),
+    settleTimeoutMs: 6, settlePollMs: 2, now: () => Date.now(),
+  });
+  return { live, provider, events, actions, screenState };
+}
+
+test('Live auto-selects native realtime, streams audio/transcripts and keeps conversation context', async () => {
+  const { live, provider, events } = nativeHarness();
+  const status = await live.start();
+  assert.equal(status.runtime, 'native');
+  assert.equal(status.realtime.id, 'openai');
+  assert.equal(status.realtime.inputSampleRate, 24000);
+  assert.equal(provider.connected, true);
+  assert.equal(live.audioChunk('QUFB'), true);
+  assert.deepEqual(provider.audioSent, ['QUFB']);
+  provider.callbacks.onAudio({ data: 'QUJD', sampleRate: 24000 });
+  assert.equal(events.findLast(event => event.live?.kind === 'audio')?.live.data, 'QUJD');
+  provider.callbacks.onTranscript({ role: 'user', delta: '喂', final: false });
+  provider.callbacks.onTranscript({ role: 'user', text: '喂，你好', final: true });
+  assert.equal(events.findLast(event => event.live?.kind === 'user_text')?.live.text, '喂，你好');
+  provider.callbacks.onTranscript({ role: 'assistant', delta: '你好', final: false });
+  provider.callbacks.onTranscript({ role: 'assistant', delta: '呀', final: false });
+  provider.callbacks.onState('listening');
+  assert.equal(events.filter(event => event.live?.kind === 'assistant_text').map(event => event.live.text).join(''), '你好呀');
+  assert.deepEqual(live.conversation.slice(-2).map(entry => entry.role), ['user', 'assistant']);
+  const asked = live.ask('帮我看一下');
+  assert.equal(asked.accepted, true);
+  await tick(10);
+  assert.deepEqual(provider.texts, ['帮我看一下']);
+  provider.callbacks.onSpeechStarted({});
+  assert.equal(events.findLast(event => event.live?.kind === 'interrupt')?.live.reason, 'barge-in');
+  await live.stop();
+  assert.equal(provider.connected, false);
+});
+
+test('native realtime updates capabilities/tools and handles tool calls including guarded computer commands', async () => {
+  const { live, provider, events, actions, screenState } = nativeHarness();
+  await live.start();
+  await live.setCapabilities({ screen: true });
+  assert.equal(screenState.starts, 1);
+  assert.match(provider.updates.at(-1).options.instructions, /sharing their screen/i);
+  assert.equal(provider.updates.at(-1).options.tools.some(tool => tool.name === 'computer_command'), false);
+  await live.setCapabilities({ control: true });
+  assert.equal(provider.updates.at(-1).caps.control, true);
+  assert.equal(provider.updates.at(-1).options.tools.some(tool => tool.name === 'computer_command'), true);
+  provider.callbacks.onToolCall({ id: 'call-1', name: 'get_current_time', arguments: {} });
+  await tick(20);
+  assert.equal(provider.toolResults.at(-1).id, 'call-1');
+  assert.equal(provider.toolResults.at(-1).result.ok, true);
+  provider.callbacks.onToolCall({ id: 'call-2', name: 'computer_command', arguments: { command: 'point 100 120 "这里"' } });
+  await tick(40);
+  assert.equal(provider.toolResults.at(-1).id, 'call-2');
+  assert.equal(provider.toolResults.at(-1).result.ok, true);
+  assert.equal(actions.some(action => action.verb === 'point'), true);
+  // Screen images are attached when the user starts a new spoken turn.
+  provider.callbacks.onSpeechStarted({});
+  await tick(30);
+  assert.equal(provider.images.length, 1);
+  await live.stop();
+});
+
+test('native realtime falls back to standard mode when the provider connection fails', async () => {
+  const { live, events } = nativeHarness({ failConnect: true });
+  const status = await live.start();
+  assert.equal(status.runtime, 'standard');
+  assert.equal(status.realtime, null);
+  assert.equal(events.some(event => event.live?.code === 'LIVE_NATIVE_FALLBACK'), true);
+  await live.stop();
+});
+
 test('Live actuator retries a window action in the foreground when background input is refused', async () => {
   const calls = [];
   let first = true;

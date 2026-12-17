@@ -1,12 +1,14 @@
 import '../l10n/pupu_localizations.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
 import '../agent/companion_harness.dart';
 import '../ui/pupu_ui.dart';
 import 'pupu_icon.dart';
+import 'model_setup_dialog.dart';
 
 /// The model setups the user has completed, each one clickable.
 ///
@@ -41,6 +43,10 @@ class _ModelSectionState extends State<ModelSection> {
   int _generation = 0;
   /// Helper model (connected model id); empty means same as main.
   String _helperProfileId = '';
+  /// Optional dedicated Live model; empty means same as main unless a
+  /// dedicated realtime config is stored below.
+  String _liveProfileId = '';
+  Map<String, dynamic>? _liveDedicated;
 
   @override
   void initState() {
@@ -60,8 +66,19 @@ class _ModelSectionState extends State<ModelSection> {
       final state = await widget.harness.modelProfiles();
       if (!mounted || generation != _generation) return;
       final helperId = (state['helperProfileId'] as String?)?.trim() ?? '';
+      final liveId = (state['liveProfileId'] as String?)?.trim() ?? '';
+      Map<String, dynamic>? dedicated;
+      try {
+        final raw = (state['liveModelConfig'] as String?)?.trim() ?? '';
+        if (raw.isNotEmpty) {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) dedicated = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
       setState(() {
         _helperProfileId = helperId;
+        _liveProfileId = liveId;
+        _liveDedicated = dedicated;
         _profiles = [
           for (final item in (state['profiles'] as List? ?? const []))
             if (item is Map) Map<String, dynamic>.from(item),
@@ -262,6 +279,14 @@ class _ModelSectionState extends State<ModelSection> {
           ),
           onTap: _pickHelperModel,
         ),
+        Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: colors.border),
+        PupuNavigationTile(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          leading: const PupuIcon(PupuSymbol.mic, size: 17),
+          title: Text(tr("Live 用的模型"), style: PupuType.label(context)),
+          subtitle: Text(_liveModelLabel, style: PupuType.hint(context)),
+          onTap: _pickLiveModel,
+        ),
         if (_profiles.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
@@ -328,6 +353,113 @@ class _ModelSectionState extends State<ModelSection> {
     } catch (_) {
       if (mounted) setState(() => _error = tr("模型列表暂时没读到，请重试。"));
     }
+  }
+
+  Future<void> _pickLiveModel() async {
+    final dedicated = _liveDedicated;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(tr("Live 用的模型")),
+        children: [
+          _helperChoice(
+            dialogContext,
+            value: '__main__',
+            label: tr("跟主对话一样"),
+            selected: _liveProfileId.isEmpty && dedicated == null,
+          ),
+          if (dedicated != null)
+            _helperChoice(
+              dialogContext,
+              value: '__dedicated__',
+              label: '${dedicated['model'] ?? ''} · ${tr("Live 专用")}',
+              selected: _liveProfileId.isEmpty,
+            ),
+          for (final item in _profiles)
+            _helperChoice(
+              dialogContext,
+              value: item['id'] as String? ?? '',
+              label: '${item['model'] ?? ''}${item['current'] == true ? ' · ${tr("主对话在用")}' : ''}',
+              selected: (item['id'] as String? ?? '') == _liveProfileId,
+            ),
+          _helperChoice(
+            dialogContext,
+            value: '__connect__',
+            label: tr("连接 Live 专用模型"),
+            selected: false,
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    if (chosen == '__connect__') {
+      final connected = await ModelSetupDialog.show(context, widget.harness, forLive: true);
+      if (connected == true && mounted) await _load();
+      return;
+    }
+    if (chosen == '__dedicated__') {
+      try {
+        await widget.harness.setUiPref('liveProfileId', '');
+        if (mounted) setState(() => _error = null);
+      } catch (_) {}
+      return;
+    }
+    if (chosen == '__main__') {
+      try {
+        await widget.harness.setUiPref('liveProfileId', '');
+        await widget.harness.setUiPref('liveModelConfig', '');
+        await widget.harness.setUiPref('liveModelAccount', '');
+        if (mounted) {
+          setState(() {
+            _liveProfileId = '';
+            _liveDedicated = null;
+            _error = null;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _error = tr("模型列表暂时没读到，请重试。"));
+      }
+      return;
+    }
+    if (chosen.isNotEmpty) {
+      String? key;
+      for (final item in _profiles) {
+        if ((item['id'] as String? ?? '') != chosen) continue;
+        final account = item['account'] as String?;
+        if (account != null && account.isNotEmpty) key = await widget.harness.keyFor(account);
+        break;
+      }
+      if (key == null || key.isEmpty) {
+        if (mounted) setState(() => _error = tr("这个模型的密钥没取到，Live 用不了它"));
+        return;
+      }
+    }
+    try {
+      await widget.harness.setUiPref('liveProfileId', chosen);
+      await widget.harness.setUiPref('liveModelConfig', '');
+      await widget.harness.setUiPref('liveModelAccount', '');
+      if (mounted) {
+        setState(() {
+          _liveProfileId = chosen;
+          _liveDedicated = null;
+          _error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = tr("模型列表暂时没读到，请重试。"));
+    }
+  }
+
+  String get _liveModelLabel {
+    if (_liveProfileId.isEmpty) {
+      final dedicated = _liveDedicated;
+      if (dedicated != null) return '${dedicated['model'] ?? ''} · ${tr("Live 专用")}';
+      return tr("跟主对话一样");
+    }
+    for (final item in _profiles) {
+      if ((item['id'] as String? ?? '') == _liveProfileId) return '${item['model'] ?? ''}';
+    }
+    return tr("跟主对话一样");
   }
 
   /// One option in the dialog, marked when selected — otherwise the outer row is a guess.

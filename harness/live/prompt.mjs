@@ -53,6 +53,25 @@ export function screenSystemPrompt() {
   return LIVE_SCREEN_PROMPT;
 }
 
+/// Instructions for native realtime speech models. The provider session lasts
+/// across turns, so capability changes update this text instead of creating a
+/// new conversation.
+export function nativeSystemPrompt(capabilities = {}) {
+  const screen = capabilities.screen === true;
+  const control = capabilities.control === true;
+  const lines = [
+    'You are Pupu, talking with the user in a live realtime voice conversation.',
+    'Reply in natural spoken language in the user\'s language. Keep replies short and conversational unless the user asks for detail.',
+    'This is speech: never read out Markdown, code fences, JSON, coordinates, tool names or internal protocol text.',
+  ];
+  if (screen) lines.push('The user is sharing their screen. Screenshots of the current target window are attached when they start speaking; use them to answer questions about what is visible. You may describe or point things out.');
+  else lines.push('Screen sharing is off: you cannot see the screen. If asked about it, tell the user to enable Screen sharing in the Live panel.');
+  if (control && screen) lines.push('Computer control is enabled. When the user asks you to click, type, scroll or press keys, call the computer_command tool with one Live command line (click X Y, type "text", press cmd+l, scroll X Y DX DY, open "Safari", point X Y "label"). Coordinates are pixels in the latest screenshot. The host executes it and returns the result; do not claim success until the tool says ok. Never call it without a clear user request.');
+  else lines.push('Computer control is off: you cannot click or type. If asked, explain that the user can enable Computer control in the Live panel.');
+  lines.push('Ask clarifying questions when needed; do not fabricate actions or results.');
+  return lines.join('\n');
+}
+
 /// One user message per planner turn: task + screen facts + last feedback.
 export function buildLiveContext({
   task = '', frame = null, turn = 1, maxTurns = 5, feedback = [], confirmed = [],

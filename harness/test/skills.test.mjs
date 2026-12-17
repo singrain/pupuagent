@@ -26,6 +26,8 @@ test('Live 也有说明，能读到怎么开和限制', async () => {
   assert.ok(guide, '新能力也要有 L2 说明');
   assert.match(guide, /实时协助/);
   assert.match(guide, /退出 Live/);
+  assert.match(guide, /Live 用的模型/);
+  assert.match(guide, /原生实时/);
 });
 
 test('简单工具没有说明，返回 null 而不是报错', async () => {

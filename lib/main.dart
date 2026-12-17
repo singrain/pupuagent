@@ -255,6 +255,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   bool _liveControlOn = false;
   String _liveSayStreamId = '';
   bool _liveBargeInPending = false;
+  bool _liveNative = false;
+  bool _liveNativeUserOpen = false;
+  Map<String, dynamic>? _liveRealtime;
   String _liveSpeechLang = 'auto'; // auto | zh | en
   String _livePartialText = '';
   int _livePartialSentAt = 0;
@@ -1488,6 +1491,41 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
       });
       unawaited(_liveSpeak(text));
+    } else if (kind == 'audio') {
+      final data = event['data'] as String? ?? '';
+      final sampleRate = (event['sampleRate'] as num?)?.toInt() ?? 24000;
+      if (data.isNotEmpty) unawaited(_livePlayAudio(data, sampleRate));
+    } else if (kind == 'user_text') {
+      final text = event['text'] as String? ?? '';
+      if (text.isEmpty) return;
+      final finalText = event['final'] == true;
+      setState(() {
+        _liveTask = text;
+        if (_liveNativeUserOpen && _liveLines.isNotEmpty && _liveLines.last.role == 'user') {
+          final last = _liveLines.removeLast();
+          _liveLines.add(LiveLine('user', text, at: last.at));
+        } else {
+          _liveLines.add(LiveLine('user', text, at: DateTime.now()));
+        }
+        _liveNativeUserOpen = !finalText;
+        _liveSay = '';
+        _liveSayStreamId = '';
+      });
+    } else if (kind == 'assistant_text') {
+      final text = event['text'] as String? ?? '';
+      if (text.isEmpty) return;
+      final streamId = event['streamId'] as String? ?? '';
+      setState(() {
+        if (_liveSayStreamId == streamId && _liveLines.isNotEmpty && _liveLines.last.role == 'assistant') {
+          _liveSay += text;
+          final last = _liveLines.removeLast();
+          _liveLines.add(LiveLine('assistant', '${last.text}$text', at: last.at));
+        } else {
+          _liveSayStreamId = streamId;
+          _liveSay = text;
+          _liveLines.add(LiveLine('assistant', text, at: DateTime.now()));
+        }
+      });
     } else if (kind == 'action') {
       final command = event['command'] as String? ?? '';
       setState(() {
@@ -1521,6 +1559,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _handleLiveSpeech(Map<String, dynamic> event) {
     if (!mounted || !_liveActive) return;
     final type = event['type'] as String? ?? '';
+    if (type == 'audio') {
+      final data = event['data'] as String? ?? '';
+      if (data.isNotEmpty) unawaited(_sendLiveAudio(data));
+      return;
+    }
     if (type == 'listening') {
       _livePartialText = '';
       _livePartialSentAt = 0;
@@ -1724,12 +1767,55 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// The dedicated Live model selected in settings, if any. The key is read
+  /// from Keychain at start time and never stored in UI preferences.
+  Future<Map<String, dynamic>?> _resolveLiveModel() async {
+    try {
+      final prefs = await _harness.uiPrefs();
+      final id = (prefs['liveProfileId'] as String? ?? '').trim();
+      if (id.isEmpty) {
+        final raw = (prefs['liveModelConfig'] as String? ?? '').trim();
+        if (raw.isEmpty) return null;
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map) return null;
+        final config = Map<String, dynamic>.from(decoded);
+        if (config['model'] is! String || (config['model'] as String).isEmpty) return null;
+        final account = (prefs['liveModelAccount'] as String? ?? '').trim();
+        final key = account.isEmpty ? null : await _harness.keyFor(account);
+        if (key == null || key.isEmpty) return null;
+        return {'config': config, 'key': key};
+      }
+      final state = await _harness.modelProfiles();
+      Map<String, dynamic>? profile;
+      for (final item in state['profiles'] as List? ?? const []) {
+        if (item is Map && item['id'] == id) {
+          profile = Map<String, dynamic>.from(item);
+          break;
+        }
+      }
+      if (profile == null) return null;
+      final account = profile['account'] as String?;
+      final key = account == null || account.isEmpty ? null : await _harness.keyFor(account);
+      if (key == null || key.isEmpty) return null;
+      final config = <String, dynamic>{};
+      for (final field in ['provider', 'model', 'baseUrl', 'api']) {
+        final value = profile[field];
+        if (value is String && value.isNotEmpty) config[field] = value;
+      }
+      if (config['model'] == null) return null;
+      return {'config': config, 'key': key};
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _startLive() async {
     if (_liveActive) return;
     if (mounted == false) return;
     if (_voiceListening) await _cancelVoice();
     try {
-      final result = await _harness.liveStart();
+      final liveModel = await _resolveLiveModel();
+      final result = await _harness.liveStart(model: liveModel);
       if (!mounted) return;
       setState(() {
         _liveActive = true;
@@ -1742,11 +1828,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveLines.clear();
         _liveSayStreamId = '';
         _liveBargeInPending = false;
+        _liveNative = result['runtime'] == 'native';
+        _liveRealtime = result['realtime'] is Map
+            ? Map<String, dynamic>.from(result['realtime'] as Map)
+            : null;
+        _liveNativeUserOpen = false;
         _liveMicOn = true;
         _liveScreenOn = false;
         _liveControlOn = false;
         _applyLiveCapabilities(result['capabilities']);
       });
+      await _configureLiveAudio();
       unawaited(_syncLiveHud());
       unawaited(_startLiveListening());
     } catch (error) {
@@ -1769,6 +1861,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       await _desktop.invokeMethod<void>('liveSetLanguage', next);
       if (_liveActive && _liveMicOn && !_liveListening) unawaited(_startLiveListening());
+    } catch (_) {}
+  }
+
+  Future<void> _configureLiveAudio() async {
+    try {
+      await _desktop.invokeMethod<void>('liveSetAudioMode', {
+        'mode': _liveNative ? 'native' : 'standard',
+        'inputSampleRate': (_liveRealtime?['inputSampleRate'] as num?)?.toInt() ?? 16000,
+        'outputSampleRate': (_liveRealtime?['outputSampleRate'] as num?)?.toInt() ?? 24000,
+      });
     } catch (_) {}
   }
 
@@ -1819,6 +1921,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveNotice = '';
         _liveSayStreamId = '';
         _liveBargeInPending = false;
+        _liveNative = false;
+        _liveNativeUserOpen = false;
+        _liveRealtime = null;
         _liveMicOn = false;
         _liveScreenOn = false;
         _liveControlOn = false;
@@ -1873,10 +1978,28 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _liveSpeak(String text) async {
+    if (_liveNative) return;
     try {
       await _desktop.invokeMethod<void>('liveSpeak', text);
     } catch (_) {
       // Speech output is best effort; the subtitle still shows.
+    }
+  }
+
+  Future<void> _livePlayAudio(String data, int sampleRate) async {
+    try {
+      await _desktop.invokeMethod<void>('livePlayAudio', {
+        'data': data,
+        'sampleRate': sampleRate,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _sendLiveAudio(String data) async {
+    try {
+      await _harness.liveAudio(data);
+    } catch (_) {
+      // A dropped chunk is harmless; the next one continues the stream.
     }
   }
 

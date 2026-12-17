@@ -40,7 +40,7 @@ test('文件里没有的键拿到默认值，不会被整体丢掉', async () =>
   const { root } = await fresh();
   await new UiPrefs(root).set({ showReasoning: true });
   const reopened = await new UiPrefs(root).init();
-  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode', 'notifications', 'locale', 'helperProfileId']);
+  assert.deepEqual(Object.keys(reopened.get()), ['showReasoning', 'themeMode', 'notifications', 'locale', 'helperProfileId', 'liveProfileId', 'liveModelConfig', 'liveModelAccount']);
 });
 
 test('外观默认跟随系统', async () => {
@@ -116,4 +116,16 @@ test('分身用哪个模型能存下来', async () => {
   assert.equal(reopened.get().helperProfileId, 'svc-abc:glm-5.3', '重启后还在');
   await prefs.set({ helperProfileId: '' });
   assert.equal(prefs.get().helperProfileId, '', '清空也要能存');
+});
+
+test('dedicated Live model config is stored as non-secret json text and can be cleared', async () => {
+  const { root, prefs } = await fresh();
+  const config = JSON.stringify({ provider: 'openai', model: 'gpt-realtime-2.1', baseUrl: 'https://api.openai.com/v1' });
+  await prefs.set({ liveModelConfig: config, liveModelAccount: 'svc-live', liveProfileId: '' });
+  assert.equal(prefs.get().liveModelConfig, config);
+  assert.equal(prefs.get().liveModelAccount, 'svc-live');
+  const reopened = await new UiPrefs(root).init();
+  assert.equal(reopened.get().liveModelConfig, config, '重启后还在');
+  await prefs.set({ liveModelConfig: '', liveModelAccount: '' });
+  assert.equal(prefs.get().liveModelConfig, '', '清空也要能存');
 });

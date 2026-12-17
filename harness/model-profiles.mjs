@@ -34,6 +34,7 @@ export function createCandidate(request) {
   const provider = String(request?.provider || '').trim() || 'pupu-custom';
   const baseUrl = String(request?.baseUrl || '').trim().replace(/\/+$/, '');
   const api = String(request?.api || '').trim();
+  const realtimeProvider = String(request?.realtimeProvider || '').trim();
   return {
     key,
     config: {
@@ -41,6 +42,7 @@ export function createCandidate(request) {
       model,
       ...(baseUrl ? { baseUrl } : {}),
       ...(api ? { api } : {}),
+      ...(realtimeProvider ? { realtimeProvider } : {}),
     },
   };
 }

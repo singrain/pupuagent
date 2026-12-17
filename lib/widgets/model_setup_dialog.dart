@@ -11,17 +11,25 @@ import 'pupu_icon.dart';
 /// Some people just want to fill it all in and press OK in one go.
 /// Same goal: saving equals switching, no second trip to the list.
 class ModelSetupDialog extends StatefulWidget {
-  const ModelSetupDialog({super.key, required this.harness});
+  const ModelSetupDialog({super.key, required this.harness, this.forLive = false});
   final CompanionHarness harness;
 
+  /// When true, connect a dedicated native realtime model for Live only
+  /// instead of replacing the main chat model.
+  final bool forLive;
+
   /// True means connected and switched.
-  static Future<bool?> show(BuildContext context, CompanionHarness harness) =>
+  static Future<bool?> show(
+    BuildContext context,
+    CompanionHarness harness, {
+    bool forLive = false,
+  }) =>
       showDialog<bool>(
         context: context,
         builder: (_) => Dialog(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
-            child: ModelSetupDialog(harness: harness),
+            child: ModelSetupDialog(harness: harness, forLive: forLive),
           ),
         ),
       );
@@ -46,6 +54,7 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
   final _model = TextEditingController();
   final _key = TextEditingController();
   String _provider = 'deepseek';
+  String _realtimeProvider = '';
   bool _busy = false;
   String? _error;
 
@@ -82,15 +91,25 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
       _error = null;
     });
     try {
-      final result = await widget.harness.createModelProfile(
-        provider: _provider,
-        model: model,
-        key: key,
-        baseUrl: baseUrl,
-        api: _custom ? 'openai-completions' : null,
-      );
+      final result = widget.forLive
+          ? await widget.harness.createLiveModel(
+              provider: _provider,
+              model: model,
+              key: key,
+              baseUrl: baseUrl,
+              api: _custom ? 'openai-completions' : null,
+              realtimeProvider: _realtimeProvider,
+            )
+          : await widget.harness.createModelProfile(
+              provider: _provider,
+              model: model,
+              key: key,
+              baseUrl: baseUrl,
+              api: _custom ? 'openai-completions' : null,
+            );
       if (!mounted) return;
-      if (result == null || result['switched'] != true) {
+      final ok = widget.forLive ? (result?['ok'] == true) : (result?['switched'] == true);
+      if (result == null || !ok) {
         setState(() {
           _busy = false;
           _error = tr("没有连接成功，请检查填的内容。");
@@ -113,6 +132,9 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
     if (text.contains('MODEL_BUSY')) return tr("pupu 正在干活，等这一轮结束再换。");
     if (text.contains('MODEL_KEY_MISSING')) return tr("先填 API 密钥。");
     if (text.contains('MODEL_NAME_MISSING')) return tr("先填模型名。");
+    if (text.contains('REALTIME_PROVIDER_NOT_SUPPORTED')) {
+      return tr("这个模型不是受支持的实时语音模型，请检查模型名或选择实时语音协议。");
+    }
     if (text.contains('401') || text.contains('403')) {
       return tr("服务说密钥不对。检查一下有没有复制完整。");
     }
@@ -132,10 +154,12 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(tr("连接一个模型"), style: PupuType.title(context)),
+          Text(widget.forLive ? tr("连接 Live 专用模型") : tr("连接一个模型"), style: PupuType.title(context)),
           const SizedBox(height: 4),
           Text(
-            tr("填好这四项就能用。密钥只存在系统钥匙串里，不进聊天记录。"),
+            widget.forLive
+                ? tr("给 Live 单独配一个实时语音模型，不会改动主对话模型。密钥只存在系统钥匙串里。")
+                : tr("填好这四项就能用。密钥只存在系统钥匙串里，不进聊天记录。"),
             style: PupuType.caption(context),
           ),
           const SizedBox(height: 16),
@@ -148,11 +172,31 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
             items: [
               for (final (id, name) in _providers)
                 DropdownMenuItem(value: id, child: Text(name)),
+              if (widget.forLive)
+                const DropdownMenuItem(value: 'qwen', child: Text('Qwen')),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _provider = value);
             },
           ),
+          if (widget.forLive) ...[
+            const SizedBox(height: 14),
+            Text(tr("实时语音协议"), style: PupuType.label(context)),
+            const SizedBox(height: 6),
+            PupuSelect<String>(
+              icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+              value: _realtimeProvider,
+              items: [
+                DropdownMenuItem(value: '', child: Text(tr("自动识别"))),
+                const DropdownMenuItem(value: 'openai', child: Text('OpenAI Realtime')),
+                const DropdownMenuItem(value: 'gemini', child: Text('Gemini Live')),
+                const DropdownMenuItem(value: 'qwen', child: Text('Qwen Realtime')),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _realtimeProvider = value);
+              },
+            ),
+          ],
           const SizedBox(height: 14),
 
           Text(

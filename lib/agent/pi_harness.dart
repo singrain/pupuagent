@@ -198,6 +198,11 @@ class PiHarness extends CompanionHarness {
     Map<String, dynamic> capabilities,
   ) => _request('live_set_capabilities', {'capabilities': capabilities});
 
+  @override
+  Future<void> liveAudio(String data) async {
+    await _request('live_audio', {'data': data});
+  }
+
   /// UI preferences: display only, model behaviour unaffected.
   @override
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
@@ -205,6 +210,36 @@ class PiHarness extends CompanionHarness {
   @override
   Future<void> setHelperProfile({required String profileId, String? key}) async {
     await _request('set_helper_profile', {'profileId': profileId, 'key': key ?? ''});
+  }
+
+  @override
+  Future<Map<String, dynamic>?> createLiveModel({
+    required String provider,
+    required String model,
+    required String key,
+    String? baseUrl,
+    String? api,
+    String? realtimeProvider,
+  }) async {
+    final result = await _request('model_profiles', {
+      'action': 'create_live',
+      'provider': provider,
+      'model': model,
+      'key': key,
+      if (baseUrl != null && baseUrl.isNotEmpty) 'baseUrl': baseUrl,
+      if (api != null && api.isNotEmpty) 'api': api,
+      if (realtimeProvider != null && realtimeProvider.isNotEmpty)
+        'realtimeProvider': realtimeProvider,
+    });
+    if (result['ok'] != true) return result;
+    final account = result['account'] as String?;
+    if (account != null && account.isNotEmpty) {
+      await _data.invokeMethod<void>('saveKey', {
+        'key': key.trim(),
+        'account': account,
+      });
+    }
+    return result;
   }
 
   @override

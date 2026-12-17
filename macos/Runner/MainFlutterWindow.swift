@@ -2390,6 +2390,20 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         result(nil)
       case "liveStopSpeaking":
         self.liveSpeech.stopSpeaking(); result(nil)
+      case "liveSetAudioMode":
+        if let args = call.arguments as? [String: Any] {
+          let mode = args["mode"] as? String ?? "standard"
+          let input = (args["inputSampleRate"] as? NSNumber)?.doubleValue ?? 16000
+          let output = (args["outputSampleRate"] as? NSNumber)?.doubleValue ?? 24000
+          self.liveSpeech.setAudioMode(mode: mode, inputSampleRate: input, outputSampleRate: output)
+        }
+        result(nil)
+      case "livePlayAudio":
+        if let args = call.arguments as? [String: Any], let data = args["data"] as? String {
+          let rate = (args["sampleRate"] as? NSNumber)?.doubleValue ?? 24000
+          self.liveSpeech.playAudio(base64: data, sampleRate: rate)
+        }
+        result(nil)
       case "livePauseSpeaking":
         self.liveSpeech.pauseSpeaking(); result(nil)
       case "liveResumeSpeaking":
@@ -3127,6 +3141,58 @@ extension MainFlutterWindow: NSWindowDelegate {
 // the tail off and feed the model a different sentence). A timer falls back to
 // the latest partial if no final arrives. Voice processing removes the speaker
 // echo so the user can talk over our own spoken reply.
+/// Plays provider PCM16 (mono) chunks coming from a native realtime model.
+/// Buffers are queued on an AVAudioPlayerNode so a stream of small chunks
+/// sounds continuous instead of restarting an AVAudioPlayer per chunk.
+final class PupuPcmPlayer {
+  private let engine = AVAudioEngine()
+  private let player = AVAudioPlayerNode()
+  private var format: AVAudioFormat?
+  private var engineStarted = false
+  private var attached = false
+
+  func play(base64: String, sampleRate: Double) {
+    guard sampleRate > 0, let data = Data(base64Encoded: base64), !data.isEmpty else { return }
+    if format == nil || abs((format?.sampleRate ?? 0) - sampleRate) > 1 {
+      if attached {
+        player.stop()
+        engine.stop()
+        engine.detach(player)
+        attached = false
+        engineStarted = false
+      }
+      guard let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false) else { return }
+      format = fmt
+      engine.attach(player)
+      engine.connect(player, to: engine.mainMixerNode, format: fmt)
+      engine.prepare()
+      attached = true
+    }
+    guard let fmt = format else { return }
+    if !engineStarted {
+      do { try engine.start(); engineStarted = true } catch { return }
+    }
+    let frames = data.count / MemoryLayout<Int16>.size
+    guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(frames)) else { return }
+    buffer.frameLength = AVAudioFrameCount(frames)
+    guard let dst = buffer.floatChannelData?[0] else { return }
+    data.withUnsafeBytes { raw in
+      guard let base = raw.baseAddress else { return }
+      let src = base.bindMemory(to: Int16.self, capacity: frames)
+      for i in 0..<frames { dst[i] = Float(src[i]) / 32768.0 }
+    }
+    player.scheduleBuffer(buffer, completionHandler: nil)
+    if !player.isPlaying { player.play() }
+  }
+
+  func stop() {
+    guard attached else { return }
+    player.stop()
+    engine.stop()
+    engineStarted = false
+  }
+}
+
 final class PupuLiveSpeech {
   var event: (([String: Any]) -> Void)?
   private var recognizer: SFSpeechRecognizer?
@@ -3169,7 +3235,12 @@ final class PupuLiveSpeech {
   private var languageTag = ""
   private let requestLock = NSLock()
   private let synthesizer = AVSpeechSynthesizer()
+  private let pcmPlayer = PupuPcmPlayer()
   private var lastSpeechActivityAt: TimeInterval = 0
+  private var nativeStreaming = false
+  private var nativeInputRate: Double = 16000
+  private var nativeConverter: AVAudioConverter?
+  private var nativeTargetFormat: AVAudioFormat?
 
   // Energy VAD parameters mirror Freefall's audio/vad.py: an adaptive noise
   // floor, 90 ms of speech to open, 500 ms of silence to close (shorter cut
@@ -3185,10 +3256,39 @@ final class PupuLiveSpeech {
   private static let maxUtteranceSeconds: TimeInterval = 20
   private static let transcriptGap: TimeInterval = 2.5
 
+  func setAudioMode(mode: String, inputSampleRate: Double, outputSampleRate: Double) {
+    nativeStreaming = mode == "native"
+    if inputSampleRate > 0 { nativeInputRate = inputSampleRate }
+    if !nativeStreaming { pcmPlayer.stop() }
+  }
+
+  func playAudio(base64: String, sampleRate: Double) {
+    pcmPlayer.play(base64: base64, sampleRate: sampleRate)
+  }
+
   func start(completion: @escaping FlutterResult) {
     if listening { completion(true); return }
     let current = UUID()
     token = current
+    if nativeStreaming {
+      AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+        DispatchQueue.main.async {
+          guard let self = self, self.token == current else { completion(false); return }
+          guard granted else {
+            completion(FlutterError(code: "MIC_PERMISSION", message: PupuNative.text("请在系统隐私设置中允许 Pupu 使用麦克风。"), details: nil))
+            return
+          }
+          do {
+            try self.beginNative()
+            completion(true)
+          } catch {
+            self.stop()
+            completion(FlutterError(code: "MIC_UNAVAILABLE", message: PupuNative.text("麦克风没能开启，可以直接打字和我说话。"), details: nil))
+          }
+        }
+      }
+      return
+    }
     SFSpeechRecognizer.requestAuthorization { [weak self] status in
       DispatchQueue.main.async {
         guard let self = self, self.token == current else { completion(false); return }
@@ -3237,7 +3337,59 @@ final class PupuLiveSpeech {
     languageTag = normalized
     if listening {
       stop()
-      try? begin()
+      try? (nativeStreaming ? beginNative() : begin())
+    }
+  }
+
+  /// Native realtime models need raw PCM, not on-device recognition: the same
+  /// microphone tap resamples to the provider input rate and emits base64
+  /// chunks while the model does its own VAD/turn taking.
+  private func beginNative() throws {
+    let audio = AVAudioEngine()
+    let input = audio.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0,
+          let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: nativeInputRate, channels: 1, interleaved: true),
+          let converter = AVAudioConverter(from: format, to: target) else {
+      throw NSError(domain: "pupu.live.speech", code: 3)
+    }
+    nativeTargetFormat = target
+    nativeConverter = converter
+    engine = audio
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] samples, _ in
+      self?.consumeNative(samples)
+    }
+    tapped = true
+    audio.prepare()
+    try audio.start()
+    listening = true
+    failures = 0
+    event?(["type": "listening"])
+  }
+
+  private func consumeNative(_ samples: AVAudioPCMBuffer) {
+    guard listening, nativeStreaming, let converter = nativeConverter, let target = nativeTargetFormat else { return }
+    let sourceRate = samples.format.sampleRate
+    let ratio = sourceRate > 0 ? target.sampleRate / sourceRate : 1
+    let capacity = AVAudioFrameCount((Double(samples.frameLength) * ratio).rounded(.up)) + 64
+    guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+    var fed = false
+    var error: NSError?
+    let status = converter.convert(to: out, error: &error) { _, outStatus in
+      if fed {
+        outStatus.pointee = .noDataNow
+        return nil
+      }
+      fed = true
+      outStatus.pointee = .haveData
+      return samples
+    }
+    guard status != .error, out.frameLength > 0, let ptr = out.int16ChannelData?[0] else { return }
+    let data = Data(bytes: ptr, count: Int(out.frameLength) * MemoryLayout<Int16>.size)
+    let encoded = data.base64EncodedString()
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.listening, self.nativeStreaming else { return }
+      self.event?(["type": "audio", "data": encoded])
     }
   }
 
@@ -3679,6 +3831,8 @@ final class PupuLiveSpeech {
     finalSecondary = false
     utteranceActive = false
     finalizing = false
+    nativeConverter = nil
+    nativeTargetFormat = nil
     resetVad()
     // Stop listening must not stop an answer that is still being read aloud;
     // callers that exit Live call stopSpeaking explicitly.
@@ -3706,6 +3860,7 @@ final class PupuLiveSpeech {
   }
 
   func speak(_ text: String) {
+    if nativeStreaming { return }
     let value = speakable(text)
     guard !value.isEmpty else { return }
     lastSpeechActivityAt = Date().timeIntervalSince1970
@@ -3733,6 +3888,7 @@ final class PupuLiveSpeech {
     if synthesizer.isSpeaking || synthesizer.isPaused {
       synthesizer.stopSpeaking(at: .immediate)
     }
+    pcmPlayer.stop()
     lastSpeechActivityAt = Date().timeIntervalSince1970
   }
 

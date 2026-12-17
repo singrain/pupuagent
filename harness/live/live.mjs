@@ -3,11 +3,12 @@ import { LineParser, parseLine, describeCommand } from './commands.mjs';
 import { streamLive } from './model.mjs';
 import { instantCommand } from './instant.mjs';
 import { assessCommand, confirmPrompt } from './safety.mjs';
-import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemPrompt, buildScreenContext } from './prompt.mjs';
+import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemPrompt, buildScreenContext, nativeSystemPrompt } from './prompt.mjs';
 import { LiveActuator } from './actuator.mjs';
 import { sameScene, sceneChange } from './screen.mjs';
 import { normalizeCapabilities, capabilityMode, isOverlayVerb, isControlVerb, DEFAULT_CAPABILITIES } from './capabilities.mjs';
 import { SpeechChunker, ScreenReplyParser, stripMarkdownForSpeech } from './voice-output.mjs';
+import { resolveRealtimeProvider, createRealtimeProvider } from './realtime/registry.mjs';
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason || new Error('ABORTED'));
@@ -58,7 +59,7 @@ function noChangeHint(command) {
 /// aborts the model request, cancels queued actions and drops late responses.
 export class Live {
   constructor({
-    screen, engine, emit = () => {}, getModel = () => null, actuatorFactory,
+    screen, engine, emit = () => {}, getModel = () => null, actuatorFactory, realtimeFactory,
     maxTurns = 5, confirmTimeoutMs = 60000, now = () => Date.now(), maxTokens = 600,
     settleTimeoutMs = 1500, settlePollMs = 250,
     replanPollMs = 700, replanGraceMs = 1200, replanChangeRatio = 0.12,
@@ -88,6 +89,15 @@ export class Live {
     this.onTrace = onTrace;
     this._currentTurn = 0;
     this.actuatorFactory = actuatorFactory;
+    this.realtimeFactory = realtimeFactory;
+    this.realtime = null;
+    this.realtimeInfo = null;
+    this.realtimeFeatures = null;
+    this._nativeReplyText = '';
+    this._nativeStreamId = '';
+    this._nativeAssistantClosed = true;
+    this._nativeUserPartial = '';
+    this._nativeCaptureInFlight = false;
     this.actuator = null;
     this.screenStarted = false;
     this.capabilities = { ...DEFAULT_CAPABILITIES };
@@ -117,6 +127,8 @@ export class Live {
       running: this.running, phase: this.phase, task: this.task,
       model: this.modelName || '', notes: this.notes.length,
       capabilities: { ...this.capabilities }, mode: capabilityMode(this.capabilities),
+      runtime: this.realtime ? 'native' : 'standard',
+      realtime: this.realtimeInfo ? { ...this.realtimeInfo } : null,
     };
   }
 
@@ -130,6 +142,256 @@ export class Live {
     if (!force && this.phase === phase) return;
     this.phase = phase;
     this._emitLive({ kind: 'state', phase, task: this.task, running: this.running, capabilities: { ...this.capabilities } });
+  }
+
+  _nativeTools() {
+    const tools = [{
+      name: 'get_current_time',
+      description: 'Return the current local time and time zone.',
+      parameters: { type: 'object', properties: {} },
+    }];
+    if (this.capabilities.control && this.capabilities.screen) {
+      tools.push({
+        name: 'computer_command',
+        description: 'Run one Live computer command line (click X Y, double X Y, drag X1 Y1 X2 Y2, scroll X Y DX DY, type "text", press KEY[+KEY], open "App or URL", point/box/circle/arrow/highlight/clear). Coordinates use the latest screenshot pixels.',
+        parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] },
+      });
+    }
+    return tools;
+  }
+
+  async _startRealtime() {
+    const modelInfo = this.getModel();
+    const Provider = resolveRealtimeProvider(modelInfo?.config);
+    if (!Provider || !modelInfo?.key) return false;
+    let ready = false;
+    const callbacks = {
+      instructions: nativeSystemPrompt(this.capabilities),
+      capabilities: { ...this.capabilities },
+      tools: this._nativeTools(),
+      onAudio: ({ data, sampleRate }) => {
+        if (!this.running) return;
+        this._emitLive({ kind: 'audio', data, sampleRate: sampleRate || this.realtimeInfo?.outputSampleRate || 24000 });
+      },
+      onTranscript: entry => this._handleNativeTranscript(entry),
+      onToolCall: call => { void this._handleNativeToolCall(call); },
+      onSpeechStarted: () => this._onNativeSpeechStarted(),
+      onState: state => this._handleNativeState(state),
+      onError: error => {
+        const message = String(error?.message || error || '').slice(0, 160);
+        this._trace({ type: 'native_error', error: message });
+        if (ready && this.running) this._emitLive({ kind: 'notice', code: 'LIVE_NATIVE_ERROR', text: `原生实时语音出错：${message}` });
+      },
+      onClose: () => {
+        if (!ready || !this.running || !this.realtime) return;
+        this.realtime = null;
+        this.realtimeInfo = null;
+        this.realtimeFeatures = null;
+        this._emitLive({ kind: 'notice', code: 'LIVE_NATIVE_CLOSED', text: '原生实时语音连接已断开，请重新进入 Live。' });
+        this._setPhase('listening', true);
+      },
+    };
+    try {
+      const provider = this.realtimeFactory
+        ? this.realtimeFactory(modelInfo.config, modelInfo.key, callbacks)
+        : createRealtimeProvider(modelInfo.config, modelInfo.key, callbacks);
+      const features = provider.features || Provider.capabilities || {};
+      this.realtime = provider;
+      this.realtimeFeatures = features;
+      this.realtimeInfo = {
+        id: Provider.id, label: Provider.label,
+        inputSampleRate: features.inputSampleRate || 16000,
+        outputSampleRate: features.outputSampleRate || 24000,
+        canInterrupt: features.clientInterrupt !== false,
+      };
+      await provider.connect();
+      ready = true;
+      return true;
+    } catch (error) {
+      this.realtime = null;
+      this.realtimeInfo = null;
+      this.realtimeFeatures = null;
+      const message = String(error?.message || error || '').slice(0, 160);
+      this._trace({ type: 'native_fallback', error: message });
+      this._emitLive({ kind: 'notice', code: 'LIVE_NATIVE_FALLBACK', text: `原生实时语音连接失败，已回退普通语音模式（${message}）。` });
+      return false;
+    }
+  }
+
+  _handleNativeState(state) {
+    if (!this.running) return;
+    if (state === 'thinking') this._setPhase('thinking');
+    else if (state === 'speaking') this._setPhase('speaking');
+    else if (state === 'listening') {
+      this._finishNativeAssistant();
+      this._setPhase('listening');
+    } else if (state === 'closed' && this.realtime) {
+      this.realtime = null;
+      this.realtimeInfo = null;
+      this.realtimeFeatures = null;
+      this._emitLive({ kind: 'notice', code: 'LIVE_NATIVE_CLOSED', text: '原生实时语音连接已断开，请重新进入 Live。' });
+      this._setPhase('listening', true);
+    }
+  }
+
+  _onNativeSpeechStarted() {
+    if (!this.running) return;
+    this._finishNativeAssistant();
+    this._emitLive({ kind: 'interrupt', reason: 'barge-in' });
+    this._setPhase('listening', true);
+    if (this.capabilities.screen) void this._sendNativeScreen();
+  }
+
+  async _sendNativeScreen() {
+    if (!this.running || !this.capabilities.screen || !this.screenStarted || !this.realtime?.sendImage) return;
+    if (this._nativeCaptureInFlight) return;
+    this._nativeCaptureInFlight = true;
+    try {
+      const captured = await this._captureForTurn({});
+      if (!this.running || !captured?.frame) return;
+      this.realtime?.sendImage({ data: captured.frame.data, mimeType: captured.frame.mimeType });
+      this._trace({ type: 'native_image', scope: captured.frame.scope || 'desktop', image: `${captured.frame.width}x${captured.frame.height}` });
+    } catch (error) {
+      const raw = String(error?.message || error);
+      this._trace({ type: 'native_capture_error', error: raw.slice(0, 160) });
+      this._emitLive({ kind: 'notice', code: 'LIVE_SCREEN_PERMISSION', text: '没能读取屏幕：请检查系统设置里的屏幕录制权限，或关闭屏幕共享继续语音对话。' });
+    } finally {
+      this._nativeCaptureInFlight = false;
+    }
+  }
+
+  _handleNativeTranscript(entry = {}) {
+    if (!this.running) return;
+    if (entry.role === 'user') {
+      if (entry.final) {
+        const full = String(entry.text || this._nativeUserPartial || '').trim();
+        this._nativeUserPartial = '';
+        if (full) {
+          if (this.pendingConfirms.size) {
+            const answer = confirmAnswer(full);
+            if (answer !== null) {
+              const [id] = [...this.pendingConfirms.keys()];
+              this.confirm(id, answer);
+              return;
+            }
+          }
+          if (isStopWord(full)) {
+            this._trace({ type: 'utterance', source: 'voice', text: full, model: this.modelName, stop: true, mode: 'native' });
+            this.interrupt('stop-word');
+            return;
+          }
+          this._rememberConversation('user', full);
+          this._emitLive({ kind: 'user_text', text: full, final: true });
+        }
+      } else {
+        const delta = String(entry.delta ?? entry.text ?? '');
+        if (delta) {
+          this._nativeUserPartial += delta;
+          this._emitLive({ kind: 'user_text', text: this._nativeUserPartial });
+        }
+      }
+      return;
+    }
+    if (!this._nativeReplyText || this._nativeAssistantClosed) {
+      this._nativeReplyText = '';
+      this._nativeStreamId = randomUUID();
+      this._nativeAssistantClosed = false;
+    }
+    const piece = entry.final
+      ? (this._nativeReplyText ? '' : String(entry.text || ''))
+      : String(entry.delta ?? entry.text ?? '');
+    if (piece) {
+      this._nativeReplyText += piece;
+      this._emitLive({ kind: 'assistant_text', text: piece, delta: true, streamId: this._nativeStreamId });
+      this._setPhase('speaking');
+    }
+  }
+
+  _finishNativeAssistant() {
+    const text = this._nativeReplyText.trim();
+    if (text) this._rememberConversation('assistant', text);
+    this._nativeReplyText = '';
+    this._nativeAssistantClosed = true;
+  }
+
+  _askNative(value, { source = 'text' } = {}) {
+    if (this.pendingConfirms.size) {
+      const answer = confirmAnswer(value);
+      if (answer !== null) {
+        this._emitLive({ kind: 'input', text: value, source });
+        const [id] = [...this.pendingConfirms.keys()];
+        this.confirm(id, answer);
+        return { accepted: true, confirm: answer };
+      }
+    }
+    if (isStopWord(value)) {
+      this._emitLive({ kind: 'input', text: value, source });
+      this._trace({ type: 'utterance', source, text: value, model: this.modelName, stop: true, mode: 'native' });
+      this.interrupt('stop-word');
+      return { accepted: true, stop: true };
+    }
+    this.runId += 1;
+    this._abortRun();
+    this._cancelPartial();
+    for (const [, pending] of this.pendingConfirms) pending.resolve(false);
+    this.pendingConfirms.clear();
+    this.task = value;
+    this._activeReply = '';
+    this._nativeReplyText = '';
+    this._nativeStreamId = '';
+    this._nativeUserPartial = '';
+    this._nativeAssistantClosed = true;
+    const modelInfo = this.getModel();
+    this.modelName = modelInfo?.config?.model || this.modelName;
+    this._emitLive({ kind: 'input', text: value, source });
+    this._trace({ type: 'utterance', source, text: value, model: this.modelName, mode: 'native' });
+    this._setPhase('thinking', true);
+    void (async () => {
+      try {
+        if (this.capabilities.screen) await this._sendNativeScreen();
+        if (!this.running) return;
+        const sent = this.realtime?.sendText(value);
+        if (!sent) this._emitLive({ kind: 'notice', code: 'LIVE_NATIVE_ERROR', text: '原生实时语音连接不可用，请退出后重试。' });
+      } catch (error) {
+        this._trace({ type: 'native_error', error: String(error?.message || error).slice(0, 160) });
+        this._emitLive({ kind: 'notice', code: 'LIVE_NATIVE_ERROR', text: '原生实时语音请求没发出去。' });
+      }
+    })();
+    return { accepted: true, run: this.runId };
+  }
+
+  async _handleNativeToolCall(call = {}) {
+    let result;
+    try {
+      if (call.name === 'get_current_time') {
+        const now = new Date(this.now());
+        result = { ok: true, now: now.toISOString(), local: now.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }), timeZone: 'Asia/Shanghai' };
+      } else if (call.name === 'computer_command') {
+        if (!this.capabilities.control || !this.capabilities.screen) {
+          result = { ok: false, error: 'computer control is off' };
+        } else {
+          const commandText = String(call.arguments?.command || '').trim();
+          if (!commandText) result = { ok: false, error: 'empty command' };
+          else {
+            const captured = await this._captureForTurn({});
+            const frame = captured.frame;
+            const parsed = parseLine(commandText, { width: frame.width, height: frame.height });
+            if (parsed?.error || !parsed?.command) result = { ok: false, error: parsed?.error || 'invalid command' };
+            else {
+              const outcome = await this._handleParsed({ command: parsed.command }, { frame, run: this.runId });
+              const ok = !outcome?.refused && !outcome?.skipped;
+              result = { ok, ...(outcome?.feedback ? { feedback: outcome.feedback } : {}) };
+            }
+          }
+        }
+      } else {
+        result = { ok: false, error: `unknown tool: ${call.name}` };
+      }
+    } catch (error) {
+      result = { ok: false, error: String(error?.message || error).slice(0, 200) };
+    }
+    this._trace({ type: 'native_tool', name: call.name || '', ok: result.ok === true });
+    this.realtime?.sendToolResult(call.id, result, { name: call.name });
   }
 
   _ensureActuator() {
@@ -193,10 +455,18 @@ export class Live {
     this.recent = [];
     this.feedback = [];
     this.conversation = [];
+    this.realtime = null;
+    this.realtimeInfo = null;
+    this.realtimeFeatures = null;
+    this._nativeReplyText = '';
+    this._nativeStreamId = '';
+    this._nativeAssistantClosed = true;
+    this._nativeUserPartial = '';
     this.actuator = null;
     this.screenStarted = false;
     this.capabilities = { ...DEFAULT_CAPABILITIES };
     this.latestFrame = null;
+    await this._startRealtime();
     this._setPhase('listening', true);
     this._emitLive({ kind: 'capabilities', capabilities: { ...this.capabilities } });
     return this.status();
@@ -210,6 +480,11 @@ export class Live {
     this._cancelPartial();
     for (const [id, pending] of this.pendingConfirms) pending.resolve(false);
     this.pendingConfirms.clear();
+    const realtime = this.realtime;
+    this.realtime = null;
+    this.realtimeInfo = null;
+    this.realtimeFeatures = null;
+    if (realtime) { try { await realtime.disconnect(); } catch { /* best effort */ } }
     if (this.screenStarted) { try { await this.screen?.close(); } catch { /* best effort */ } }
     this.screenStarted = false;
     this.actuator = null;
@@ -244,6 +519,11 @@ export class Live {
       this.actuator = null;
     }
     this.capabilities = next;
+    if (this.realtime) {
+      try {
+        this.realtime.updateCapabilities({ ...this.capabilities }, { instructions: nativeSystemPrompt(this.capabilities), tools: this._nativeTools() });
+      } catch (error) { this._trace({ type: 'native_capability_error', error: String(error?.message || error).slice(0, 160) }); }
+    }
     if (this.running && (this.phase !== 'listening' || this.currentAbort)) {
       this.interrupt('capabilities');
     }
@@ -264,11 +544,20 @@ export class Live {
     this.runId += 1;
     this._abortRun();
     this._cancelPartial();
+    if (this.realtime) { try { this.realtime.interrupt(); } catch { /* best effort */ } }
+    this._nativeReplyText = '';
+    this._nativeAssistantClosed = true;
     for (const [id, pending] of this.pendingConfirms) pending.resolve(false);
     this.pendingConfirms.clear();
     this._emitLive({ kind: 'interrupt', reason });
     this._setPhase('listening', true);
     return this.status();
+  }
+
+  /// Raw PCM16 base64 microphone chunks from the native audio layer.
+  audioChunk(data) {
+    if (!this.running || !this.realtime) return false;
+    return this.realtime.sendAudio(String(data || ''));
   }
 
   confirm(id, approved) {
@@ -286,6 +575,7 @@ export class Live {
     const value = String(text ?? '').trim().slice(0, MAX_INPUT_CHARS);
     if (!this.running) return { accepted: false, reason: 'NOT_RUNNING' };
     if (!value) return { accepted: false, reason: 'EMPTY' };
+    if (this.realtime) return this._askNative(value, { source });
     // Speculative early starts are only safe in explicit computer-control mode.
     // Voice/screen conversations wait for the final transcript instead.
     if (source === 'partial') {

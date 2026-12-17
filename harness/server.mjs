@@ -10,6 +10,7 @@ import { RemoteBridge } from './remote/remote.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking, serviceAccount, createCandidate } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
+import { resolveRealtimeProvider, createRealtimeProvider } from './live/realtime/registry.mjs';
 import { PiEngine, parseTurnMode, validateAttachments, undeliverableAttachments } from './agent/pi-engine.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './agent/turn-context.mjs';
 import { Companion } from './agent/companion.mjs';
@@ -591,8 +592,31 @@ function handleRequest(request) {
 async function controlModelProfiles(request) {
   // The helper's model rides along with the model list: they're shown together, and a
   // second request is just one more way to fail (and fall back to default while the file has a value).
-  const withHelper = result => ({ ...result, helperProfileId: String(uiPrefs.get().helperProfileId || '') });
+  const withHelper = result => ({
+    ...result,
+    helperProfileId: String(uiPrefs.get().helperProfileId || ''),
+    liveProfileId: String(uiPrefs.get().liveProfileId || ''),
+    liveModelConfig: String(uiPrefs.get().liveModelConfig || ''),
+    liveModelAccount: String(uiPrefs.get().liveModelAccount || ''),
+  });
   if (request.action === 'list') return withHelper(store.modelProfiles);
+
+  // Live can use its own native realtime model without changing the main chat
+  // model. Keep a chat model probe out of this path: realtime models do not
+  // answer /chat/completions, so the probe is the realtime handshake itself.
+  if (request.action === 'create_live') {
+    const { key, config } = createCandidate(request);
+    if (!resolveRealtimeProvider(config)) throw new Error('REALTIME_PROVIDER_NOT_SUPPORTED');
+    const probe = createRealtimeProvider(config, key, { instructions: '', tools: [], capabilities: {} });
+    try {
+      await probe.connect();
+    } finally {
+      try { await probe.disconnect(); } catch { /* best effort */ }
+    }
+    const account = serviceAccount(config);
+    await uiPrefs.set({ liveProfileId: '', liveModelConfig: JSON.stringify(config), liveModelAccount: account });
+    return withHelper({ ok: true, config, account });
+  }
 
   // Form setup: submit every field once and use it right away. Same goal as the chat
   // flow — "just make it work" — so like switch it writes config only after a probe
@@ -868,6 +892,10 @@ function handleLocalizedRequest(request) {
       });
       if (!outcome.accepted) reply(null, outcome.reason === 'NOT_RUNNING' ? 'Live 还没开启。' : '没有听清，再说一次。');
       else reply({ accepted: true, run: outcome.run });
+      return;
+    }
+    if (request.method === 'live_audio') {
+      reply({ ok: live.audioChunk(String(request.data || '')) });
       return;
     }
     if (request.method === 'live_set_capabilities') {
