@@ -114,10 +114,10 @@ test('SKIP 不落盘文本，那一天就是空的', async () => {
   assert.equal(dreamer.state.dreams['2026-12-10'].skipped, true);
 });
 
-test('超长文本被截到 150 字', async () => {
+test('梦不超过上限时原样保留（150 字不再被腰斩）', async () => {
   const { dreamer, clock: c } = await makeDreamer({
     start: '2026-12-10T20:00:00',
-    generate: async () => '很'.repeat(400),
+    generate: async () => '我们做了很多事情。'.repeat(30),
   });
   dreamer.history = fakeHistory({
     items: [{ id: 'main', isDefault: true }],
@@ -126,7 +126,42 @@ test('超长文本被截到 150 字', async () => {
   await dreamer.recordActivity(new Date('2026-12-10T20:00:00').getTime());
   c.at('2026-12-11T00:00:00');
   await dreamer.tick();
-  assert.equal(dreamer.state.dreams['2026-12-10'].text.length, 150);
+  assert.equal(dreamer.state.dreams['2026-12-10'].text, '我们做了很多事情。'.repeat(30));
+});
+
+test('超过 1000 字符时在句子边界截断，不留半句', async () => {
+  const long = '我们今天做了很多事情，把一个又一个问题收拾干净。'.repeat(80);
+  const { dreamer, clock: c } = await makeDreamer({
+    start: '2026-12-10T20:00:00',
+    generate: async () => long,
+  });
+  dreamer.history = fakeHistory({
+    items: [{ id: 'main', isDefault: true }],
+    messages: { main: [{ role: 'user', text: '做事', createdAt: '2026-12-10T19:00:00' }] },
+  });
+  await dreamer.recordActivity(new Date('2026-12-10T20:00:00').getTime());
+  c.at('2026-12-11T00:00:00');
+  await dreamer.tick();
+  const text = dreamer.state.dreams['2026-12-10'].text;
+  assert.ok(text.length > 900 && text.length <= 1000);
+  assert.ok(text.endsWith('。'));
+  assert.ok(long.startsWith(text));
+});
+
+test('单句超过上限时保留到句号，不截半句', async () => {
+  const long = '啊'.repeat(1100) + '。' + '后面还有。';
+  const { dreamer, clock: c } = await makeDreamer({
+    start: '2026-12-10T20:00:00',
+    generate: async () => long,
+  });
+  dreamer.history = fakeHistory({
+    items: [{ id: 'main', isDefault: true }],
+    messages: { main: [{ role: 'user', text: '做事', createdAt: '2026-12-10T19:00:00' }] },
+  });
+  await dreamer.recordActivity(new Date('2026-12-10T20:00:00').getTime());
+  c.at('2026-12-11T00:00:00');
+  await dreamer.tick();
+  assert.equal(dreamer.state.dreams['2026-12-10'].text, '啊'.repeat(1100) + '。');
 });
 
 test('到点且用户还没开口，就写进主会话', async () => {

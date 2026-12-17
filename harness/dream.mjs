@@ -24,7 +24,24 @@ const LEAD_MS = 30 * 60 * 1000;
 const LEARN_DAYS = 14;
 /// At least this many days before using the median; fewer than 3 uses the latest day.
 const MIN_DAYS_FOR_MEDIAN = 3;
-const MAX_CHARS = 150;
+const MAX_CHARS = 1000;
+/// Over the cap, cut at a sentence end instead of mid-word: the note is read as a
+/// message, and half a sentence reads like a bug. A single sentence longer than the
+/// cap is kept whole (up to twice the cap) rather than broken.
+const clipDream = (text, limit = MAX_CHARS) => {
+  const chars = Array.from(text);
+  if (chars.length <= limit) return text;
+  const isEnd = ch => '。！？!?…\n'.includes(ch);
+  const head = chars.slice(0, limit);
+  for (let i = head.length - 1; i >= 0; i -= 1) {
+    if (isEnd(head[i])) return head.slice(0, i + 1).join('').trimEnd();
+  }
+  const tail = chars.slice(limit, limit * 2);
+  for (let i = 0; i < tail.length; i += 1) {
+    if (isEnd(tail[i])) return chars.slice(0, limit + i + 1).join('').trimEnd();
+  }
+  return `${head.join('')}…`;
+};
 /// If the user already spoke today, wait for this much quiet before the late delivery.
 const IDLE_MS = 5 * 60 * 1000;
 /// Past this local hour (noon), yesterday's dream is no longer generated or delivered.
@@ -260,7 +277,7 @@ export class Dreamer {
       return;
     }
     this.state.dreams[day] = {
-      text: Array.from(trimmed).slice(0, MAX_CHARS).join(''),
+      text: clipDream(trimmed),
       model: result?.model,
       generatedAt: new Date(now).toISOString(),
       sent: false,
