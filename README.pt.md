@@ -85,6 +85,8 @@ A página escuta apenas no loopback e não pede conta. Ela não alcança nada al
 
 ## Recursos
 
+- **Modo Live.** Toque no botão Live do compositor e fale enquanto o Pupu observa a janela ativa e age nela — clique, rolagem, digitação e atalhos, preferindo elementos de acessibilidade a coordenadas adivinhadas. Responde em voz alta, fica em um painel flutuante arrastável sempre no topo, pergunta antes de ações irreversíveis e roda com modelos de streaming comuns, sem um modelo de áudio em tempo real. A voz fica no dispositivo, com reconhecimento automático de chinês e inglês.
+
 - Um personagem de área de trabalho arrastável, que espia pela borda e assume uma pose de digitação enquanto trabalha.
 - Um cartão de conversa compacto e uma janela redimensionável com histórico, renomeação, Markdown, seleção e cópia.
 - Um modo ilha no topo da tela que compartilha conversas e preferências com a janela principal.

@@ -85,6 +85,7 @@ The page listens on loopback only and asks for no account. It can reach nothing 
 
 ## Features
 
+- **Live mode.** Start Live from the composer's Live pill and talk while Pupu watches the active app window and acts on it — clicking, scrolling, typing and pressing shortcuts, preferring accessibility elements over guessed coordinates. It answers aloud, stays in a draggable always-on-top panel across apps, asks before irreversible actions, and runs on ordinary streaming models without a realtime audio model. Speech stays on-device with automatic Chinese/English recognition.
 - A draggable desktop character with edge peeking, animation, and a typing pose while working.
 - A compact chat card and a resizable conversation window with session history, renaming, Markdown rendering, selection, and message copying.
 - Session search by title or by what was said, with matches opening the conversation directly from the sidebar.

@@ -85,6 +85,8 @@ La página solo escucha en loopback y no pide cuenta. No puede alcanzar nada sal
 
 ## Funciones
 
+- **Modo Live.** Pulsa la píldora Live del cuadro de escritura y habla mientras Pupu mira la ventana activa y actúa en ella: clics, desplazamiento, texto y atajos, prefiriendo los elementos de accesibilidad a coordenadas adivinadas. Responde en voz alta, vive en un panel flotante arrastrable siempre encima, pide confirmación antes de acciones irreversibles y funciona con modelos de streaming normales sin un modelo de audio en tiempo real. La voz se reconoce en el dispositivo, con detección automática de chino e inglés.
+
 - Un personaje de escritorio arrastrable, que asoma por el borde y adopta una pose de escritura mientras trabaja.
 - Una tarjeta de chat compacta y una ventana redimensionable con historial, renombrado, Markdown, selección y copia.
 - Un modo isla en la parte superior de la pantalla que comparte conversaciones y preferencias con la ventana principal.
