@@ -2394,7 +2394,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         if let args = call.arguments as? [String: Any],
            let command = args["command"] as? [String: Any] {
           if self.liveOverlay == nil { self.liveOverlay = PupuLiveOverlay() }
-          self.liveOverlay?.show(command: command, screenshot: args["screenshot"] as? [String: Any])
+          self.liveOverlay?.show(command: command, screenshot: args["screenshot"] as? [String: Any], windowBounds: args["windowBounds"] as? [String: Any])
         }
         result(nil)
       case "liveOverlayClear":
@@ -3526,12 +3526,23 @@ final class PupuLiveSpeech {
   func speak(_ text: String) {
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.isEmpty else { return }
-    synthesizer.stopSpeaking(at: .immediate)
-    let utterance = AVSpeechUtterance(string: value)
     let language = Locale.preferredLanguages.first ?? "zh-CN"
-    utterance.voice = AVSpeechSynthesisVoice(language: language)
-    utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
-    synthesizer.speak(utterance)
+    let voice = AVSpeechSynthesisVoice(language: language)
+    // Queue sentence-sized pieces instead of replacing the current utterance:
+    // a long reply starts speaking from the first sentence and the rest follows
+    // without a gap. Barge-in/interrupt calls stopSpeaking explicitly.
+    let ns = value as NSString
+    let pattern = try? NSRegularExpression(pattern: "[^。！？!?\\n]+[。！？!?\\n]*")
+    let matches = pattern?.matches(in: value, range: NSRange(location: 0, length: ns.length)) ?? []
+    var pieces = matches.map { ns.substring(with: $0.range).trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    if pieces.isEmpty { pieces = [value] }
+    for piece in pieces {
+      let utterance = AVSpeechUtterance(string: piece)
+      utterance.voice = voice
+      utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
+      synthesizer.speak(utterance)
+    }
   }
 
   func stopSpeaking() { synthesizer.stopSpeaking(at: .immediate) }
@@ -3634,27 +3645,40 @@ final class PupuLiveOverlay {
     return 0
   }
 
-  func show(command: [String: Any], screenshot: [String: Any]?) {
+  func show(command: [String: Any], screenshot: [String: Any]?, windowBounds: [String: Any]? = nil) {
     guard let screen = NSScreen.main else { return }
     let verb = command["verb"] as? String ?? ""
     if verb == "clear" { clear(); return }
     let shotW = (screenshot?["width"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
     let shotH = (screenshot?["height"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
-    let sx = shotW > 0 ? screen.frame.width / shotW : 1
-    let sy = shotH > 0 ? screen.frame.height / shotH : 1
+    let boundsX = (windowBounds?["x"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    let boundsY = (windowBounds?["y"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    let boundsW = (windowBounds?["width"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    let boundsH = (windowBounds?["height"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    // Window-scoped frames are window-local: map them into the window's place
+    // on screen before drawing into the full-screen overlay.
+    let useWindow = windowBounds != nil && shotW > 0 && shotH > 0 && boundsW > 0 && boundsH > 0
+    let sx = useWindow ? boundsW / shotW : (shotW > 0 ? screen.frame.width / shotW : 1)
+    let sy = useWindow ? boundsH / shotH : (shotH > 0 ? screen.frame.height / shotH : 1)
+    let mapX: (CGFloat) -> CGFloat = { value in
+      useWindow ? boundsX + value * sx - screen.frame.minX : value * sx
+    }
+    let mapY: (CGFloat) -> CGFloat = { value in
+      useWindow ? boundsY + value * sy : value * sy
+    }
     let sxScale = (sx + sy) / 2
     var shape = PupuLiveOverlayShape()
     shape.verb = verb
-    shape.x = number(command, "x") * sx
-    shape.y = number(command, "y") * sy
+    shape.x = mapX(number(command, "x"))
+    shape.y = mapY(number(command, "y"))
     shape.w = number(command, "w") * sx
     shape.h = number(command, "h") * sy
     shape.r = number(command, "r") * sxScale
     if verb == "arrow" {
-      shape.x = number(command, "x1") * sx
-      shape.y = number(command, "y1") * sy
-      shape.x2 = number(command, "x2") * sx
-      shape.y2 = number(command, "y2") * sy
+      shape.x = mapX(number(command, "x1"))
+      shape.y = mapY(number(command, "y1"))
+      shape.x2 = mapX(number(command, "x2"))
+      shape.y2 = mapY(number(command, "y2"))
     }
     if let label = command["label"] as? String { shape.label = label }
     let frame = NSRect(x: screen.frame.minX, y: screen.frame.minY, width: screen.frame.width, height: screen.frame.height)

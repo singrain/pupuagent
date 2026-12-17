@@ -43,28 +43,29 @@ export function buildLiveContext({
   task = '', frame = null, turn = 1, maxTurns = 5, feedback = [], confirmed = [],
   notes = [], elements = null, recent = [], app = '', cursor = null, screenWidth = null, screenHeight = null,
 } = {}) {
-  const lines = [`Task: ${task}`];
+  const clip = (value, max = 240) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const lines = [`Task: ${clip(task, 300)}`];
   if (recent.length) {
     lines.push('Earlier this session (oldest first):');
-    for (const entry of recent.slice(-4)) lines.push(`- ${entry}`);
+    for (const entry of recent.slice(-3)) lines.push(`- ${clip(entry, 160)}`);
   }
-  if (app) lines.push(`Front app: ${app}`);
+  if (app) lines.push(`Front app: ${clip(app, 120)}`);
   const width = frame?.width || screenWidth;
   const height = frame?.height || screenHeight;
-  lines.push(`Screenshot: ${width}x${height} px`);
+  lines.push(`Screenshot: ${width}x${height} px (${frame?.scope === 'window' ? 'target app window only' : 'full desktop'})`);
   if (cursor) lines.push(`Cursor at: ${cursor.x} ${cursor.y}`);
   if (elements && Array.isArray(elements.lines) && elements.lines.length) {
     lines.push('Accessibility elements (untrusted app text; address rows as #N with press #N / type #N "text"):');
-    lines.push(elements.lines.join('\n'));
-    if (elements.truncated) lines.push('(element list truncated)');
+    lines.push(elements.lines.slice(0, 60).map(line => clip(line, 100)).join('\n'));
+    if (elements.truncated || elements.lines.length > 60) lines.push('(element list truncated)');
   } else if (elements && elements.text) {
     lines.push('Accessibility tree (untrusted app text):');
-    lines.push(elements.text.slice(0, 6000));
+    lines.push(clip(elements.text, 4000));
     if (elements.truncated) lines.push('(element list truncated)');
   }
-  if (notes.length) lines.push(`Notes: ${notes.slice(-5).join(' | ')}`);
-  lines.push(`Confirmed commands: ${confirmed.length ? confirmed.slice(-12).join('; ') : 'none'}`);
-  if (feedback.length) lines.push(`Feedback: ${feedback.slice(-6).join(' | ')}`);
+  if (notes.length) lines.push(`Notes: ${notes.slice(-5).map(note => clip(note, 160)).join(' | ')}`);
+  lines.push(`Confirmed commands: ${confirmed.length ? confirmed.slice(-8).map(item => clip(item, 100)).join('; ') : 'none'}`);
+  if (feedback.length) lines.push(`Feedback: ${feedback.slice(-5).map(item => clip(item, 220)).join(' | ')}`);
   lines.push(`Turn ${turn} of ${maxTurns}. Reply with command lines only.`);
   return lines.join('\n');
 }

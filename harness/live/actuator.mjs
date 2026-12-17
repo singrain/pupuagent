@@ -52,8 +52,13 @@ export class LiveActuator {
     const px = value => Math.round(value * sx);
     const py = value => Math.round(value * sy);
 
+    const win = frame?.scope === 'window' && Number.isInteger(frame.pid) && Number.isInteger(frame.windowId)
+      ? { pid: frame.pid, window_id: frame.windowId }
+      : null;
     const act = async (name, args) => {
-      const raw = await this.screen.act(name, args, signal);
+      const raw = win
+        ? await this.screen.call(name, { ...win, ...args, session: 'pupu-live' }, signal)
+        : await this.screen.act(name, args, signal);
       if (raw?.isError) return { ok: false, text: (textOf(raw) || `${name} failed`).slice(0, 300) };
       return { ok: true, text: '' };
     };
@@ -142,7 +147,10 @@ export class LiveActuator {
       case 'clear': {
         const shot = { width: frame?.fullWidth || frame?.width || 0, height: frame?.fullHeight || frame?.height || 0 };
         const scaled = scaledDraw(cmd, px, py, sx, sy);
-        this.onEvent({ type: 'draw', command: scaled, screenshot: shot });
+        this.onEvent({
+          type: 'draw', command: scaled, screenshot: shot,
+          windowBounds: frame?.scope === 'window' ? (frame.windowBounds || null) : null,
+        });
         return { ok: true, text: '' };
       }
       case 'hold':

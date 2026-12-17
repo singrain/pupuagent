@@ -5,7 +5,7 @@ import { instantCommand, parseChord } from '../live/instant.mjs';
 import { assessCommand } from '../live/safety.mjs';
 import { thinkingOffParams, streamLive } from '../live/model.mjs';
 import { Live } from '../live/live.mjs';
-import { liveSystemPrompt } from '../live/prompt.mjs';
+import { liveSystemPrompt, buildLiveContext } from '../live/prompt.mjs';
 import { sceneSignature, sameScene, elementLines } from '../live/screen.mjs';
 import { cleanOpenTarget } from '../live/actuator.mjs';
 import { PNG } from 'pngjs';
@@ -199,9 +199,10 @@ function makeHarness(script, { confirm = true } = {}) {
   const calls = [];
   const runtimeCalls = [];
   let screenSeq = 1;
+  let captures = 0;
   const screen = {
     async start() {}, async close() {},
-    async capture() { return fakeFrame(screenSeq, `h${screenSeq}`); },
+    async capture() { captures += 1; return fakeFrame(screenSeq, `h${screenSeq}`); },
     async frontWindow() { return null; },
     async accessibility() { return null; },
     async call() { return { content: [{ type: 'text', text: '{"x":100,"y":120}' }], structuredContent: { x: 100, y: 120 } }; },
@@ -250,7 +251,7 @@ function makeHarness(script, { confirm = true } = {}) {
     settlePollMs: 2,
     now: () => Date.now(),
   });
-  return { live, events, calls, runtimeCalls, screen };
+  return { live, events, calls, runtimeCalls, screen, captures: () => captures };
 }
 
 const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
@@ -460,5 +461,174 @@ test('a spoken yes answers the pending confirmation instead of starting a new ta
   await tick(120);
   assert.deepEqual(calls.map(c => c.cmd?.verb), ['press']);
   assert.equal(runtimeCalls.length, 2);
+  await live.stop();
+});
+
+test('window capture uses window-scoped actions and keeps elements from the same snapshot', async () => {
+  const calls = [];
+  const quietCalls = [];
+  let seq = 0;
+  const baseSignature = Array.from({ length: 640 }, () => 180);
+  const changedSignature = Array.from({ length: 640 }, () => 20);
+  const frameFor = () => ({
+    seq: ++seq, data: 'QUFB', mimeType: 'image/jpeg', width: 640, height: 480,
+    fullWidth: 1280, fullHeight: 960, hash: `h${seq}`, signature: baseSignature,
+    capturedAt: Date.now(), scope: 'window', pid: 42, windowId: 7,
+    windowBounds: { x: 100, y: 50, width: 800, height: 600 },
+    elements: {
+      text: '#3 AXButton "Reddit"',
+      lines: ['#3 AXButton "Reddit"'],
+      elements: [{ element_index: 3, element_token: 's1:3', role: 'AXButton', label: 'Reddit' }],
+    },
+  });
+  let treeReads = 0;
+  const screen = {
+    async start() {}, async close() {},
+    async capture() { throw new Error('desktop capture must not be used'); },
+    async frontWindow() { return { pid: 42, windowId: 7, app: 'Safari', title: 'Reddit' }; },
+    async captureWindow(window, { tree = true } = {}) {
+      if (!tree) {
+        quietCalls.push(window.windowId);
+        seq += 1;
+        return {
+          ...frameFor(), hash: `quiet${seq}`, signature: changedSignature, elements: null,
+        };
+      }
+      treeReads += 1;
+      return frameFor();
+    },
+    async accessibility() { return null; },
+    async call(name, args) { calls.push({ name, args }); return { content: [{ type: 'text', text: 'ok' }] }; },
+    async act(name, args) { calls.push({ name, args, desktop: true }); return { content: [{ type: 'text', text: 'ok' }] }; },
+  };
+  let turn = 0;
+  const engine = {
+    async model() { return { provider: 'pupu-custom', id: 'm', baseUrl: 'https://x/v1' }; },
+    runtime: {
+      streamSimple() {
+        turn += 1;
+        const text = turn === 1 ? 'click 100 200\ndone "ok"' : 'say "x"\n';
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          yield { type: 'text_delta', delta: text };
+          yield { type: 'done', message: { stopReason: 'stop' } };
+        })();
+      },
+    },
+  };
+  const live = new Live({
+    screen, engine, emit: () => {},
+    getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    settleTimeoutMs: 20, settlePollMs: 2, replanPollMs: 5,
+  });
+  await live.start();
+  live.ask('点一下标题');
+  await tick(120);
+  const click = calls.find(call => call.name === 'click');
+  assert.ok(click, 'click reached the driver');
+  assert.equal(click.args.pid, 42);
+  assert.equal(click.args.window_id, 7);
+  assert.equal(click.args.x, 200, 'model x scaled to window snapshot px');
+  assert.equal(click.args.y, 400, 'model y scaled to window snapshot px');
+  assert.equal(click.args.scope, undefined, 'window actions do not fall back to full-desktop scope');
+  assert.equal(click.desktop, undefined);
+  assert.equal(treeReads, 1);
+  assert.equal(quietCalls.length >= 1, true);
+  await live.stop();
+});
+
+test('a big unexpected screen change while planning triggers a replan', async () => {
+  const prompts = [];
+  const traces = [];
+  const baseSignature = Array.from({ length: 640 }, () => 200);
+  const pageSignature = Array.from({ length: 640 }, () => 10);
+  let reads = 0;
+  const screen = {
+    async start() {}, async close() {},
+    async capture() { throw new Error('desktop capture must not be used'); },
+    async frontWindow() { return { pid: 9, windowId: 4, app: 'Safari', title: 'X' }; },
+    async captureWindow(_window, { tree = true } = {}) {
+      reads += 1;
+      const changed = reads > 1;
+      return {
+        seq: reads, data: 'QUFB', mimeType: 'image/jpeg', width: 640, height: 480,
+        fullWidth: 640, fullHeight: 480, hash: changed ? `p${reads}` : 'base',
+        signature: changed ? pageSignature : baseSignature, capturedAt: Date.now(),
+        scope: 'window', pid: 9, windowId: 4, windowBounds: { x: 0, y: 0, width: 640, height: 480 },
+        elements: tree ? { text: '', lines: [], elements: [] } : null,
+      };
+    },
+    async accessibility() { return null; },
+    async call() { return {}; }, async act() { return {}; },
+  };
+  let turn = 0;
+  const engine = {
+    async model() { return { provider: 'pupu-custom', id: 'm', baseUrl: 'https://x/v1' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        turn += 1;
+        prompts.push(context.messages[0].content[0].text);
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          if (turn === 1) {
+            for (let i = 0; i < 40; i += 1) {
+              if (options.signal?.aborted) return;
+              await new Promise(resolve => setTimeout(resolve, 10));
+            }
+            yield { type: 'text_delta', delta: 'click 10 10\n' };
+          } else {
+            yield { type: 'text_delta', delta: 'say "看到了"\n' };
+          }
+          yield { type: 'done', message: { stopReason: 'stop' } };
+        })();
+      },
+    },
+  };
+  const live = new Live({
+    screen, engine, emit: () => {}, onTrace: entry => traces.push(entry),
+    getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    maxTurns: 3, settleTimeoutMs: 15, settlePollMs: 2,
+    replanPollMs: 5, replanGraceMs: 0, replanChangeRatio: 0.12,
+  });
+  await live.start();
+  live.ask('看看那个页面');
+  await tick(160);
+  assert.equal(turn, 2);
+  assert.match(prompts[1], /screen changed on its own/);
+  assert.ok(traces.some(entry => entry.type === 'replan'));
+  await live.stop();
+});
+
+test('context stays bounded (elements, feedback, history)', () => {
+  const elements = {
+    truncated: true,
+    lines: Array.from({ length: 120 }, (_, i) => `#${i} AXButton "row ${i} ${'x'.repeat(200)}"`),
+  };
+  const out = buildLiveContext({
+    task: 't'.repeat(500),
+    frame: { width: 1280, height: 800, scope: 'window' },
+    elements,
+    recent: Array.from({ length: 10 }, () => 'r'.repeat(300)),
+    feedback: Array.from({ length: 10 }, () => 'f'.repeat(300)),
+    confirmed: Array.from({ length: 20 }, () => 'c'.repeat(200)),
+    notes: Array.from({ length: 10 }, () => 'n'.repeat(300)),
+    turn: 2, maxTurns: 5,
+  });
+  assert.match(out, /target app window only/);
+  assert.match(out, /\(element list truncated\)/);
+  assert.equal(out.split('\n').filter(line => line.startsWith('#')).length <= 60, true);
+  assert.equal(out.length < 20000, true);
+});
+
+test('Live makes no screen or model calls while idle after an answer', async () => {
+  const { live, runtimeCalls, captures } = makeHarness(() => 'say "这是设置页"\n');
+  await live.start();
+  live.ask('这个页面是什么');
+  await tick(100);
+  assert.equal(runtimeCalls.length, 1);
+  const before = captures();
+  await tick(120);
+  assert.equal(captures(), before);
+  assert.equal(runtimeCalls.length, 1);
   await live.stop();
 });

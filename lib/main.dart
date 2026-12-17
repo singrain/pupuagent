@@ -1721,6 +1721,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         'screenshot': event['screenshot'] is Map
             ? Map<String, dynamic>.from(event['screenshot'] as Map)
             : null,
+        'windowBounds': event['windowBounds'] is Map
+            ? Map<String, dynamic>.from(event['windowBounds'] as Map)
+            : null,
       });
     } catch (_) {}
   }

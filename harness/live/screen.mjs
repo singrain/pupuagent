@@ -85,9 +85,94 @@ export class LiveScreen {
     const frame = {
       seq, data, mimeType, width, height, fullWidth, fullHeight,
       capturedAt: Date.now(), hash, signature,
+      scope: 'desktop',
       scaleFactor: Number(structured.scale_factor) || 1,
       changed: this.latestFrame ? hash !== this.latestFrame.hash : true,
       matterHash: matterHash ?? hash,
+    };
+    this.latestFrame = frame;
+    return frame;
+  }
+
+  /// Capture one application window (screenshot + optionally its accessibility
+  /// table from the same snapshot), so our own HUD, a covering window or a
+  /// different Space never ends up in the model's picture. Frame coordinates
+  /// are window-local; the actuator sends them back with pid/window_id.
+  async captureWindow(window, { signal, tree = true, maxElements = 120 } = {}) {
+    if (!this.driver) throw new Error('LIVE_SCREEN_NOT_STARTED');
+    if (!window?.pid || !window?.windowId) throw new Error('LIVE_WINDOW_MISSING');
+    const seq = ++this.seq;
+    const png = join(this.dir, `w${seq}.png`);
+    const raw = await this.call('get_window_state', {
+      pid: window.pid, window_id: window.windowId,
+      include_screenshot: true, include_accessibility_tree: tree,
+      max_depth: 10, max_elements: maxElements, timeout_ms: 1500,
+      tree_format: 'both', screenshot_out_file: png, session: 'pupu-live',
+    }, signal);
+    if (raw?.isError) {
+      const text = textOf(raw) || 'window capture failed';
+      await rm(png, { force: true }).catch(() => {});
+      const error = new Error(`LIVE_WINDOW_CAPTURE_FAILED: ${text.slice(0, 200)}`);
+      error.reason = 'driver';
+      throw error;
+    }
+    const structured = raw?.structuredContent || {};
+    const pngBytes = await readFile(png).catch(() => null);
+    if (!pngBytes) {
+      const error = new Error('LIVE_WINDOW_CAPTURE_FAILED: no screenshot returned');
+      error.reason = 'no-image';
+      throw error;
+    }
+    const signature = sceneSignature(pngBytes);
+    const native = pngDimensions(pngBytes);
+    let data;
+    let mimeType = 'image/png';
+    let width = Number(structured.screenshot_width) || native?.width || 0;
+    let height = Number(structured.screenshot_height) || native?.height || 0;
+    let fullWidth = native?.width || width;
+    let fullHeight = native?.height || height;
+    try {
+      const converted = await this.screenshotToJpeg(png, { maxEdge: this.maxEdge });
+      data = converted.data;
+      mimeType = converted.mimeType;
+      width = converted.width;
+      height = converted.height;
+      if (!fullWidth || !fullHeight) {
+        fullWidth = width;
+        fullHeight = height;
+      }
+    } catch {
+      data = pngBytes.toString('base64');
+      mimeType = 'image/png';
+      if (!width || !height) {
+        width = fullWidth || 0;
+        height = fullHeight || 0;
+      }
+    } finally {
+      await rm(png, { force: true }).catch(() => {});
+    }
+    const hash = createHash('sha1').update(data).digest('hex');
+    const text = typeof structured.tree_markdown === 'string'
+      ? structured.tree_markdown
+      : (raw.content || []).filter(block => block?.type === 'text').map(block => block.text).join('\n');
+    const elements = Array.isArray(structured.elements) ? structured.elements : [];
+    const frame = {
+      seq, data, mimeType, width, height, fullWidth, fullHeight,
+      capturedAt: Date.now(), hash, signature,
+      scope: 'window', pid: window.pid, windowId: window.windowId,
+      windowBounds: structured.window_bounds || window.bounds || null,
+      elements: tree
+        ? {
+            text: String(text || '').trim(),
+            elements,
+            lines: elementLines(elements),
+            snapshotId: structured.snapshot_id || null,
+            truncated: structured.elements_complete === false || structured.truncated === true,
+            degraded: structured.degraded === true ? structured.degraded_reason || 'degraded' : null,
+          }
+        : null,
+      changed: this.latestFrame ? hash !== this.latestFrame.hash : true,
+      matterHash: hash,
     };
     this.latestFrame = frame;
     return frame;
@@ -146,6 +231,13 @@ export class LiveScreen {
   async act(name, args, signal) {
     return this.call(name, { scope: 'desktop', session: 'pupu-live', ...args }, signal);
   }
+}
+
+function pngDimensions(bytes) {
+  if (!bytes || bytes.length < 24) return null;
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  return width > 0 && height > 0 ? { width, height } : null;
 }
 
 /// Compact `#N role "label"` lines for the planner prompt. `#N` is the
@@ -227,15 +319,21 @@ export function sceneSignature(bytes) {
   }
 }
 
-export function sameScene(a, b) {
-  if (!a || !b) return false;
-  if (a.hash && b.hash && a.hash === b.hash) return true;
+export function sceneChangeRatio(a, b) {
+  if (!a || !b) return 1;
+  if (a.hash && b.hash && a.hash === b.hash) return 0;
   const sa = a.signature;
   const sb = b.signature;
-  if (!Array.isArray(sa) || !Array.isArray(sb) || sa.length !== sb.length) return false;
+  if (!Array.isArray(sa) || !Array.isArray(sb) || sa.length !== sb.length || !sa.length) return 1;
   let changed = 0;
   for (let i = 0; i < sa.length; i += 1) {
     if (Math.abs(sa[i] - sb[i]) > 12) changed += 1;
   }
-  return changed / sa.length < 0.03;
+  return changed / sa.length;
+}
+
+export function sameScene(a, b) {
+  if (!a || !b) return false;
+  if (a.hash && b.hash && a.hash === b.hash) return true;
+  return sceneChangeRatio(a, b) < 0.03;
 }

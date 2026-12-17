@@ -5,7 +5,7 @@ import { instantCommand } from './instant.mjs';
 import { assessCommand, confirmPrompt } from './safety.mjs';
 import { liveSystemPrompt, buildLiveContext } from './prompt.mjs';
 import { LiveActuator } from './actuator.mjs';
-import { sameScene } from './screen.mjs';
+import { sameScene, sceneChangeRatio } from './screen.mjs';
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason || new Error('ABORTED'));
@@ -59,6 +59,7 @@ export class Live {
     screen, engine, emit = () => {}, getModel = () => null, actuatorFactory,
     maxTurns = 5, confirmTimeoutMs = 60000, now = () => Date.now(), maxTokens = 600,
     settleTimeoutMs = 1500, settlePollMs = 250,
+    replanPollMs = 700, replanGraceMs = 1200, replanChangeRatio = 0.12,
     onTrace = () => {},
   } = {}) {
     this.screen = screen;
@@ -71,6 +72,10 @@ export class Live {
     this.maxTokens = maxTokens;
     this.settleTimeoutMs = settleTimeoutMs;
     this.settlePollMs = settlePollMs;
+    this.replanPollMs = replanPollMs;
+    this.replanGraceMs = replanGraceMs;
+    this.replanChangeRatio = replanChangeRatio;
+    this._lastActionAt = 0;
     this.onTrace = onTrace;
     this._currentTurn = 0;
     this.actuator = actuatorFactory
@@ -126,7 +131,10 @@ export class Live {
     } else if (event.type === 'done') {
       this._emitLive({ kind: 'done', summary: event.text || '' });
     } else if (event.type === 'draw') {
-      this._emitLive({ kind: 'draw', command: event.command, screenshot: event.screenshot || null });
+      this._emitLive({
+        kind: 'draw', command: event.command, screenshot: event.screenshot || null,
+        windowBounds: event.windowBounds || null,
+      });
     } else if (event.type === 'cursor') {
       this._emitLive({ kind: 'cursor', x: event.x, y: event.y });
     }
@@ -269,25 +277,25 @@ export class Live {
       return;
     }
 
-    let frame = null;
     let turn = 0;
     let completed = false;
     let lastTurnKey = '';
     while (alive() && turn < this.maxTurns) {
       turn += 1;
       this._currentTurn = turn;
-      if (!frame) frame = await this._rememberFrame(await this.screen.capture({ signal }));
+      // Always observe fresh: one call returns the target window's screenshot
+      // and accessibility table from the same snapshot (our HUD never appears).
+      const captured = await this._captureForTurn({ signal });
       if (!alive()) return;
-
-      const front = await this.screen.frontWindow({ signal }).catch(() => null);
-      const elements = front
-        ? await this.screen.accessibility(front.pid, front.windowId, { signal, maxElements: 120 }).catch(() => null)
-        : null;
+      const frame = captured.frame;
+      const front = captured.front;
+      const elements = captured.elements;
       this.actuator.setElementTokens?.(elements?.elements || []);
       const cursor = await this.actuator.cursor(signal).catch(() => null);
       this._trace({
         type: 'turn', turn, maxTurns: this.maxTurns, app: front?.app || '',
-        window: (front?.title || '').slice(0, 80), appElements: Boolean(elements?.lines?.length || elements?.text),
+        window: (front?.title || '').slice(0, 80), scope: frame.scope || 'desktop',
+        appElements: Boolean(elements?.lines?.length || elements?.text),
         appElementCount: Array.isArray(elements?.elements) ? elements.elements.length : 0,
         image: `${frame.width}x${frame.height}`, model: modelInfo?.config?.model || '',
       });
@@ -306,6 +314,7 @@ export class Live {
       let refused = false;
       let mutated = false;
       let lastCheckable = '';
+      let sawCommand = false;
       let turnAbort = null;
       const turnCommands = [];
       const parser = new LineParser({ width: frame.width, height: frame.height });
@@ -324,8 +333,30 @@ export class Live {
           if (outcome?.refused) refused = true;
         }).catch(() => {});
       };
+      const feedParsed = items => {
+        for (const parsed of items) {
+          if (parsed.error) this.feedback.push(`error: ${parsed.error}`);
+          else if (parsed.command) {
+            sawCommand = true;
+            queueItem(parsed);
+          }
+        }
+      };
       turnAbort = new AbortController();
       const combined = AbortSignal.any([signal, turnAbort.signal]);
+      let replanNeeded = false;
+      let streamOpen = true;
+      const watchAbort = new AbortController();
+      const watch = this._watchForUnexpectedChange(frame, {
+        run,
+        signal: AbortSignal.any([signal, watchAbort.signal]),
+        stillWatching: () => streamOpen && !sawCommand && alive(),
+      }).then(outcome => {
+        if (outcome?.replan) {
+          replanNeeded = true;
+          try { turnAbort?.abort(); } catch { /* aborted */ }
+        }
+      }).catch(() => {});
       const streamResult = await streamLive(this.engine, modelInfo.config, modelInfo.key, {
         systemPrompt: liveSystemPrompt(),
         messages: [{ role: 'user', content: context }],
@@ -335,16 +366,13 @@ export class Live {
         temperature: 0.2,
         onDelta: delta => {
           if (!alive()) return;
-          for (const parsed of parser.feed(delta)) {
-            if (parsed.error) this.feedback.push(`error: ${parsed.error}`);
-            else if (parsed.command) queueItem(parsed);
-          }
+          feedParsed(parser.feed(delta));
         },
       }, {});
-      for (const parsed of parser.flush()) {
-        if (parsed.error) this.feedback.push(`error: ${parsed.error}`);
-        else if (parsed.command) queueItem(parsed);
-      }
+      feedParsed(parser.flush());
+      streamOpen = false;
+      watchAbort.abort();
+      await watch;
       this._trace({
         type: 'planner', turn, stopReason: streamResult.stopReason,
         ms: streamResult.durationMs, firstTokenMs: streamResult.firstTokenMs,
@@ -354,22 +382,27 @@ export class Live {
       // Wait for the queued commands to finish; an interruption stops them by runId.
       await this._pendingActions;
       if (!alive()) return;
-      if (streamResult.stopReason === 'error') {
+      if (streamResult.stopReason === 'error' && !replanNeeded) {
         this._emitLive({ kind: 'notice', text: `Live 模型请求失败：${(streamResult.errorMessage || '未知错误').slice(0, 160)}`, code: 'LIVE_MODEL_ERROR' });
         this.feedback.push(`model error: ${(streamResult.errorMessage || '').slice(0, 120)}`);
       }
-      if (this.recent.length === 0 || mutated || done || refused) {
+      if (this.recent.length === 0 || mutated || done || refused || replanNeeded) {
         // Keep a short running summary for later turns.
         this.recent.push(summarizeTurn(text, done, streamResult.text));
         this.recent = this.recent.slice(-8);
       }
-      // Wait (bounded) for the screen to react to our own actions, then reuse
-      // the newest frame. No coordinates are discarded because of a hash:
-      // model latency alone used to make every frame look "stale".
+      if (replanNeeded && alive()) {
+        this.feedback.push('The screen changed on its own while you were planning; look at the new screenshot before acting.');
+        if (turn >= this.maxTurns) break;
+        this._setPhase('thinking');
+        continue;
+      }
+      // Wait (bounded) for the screen to react to our own actions. No
+      // coordinates are discarded because of a hash: model latency alone used
+      // to make every frame look "stale".
       let screenChanged = true;
       if (mutated) {
         const settled = await this._settle(frame, { run, signal });
-        frame = settled.frame;
         screenChanged = settled.changed;
         if (!screenChanged && lastCheckable) this.feedback.push(noChangeHint(lastCheckable));
       }
@@ -401,6 +434,62 @@ export class Live {
     this._setPhase('listening', true);
   }
 
+  /// Screenshot + accessibility from one window snapshot; desktop fallback when
+  /// the target window cannot be read (never leaves Live blind).
+  async _captureForTurn({ signal } = {}) {
+    const front = await this.screen.frontWindow({ signal }).catch(() => null);
+    if (front && typeof this.screen.captureWindow === 'function') {
+      try {
+        const frame = await this.screen.captureWindow(front, { signal, tree: true });
+        this.latestFrame = frame;
+        return { frame, front, elements: frame.elements || null };
+      } catch (error) {
+        this._trace({ type: 'window-capture-fallback', error: String(error?.message || error).slice(0, 200) });
+      }
+    }
+    const frame = await this._rememberFrame(await this.screen.capture({ signal }));
+    const elements = front
+      ? await this.screen.accessibility(front.pid, front.windowId, { signal, maxElements: 120 }).catch(() => null)
+      : null;
+    return { frame, front, elements };
+  }
+
+  /// Capture without the accessibility walk, so the current snapshot's element
+  /// tokens stay valid while polling for screen changes.
+  async _quietCapture(signal) {
+    const front = await this.screen.frontWindow({ signal }).catch(() => null);
+    if (front && typeof this.screen.captureWindow === 'function') {
+      try {
+        const frame = await this.screen.captureWindow(front, { signal, tree: false });
+        this.latestFrame = frame;
+        return frame;
+      } catch { /* fall through to desktop */ }
+    }
+    const frame = await this.screen.capture({ signal });
+    this.latestFrame = frame;
+    return frame;
+  }
+
+  /// While the model is planning (before its first command), watch for a big
+  /// unexpected screen change and re-plan from a fresh picture. Small
+  /// animations are ignored by the coarse signature; our own recent actions
+  /// get a short grace window (Freefall's replan watch idea).
+  async _watchForUnexpectedChange(base, { run, signal, stillWatching }) {
+    while (run === this.runId && !signal?.aborted) {
+      await sleep(this.replanPollMs, signal);
+      if (!stillWatching()) return null;
+      if (this.now() - this._lastActionAt < this.replanGraceMs) continue;
+      const fresh = await this._quietCapture(signal).catch(() => null);
+      if (!fresh || run !== this.runId || signal?.aborted) continue;
+      const ratio = sceneChangeRatio(base, fresh);
+      if (ratio >= this.replanChangeRatio) {
+        this._trace({ type: 'replan', turn: this._currentTurn, ratio: Number(ratio.toFixed(3)) });
+        return { replan: true, ratio };
+      }
+    }
+    return null;
+  }
+
   async _rememberFrame(frame) {
     this.latestFrame = frame;
     return frame;
@@ -411,8 +500,7 @@ export class Live {
     for (;;) {
       if (run !== this.runId || signal?.aborted) throw new Error('INTERRUPTED');
       await sleep(this.settlePollMs, signal);
-      const frame = await this.screen.capture({ signal });
-      this.latestFrame = frame;
+      const frame = await this._quietCapture(signal);
       if (!previous || !sameScene(previous, frame)) return { frame, changed: true };
       if (this.now() - started >= timeout) return { frame, changed: false };
     }
@@ -475,6 +563,7 @@ export class Live {
     }
     this._setPhase('acting');
     this._emitLive({ kind: 'action', command: describeCommand(cmd), verb: cmd.verb });
+    this._lastActionAt = this.now();
     let result;
     try {
       result = await this.actuator.execute(cmd, frame, signal);
