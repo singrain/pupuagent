@@ -3169,6 +3169,7 @@ final class PupuLiveSpeech {
   private var languageTag = ""
   private let requestLock = NSLock()
   private let synthesizer = AVSpeechSynthesizer()
+  private var lastSpeechActivityAt: TimeInterval = 0
 
   // Energy VAD parameters mirror Freefall's audio/vad.py: an adaptive noise
   // floor, 90 ms of speech to open, 500 ms of silence to close (shorter cut
@@ -3383,7 +3384,8 @@ final class PupuLiveSpeech {
     // While our own TTS is playing the speaker output can return through the
     // microphone. Require a louder, longer voice before treating it as the
     // user barging in, so Pupu does not interrupt itself.
-    let ownVoice = synthesizer.isSpeaking
+    let now = Date().timeIntervalSince1970
+    let ownVoice = synthesizer.isSpeaking || (now - lastSpeechActivityAt < 0.8)
     let margin = Self.voiceMarginDb + (ownVoice ? 8 : 0)
     let floor = Self.voiceMinDb + (ownVoice ? 6 : 0)
     let voiced = db > max(floor, noiseDb + margin)
@@ -3438,6 +3440,7 @@ final class PupuLiveSpeech {
   private func tick() {
     guard listening, !finalizing else { return }
     let now = Date().timeIntervalSince1970
+    if synthesizer.isSpeaking { lastSpeechActivityAt = now }
     if !energySeen, !text.isEmpty, now - lastTextAt > Self.transcriptGap {
       // No usable audio levels at all (unusual format): fall back to the
       // transcript stopping rather than hanging forever.
@@ -3705,6 +3708,7 @@ final class PupuLiveSpeech {
   func speak(_ text: String) {
     let value = speakable(text)
     guard !value.isEmpty else { return }
+    lastSpeechActivityAt = Date().timeIntervalSince1970
     let language = Locale.preferredLanguages.first ?? "zh-CN"
     let voice = AVSpeechSynthesisVoice(language: language)
     // Queue sentence-sized pieces instead of replacing the current utterance:
@@ -3729,6 +3733,7 @@ final class PupuLiveSpeech {
     if synthesizer.isSpeaking || synthesizer.isPaused {
       synthesizer.stopSpeaking(at: .immediate)
     }
+    lastSpeechActivityAt = Date().timeIntervalSince1970
   }
 
   func pauseSpeaking() {

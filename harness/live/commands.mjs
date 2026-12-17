@@ -298,7 +298,17 @@ export function parseLine(rawLine, { width = null, height = null } = {}) {
 export class LineParser {
   constructor(options = {}) {
     this.options = options;
+    this.includeProse = options.includeProse === true;
     this.buffer = '';
+  }
+
+  _parse(line) {
+    const parsed = parseLine(line, this.options);
+    if (parsed) return parsed;
+    if (!this.includeProse) return null;
+    const trimmed = String(line ?? '').trim();
+    if (!trimmed || /^```/.test(trimmed)) return null;
+    return { prose: trimmed };
   }
 
   feed(chunk) {
@@ -308,7 +318,7 @@ export class LineParser {
     while ((index = this.buffer.indexOf('\n')) >= 0) {
       const line = this.buffer.slice(0, index).replace(/\r$/, '');
       this.buffer = this.buffer.slice(index + 1);
-      const parsed = parseLine(line, this.options);
+      const parsed = this._parse(line);
       if (parsed) out.push(parsed);
     }
     return out;
@@ -318,7 +328,7 @@ export class LineParser {
     const rest = this.buffer;
     this.buffer = '';
     if (!rest.trim()) return [];
-    const parsed = parseLine(rest, this.options);
+    const parsed = this._parse(rest);
     return parsed ? [parsed] : [];
   }
 }

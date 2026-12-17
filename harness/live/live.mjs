@@ -7,7 +7,7 @@ import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemProm
 import { LiveActuator } from './actuator.mjs';
 import { sameScene, sceneChange } from './screen.mjs';
 import { normalizeCapabilities, capabilityMode, isOverlayVerb, isControlVerb, DEFAULT_CAPABILITIES } from './capabilities.mjs';
-import { SpeechChunker, ScreenReplyParser } from './voice-output.mjs';
+import { SpeechChunker, ScreenReplyParser, stripMarkdownForSpeech } from './voice-output.mjs';
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason || new Error('ABORTED'));
@@ -165,6 +165,13 @@ export class Live {
       this._emitLive({ kind: 'note', text: event.text || '' });
     } else if (event.type === 'done') {
       this._emitLive({ kind: 'done', summary: event.text || '' });
+      const clean = stripMarkdownForSpeech(event.text || '');
+      const norm = value => String(value || '').replace(/\s+/g, '').toLowerCase();
+      if (clean && !norm(this._activeReply).includes(norm(clean))) {
+        this._activeReply = this._activeReply ? `${this._activeReply} ${clean}` : clean;
+        this._emitLive({ kind: 'say', text: clean, id: randomUUID() });
+        this._setPhase('speaking');
+      }
     } else if (event.type === 'draw') {
       this._emitLive({
         kind: 'draw', command: event.command, screenshot: event.screenshot || null,
@@ -683,9 +690,10 @@ export class Live {
       let mutated = false;
       let lastCheckable = '';
       let sawCommand = false;
+      let hadParseError = false;
       let turnAbort = null;
       const turnCommands = [];
-      const parser = new LineParser({ width: frame.width, height: frame.height });
+      const parser = new LineParser({ width: frame.width, height: frame.height, includeProse: true });
       const queueItem = parsed => {
         this._pendingActions = this._pendingActions.then(async () => {
           if (!alive() || doneHandled) return;
@@ -703,8 +711,20 @@ export class Live {
       };
       const feedParsed = items => {
         for (const parsed of items) {
-          if (parsed.error) this.feedback.push(`error: ${parsed.error}`);
-          else if (parsed.command) {
+          if (parsed.error) {
+            hadParseError = true;
+            this.feedback.push(`error: ${parsed.error}`);
+          } else if (parsed.prose) {
+            // A plain prose line is a user-facing reply, not an internal
+            // command; never read out coordinates or command syntax.
+            const clean = stripMarkdownForSpeech(parsed.prose);
+            if (!clean) continue;
+            if (!this._activeReply.includes(clean)) {
+              this._activeReply = this._activeReply ? `${this._activeReply} ${clean}` : clean;
+              this._emitLive({ kind: 'say', text: clean, id: randomUUID() });
+              this._setPhase('speaking');
+            }
+          } else if (parsed.command) {
             sawCommand = true;
             queueItem(parsed);
           }
@@ -787,7 +807,18 @@ export class Live {
         }
       }
       if (refused) break;
-      if (!mutated) break; // answer only: wait for the user
+      if (!mutated) {
+        // A malformed line or a reply with no command and no speech used to end
+        // silently. Give the planner one correction turn with the parse error.
+        if (!done && (hadParseError || !String(streamResult.text || '').trim()) && turn < this.maxTurns) {
+          this.feedback.push(hadParseError
+            ? 'Your last reply did not run because a line was malformed. Put exactly one valid command on each line, and add a short say line for the user.'
+            : 'Your last reply had no runnable command and no spoken response. Reply with valid command lines, or say something to the user.');
+          this._setPhase('thinking');
+          continue;
+        }
+        break; // answer only: wait for the user
+      }
       const turnKey = turnCommands.join('|');
       if (turnKey && turnKey === lastTurnKey && !screenChanged) {
         this._emitLive({ kind: 'notice', text: '试了同样的操作但画面没变，我先停下。', code: 'LIVE_NO_PROGRESS' });
@@ -798,6 +829,11 @@ export class Live {
       this._setPhase('thinking');
     }
     if (!alive()) return;
+    if (!this._activeReply) {
+      const fallback = completed ? '好了。' : '这一步没成功，我先停一下。';
+      this._activeReply = fallback;
+      this._emitLive({ kind: 'say', text: fallback, id: randomUUID() });
+    }
     if (this._activeReply) this._rememberConversation('assistant', this._activeReply);
     this._emitLive({ kind: 'turn', phase: 'end', reason: completed ? 'done' : 'idle' });
     this._setPhase('listening', true);

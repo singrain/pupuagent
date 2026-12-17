@@ -112,7 +112,11 @@ export function instantCommand(rawText) {
   if (openMatch) {
     let target = openMatch[1].trim().replace(/^["'“”‘’]|["'“”‘’]$/g, '');
     if (target.startsWith('www.')) target = `https://${target}`;
-    if (target && target.length <= 200) return { name: 'open', commands: [{ verb: 'open', target }] };
+    // "打开 x tab / 打开这个页面" is a tab/window switch, not an application
+    // name. Leave it to the planner, which can read the tab list and use
+    // keyboard/AX switching instead of `/usr/bin/open -a`.
+    const tabLike = /\b(?:tab|tabs|page)\b|标签页?|页面|窗口/i.test(target);
+    if (target && target.length <= 200 && !tabLike) return { name: 'open', commands: [{ verb: 'open', target }] };
   }
 
   return null;

@@ -1530,21 +1530,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _livePartialSentAt = 0;
       setState(() => _liveListening = false);
     } else if (type == 'speechStart') {
-      // Barge-in: stop speaking at once. Wait for a real recognized word before
-      // cancelling the backend run, so a cough or room noise does not kill it.
+      // Remember that the user started talking over our reply, but wait for a
+      // recognized partial before stopping TTS/cancelling: this avoids cutting
+      // our own answer on a cough or a picked-up speaker echo.
       _livePartialText = '';
       _livePartialSentAt = 0;
       _liveBargeInPending = _liveSay.isNotEmpty;
-      if (_liveSay.isNotEmpty) {
-        setState(() => _liveSay = '');
-        unawaited(_liveStopSpeaking());
-      }
     } else if (type == 'partial') {
       final text = (event['text'] as String? ?? '').trim();
       if (text.isNotEmpty) {
         if (_liveBargeInPending) {
-          _liveBargeInPending = false;
-          unawaited(_quietLiveInterrupt());
+          if (_looksLikeSpokenEcho(text)) {
+            // Still hearing our own playback; do not interrupt ourselves.
+          } else {
+            _liveBargeInPending = false;
+            setState(() => _liveSay = '');
+            unawaited(_liveStopSpeaking());
+            unawaited(_quietLiveInterrupt());
+          }
         }
         unawaited(_maybeEarlyLive(text));
       }
@@ -1553,6 +1556,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _livePartialText = '';
       _livePartialSentAt = 0;
       _liveBargeInPending = false;
+      if (_liveSay.isNotEmpty) {
+        setState(() => _liveSay = '');
+        unawaited(_liveStopSpeaking());
+      }
       if (text.isNotEmpty) unawaited(_sendLive(text, fromVoice: true));
     } else if (type == 'error') {
       setState(() {
@@ -1562,6 +1569,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _toast(event['message'] as String? ?? tr('麦克风暂时不可用。'));
     }
     unawaited(_syncLiveHud());
+  }
+
+  /// Whether a partial looks like the tail of what Pupu is currently saying,
+  /// which is the speaker echo returning through the microphone.
+  bool _looksLikeSpokenEcho(String partial) {
+    String strip(String value) => value
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s，。！？、,.!?;:：；“”‘’"()（）\[\]【】]'), '');
+    final heard = strip(partial);
+    if (heard.isEmpty) return true;
+    return strip(_liveSay).contains(heard);
   }
 
   /// Send throttled partial transcripts to the backend. The backend decides:

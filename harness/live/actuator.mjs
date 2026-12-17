@@ -56,9 +56,15 @@ export class LiveActuator {
       ? { pid: frame.pid, window_id: frame.windowId }
       : null;
     const act = async (name, args) => {
-      const raw = win
+      let raw = win
         ? await this.screen.call(name, { ...win, ...args, session: 'pupu-live' }, signal)
         : await this.screen.act(name, args, signal);
+      // Background input is refused when the target window is on another Space
+      // or its AX surface is unresolved. Retry the same window-scoped action in
+      // the foreground instead of making the planner repeat the same click.
+      if (win && raw?.isError && /off_space_or_ax_unresolved|background input refused/i.test(textOf(raw) || '')) {
+        raw = await this.screen.call(name, { ...win, ...args, session: 'pupu-live', delivery_mode: 'foreground' }, signal);
+      }
       if (raw?.isError) return { ok: false, text: (textOf(raw) || `${name} failed`).slice(0, 300) };
       return { ok: true, text: '' };
     };

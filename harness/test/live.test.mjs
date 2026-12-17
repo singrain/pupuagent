@@ -9,7 +9,7 @@ import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemProm
 import { normalizeCapabilities, capabilityMode } from '../live/capabilities.mjs';
 import { SpeechChunker, ScreenReplyParser, stripMarkdownForSpeech } from '../live/voice-output.mjs';
 import { sceneSignature, sameScene, elementLines, sceneChange } from '../live/screen.mjs';
-import { cleanOpenTarget } from '../live/actuator.mjs';
+import { cleanOpenTarget, LiveActuator } from '../live/actuator.mjs';
 import { PNG } from 'pngjs';
 import { estimateMessageTokens } from '../node_modules/@earendil-works/pi-ai/dist/utils/estimate.js';
 
@@ -56,6 +56,13 @@ test('LineParser runs each complete line while streaming', () => {
   assert.deepEqual(flushed.map(item => item.command.text), ['ok']);
 });
 
+test('LineParser can expose prose lines while parsing commands', () => {
+  const parser = new LineParser({ width: 800, height: 600, includeProse: true });
+  const items = parser.feed('click 1 2\n好的，我试试。\n');
+  assert.equal(items[0].command.verb, 'click');
+  assert.equal(items[1].prose, '好的，我试试。');
+});
+
 test('drawing and open commands parse', () => {
   assert.deepEqual(parseLine('point 100 200 "Settings"', {}).command, { verb: 'point', x: 100, y: 200, label: 'Settings' });
   assert.deepEqual(parseLine('box 1 2 30 40 "x"', {}).command, { verb: 'box', x: 1, y: 2, w: 30, h: 40, label: 'x' });
@@ -81,6 +88,8 @@ test('instant commands cover common speech without a model', () => {
   assert.equal(instantCommand('打开 Safari').commands[0].target, 'Safari');
   assert.equal(instantCommand('再来一次').repeatScroll, 'half');
   assert.equal(instantCommand('帮我打开设置然后点通用'), null);
+  assert.equal(instantCommand('打开 x tab'), null, 'tab switching must go to the planner, not open -a');
+  assert.equal(instantCommand('打开 Safari').commands[0].target, 'Safari');
   assert.equal(parseChord('cmd+option+delete').length, 3);
 });
 
@@ -312,7 +321,7 @@ test('Live traces utterance, planner text and action outcomes for diagnosis', as
 });
 
 test('Live answers without acting stop after one turn', async () => {
-  const { live, calls, runtimeCalls } = makeHarness(() => 'say "这是设置页"\npoint 100 200 "设置"\ndone');
+  const { live, calls, runtimeCalls } = makeHarness(() => 'say "这是设置页"\npoint 100 200 "设置"\ndone "完成"');
   await startControl(live);
   live.ask('这个页面是什么');
   await tick(120);
@@ -968,4 +977,41 @@ test('speech chunker and screen parser keep protocol text out of TTS', () => {
   assert.deepEqual(commands, ['point']);
   assert.equal(ignored.length, 1);
   assert.match(buildScreenContext({ task: '看看', frame: fakeFrame(), elements: null }), /Reply spoken prose/);
+});
+
+test('control mode speaks prose and done summaries, and retries a malformed line instead of going silent', async () => {
+  const { live, events, actions, runtimeCalls } = capabilityHarness(turn => turn === 1
+    ? 'OK change it to read it\nclick 818 58 wait 800\n'
+    : 'say "换个方法"\ndone "好了"');
+  await live.start();
+  await live.setCapabilities({ control: true });
+  live.ask('切到 X tab');
+  await tick(160);
+  assert.equal(runtimeCalls.length, 2, 'malformed command line gets one corrective turn');
+  assert.equal(actions.filter(action => action.verb !== 'say').length, 0, 'combined malformed line never runs');
+  const spoken = events.filter(event => event.live?.kind === 'say').map(event => event.live.text).join(' ');
+  assert.match(spoken, /OK change it to read it/);
+  assert.match(spoken, /换个方法/);
+  assert.match(spoken, /好了/);
+  await live.stop();
+});
+
+test('Live actuator retries a window action in the foreground when background input is refused', async () => {
+  const calls = [];
+  let first = true;
+  const screen = {
+    async call(name, args) {
+      calls.push({ name, args });
+      if (first) { first = false; return { isError: true, content: [{ type: 'text', text: 'Background input refused (off_space_or_ax_unresolved)' }] }; }
+      return { content: [{ type: 'text', text: 'ok' }] };
+    },
+  };
+  const actuator = new LiveActuator(screen);
+  const frame = { scope: 'window', pid: 42, windowId: 7, width: 640, height: 480, fullWidth: 640, fullHeight: 480 };
+  const result = await actuator.execute({ verb: 'click', x: 100, y: 50, button: 'left', count: 1 }, frame);
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].args.delivery_mode, 'foreground');
+  assert.equal(calls[1].args.pid, 42);
+  assert.equal(calls[1].args.window_id, 7);
 });
