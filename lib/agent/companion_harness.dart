@@ -802,6 +802,18 @@ abstract class CompanionHarness {
     bool confirmImpact = false,
   }) async => {'revision': 0, 'items': <dynamic>[]};
 
+  /// Live mode: real-time voice/text assistant. Defaults are no-ops so preview
+  /// backends and test fakes keep compiling.
+  Future<Map<String, dynamic>> liveStart({Map<String, dynamic>? model}) async =>
+      {'running': false};
+  Future<Map<String, dynamic>> liveStop() async => {'running': false};
+  Future<Map<String, dynamic>> liveAsk(
+    String text, {
+    String source = 'text',
+  }) async => {'accepted': false};
+  Future<void> liveInterrupt() async {}
+  Future<void> liveConfirm(String confirmId, bool approved) async {}
+
   /// UI preferences. Real implementation in pi_harness.dart; this only keeps the base type compiling.
   Future<Map<String, dynamic>> uiPrefs() async => const {};
 
@@ -921,6 +933,9 @@ abstract class CompanionHarness {
   /// A reaction has landed on the user's message: a streamed emoji-only bubble
   /// should be dropped so the response shows once.
   void Function(CompanionReact)? onReact;
+
+  /// Live mode events (state, transcript, spoken lines, pointer drawings, confirms).
+  void Function(Map<String, dynamic>)? onLive;
 
   /// The backend process went away (exit, stream end, watchdog or connection error).
   /// The UI returns un-adopted guidance exactly once and releases the binding; the

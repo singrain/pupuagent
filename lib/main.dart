@@ -32,6 +32,7 @@ import 'widgets/pupu_icon.dart';
 import 'widgets/project_dialog.dart';
 import 'widgets/pupu_settings.dart';
 import 'widgets/thinking_indicator.dart';
+import 'widgets/live_panel.dart';
 import 'ui/pupu_ui.dart';
 
 Future<void> main() async {
@@ -239,6 +240,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   int _voiceRevision = 0;
   bool _petVoiceHeld = false;
   bool _voiceListening = false;
+
+  // Live mode (real-time desktop assistant). State mirrors backend live events.
+  bool _liveActive = false;
+  String _livePhase = 'listening';
+  String _liveTask = '';
+  String _liveSay = '';
+  String _liveAction = '';
+  String _liveNotice = '';
+  bool _liveListening = false;
+  Map<String, dynamic>? _liveConfirm;
+  final List<LiveLine> _liveLines = [];
   int? _voiceSession;
   String _voicePrefix = '';
   String _voiceSuffix = '';
@@ -685,6 +697,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       });
     };
     _harness.onTransportLost = _onTransportLost;
+    _harness.onLive = _onLiveEvent;
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
@@ -761,6 +774,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           setState(() => _voiceListening = recording);
         }
         if (event['error'] case final String message) _toast(message);
+      }
+      if (call.method == 'liveSpeechEvent') {
+        _handleLiveSpeech(Map<String, dynamic>.from(call.arguments as Map));
       }
       if (call.method == 'beginPetVoice') {
         _petVoiceHeld = true;
@@ -1373,6 +1389,230 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _voiceSession = null;
       _toast(error.message ?? tr("语音暂时不可用，请检查系统权限。"));
     }
+  }
+
+  // --- Live mode -----------------------------------------------------------
+
+  void _onLiveEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final kind = event['kind'] as String? ?? '';
+    if (kind == 'state') {
+      setState(() {
+        _livePhase = event['phase'] as String? ?? _livePhase;
+        _liveTask = (event['task'] as String?) ?? _liveTask;
+        if (event['running'] == false) _liveActive = false;
+      });
+      if (!_liveActive) unawaited(_stopNativeLive());
+    } else if (kind == 'input') {
+      final text = event['text'] as String? ?? '';
+      if (text.isNotEmpty) {
+        setState(() {
+          _liveLines.add(LiveLine('user', text, at: DateTime.now()));
+          _liveTask = text;
+          _liveSay = '';
+          _liveAction = '';
+          _liveNotice = '';
+          _liveConfirm = null;
+        });
+      }
+    } else if (kind == 'say') {
+      final text = event['text'] as String? ?? '';
+      if (text.isEmpty) return;
+      setState(() {
+        _liveSay = text;
+        _liveLines.add(LiveLine('assistant', text, at: DateTime.now()));
+      });
+      unawaited(_liveSpeak(text));
+    } else if (kind == 'action') {
+      final command = event['command'] as String? ?? '';
+      setState(() {
+        _liveAction = command;
+        _liveLines.add(LiveLine('action', command, at: DateTime.now()));
+      });
+    } else if (kind == 'done') {
+      final summary = (event['summary'] as String? ?? '').trim();
+      if (summary.isNotEmpty) setState(() => _liveAction = summary);
+    } else if (kind == 'draw') {
+      unawaited(_liveOverlay(event));
+    } else if (kind == 'confirm') {
+      setState(() => _liveConfirm = event);
+    } else if (kind == 'confirm_resolved') {
+      setState(() => _liveConfirm = null);
+    } else if (kind == 'interrupt') {
+      unawaited(_liveStopSpeaking());
+    } else if (kind == 'notice') {
+      setState(() => _liveNotice = event['text'] as String? ?? '');
+    }
+  }
+
+  void _handleLiveSpeech(Map<String, dynamic> event) {
+    if (!mounted || !_liveActive) return;
+    final type = event['type'] as String? ?? '';
+    if (type == 'listening') {
+      setState(() => _liveListening = true);
+    } else if (type == 'stopped') {
+      setState(() => _liveListening = false);
+    } else if (type == 'speechStart') {
+      // Barge-in: the user speaks over Pupu → stop speech and drop pending work.
+      if (_livePhase != 'listening' || _liveSay.isNotEmpty) {
+        unawaited(_quietLiveInterrupt());
+        unawaited(_liveStopSpeaking());
+      }
+    } else if (type == 'utterance') {
+      final text = event['text'] as String? ?? '';
+      if (text.trim().isNotEmpty) unawaited(_sendLive(text));
+    } else if (type == 'error') {
+      setState(
+        () => _liveListening = false,
+      );
+      _toast(event['message'] as String? ?? tr('麦克风暂时不可用。'));
+    }
+  }
+
+  Future<void> _quietLiveInterrupt() async {
+    try {
+      await _harness.liveInterrupt();
+    } catch (_) {
+      // The next utterance will start a fresh run anyway.
+    }
+  }
+
+  Future<void> _startLive() async {
+    if (_liveActive) return;
+    if (!_expanded) await _setExpanded(true);
+    if (!mounted) return;
+    if (_voiceListening) await _cancelVoice();
+    try {
+      final result = await _harness.liveStart();
+      if (!mounted) return;
+      setState(() {
+        _liveActive = true;
+        _livePhase = (result['phase'] as String?) ?? 'listening';
+        _liveTask = '';
+        _liveSay = '';
+        _liveAction = '';
+        _liveNotice = '';
+        _liveConfirm = null;
+        _liveLines.clear();
+      });
+      unawaited(_startLiveListening());
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is StateError && error.message.isNotEmpty
+          ? error.message
+          : tr('Live 暂时没能启动，请稍后再试。');
+      _toast(message);
+    }
+  }
+
+  Future<void> _startLiveListening() async {
+    try {
+      final started = await _desktop.invokeMethod<bool>('liveListenStart');
+      if (!mounted) return;
+      setState(() => _liveListening = started == true);
+    } on MissingPluginException {
+      // Preview backend without the native side.
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() => _liveListening = false);
+      _toast(error.message ?? tr('麦克风没能开启，可以直接打字和我说话。'));
+    }
+  }
+
+  Future<void> _stopNativeLive() async {
+    if (mounted) {
+      setState(() {
+        _liveListening = false;
+        _liveSay = '';
+        _liveConfirm = null;
+      });
+    }
+    try {
+      await _desktop.invokeMethod<void>('liveListenStop');
+      await _desktop.invokeMethod<void>('liveStopSpeaking');
+      await _desktop.invokeMethod<void>('liveOverlayClear');
+    } catch (_) {
+      // Native side may be unavailable in previews.
+    }
+  }
+
+  Future<void> _stopLive() async {
+    if (mounted) {
+      setState(() {
+        _liveActive = false;
+        _liveConfirm = null;
+        _liveSay = '';
+        _liveNotice = '';
+      });
+    }
+    await _stopNativeLive();
+    try {
+      await _harness.liveStop();
+    } catch (_) {
+      // Backend already gone.
+    }
+  }
+
+  Future<void> _liveInterrupt() async {
+    setState(() {
+      _liveSay = '';
+      _liveConfirm = null;
+    });
+    await _liveStopSpeaking();
+    await _quietLiveInterrupt();
+  }
+
+  Future<void> _sendLive(String text) async {
+    final value = text.trim();
+    if (value.isEmpty || !_liveActive) return;
+    try {
+      await _harness.liveAsk(value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _liveNotice = error is StateError
+            ? error.message
+            : tr('没发出去，请再试一次。'),
+      );
+    }
+  }
+
+  Future<void> _confirmLive(bool approved) async {
+    final id = _liveConfirm?['id'] as String?;
+    if (!_liveActive || id == null || id.isEmpty) return;
+    setState(() => _liveConfirm = null);
+    try {
+      await _harness.liveConfirm(id, approved);
+    } catch (_) {
+      // The backend also drops unconfirmed requests on timeout.
+    }
+  }
+
+  Future<void> _liveSpeak(String text) async {
+    try {
+      await _desktop.invokeMethod<void>('liveSpeak', text);
+    } catch (_) {
+      // Speech output is best effort; the subtitle still shows.
+    }
+  }
+
+  Future<void> _liveStopSpeaking() async {
+    try {
+      await _desktop.invokeMethod<void>('liveStopSpeaking');
+    } catch (_) {}
+  }
+
+  Future<void> _liveOverlay(Map<String, dynamic> event) async {
+    final command = event['command'];
+    if (command is! Map) return;
+    try {
+      await _desktop.invokeMethod<void>('liveOverlay', {
+        'command': Map<String, dynamic>.from(command),
+        'screenshot': event['screenshot'] is Map
+            ? Map<String, dynamic>.from(event['screenshot'] as Map)
+            : null,
+      });
+    } catch (_) {}
   }
 
   Future<void> _endVoice() async {
@@ -3093,6 +3333,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// untouched, and a reconnect starts from a clean binding.
   void _onTransportLost() {
     if (!mounted) return;
+    if (_liveActive) {
+      _liveActive = false;
+      unawaited(_stopNativeLive());
+    }
     final orphaned = _guidance.entries.toList();
     _guidance.clear();
     _run = null;
@@ -5237,7 +5481,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       for (final each in _sessions)
         if (each.kind != 'task') each,
     ]);
-    return Row(
+    return Stack(
+      children: [
+        Row(
       children: [
         Container(
           width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
@@ -5492,6 +5738,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ],
           ),
         ),
+      ],
+    ),
+        if (_liveActive)
+          Positioned.fill(
+            child: LivePanel(
+              phase: _livePhase,
+              task: _liveTask,
+              say: _liveSay,
+              action: _liveAction,
+              lines: List<LiveLine>.unmodifiable(_liveLines),
+              confirm: _liveConfirm,
+              notice: _liveNotice,
+              listening: _liveListening,
+              onSend: (text) => unawaited(_sendLive(text)),
+              onInterrupt: () => unawaited(_liveInterrupt()),
+              onStop: () => unawaited(_stopLive()),
+              onConfirm: (approved) => unawaited(_confirmLive(approved)),
+            ),
+          ),
       ],
     );
   }
@@ -7308,6 +7573,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         _voiceListening ? PupuSymbol.stop : PupuSymbol.mic,
                         size: 17,
                         color: _voiceListening
+                            ? PupuColors.of(context).accent
+                            : null,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    IconButton(
+                      tooltip: tr("实时协助（Live）"),
+                      onPressed: _liveActive ? _stopLive : _startLive,
+                      icon: PupuIcon(
+                        PupuSymbol.spark,
+                        size: 17,
+                        color: _liveActive
                             ? PupuColors.of(context).accent
                             : null,
                       ),

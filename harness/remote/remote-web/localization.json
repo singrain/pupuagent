@@ -8566,5 +8566,125 @@
     "ko": "작업: {0}\n먼저 {1}의 창을 고릅니다. 선택한 창만 사용하며 언제든 멈출 수 있습니다. 스크린샷이나 스크립트는 없습니다. 화면 텍스트는 {2}로 전송되고 로컬에 저장됩니다.",
     "pt": "Tarefa: {0}\nPrimeiro escolha uma janela de {1}. Só ela é usada; você pode parar quando quiser. Sem capturas nem scripts. O texto dela é enviado para {2} e salvo localmente.",
     "zh-Hant": "任務：{0}\n先列出「{1}」的視窗供你選擇。只對選定視窗操作，可隨時停止。不截圖、不執行腳本。視窗文字會傳送給 {2} 並存本機。"
+  },
+  "正在聆听": {
+    "en": "Listening",
+    "es": "Escuchando",
+    "pt": "Ouvindo",
+    "ja": "聞き取り中",
+    "ko": "듣는 중",
+    "zh-Hant": "正在聆聽"
+  },
+  "正在思考": {
+    "en": "Thinking",
+    "es": "Pensando",
+    "pt": "Pensando",
+    "ja": "考え中",
+    "ko": "생각 중",
+    "zh-Hant": "正在思考"
+  },
+  "正在操作": {
+    "en": "Acting",
+    "es": "Actuando",
+    "pt": "Agindo",
+    "ja": "操作中",
+    "ko": "조작 중",
+    "zh-Hant": "正在操作"
+  },
+  "正在播报": {
+    "en": "Speaking",
+    "es": "Hablando",
+    "pt": "Falando",
+    "ja": "読み上げ中",
+    "ko": "말하는 중",
+    "zh-Hant": "正在播報"
+  },
+  "正在准备": {
+    "en": "Getting ready",
+    "es": "Preparando",
+    "pt": "Preparando",
+    "ja": "準備中",
+    "ko": "준비 중",
+    "zh-Hant": "正在準備"
+  },
+  "打断": {
+    "en": "Interrupt",
+    "es": "Interrumpir",
+    "pt": "Interromper",
+    "ja": "中断",
+    "ko": "중단",
+    "zh-Hant": "打斷"
+  },
+  "退出 Live": {
+    "en": "Exit Live",
+    "es": "Salir de Live",
+    "pt": "Sair do Live",
+    "ja": "Live を終了",
+    "ko": "Live 종료",
+    "zh-Hant": "退出 Live"
+  },
+  "拒绝": {
+    "en": "Decline",
+    "es": "Rechazar",
+    "pt": "Recusar",
+    "ja": "拒否",
+    "ko": "거절",
+    "zh-Hant": "拒絕"
+  },
+  "允许": {
+    "en": "Allow",
+    "es": "Permitir",
+    "pt": "Permitir",
+    "ja": "許可",
+    "ko": "허용",
+    "zh-Hant": "允許"
+  },
+  "直接说话，或输入一句话…": {
+    "en": "Just speak, or type a request…",
+    "es": "Habla directamente o escribe una frase…",
+    "pt": "Fale direto ou digite uma frase…",
+    "ja": "そのまま話すか、一言入力してください…",
+    "ko": "바로 말하거나 한 마디 입력하세요…",
+    "zh-Hant": "直接說話，或輸入一句話…"
+  },
+  "麦克风暂时不可用。": {
+    "en": "The microphone is unavailable right now.",
+    "es": "El micrófono no está disponible en este momento.",
+    "pt": "O microfone não está disponível agora.",
+    "ja": "マイクを一時的に使えません。",
+    "ko": "지금은 마이크를 사용할 수 없어요.",
+    "zh-Hant": "麥克風暫時無法使用。"
+  },
+  "实时协助（Live）": {
+    "en": "Live assist",
+    "es": "Asistente en vivo (Live)",
+    "pt": "Assistente ao vivo (Live)",
+    "ja": "リアルタイム支援（Live）",
+    "ko": "실시간 도우미 (Live)",
+    "zh-Hant": "即時協助（Live）"
+  },
+  "Live 暂时没能启动，请稍后再试。": {
+    "en": "Live couldn't start right now — please try again shortly.",
+    "es": "Live no pudo iniciarse; inténtalo de nuevo en un momento.",
+    "pt": "O Live não conseguiu iniciar agora; tente novamente em instantes.",
+    "ja": "Live を開始できませんでした。しばらくしてからもう一度お試しください。",
+    "ko": "Live를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    "zh-Hant": "Live 暫時沒能啟動，請稍後再試。"
+  },
+  "麦克风没能开启，可以直接打字和我说话。": {
+    "en": "The microphone didn't start; you can type to me instead.",
+    "es": "El micrófono no se inició; puedes escribirme.",
+    "pt": "O microfone não iniciou; você pode digitar para mim.",
+    "ja": "マイクを開始できませんでした。文字で入力しても大丈夫です。",
+    "ko": "마이크를 켜지 못했어요. 대신 입력해서 말해도 좋아요.",
+    "zh-Hant": "麥克風沒能開啟，可以直接打字和我說話。"
+  },
+  "没发出去，请再试一次。": {
+    "en": "Couldn't send that — please try again.",
+    "es": "No se pudo enviar; inténtalo de nuevo.",
+    "pt": "Não foi possível enviar; tente de novo.",
+    "ja": "送信できませんでした。もう一度お試しください。",
+    "ko": "보내지 못했어요. 다시 시도해 주세요.",
+    "zh-Hant": "沒發出去，請再試一次。"
   }
 }

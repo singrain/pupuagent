@@ -21,6 +21,13 @@ test('空间的工具能读到详细说明', async () => {
   assert.match(guide, /pupu\.json/);
 });
 
+test('Live 也有说明，能读到怎么开和限制', async () => {
+  const guide = await engine().skillFor('live');
+  assert.ok(guide, '新能力也要有 L2 说明');
+  assert.match(guide, /实时协助/);
+  assert.match(guide, /退出 Live/);
+});
+
 test('简单工具没有说明，返回 null 而不是报错', async () => {
   assert.equal(await engine().skillFor('weather_query'), null);
   assert.equal(await engine().skillFor('不存在的工具'), null);

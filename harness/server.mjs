@@ -17,6 +17,8 @@ import { CodexOutbox } from './channels/codex-outbox.mjs';
 import { FileAccess } from './store/files.mjs';
 import { CommandAccess } from './tool/commands.mjs';
 import { FullComputerUse } from './computer/computer-full.mjs';
+import { Live } from './live/live.mjs';
+import { LiveScreen } from './live/screen.mjs';
 import { CodexTasks } from './channels/codex-tasks.mjs';
 import { Scheduler } from './scheduler/scheduler.mjs';
 import { scheduledCodexDelivery } from './scheduler/scheduled-delivery.mjs';
@@ -253,6 +255,28 @@ if (linux) {
   engine.files = new FileAccess(root, requestHost);
   engine.commands = new CommandAccess(engine.files, requestHost);
   engine.desktop = new FullComputerUse(root, requestHost);
+}
+// Live mode: the real-time desktop assistant. Uses the same model config and key
+// as chat unless the UI picked a dedicated Live model. Only one driver touches
+// the computer at a time: while Live runs, the agent's computer tools refuse.
+let liveModelChoice = null;
+const live = linux ? null : new Live({
+  screen: new LiveScreen(root),
+  engine,
+  emit: value => output(value),
+  getModel: () => {
+    if (liveModelChoice?.config && liveModelChoice?.key) return liveModelChoice;
+    return store.config && companion.key ? { config: store.config, key: companion.key } : null;
+  },
+});
+if (!linux) {
+  const computer = engine.desktop;
+  const buildComputerTools = computer.tools.bind(computer);
+  computer.tools = (...args) => {
+    const tools = buildComputerTools(...args);
+    if (!live?.running) return tools;
+    return tools.map(tool => ({ ...tool, execute: async () => { throw new Error('Live 正在使用电脑，先退出 Live 再操作。'); } }));
+  };
 }
 const codexTasks = new CodexTasks(root, { host: requestHost, files: engine.files, inbox: callbacks, resolveSession: id => history.target(id), onActivity: busy => output({ codexActivity: busy }) });
 if (!linux) engine.codexTasks = codexTasks;
@@ -491,7 +515,11 @@ async function controlSkills(request) {
 }
 
 async function controlAbilities(request) {
-  if (request.action === 'set') await abilityCenter.set({ ...request, id: request.abilityId }, { busy: working });
+  if (request.action === 'set') {
+    await abilityCenter.set({ ...request, id: request.abilityId }, { busy: working });
+    // Turning Live off must also stop screen capture and microphone listening.
+    if (request.abilityId === 'live' && request.enabled === false) await live?.stop();
+  }
   else if (request.action !== 'list') throw Error('ABILITY_INVALID');
   return await abilityState();
 }
@@ -527,6 +555,13 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
   return { ...result, imageInputSupported: engine.supportsImages(store.config || {}) };
 }
 
+function liveErrorText(error) {
+  const code = String(error?.message || '');
+  if (code.startsWith('LIVE_CAPTURE_FAILED')) return '没能截取屏幕，请检查系统设置里的屏幕录制权限。';
+  if (code === 'DESKTOP_DRIVER_START_FAILED') return '桌面组件没能启动，稍后再试。';
+  if (code === 'DESKTOP_RUNTIME_CHANGED' || code === 'DESKTOP_RUNTIME_SIGNATURE' || code === 'DESKTOP_RUNTIME_PATH') return '桌面组件校验未通过，请重新安装或更新 Pupu。';
+  return code && code.length < 80 ? code : 'Live 暂时没能启动，请重试。';
+}
 function handleRequest(request) {
   return withLocale(request.locale, () => handleLocalizedRequest(request));
 }
@@ -793,6 +828,37 @@ function handleLocalizedRequest(request) {
   // request would land after the very turn it is meant to guide. It stays narrow —
   // local UI pipe only, only a live foreground user run, and it can never start a run,
   // change permissions or tools, or reach the model any other way.
+  // Live mode control: its own fast path (never behind the serial turn queue),
+  // because a new utterance must interrupt a running turn at once.
+  if (request.method.startsWith('live_')) {
+    const reply = (result, error) => output(error ? { id: request.id, error } : { id: request.id, result });
+    if (!live) { reply(null, 'Live 目前只在桌面版可用。'); return; }
+    if (request.method === 'live_status') {
+      reply({ ...live.status(), available: abilityCenter.enabled('live') });
+      return;
+    }
+    if (request.method === 'live_start') {
+      if (!abilityCenter.enabled('live')) { reply(null, 'Live 已在能力中心关闭。'); return; }
+      if (!store.config || !companion.key) { reply(null, '请先在设置里配置模型。'); return; }
+      if (working()) { reply(null, '我正忙着手上的事，稍后再开 Live。'); return; }
+      if (request.model && typeof request.model === 'object' && request.model.config && typeof request.model.key === 'string') {
+        liveModelChoice = { config: request.model.config, key: request.model.key };
+      } else if (request.model === null) liveModelChoice = null;
+      live.start().then(status => reply(status)).catch(error => reply(null, liveErrorText(error)));
+      return;
+    }
+    if (request.method === 'live_ask') {
+      const outcome = live.ask(request.text, { source: request.source === 'voice' ? 'voice' : 'text' });
+      if (!outcome.accepted) reply(null, outcome.reason === 'NOT_RUNNING' ? 'Live 还没开启。' : '没有听清，再说一次。');
+      else reply({ accepted: true, run: outcome.run });
+      return;
+    }
+    if (request.method === 'live_interrupt') { live.interrupt(request.reason || 'user'); reply({ ok: true }); return; }
+    if (request.method === 'live_confirm') { reply({ ok: live.confirm(String(request.confirmId || ''), request.approved === true) }); return; }
+    if (request.method === 'live_stop') { live.stop().then(status => reply(status)); return; }
+    reply(null, 'UNKNOWN_LIVE_METHOD');
+    return;
+  }
   if (request.method === 'steer') {
     const reply = result => output({ id: request.id, result });
     const reject = reason => reply({ accepted: false, reason, targetRunId: activeRun?.requestId ?? null });

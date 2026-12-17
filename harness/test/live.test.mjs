@@ -1,0 +1,295 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLine, parseAll, LineParser, describeCommand } from '../live/commands.mjs';
+import { instantCommand, parseChord } from '../live/instant.mjs';
+import { assessCommand } from '../live/safety.mjs';
+import { thinkingOffParams, streamLive } from '../live/model.mjs';
+import { Live } from '../live/live.mjs';
+
+// --- commands -------------------------------------------------------------
+
+test('parses pointer and keyboard commands', () => {
+  assert.deepEqual(parseLine('click 10 20', { width: 100, height: 100 }).command, { verb: 'click', x: 10, y: 20, button: 'left', count: 1 });
+  assert.deepEqual(parseLine('click 10 20 right x2', {}).command, { verb: 'click', x: 10, y: 20, button: 'right', count: 2 });
+  assert.deepEqual(parseLine('double 5, 6', {}).command, { verb: 'double', x: 5, y: 6 });
+  assert.deepEqual(parseLine('click(30, 40)', {}).command, { verb: 'click', x: 30, y: 40, button: 'left', count: 1 });
+  assert.deepEqual(parseLine('drag 1 2 3 4', {}).command, { verb: 'drag', fromX: 1, fromY: 2, toX: 3, toY: 4 });
+  assert.deepEqual(parseLine('scroll 5 6 0 -120', {}).command, { verb: 'scroll', x: 5, y: 6, dx: 0, dy: -120 });
+  assert.deepEqual(parseLine('press cmd+shift+t', {}).command, { verb: 'press', keys: ['cmd', 'shift', 't'] });
+  assert.deepEqual(parseLine('press return', {}).command, { verb: 'press', keys: ['return'] });
+  assert.deepEqual(parseLine('wait 300', {}).command, { verb: 'wait', ms: 300 });
+});
+
+test('quoted strings keep escapes and smart quotes are accepted', () => {
+  assert.deepEqual(parseLine('type "hello \\"x\\"\\nline2"', {}).command, { verb: 'type', text: 'hello "x"\nline2' });
+  assert.deepEqual(parseLine('- say “你好”', {}).command, { verb: 'say', text: '你好' });
+  assert.deepEqual(parseLine('`done "完成了"`', {}).command, { verb: 'done', text: '完成了' });
+  assert.equal(parseLine('type "unterminated', {}).error.includes('quoted string'), true);
+  assert.equal(parseLine('type "a" trailing', {}).error !== undefined, true);
+});
+
+test('rejects bad coordinates and prose is ignored', () => {
+  assert.ok(parseLine('click 500 20', { width: 100, height: 100 }).error);
+  assert.ok(parseLine('click -1 20', {}).error);
+  assert.ok(parseLine('press cmd+bogus', {}).error);
+  assert.ok(parseLine('wait 99999', {}).error);
+  assert.equal(parseLine('I will click the button now.', {}), null);
+  assert.equal(parseLine('```', {}), null);
+});
+
+test('LineParser runs each complete line while streaming', () => {
+  const parser = new LineParser({ width: 800, height: 600 });
+  assert.deepEqual(parser.feed('click 10 20\nsay "hi'), [ { command: { verb: 'click', x: 10, y: 20, button: 'left', count: 1 } } ]);
+  const rest = parser.feed('"\ndone "ok"');
+  assert.deepEqual(rest.map(item => item.command.verb), ['say']);
+  const flushed = parser.flush();
+  assert.deepEqual(flushed.map(item => item.command.text), ['ok']);
+});
+
+test('drawing and open commands parse', () => {
+  assert.deepEqual(parseLine('point 100 200 "Settings"', {}).command, { verb: 'point', x: 100, y: 200, label: 'Settings' });
+  assert.deepEqual(parseLine('box 1 2 30 40 "x"', {}).command, { verb: 'box', x: 1, y: 2, w: 30, h: 40, label: 'x' });
+  assert.deepEqual(parseLine('circle 50 60 10', {}).command, { verb: 'circle', x: 50, y: 60, r: 10 });
+  assert.deepEqual(parseLine('open "Safari"', {}).command, { verb: 'open', target: 'Safari' });
+  assert.equal(parseAll('clear\nnote "later"').length, 2);
+  assert.equal(describeCommand({ verb: 'click', x: 1, y: 2, button: 'left', count: 1 }), 'click(1,2)');
+});
+
+// --- instant commands ------------------------------------------------------
+
+test('instant commands cover common speech without a model', () => {
+  assert.equal(instantCommand('往下滚').commands[0].dy > 0, true);
+  assert.equal(instantCommand('往上滚一点').commands[0].dy < 0, true);
+  assert.equal(instantCommand('往下滚 100').commands[0].dy, 100);
+  assert.equal(instantCommand('滚动一屏').name, 'scroll-down');
+  assert.deepEqual(instantCommand('下一个标签').commands[0].keys, ['ctrl', 'tab']);
+  assert.deepEqual(instantCommand('放大').commands[0].keys, ['cmd', '=']);
+  assert.deepEqual(instantCommand('双击').pointer, { button: 'left', count: 2 });
+  assert.deepEqual(instantCommand('输入 你好呀').commands[0], { verb: 'type', text: '你好呀' });
+  assert.deepEqual(instantCommand('press cmd+t').commands[0].keys, ['cmd', 't']);
+  assert.deepEqual(instantCommand('按 command + shift + t').commands[0].keys, ['cmd', 'shift', 't']);
+  assert.equal(instantCommand('打开 Safari').commands[0].target, 'Safari');
+  assert.equal(instantCommand('再来一次').repeatScroll, 'half');
+  assert.equal(instantCommand('帮我打开设置然后点通用'), null);
+  assert.equal(parseChord('cmd+option+delete').length, 3);
+});
+
+// --- safety ---------------------------------------------------------------
+
+test('safety gate confirms irreversible keys and line breaks only', () => {
+  assert.equal(assessCommand({ verb: 'click', x: 1, y: 1 }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'type', text: 'hello' }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'type', text: 'hello\nworld' }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['cmd', 'return'] }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['cmd', 'delete'] }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['cmd', 'w'] }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: true }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: false }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'open', target: 'Safari' }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'open', target: 'javascript:alert(1)' }).verdict, 'confirm');
+});
+
+// --- model adapter ---------------------------------------------------------
+
+test('thinking-off params match the provider', () => {
+  assert.deepEqual(thinkingOffParams({ baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' }), { thinking: { type: 'disabled' } });
+  assert.deepEqual(thinkingOffParams({ baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl' }), { enable_thinking: false });
+  assert.deepEqual(thinkingOffParams({ baseUrl: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4.1-flash' }), {});
+});
+
+test('streamLive forwards image blocks, system prompt and deltas', async () => {
+  const seen = [];
+  const engine = {
+    async model() { return { provider: 'pupu-custom', id: 'm', baseUrl: 'https://x/v1' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        seen.push({ context, options });
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          yield { type: 'text_delta', delta: 'click 1 2\n' };
+          yield { type: 'text_delta', delta: 'done "ok"' };
+          yield { type: 'done', message: { stopReason: 'stop', usage: { input: 10 } } };
+        })();
+      },
+    },
+  };
+  const deltas = [];
+  const result = await streamLive(engine, { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' }, 'k', {
+    systemPrompt: 'sys', messages: [{ role: 'user', content: 'Task: hi' }],
+    images: [{ data: 'AAA', mimeType: 'image/jpeg' }], onDelta: delta => deltas.push(delta),
+  });
+  assert.equal(result.text, 'click 1 2\ndone "ok"');
+  assert.equal(result.stopReason, 'stop');
+  assert.equal(deltas.length, 2);
+  assert.equal(seen[0].context.systemPrompt, 'sys');
+  const blocks = seen[0].context.messages[0].content;
+  assert.equal(blocks[0].text, 'Task: hi');
+  assert.deepEqual(blocks[1], { type: 'image', data: 'AAA', mimeType: 'image/jpeg' });
+  assert.deepEqual(seen[0].options.samplingParams, { thinking: { type: 'disabled' } });
+});
+
+// --- orchestrator with fakes -----------------------------------------------
+
+function fakeFrame(seq = 1, hash = 'h1') {
+  return { seq, data: 'QUFB', mimeType: 'image/jpeg', width: 1280, height: 800, fullWidth: 2560, fullHeight: 1600, capturedAt: Date.now(), hash };
+}
+
+function makeHarness(script, { confirm = true } = {}) {
+  const events = [];
+  const calls = [];
+  const runtimeCalls = [];
+  let screenFrame = fakeFrame();
+  const screen = {
+    async start() {}, async close() {},
+    async capture() { return screenFrame; },
+    async frontWindow() { return null; },
+    async accessibility() { return null; },
+    async call() { return { content: [{ type: 'text', text: '{"x":100,"y":120}' }], structuredContent: { x: 100, y: 120 } }; },
+    async act(name, args) { calls.push({ name, args }); return { content: [{ type: 'text', text: 'ok' }] }; },
+  };
+  let turn = 0;
+  const engine = {
+    async model() { return { provider: 'pupu-custom', id: 'm', baseUrl: 'https://x/v1' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        turn += 1;
+        runtimeCalls.push({ context, options, turn });
+        const text = script(turn, context.messages[0].content);
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          for (const line of String(text || '').split('\n')) {
+            if (options.signal?.aborted) throw new Error('aborted');
+            yield { type: 'text_delta', delta: `${line}\n` };
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+          yield { type: 'done', message: { stopReason: 'stop' } };
+        })();
+      },
+    },
+  };
+  const live = new Live({
+    screen, engine,
+    emit: event => {
+      events.push(event);
+      if (confirm && event.live?.kind === 'confirm') {
+        setTimeout(() => live.confirm(event.live.id, true), 5);
+      }
+    },
+    getModel: () => ({ config: { baseUrl: 'https://x/v1', provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    actuatorFactory: (scr, onEvent) => ({
+      async cursor() { return { x: 100, y: 120 }; },
+      async execute(cmd, frame) { calls.push({ name: 'cmd', cmd, frame: { width: frame.width, fullWidth: frame.fullWidth } }); onEvent({ type: cmd.verb === 'say' ? 'say' : 'noop', text: cmd.text }); return { ok: true, text: '' }; },
+    }),
+    now: () => Date.now(),
+  });
+  return { live, events, calls, runtimeCalls, screen };
+}
+
+const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
+
+test('Live streams commands and executes each line as it arrives', async () => {
+  const { live, events, calls, runtimeCalls } = makeHarness(turn => 'click 640 400\nsay "好了"\ndone "完成"');
+  await live.start();
+  const accepted = live.ask('帮我点一下中间那个按钮');
+  assert.equal(accepted.accepted, true);
+  await tick(120);
+  assert.equal(runtimeCalls.length, 1);
+  assert.deepEqual(calls.map(c => c.cmd?.verb), ['click', 'say']);
+  assert.equal(calls[0].cmd.x, 640);
+  assert.equal(calls[0].frame.fullWidth, 2560);
+  const kinds = events.map(e => e.live?.kind).filter(Boolean);
+  assert.ok(kinds.includes('action'));
+  assert.ok(kinds.includes('say'));
+  assert.ok(kinds.includes('done'));
+  assert.equal(live.phase, 'listening');
+  await live.stop();
+});
+
+test('Live answers without acting stop after one turn', async () => {
+  const { live, calls, runtimeCalls } = makeHarness(() => 'say "这是设置页"\npoint 100 200 "设置"\ndone');
+  await live.start();
+  live.ask('这个页面是什么');
+  await tick(120);
+  assert.equal(runtimeCalls.length, 1);
+  assert.deepEqual(calls.map(c => c.cmd?.verb), ['say', 'point']);
+  await live.stop();
+});
+
+test('Live runs instant commands with no model call', async () => {
+  const { live, calls, runtimeCalls } = makeHarness(() => 'done "never"');
+  await live.start();
+  live.ask('往下滚');
+  await tick(80);
+  assert.equal(runtimeCalls.length, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd.verb, 'scroll');
+  assert.equal(calls[0].cmd.dy > 0, true);
+  await live.stop();
+});
+
+test('a confirm is required before a send shortcut', async () => {
+  const { live, calls } = makeHarness(() => 'type "hello"\npress cmd+return\ndone');
+  await live.start();
+  live.ask('帮我发出去');
+  await tick(150);
+  assert.deepEqual(calls.map(c => c.cmd?.verb), ['type', 'press']);
+  await live.stop();
+});
+
+test('a refused confirm stops the task before executing', async () => {
+  const events = [];
+  const calls = [];
+  const screen = { async start() {}, async close() {}, async capture() { return fakeFrame(); }, async frontWindow() { return null; }, async accessibility() { return null; }, async call() { return { structuredContent: { x: 1, y: 2 } }; }, async act(name, args) { calls.push(name); return {}; } };
+  const engine = { async model() { return { provider: 'p', id: 'm' }; }, runtime: { streamSimple() { return (async function* () { yield { type: 'start', partial: {} }; yield { type: 'text_delta', delta: 'press cmd+return\ndone' }; yield { type: 'done', message: { stopReason: 'stop' } }; })(); } } };
+  const live = new Live({ screen, engine, emit: e => { events.push(e); if (e.live?.kind === 'confirm') setTimeout(() => live.confirm(e.live.id, false), 5); }, getModel: () => ({ config: { provider: 'p', model: 'm' }, key: 'k' }), actuatorFactory: () => ({ async execute(cmd) { calls.push(cmd.verb); return { ok: true }; }, async cursor() { return null; } }) });
+  await live.start();
+  live.ask('按一下发送');
+  await tick(100);
+  assert.deepEqual(calls, []);
+  assert.equal(live.phase, 'listening');
+  assert.ok(events.some(e => e.live?.kind === 'confirm_resolved' && e.live.approved === false));
+  await live.stop();
+});
+
+test('a new utterance interrupts the model request and its late commands never run', async () => {
+  const order = [];
+  let turn = 0;
+  const screen = { async start() {}, async close() {}, async capture() { return fakeFrame(); }, async frontWindow() { return null; }, async accessibility() { return null; }, async call() { return { structuredContent: {} }; }, async act() { return {}; } };
+  const engine = {
+    async model() { return { provider: 'p', id: 'm' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        const my = ++turn;
+        const task = context.messages[0].content;
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          for (let i = 0; i < 12; i += 1) {
+            if (options.signal?.aborted) return;
+            const delta = my === 1 ? `click ${i} 1\n` : `click ${i} 2\n`;
+            yield { type: 'text_delta', delta };
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          yield { type: 'done', message: { stopReason: 'stop' } };
+          void task;
+        })();
+      },
+    },
+  };
+  const live = new Live({
+    screen, engine, emit: () => {}, getModel: () => ({ config: { provider: 'p', model: 'm' }, key: 'k' }),
+    actuatorFactory: (scr, onEvent) => ({
+      async cursor() { return { x: 1, y: 1 }; },
+      async execute(cmd, frame, signal) { order.push(cmd.y); void signal; void frame; onEvent({ type: 'noop' }); return { ok: true }; },
+    }),
+  });
+  await live.start();
+  live.ask('第一个任务');
+  await tick(60);
+  live.ask('第二个任务');
+  const before = order.length;
+  await tick(500);
+  assert.equal(order.length > before, true);
+  // Commands from the first request (y == 1) must never arrive after the interruption.
+  assert.equal(order.slice(before).every(y => y === 2), true);
+  await live.stop();
+});

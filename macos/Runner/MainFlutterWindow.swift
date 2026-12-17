@@ -1109,6 +1109,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private var shortcutHold = PupuHoldShortcut()
   private var petHold = PupuHoldShortcut()
   private let speechInput = PupuSpeechInput()
+  private let liveSpeech = PupuLiveSpeech()
+  private var liveOverlay: PupuLiveOverlay?
   private var expandedMode = false
 
   /// Record the real current window form.
@@ -2374,6 +2376,24 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       case "openSpeechSettings":
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition")!)
         result(nil)
+      case "liveListenStart":
+        self.liveSpeech.start(completion: result)
+      case "liveListenStop":
+        self.liveSpeech.stop(); result(nil)
+      case "liveSpeak":
+        if let text = call.arguments as? String { self.liveSpeech.speak(text) }
+        result(nil)
+      case "liveStopSpeaking":
+        self.liveSpeech.stopSpeaking(); result(nil)
+      case "liveOverlay":
+        if let args = call.arguments as? [String: Any],
+           let command = args["command"] as? [String: Any] {
+          if self.liveOverlay == nil { self.liveOverlay = PupuLiveOverlay() }
+          self.liveOverlay?.show(command: command, screenshot: args["screenshot"] as? [String: Any])
+        }
+        result(nil)
+      case "liveOverlayClear":
+        self.liveOverlay?.clear(); result(nil)
       case "focusChat":
         if !self.expandedMode { self.bringChatOnscreen() }
         self.ignoresMouseEvents = false
@@ -2386,6 +2406,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       }
     }
     speechInput.event = { [weak self] value in self?.channel?.invokeMethod("speechEvent", arguments: value) }
+    liveSpeech.event = { [weak self] value in self?.channel?.invokeMethod("liveSpeechEvent", arguments: value) }
     voiceShortcut = UserDefaults.standard.string(forKey: "voiceShortcut") ?? "control"
     longPressVoice = UserDefaults.standard.object(forKey: "longPressVoice") as? Bool ?? true
     displayMode = UserDefaults.standard.string(forKey: "displayMode") == "island" ? "island" : "desktop"
@@ -3067,5 +3088,368 @@ extension MainFlutterWindow: NSWindowDelegate {
           .invokeMethod("spaceWindowClosed", arguments: ["spaceId": spaceId])
       }
     }
+  }
+}
+
+
+// MARK: - Live mode voice
+
+// Continuous on-device speech for Live: keeps listening until stopped, emits
+// speechStart / partial / utterance. A small energy VAD ends one utterance after
+// a short silence; recognition restarts in the background for the next one.
+final class PupuLiveSpeech {
+  var event: (([String: Any]) -> Void)?
+  private var recognizer: SFSpeechRecognizer?
+  private var engine: AVAudioEngine?
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+  private var token: UUID?
+  private var listening = false
+  private var tapped = false
+  private var generation = 0
+  private var text = ""
+  private var speaking = false
+  private var lastVoiceAt: TimeInterval = 0
+  private var silenceTimer: Timer?
+  private var restartWork: DispatchWorkItem?
+  private let requestLock = NSLock()
+  private let synthesizer = AVSpeechSynthesizer()
+
+  private static let voiceThreshold: Float = 0.012
+  private static let silenceGap: TimeInterval = 0.75
+
+  func start(completion: @escaping FlutterResult) {
+    if listening { completion(true); return }
+    let current = UUID()
+    token = current
+    SFSpeechRecognizer.requestAuthorization { [weak self] status in
+      DispatchQueue.main.async {
+        guard let self = self, self.token == current else { completion(false); return }
+        guard status == .authorized else {
+          completion(FlutterError(code: "SPEECH_PERMISSION", message: PupuNative.text("请在系统隐私设置中允许 Pupu 使用语音识别。"), details: nil))
+          return
+        }
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+          DispatchQueue.main.async {
+            guard let self = self, self.token == current else { completion(false); return }
+            guard granted else {
+              completion(FlutterError(code: "MIC_PERMISSION", message: PupuNative.text("请在系统隐私设置中允许 Pupu 使用麦克风。"), details: nil))
+              return
+            }
+            do {
+              try self.begin()
+              completion(true)
+            } catch {
+              self.stop()
+              completion(FlutterError(code: "SPEECH_UNAVAILABLE", message: PupuNative.text("当前语言的系统离线语音识别不可用，请检查系统语音资源和麦克风。"), details: nil))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func begin() throws {
+    let language = Locale.preferredLanguages.first ?? Locale.current.identifier
+    let tag = PupuNative.resolve(language)
+    let locale = Locale(identifier: tag == "zh-Hant" ? "zh-TW" : tag == "zh-Hans" ? "zh-CN" : language)
+    guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
+      throw NSError(domain: "pupu.live.speech", code: 1)
+    }
+    self.recognizer = recognizer
+    let audio = AVAudioEngine()
+    let input = audio.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      throw NSError(domain: "pupu.live.speech", code: 2)
+    }
+    engine = audio
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] samples, _ in
+      self?.consume(samples)
+    }
+    audio.prepare()
+    try audio.start()
+    tapped = true
+    listening = true
+    text = ""
+    speaking = false
+    lastVoiceAt = 0
+    beginRecognition()
+    silenceTimer?.invalidate()
+    silenceTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+      self?.checkSilence()
+    }
+    event?(["type": "listening"])
+  }
+
+  private func consume(_ samples: AVAudioPCMBuffer) {
+    guard listening else { return }
+    requestLock.lock()
+    request?.append(samples)
+    requestLock.unlock()
+    guard let channel = samples.floatChannelData?[0] else { return }
+    let count = Int(samples.frameLength)
+    guard count > 0 else { return }
+    var sum: Float = 0
+    for i in 0..<count {
+      let value = channel[i]
+      sum += value * value
+    }
+    let rms = sqrt(sum / Float(count))
+    DispatchQueue.main.async { [weak self] in self?.heard(rms) }
+  }
+
+  private func heard(_ rms: Float) {
+    guard listening else { return }
+    guard rms > Self.voiceThreshold else { return }
+    lastVoiceAt = Date().timeIntervalSince1970
+    if !speaking {
+      speaking = true
+      event?(["type": "speechStart"])
+    }
+  }
+
+  private func checkSilence() {
+    guard listening, speaking else { return }
+    if Date().timeIntervalSince1970 - lastVoiceAt > Self.silenceGap { finishUtterance() }
+  }
+
+  private func beginRecognition() {
+    guard listening, let recognizer = recognizer else { return }
+    generation += 1
+    let gen = generation
+    let buffer = SFSpeechAudioBufferRecognitionRequest()
+    buffer.shouldReportPartialResults = true
+    buffer.requiresOnDeviceRecognition = true
+    buffer.taskHint = .dictation
+    buffer.contextualStrings = ["Pupu", PupuNative.text("噗噗")]
+    requestLock.lock()
+    let previous = request
+    request = buffer
+    requestLock.unlock()
+    previous?.endAudio()
+    task?.cancel()
+    task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
+      DispatchQueue.main.async { self?.handle(result: result, error: error, generation: gen) }
+    }
+  }
+
+  private func handle(result: SFSpeechRecognitionResult?, error: Error?, generation gen: Int) {
+    guard listening, gen == generation else { return }
+    if let result = result {
+      let value = result.bestTranscription.formattedString
+      if !value.isEmpty {
+        text = value
+        event?(["type": "partial", "text": value])
+      }
+      if result.isFinal {
+        finishUtterance()
+        return
+      }
+    }
+    if error != nil { scheduleRestart(after: 0.4) }
+  }
+
+  private func finishUtterance() {
+    guard listening else { return }
+    let hadSpeech = speaking
+    speaking = false
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    text = ""
+    if hadSpeech && !value.isEmpty { event?(["type": "utterance", "text": value]) }
+    scheduleRestart(after: 0.05)
+  }
+
+  private func scheduleRestart(after delay: TimeInterval) {
+    generation += 1
+    restartWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.listening else { return }
+      self.beginRecognition()
+    }
+    restartWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  func stop() {
+    token = nil
+    listening = false
+    generation += 1
+    restartWork?.cancel()
+    restartWork = nil
+    silenceTimer?.invalidate()
+    silenceTimer = nil
+    if let audio = engine {
+      audio.stop()
+      if tapped {
+        audio.inputNode.removeTap(onBus: 0)
+        tapped = false
+      }
+    }
+    engine = nil
+    requestLock.lock()
+    request?.endAudio()
+    request = nil
+    requestLock.unlock()
+    task?.cancel()
+    task = nil
+    recognizer = nil
+    text = ""
+    speaking = false
+    stopSpeaking()
+    event?(["type": "stopped"])
+  }
+
+  func speak(_ text: String) {
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else { return }
+    synthesizer.stopSpeaking(at: .immediate)
+    let utterance = AVSpeechUtterance(string: value)
+    let language = Locale.preferredLanguages.first ?? "zh-CN"
+    utterance.voice = AVSpeechSynthesisVoice(language: language)
+    utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
+    synthesizer.speak(utterance)
+  }
+
+  func stopSpeaking() { synthesizer.stopSpeaking(at: .immediate) }
+}
+
+// MARK: - Live mode overlay
+
+struct PupuLiveOverlayShape {
+  var verb = ""
+  var x: CGFloat = 0
+  var y: CGFloat = 0
+  var w: CGFloat = 0
+  var h: CGFloat = 0
+  var r: CGFloat = 0
+  var x2: CGFloat = 0
+  var y2: CGFloat = 0
+  var label = ""
+}
+
+final class PupuLiveOverlayView: NSView {
+  var shapes: [PupuLiveOverlayShape] = []
+
+  override var isFlipped: Bool { true }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.clear.setFill()
+    dirtyRect.fill()
+    let color = NSColor.systemOrange
+    for shape in shapes {
+      color.setStroke()
+      let path = NSBezierPath()
+      path.lineWidth = 3
+      path.lineJoinStyle = .round
+      path.lineCapStyle = .round
+      switch shape.verb {
+      case "point":
+        path.appendOval(in: NSRect(x: shape.x - 18, y: shape.y - 18, width: 36, height: 36))
+        path.stroke()
+        let dot = NSBezierPath(ovalIn: NSRect(x: shape.x - 3, y: shape.y - 3, width: 6, height: 6))
+        color.setFill()
+        dot.fill()
+      case "box", "highlight":
+        path.appendRect(NSRect(x: shape.x, y: shape.y, width: shape.w, height: shape.h))
+        path.stroke()
+      case "circle":
+        path.appendOval(in: NSRect(x: shape.x - shape.r, y: shape.y - shape.r, width: shape.r * 2, height: shape.r * 2))
+        path.stroke()
+      case "arrow":
+        path.move(to: NSPoint(x: shape.x, y: shape.y))
+        path.line(to: NSPoint(x: shape.x2, y: shape.y2))
+        let angle = atan2(shape.y2 - shape.y, shape.x2 - shape.x)
+        let length: CGFloat = 12
+        path.move(to: NSPoint(x: shape.x2, y: shape.y2))
+        path.line(to: NSPoint(x: shape.x2 - length * cos(angle - .pi / 6), y: shape.y2 - length * sin(angle - .pi / 6)))
+        path.move(to: NSPoint(x: shape.x2, y: shape.y2))
+        path.line(to: NSPoint(x: shape.x2 - length * cos(angle + .pi / 6), y: shape.y2 - length * sin(angle + .pi / 6)))
+        path.stroke()
+      default:
+        continue
+      }
+      if !shape.label.isEmpty {
+        let attributes: [NSAttributedString.Key: Any] = [
+          .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+          .foregroundColor: NSColor.white,
+        ]
+        let text = shape.label as NSString
+        let size = text.size(withAttributes: attributes)
+        let origin = NSPoint(x: shape.x + 14, y: max(4, shape.y - size.height - 6))
+        let background = NSBezierPath(roundedRect: NSRect(x: origin.x - 6, y: origin.y - 3, width: size.width + 12, height: size.height + 6), xRadius: 6, yRadius: 6)
+        NSColor.black.withAlphaComponent(0.72).setFill()
+        background.fill()
+        text.draw(at: origin, withAttributes: attributes)
+      }
+    }
+  }
+}
+
+final class PupuLiveOverlay {
+  private let panel: NSPanel
+  private let view = PupuLiveOverlayView()
+  private var clearWork: DispatchWorkItem?
+
+  init() {
+    panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.ignoresMouseEvents = true
+    panel.isFloatingPanel = true
+    panel.hidesOnDeactivate = false
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    panel.contentView = view
+  }
+
+  private func number(_ command: [String: Any], _ key: String) -> CGFloat {
+    if let value = command[key] as? NSNumber { return CGFloat(truncating: value) }
+    if let value = command[key] as? Double { return CGFloat(value) }
+    if let value = command[key] as? Int { return CGFloat(value) }
+    return 0
+  }
+
+  func show(command: [String: Any], screenshot: [String: Any]?) {
+    guard let screen = NSScreen.main else { return }
+    let verb = command["verb"] as? String ?? ""
+    if verb == "clear" { clear(); return }
+    let shotW = (screenshot?["width"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    let shotH = (screenshot?["height"] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    let sx = shotW > 0 ? screen.frame.width / shotW : 1
+    let sy = shotH > 0 ? screen.frame.height / shotH : 1
+    let sxScale = (sx + sy) / 2
+    var shape = PupuLiveOverlayShape()
+    shape.verb = verb
+    shape.x = number(command, "x") * sx
+    shape.y = number(command, "y") * sy
+    shape.w = number(command, "w") * sx
+    shape.h = number(command, "h") * sy
+    shape.r = number(command, "r") * sxScale
+    if verb == "arrow" {
+      shape.x = number(command, "x1") * sx
+      shape.y = number(command, "y1") * sy
+      shape.x2 = number(command, "x2") * sx
+      shape.y2 = number(command, "y2") * sy
+    }
+    if let label = command["label"] as? String { shape.label = label }
+    let frame = NSRect(x: screen.frame.minX, y: screen.frame.minY, width: screen.frame.width, height: screen.frame.height)
+    panel.setFrame(frame, display: true)
+    panel.orderFrontRegardless()
+    view.shapes.append(shape)
+    view.needsDisplay = true
+    clearWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.view.shapes.removeAll(); self?.view.needsDisplay = true; self?.panel.orderOut(nil) }
+    clearWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 9, execute: work)
+  }
+
+  func clear() {
+    clearWork?.cancel()
+    clearWork = nil
+    view.shapes.removeAll()
+    view.needsDisplay = true
+    panel.orderOut(nil)
   }
 }

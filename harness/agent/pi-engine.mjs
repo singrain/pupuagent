@@ -1376,6 +1376,8 @@ export class PiEngine {
       dream: 'dream.md',
       // Same for the completion judge: not a tool, but explained.
       judge: 'judge.md',
+      // Live is a mode, not a tool; the guide explains how the user turns it on.
+      live: 'live.md',
     };
     const file = table[toolName];
     if (file) {

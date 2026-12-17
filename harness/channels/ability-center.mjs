@@ -31,6 +31,9 @@ export const abilities = [
   // It still needs a switch: users who do not want it should be able to turn it off.
   { id: 'dream', title: '做梦', description: '每天你停下来之后，把这一天理一遍；第二天早上你还没开口，先把昨天放在那儿。关闭后不再生成。', match: () => false },
   { id: 'scheduler', title: '定时提醒与任务', description: '安排提醒和自动任务；关闭期间不执行，重新开启后检查到期任务。', match: name => ['current_time', 'schedule_task', 'list_tasks', 'cancel_task'].includes(name), manage: 'tasks' },
+  // Live is a mode, not a tool, so match never fires. It still needs a switch:
+  // turning it off stops screen capture and microphone listening.
+  { id: 'live', title: '实时协助（Live）', description: '边听边看屏幕，实时语音或文字交流、指向界面并操作电脑；关闭后不采集屏幕也不监听麦克风。', match: () => false, manage: 'permissions' },
 ];
 
 /// Ids of built-in abilities. Built-in cannot be deleted, external can — this set tells them apart.

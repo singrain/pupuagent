@@ -167,6 +167,32 @@ class PiHarness extends CompanionHarness {
     'confirmImpact': confirmImpact,
   });
 
+  @override
+  Future<Map<String, dynamic>> liveStart({Map<String, dynamic>? model}) =>
+      _request('live_start', {'model': model});
+
+  @override
+  Future<Map<String, dynamic>> liveStop() => _request('live_stop', {});
+
+  @override
+  Future<Map<String, dynamic>> liveAsk(
+    String text, {
+    String source = 'text',
+  }) => _request('live_ask', {'text': text, 'source': source});
+
+  @override
+  Future<void> liveInterrupt() async {
+    await _request('live_interrupt', {});
+  }
+
+  @override
+  Future<void> liveConfirm(String confirmId, bool approved) async {
+    await _request('live_confirm', {
+      'confirmId': confirmId,
+      'approved': approved,
+    });
+  }
+
   /// UI preferences: display only, model behaviour unaffected.
   @override
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
@@ -449,6 +475,10 @@ class PiHarness extends CompanionHarness {
                   } else {
                     onChannelSessions?.call();
                   }
+                } else if (event['live'] is Map) {
+                  onLive?.call(
+                    Map<String, dynamic>.from(event['live'] as Map),
+                  );
                 } else if (event['dream'] is Map) {
                   final id = event['dream']['sessionId'];
                   if (id is String && id.isNotEmpty) onDream?.call(id);
@@ -1377,6 +1407,7 @@ class PiHarness extends CompanionHarness {
     onPartial = null;
     onNotice = null;
     onDream = null;
+    onLive = null;
     onRemoteRead = null;
     onChannelSessions = null;
     onChannelStatus = null;
