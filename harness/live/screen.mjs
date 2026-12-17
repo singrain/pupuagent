@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { PNG } from 'pngjs';
 import { CatalogDriver } from '../computer/computer-full.mjs';
 
 const exec = promisify(execFile);
@@ -65,6 +66,8 @@ export class LiveScreen {
     let height = Number(structured.screenshot_height) || 0;
     let fullWidth = width || Number(structured.screen_width) || 0;
     let fullHeight = height || Number(structured.screen_height) || 0;
+    const pngBytes = await readFile(png).catch(() => null);
+    const signature = pngBytes ? sceneSignature(pngBytes) : null;
     try {
       const converted = await this.screenshotToJpeg(png, { maxEdge: this.maxEdge });
       data = converted.data;
@@ -73,8 +76,7 @@ export class LiveScreen {
       height = converted.height;
     } catch {
       // Fall back to the original PNG if conversion is unavailable.
-      const bytes = await readFile(png);
-      data = bytes.toString('base64');
+      data = pngBytes ? pngBytes.toString('base64') : '';
       mimeType = 'image/png';
     } finally {
       await rm(png, { force: true }).catch(() => {});
@@ -82,7 +84,7 @@ export class LiveScreen {
     const hash = createHash('sha1').update(data).digest('hex');
     const frame = {
       seq, data, mimeType, width, height, fullWidth, fullHeight,
-      capturedAt: Date.now(), hash,
+      capturedAt: Date.now(), hash, signature,
       scaleFactor: Number(structured.scale_factor) || 1,
       changed: this.latestFrame ? hash !== this.latestFrame.hash : true,
       matterHash: matterHash ?? hash,
@@ -163,4 +165,56 @@ async function defaultToJpeg(pngPath, { maxEdge = 1280 } = {}) {
   const width = Number(/pixelWidth:\s*(\d+)/.exec(info.stdout)?.[1]) || 0;
   const height = Number(/pixelHeight:\s*(\d+)/.exec(info.stdout)?.[1]) || 0;
   return { data: bytes.toString('base64'), mimeType: 'image/jpeg', width, height };
+}
+
+
+const GRID_W = 32;
+const GRID_H = 20;
+
+/// Coarse brightness grid of a screenshot. Small animations (a pulsing dot, a
+/// blinking caret, a clock) barely move it, while navigating or opening a window
+/// changes many cells — that is what tells "the screen really changed".
+export function sceneSignature(bytes) {
+  try {
+    const png = PNG.sync.read(bytes);
+    const sig = new Array(GRID_W * GRID_H).fill(0);
+    const cellW = png.width / GRID_W;
+    const cellH = png.height / GRID_H;
+    for (let gy = 0; gy < GRID_H; gy += 1) {
+      for (let gx = 0; gx < GRID_W; gx += 1) {
+        const x0 = Math.min(png.width - 1, Math.floor(gx * cellW));
+        const x1 = Math.max(x0 + 1, Math.min(png.width, Math.floor((gx + 1) * cellW)));
+        const y0 = Math.min(png.height - 1, Math.floor(gy * cellH));
+        const y1 = Math.max(y0 + 1, Math.min(png.height, Math.floor((gy + 1) * cellH)));
+        const stepX = Math.max(1, Math.floor((x1 - x0) / 6));
+        const stepY = Math.max(1, Math.floor((y1 - y0) / 6));
+        let sum = 0;
+        let n = 0;
+        for (let y = y0; y < y1; y += stepY) {
+          for (let x = x0; x < x1; x += stepX) {
+            const i = (y * png.width + x) * 4;
+            sum += 0.299 * png.data[i] + 0.587 * png.data[i + 1] + 0.114 * png.data[i + 2];
+            n += 1;
+          }
+        }
+        sig[gy * GRID_W + gx] = n ? sum / n : 0;
+      }
+    }
+    return sig;
+  } catch {
+    return null;
+  }
+}
+
+export function sameScene(a, b) {
+  if (!a || !b) return false;
+  if (a.hash && b.hash && a.hash === b.hash) return true;
+  const sa = a.signature;
+  const sb = b.signature;
+  if (!Array.isArray(sa) || !Array.isArray(sb) || sa.length !== sb.length) return false;
+  let changed = 0;
+  for (let i = 0; i < sa.length; i += 1) {
+    if (Math.abs(sa[i] - sb[i]) > 12) changed += 1;
+  }
+  return changed / sa.length < 0.03;
 }

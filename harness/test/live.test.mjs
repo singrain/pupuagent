@@ -6,6 +6,9 @@ import { assessCommand } from '../live/safety.mjs';
 import { thinkingOffParams, streamLive } from '../live/model.mjs';
 import { Live } from '../live/live.mjs';
 import { liveSystemPrompt } from '../live/prompt.mjs';
+import { sceneSignature, sameScene } from '../live/screen.mjs';
+import { cleanOpenTarget } from '../live/actuator.mjs';
+import { PNG } from 'pngjs';
 
 // --- commands -------------------------------------------------------------
 
@@ -92,6 +95,35 @@ test('safety gate confirms irreversible keys and line breaks only', () => {
 
 // --- model adapter ---------------------------------------------------------
 
+test('chatty open targets and tiny animation changes do not confuse Live', () => {
+  assert.equal(cleanOpenTarget('我的Safari'), 'Safari');
+  assert.equal(cleanOpenTarget('这个 Safari'), 'Safari');
+  assert.equal(cleanOpenTarget('Safari'), 'Safari');
+
+  const paint = (name, draw) => {
+    const png = new PNG({ width: 64, height: 40 });
+    for (let i = 0; i < png.data.length; i += 4) { png.data[i] = 200; png.data[i + 1] = 200; png.data[i + 2] = 200; png.data[i + 3] = 255; }
+    draw(png);
+    return { hash: name, signature: sceneSignature(PNG.sync.write(png)) };
+  };
+  const base = paint('base', () => {});
+  const dot = paint('dot', png => {
+    for (let y = 0; y < 2; y += 1) for (let x = 0; x < 2; x += 1) {
+      const i = (y * 64 + x) * 4;
+      png.data[i] = 0; png.data[i + 1] = 0; png.data[i + 2] = 0;
+    }
+  });
+  const page = paint('page', png => {
+    for (let y = 0; y < 30; y += 1) for (let x = 0; x < 50; x += 1) {
+      const i = (y * 64 + x) * 4;
+      png.data[i] = 20; png.data[i + 1] = 20; png.data[i + 2] = 20;
+    }
+  });
+  assert.equal(sameScene(base, dot), true, 'a 2px pulse is the same scene');
+  assert.equal(sameScene(base, page), false, 'a different page is a new scene');
+  assert.equal(sameScene(base, { hash: 'unrelated', signature: null }), false);
+});
+
 test('the planner prompt teaches in-app tab switching', () => {
   const prompt = liveSystemPrompt();
   assert.match(prompt, /ctrl\+tab/);
@@ -102,7 +134,8 @@ test('the planner prompt teaches in-app tab switching', () => {
 test('thinking-off params match the provider', () => {
   assert.deepEqual(thinkingOffParams({ baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' }), { thinking: { type: 'disabled' } });
   assert.deepEqual(thinkingOffParams({ baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl' }), { enable_thinking: false });
-  assert.deepEqual(thinkingOffParams({ baseUrl: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4.1-flash' }), {});
+  assert.deepEqual(thinkingOffParams({ baseUrl: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4.1-flash' }), { thinking: { type: 'disabled' } });
+  assert.deepEqual(thinkingOffParams({ baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet' }), {});
 });
 
 test('streamLive forwards image blocks, system prompt and deltas', async () => {

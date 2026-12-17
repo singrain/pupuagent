@@ -9,7 +9,11 @@ export function thinkingOffParams(config) {
   const model = String(config?.model || '').toLowerCase();
   const provider = String(config?.provider || '').toLowerCase();
   // DeepSeek official API (and gateways that mirror its payload).
-  if (host.endsWith('deepseek.com') || provider === 'deepseek') return { thinking: { type: 'disabled' } };
+  if (host.endsWith('deepseek.com') || provider === 'deepseek' || model.startsWith('deepseek')) {
+    // Thinking is on by default for DeepSeek models; on gateways like OpenCode it
+    // burned the whole token budget and delayed the first command by seconds.
+    return { thinking: { type: 'disabled' } };
+  }
   // DashScope / Qwen compatible endpoints read enable_thinking.
   if (host.includes('dashscope') || host.includes('aliyuncs') || model.startsWith('qwen')) return { enable_thinking: false };
   return {};

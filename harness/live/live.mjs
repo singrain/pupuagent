@@ -5,6 +5,7 @@ import { instantCommand } from './instant.mjs';
 import { assessCommand, confirmPrompt } from './safety.mjs';
 import { liveSystemPrompt, buildLiveContext } from './prompt.mjs';
 import { LiveActuator } from './actuator.mjs';
+import { sameScene } from './screen.mjs';
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason || new Error('ABORTED'));
@@ -328,7 +329,7 @@ export class Live {
       await sleep(300, signal);
       const frame = await this.screen.capture({ signal });
       this.latestFrame = frame;
-      if (frame.hash !== previous.hash) return frame;
+      if (!sameScene(previous, frame)) return frame;
       if (this.now() - started >= timeout) return frame;
     }
   }
@@ -394,7 +395,8 @@ export class Live {
       if (run !== this.runId) return { skipped: true };
       const fresh = await this.screen.capture({ signal });
       this.latestFrame = fresh;
-      if (!frame || fresh.hash !== frame.hash) {
+      if (!frame || !sameScene(frame, fresh)) {
+        this._trace({ type: 'stale', turn: this._currentTurn, command: describeCommand(cmd) });
         return { feedback: `${describeCommand(cmd)} -> skipped: screen changed, coordinates are stale`, stale: true };
       }
       frame = fresh;

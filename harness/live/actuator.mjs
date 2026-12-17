@@ -136,9 +136,16 @@ export class LiveActuator {
   }
 }
 
+export function cleanOpenTarget(target) {
+  const raw = String(target || '').trim();
+  const cleaned = raw.replace(/^(?:我的|我们的|你的|这个|那个|一下|请|帮我|帮忙)+/g, '').trim();
+  return cleaned || raw;
+}
+
 async function defaultOpen(target, signal) {
-  const value = String(target || '').trim();
-  if (!value) throw new Error('empty target');
+  const original = String(target || '').trim();
+  if (!original) throw new Error('empty target');
+  const value = cleanOpenTarget(original);
   const abortSignal = signal ? { signal } : {};
   if (/^https?:\/\//i.test(value) || /^mailto:/i.test(value)) {
     await exec('/usr/bin/open', [value], { timeout: 8000, ...abortSignal });
@@ -148,7 +155,12 @@ async function defaultOpen(target, signal) {
     await exec('/usr/bin/open', [value.replace(/^~(?=\/|$)/, process.env.HOME || '~')], { timeout: 8000, ...abortSignal });
     return;
   }
-  await exec('/usr/bin/open', ['-a', value], { timeout: 8000, ...abortSignal });
+  try {
+    await exec('/usr/bin/open', ['-a', value], { timeout: 8000, ...abortSignal });
+  } catch (error) {
+    if (value !== original) await exec('/usr/bin/open', ['-a', original], { timeout: 8000, ...abortSignal });
+    else throw error;
+  }
 }
 
 function scaledDraw(cmd, px, py, sx, sy) {
