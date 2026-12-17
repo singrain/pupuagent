@@ -4040,6 +4040,8 @@ struct LiveHudView: View {
     }
     .padding(16)
     .frame(width: 560, alignment: .topLeading)
+    // Drag by any empty area (controls on top still receive their clicks).
+    .background(WindowDragHandle())
     .background(
       RoundedRectangle(cornerRadius: 20, style: .continuous)
         .fill(Color(nsColor: .windowBackgroundColor))
@@ -4093,6 +4095,20 @@ final class LiveHudPanel: NSPanel {
   override var canBecomeMain: Bool { false }
 }
 
+/// AppKit drag handle behind the SwiftUI content: dragging any empty area calls
+/// performDrag, because NSHostingView blocks isMovableByWindowBackground.
+final class PupuHudDragView: NSView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) {
+    window?.performDrag(with: event)
+  }
+}
+
+struct WindowDragHandle: NSViewRepresentable {
+  func makeNSView(context: Context) -> PupuHudDragView { PupuHudDragView() }
+  func updateNSView(_ nsView: PupuHudDragView, context: Context) {}
+}
+
 final class PupuLiveHud {
   private let panel: LiveHudPanel
   private let model = LiveHudModel()
@@ -4123,7 +4139,9 @@ final class PupuLiveHud {
     )
     panel.isOpaque = false
     panel.backgroundColor = .clear
-    panel.hasShadow = false
+    // Same native window shadow the expanded main window uses; the SwiftUI
+    // drop shadow was the oversized projection seen before.
+    panel.hasShadow = true
     panel.isFloatingPanel = true
     panel.hidesOnDeactivate = false
     panel.level = .floating
@@ -4161,6 +4179,7 @@ final class PupuLiveHud {
       panel.setFrame(frame, display: true)
     }
     panel.orderFrontRegardless()
+    panel.invalidateShadow()
   }
 
   private func resize() {
@@ -4172,6 +4191,7 @@ final class PupuLiveHud {
     frame.size = NSSize(width: 560, height: height)
     frame.origin.y = top - height
     panel.setFrame(frame, display: true)
+    panel.invalidateShadow()
   }
 
   private func estimateHeight() -> CGFloat {
