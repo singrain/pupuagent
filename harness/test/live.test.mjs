@@ -5,6 +5,7 @@ import { instantCommand, parseChord } from '../live/instant.mjs';
 import { assessCommand } from '../live/safety.mjs';
 import { thinkingOffParams, streamLive } from '../live/model.mjs';
 import { Live } from '../live/live.mjs';
+import { liveSystemPrompt } from '../live/prompt.mjs';
 
 // --- commands -------------------------------------------------------------
 
@@ -90,6 +91,13 @@ test('safety gate confirms irreversible keys and line breaks only', () => {
 });
 
 // --- model adapter ---------------------------------------------------------
+
+test('the planner prompt teaches in-app tab switching', () => {
+  const prompt = liveSystemPrompt();
+  assert.match(prompt, /ctrl\+tab/);
+  assert.match(prompt, /ctrl\+shift\+tab/);
+  assert.match(prompt, /cmd\+tab switches apps, not tabs/);
+});
 
 test('thinking-off params match the provider', () => {
   assert.deepEqual(thinkingOffParams({ baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' }), { thinking: { type: 'disabled' } });
@@ -202,6 +210,27 @@ test('Live streams commands and executes each line as it arrives', async () => {
   assert.ok(kinds.includes('say'));
   assert.ok(kinds.includes('done'));
   assert.equal(live.phase, 'listening');
+  await live.stop();
+});
+
+test('Live traces utterance, planner text and action outcomes for diagnosis', async () => {
+  const traces = [];
+  const { live, calls } = makeHarness(() => 'click 640 400\ndone "完成"');
+  live.onTrace = entry => traces.push(entry);
+  await live.start();
+  live.ask('帮我点一下中间那个按钮', { source: 'voice' });
+  await tick(120);
+  const types = traces.map(entry => entry.type);
+  assert.ok(types.includes('utterance'));
+  assert.ok(types.includes('turn'));
+  assert.ok(types.includes('planner'));
+  assert.ok(types.includes('action'));
+  const planner = traces.find(entry => entry.type === 'planner');
+  assert.match(planner.text, /click 640 400/);
+  const utterance = traces.find(entry => entry.type === 'utterance');
+  assert.equal(utterance.source, 'voice');
+  assert.equal(utterance.text, '帮我点一下中间那个按钮');
+  assert.deepEqual(calls.map(c => c.cmd?.verb), ['click']);
   await live.stop();
 });
 

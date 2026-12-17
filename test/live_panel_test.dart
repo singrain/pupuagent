@@ -24,6 +24,8 @@ Widget _host({
       confirm: confirm,
       notice: '',
       listening: true,
+      speechLanguage: 'auto',
+      onCycleLanguage: () {},
       onSend: onSend,
       onInterrupt: onInterrupt ?? () {},
       onStop: onStop ?? () {},

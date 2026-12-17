@@ -32,7 +32,7 @@ import { ChannelGateway } from './channels/gateway.mjs';
 import { approveCommand } from './channels/approval.mjs';
 import { Skills } from './store/skills.mjs';
 import { Dreamer } from './dream.mjs';
-import { recordFailure } from './failure-log.mjs';
+import { recordFailure, recordLiveLog } from './failure-log.mjs';
 import { UiPrefs } from './store/ui-prefs.mjs';
 import { fetchSkillBundle } from './skills-registry.mjs';
 const linux = process.argv[2] === '--headless'
@@ -264,6 +264,7 @@ const live = linux ? null : new Live({
   screen: new LiveScreen(root),
   engine,
   emit: value => output(value),
+  onTrace: entry => { void recordLiveLog(root, entry); },
   getModel: () => {
     if (liveModelChoice?.config && liveModelChoice?.key) return liveModelChoice;
     return store.config && companion.key ? { config: store.config, key: companion.key } : null;

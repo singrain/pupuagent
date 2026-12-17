@@ -249,6 +249,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _liveAction = '';
   String _liveNotice = '';
   bool _liveListening = false;
+  String _liveSpeechLang = 'auto'; // auto | zh | en — Apple Speech has no auto-detect
   Map<String, dynamic>? _liveConfirm;
   final List<LiveLine> _liveLines = [];
   int? _voiceSession;
@@ -1505,8 +1506,22 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  Future<void> _cycleLiveSpeechLang() async {
+    final next = switch (_liveSpeechLang) {
+      'auto' => 'zh',
+      'zh' => 'en',
+      _ => 'auto',
+    };
+    setState(() => _liveSpeechLang = next);
+    try {
+      await _desktop.invokeMethod<void>('liveSetLanguage', next);
+      if (_liveActive && !_liveListening) unawaited(_startLiveListening());
+    } catch (_) {}
+  }
+
   Future<void> _startLiveListening() async {
     try {
+      await _desktop.invokeMethod<void>('liveSetLanguage', _liveSpeechLang);
       final started = await _desktop.invokeMethod<bool>('liveListenStart');
       if (!mounted) return;
       setState(() => _liveListening = started == true);
@@ -5751,6 +5766,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               confirm: _liveConfirm,
               notice: _liveNotice,
               listening: _liveListening,
+              speechLanguage: _liveSpeechLang,
+              onCycleLanguage: () => unawaited(_cycleLiveSpeechLang()),
               onSend: (text) => unawaited(_sendLive(text)),
               onInterrupt: () => unawaited(_liveInterrupt()),
               onStop: () => unawaited(_stopLive()),

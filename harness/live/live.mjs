@@ -26,6 +26,7 @@ export class Live {
   constructor({
     screen, engine, emit = () => {}, getModel = () => null, actuatorFactory,
     maxTurns = 5, confirmTimeoutMs = 60000, now = () => Date.now(), maxTokens = 600,
+    onTrace = () => {},
   } = {}) {
     this.screen = screen;
     this.engine = engine;
@@ -35,6 +36,8 @@ export class Live {
     this.confirmTimeoutMs = confirmTimeoutMs;
     this.now = now;
     this.maxTokens = maxTokens;
+    this.onTrace = onTrace;
+    this._currentTurn = 0;
     this.actuator = actuatorFactory
       ? actuatorFactory(screen, event => this._handleActuatorEvent(event))
       : new LiveActuator(screen, { onEvent: event => this._handleActuatorEvent(event) });
@@ -64,6 +67,10 @@ export class Live {
   }
 
   _emitLive(payload) { this.emit({ live: payload }); }
+
+  _trace(entry) {
+    try { this.onTrace({ ...entry, run: this.runId }); } catch { /* diagnostics never break Live */ }
+  }
 
   _setPhase(phase, force = false) {
     if (!force && this.phase === phase) return;
@@ -159,9 +166,11 @@ export class Live {
     this._emitLive({ kind: 'interrupt', reason: 'new-request' });
     const modelInfo = model || this.getModel();
     this.modelName = modelInfo?.config?.model || '';
+    this._trace({ type: 'utterance', source, text: value, model: this.modelName, turns: this.maxTurns });
     this._runTask(value, run, abort.signal, modelInfo)
       .catch(error => {
         if (run !== this.runId) return;
+        this._trace({ type: 'failure', error: String(error?.message || error).slice(0, 300) });
         this._emitLive({ kind: 'notice', text: String(error?.message || error).slice(0, 200), code: 'LIVE_FAILED' });
         this._emitLive({ kind: 'turn', phase: 'end', reason: 'error' });
         this._setPhase('listening', true);
@@ -179,6 +188,7 @@ export class Live {
     // Instant commands: no model call at all.
     const instant = instantCommand(text);
     if (instant) {
+      this._trace({ type: 'instant', name: instant.name });
       const handled = await this._runInstant(instant, text, run, signal);
       if (handled && alive()) {
         this._emitLive({ kind: 'turn', phase: 'end', reason: 'done' });
@@ -200,6 +210,7 @@ export class Live {
     let completed = false;
     while (alive() && turn < this.maxTurns) {
       turn += 1;
+      this._currentTurn = turn;
       if (!frame) frame = await this._rememberFrame(await this.screen.capture({ signal }));
       if (!alive()) return;
 
@@ -208,6 +219,12 @@ export class Live {
         ? await this.screen.accessibility(front.pid, front.windowId, { signal, maxElements: 120 }).catch(() => null)
         : null;
       const cursor = await this.actuator.cursor(signal).catch(() => null);
+      this._trace({
+        type: 'turn', turn, maxTurns: this.maxTurns, app: front?.app || '',
+        window: (front?.title || '').slice(0, 80), appElements: Boolean(elements?.text),
+        appElementCount: Array.isArray(elements?.elements) ? elements.elements.length : 0,
+        image: `${frame.width}x${frame.height}`, model: modelInfo?.config?.model || '',
+      });
       const context = buildLiveContext({
         task: text, frame, turn, maxTurns: this.maxTurns, feedback: this.feedback,
         confirmed: this.confirmed, notes: this.notes, elements, recent: this.recent,
@@ -259,6 +276,12 @@ export class Live {
         if (parsed.error) this.feedback.push(`error: ${parsed.error}`);
         else if (parsed.command) queueItem(parsed);
       }
+      this._trace({
+        type: 'planner', turn, stopReason: streamResult.stopReason,
+        ms: streamResult.durationMs, firstTokenMs: streamResult.firstTokenMs,
+        error: streamResult.errorMessage || undefined,
+        text: String(streamResult.text || '').slice(0, 3000),
+      });
       // Wait for the queued commands to finish; an interruption stops them by runId.
       await this._pendingActions;
       if (!alive()) return;
@@ -378,6 +401,10 @@ export class Live {
       result = { ok: false, text: String(error?.message || error).slice(0, 200) };
     }
     if (run !== this.runId) return { skipped: true };
+    this._trace({
+      type: 'action', turn: this._currentTurn, command: describeCommand(cmd),
+      ok: result.ok, detail: result.ok ? undefined : result.text,
+    });
     if (cmd.verb === 'type') this.lastTyped = true;
     else if (cmd.verb !== 'wait' && cmd.verb !== 'say' && cmd.verb !== 'note') this.lastTyped = false;
     if (cmd.verb === 'say' || cmd.verb === 'note' || cmd.verb === 'point' || cmd.verb === 'box'
@@ -394,12 +421,14 @@ export class Live {
 
   _askConfirm(prompt, run, signal) {
     const id = randomUUID();
+    this._trace({ type: 'confirm', turn: this._currentTurn, id, title: prompt.title, detail: prompt.detail });
     this._emitLive({ kind: 'confirm', id, title: prompt.title, detail: prompt.detail, why: prompt.why });
     return new Promise(resolve => {
       let settled = false;
       const finish = approved => {
         if (settled) return;
         settled = true;
+        this._trace({ type: 'confirm_answer', turn: this._currentTurn, id, approved: approved === true });
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
         this.pendingConfirms.delete(id);

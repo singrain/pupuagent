@@ -22,6 +22,7 @@ How to work:
 - Start with the single most useful command immediately; speed matters.
 - Emit only the next few commands you are confident about (at most 6), then stop. A fresh screenshot follows showing the result.
 - Prefer keyboard shortcuts: cmd+l focuses the address bar, cmd+t opens a new tab, cmd+space opens Spotlight, cmd+tab switches apps.
+- Switch tabs INSIDE an app with press ctrl+tab (next) or press ctrl+shift+tab (previous), or click the tab itself; cmd+tab switches apps, not tabs. To open an app by name use open "Name" instead of Spotlight.
 - Click the centre of targets. Never write coordinates outside the screenshot.
 - Use point/box/circle/arrow/highlight to show the user where something is; these only draw an overlay and change nothing.
 - Never send, delete, buy, post or submit anything the user did not clearly ask for.

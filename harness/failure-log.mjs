@@ -44,6 +44,28 @@ async function prune(dir, today) {
   );
 }
 
+/// Live diagnostics: what was heard, what the planner wrote, what ran. Local
+/// only; secrets scrubbed, text bounded. Same file and retention as failures.
+export async function recordLiveLog(root, entry = {}) {
+  if (!root) return;
+  try {
+    const dir = join(root, 'logs');
+    await mkdir(dir, { recursive: true });
+    const today = stamp();
+    const clean = {};
+    for (const [key, value] of Object.entries(entry)) {
+      if (value === undefined) continue;
+      clean[key] = typeof value === 'string'
+        ? value.replace(SECRET, '[redacted]').slice(0, 3000)
+        : value;
+    }
+    await appendFile(join(dir, `harness-${today}.log`), `${JSON.stringify({ at: new Date().toISOString(), phase: 'live', ...clean })}\n`);
+    await prune(dir, today);
+  } catch {
+    // Diagnostics never break Live.
+  }
+}
+
 /// Record one failure; a broken log must not affect the reply — wrap it all.
 export async function recordFailure(root, entry) {
   if (!root) return;

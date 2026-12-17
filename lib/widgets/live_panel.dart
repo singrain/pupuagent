@@ -25,6 +25,8 @@ class LivePanel extends StatefulWidget {
     required this.confirm,
     required this.notice,
     required this.listening,
+    this.speechLanguage = 'auto',
+    this.onCycleLanguage,
     required this.onSend,
     required this.onInterrupt,
     required this.onStop,
@@ -39,6 +41,8 @@ class LivePanel extends StatefulWidget {
   final Map<String, dynamic>? confirm;
   final String notice;
   final bool listening;
+  final String speechLanguage; // auto | zh | en
+  final VoidCallback? onCycleLanguage;
   final ValueChanged<String> onSend;
   final VoidCallback onInterrupt;
   final VoidCallback onStop;
@@ -130,6 +134,31 @@ class _LivePanelState extends State<LivePanel> {
                         style: TextStyle(fontSize: 12.5, color: colors.muted),
                       ),
                       const Spacer(),
+                      if (widget.onCycleLanguage != null)
+                        Tooltip(
+                          message: tr('识别语言'),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: widget.onCycleLanguage,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                widget.speechLanguage == 'auto'
+                                    ? tr('自动')
+                                    : widget.speechLanguage == 'zh'
+                                    ? tr('中文')
+                                    : 'EN',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       TextButton(
                         onPressed: widget.onInterrupt,
                         child: Text(tr('打断')),

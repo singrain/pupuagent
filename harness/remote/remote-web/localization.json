@@ -8686,5 +8686,29 @@
     "ja": "送信できませんでした。もう一度お試しください。",
     "ko": "보내지 못했어요. 다시 시도해 주세요.",
     "zh-Hant": "沒發出去，請再試一次。"
+  },
+  "识别语言": {
+    "en": "Speech language",
+    "es": "Idioma de voz",
+    "pt": "Idioma de fala",
+    "ja": "音声認識の言語",
+    "ko": "음성 인식 언어",
+    "zh-Hant": "辨識語言"
+  },
+  "自动": {
+    "en": "Auto",
+    "es": "Automático",
+    "pt": "Automático",
+    "ja": "自動",
+    "ko": "자동",
+    "zh-Hant": "自動"
+  },
+  "中文": {
+    "en": "Chinese",
+    "es": "Chino",
+    "pt": "Chinês",
+    "ja": "中国語",
+    "ko": "중국어",
+    "zh-Hant": "中文"
   }
 }

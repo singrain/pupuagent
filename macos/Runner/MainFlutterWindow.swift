@@ -2380,6 +2380,9 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         self.liveSpeech.start(completion: result)
       case "liveListenStop":
         self.liveSpeech.stop(); result(nil)
+      case "liveSetLanguage":
+        if let tag = call.arguments as? String { self.liveSpeech.setLanguage(tag) }
+        result(nil)
       case "liveSpeak":
         if let text = call.arguments as? String { self.liveSpeech.speak(text) }
         result(nil)
@@ -3094,9 +3097,15 @@ extension MainFlutterWindow: NSWindowDelegate {
 
 // MARK: - Live mode voice
 
-// Continuous on-device speech for Live: keeps listening until stopped, emits
-// speechStart / partial / utterance. A small energy VAD ends one utterance after
-// a short silence; recognition restarts in the background for the next one.
+// Continuous on-device speech for Live: keeps listening until stopped and emits
+// speechStart / partial / speechEnd / utterance.
+//
+// One utterance = audio energy above the threshold until ~1.05s of silence. When
+// silence arrives we end the request and wait for the recognizer's final result
+// (its last words lag the audio, so emitting the partial immediately used to cut
+// the tail off and feed the model a different sentence). A timer falls back to
+// the latest partial if no final arrives. Voice processing removes the speaker
+// echo so the user can talk over our own spoken reply.
 final class PupuLiveSpeech {
   var event: (([String: Any]) -> Void)?
   private var recognizer: SFSpeechRecognizer?
@@ -3109,14 +3118,18 @@ final class PupuLiveSpeech {
   private var generation = 0
   private var text = ""
   private var speaking = false
+  private var finalizing = false
   private var lastVoiceAt: TimeInterval = 0
   private var silenceTimer: Timer?
+  private var finalTimer: Timer?
   private var restartWork: DispatchWorkItem?
+  private var failures = 0
+  private var languageTag = ""
   private let requestLock = NSLock()
   private let synthesizer = AVSpeechSynthesizer()
 
   private static let voiceThreshold: Float = 0.012
-  private static let silenceGap: TimeInterval = 0.75
+  private static let silenceGap: TimeInterval = 1.05
 
   func start(completion: @escaping FlutterResult) {
     if listening { completion(true); return }
@@ -3149,16 +3162,35 @@ final class PupuLiveSpeech {
     }
   }
 
-  private func begin() throws {
+  private func resolvedLanguage() -> String {
     let language = Locale.preferredLanguages.first ?? Locale.current.identifier
     let tag = PupuNative.resolve(language)
-    let locale = Locale(identifier: tag == "zh-Hant" ? "zh-TW" : tag == "zh-Hans" ? "zh-CN" : language)
+    if languageTag == "en" { return "en-US" }
+    if languageTag == "zh" { return tag == "zh-Hant" ? "zh-TW" : "zh-CN" }
+    return tag == "zh-Hant" ? "zh-TW" : tag == "zh-Hans" ? "zh-CN" : language
+  }
+
+  func setLanguage(_ tag: String) {
+    let normalized = (tag == "zh" || tag == "en") ? tag : ""
+    guard normalized != languageTag else { return }
+    languageTag = normalized
+    if listening {
+      stop()
+      try? begin()
+    }
+  }
+
+  private func begin() throws {
+    let locale = Locale(identifier: resolvedLanguage())
     guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
       throw NSError(domain: "pupu.live.speech", code: 1)
     }
     self.recognizer = recognizer
     let audio = AVAudioEngine()
     let input = audio.inputNode
+    // Echo cancellation: while our own spoken reply plays, the microphone should
+    // not hear it as barge-in. The input format must be read after enabling it.
+    try? input.setVoiceProcessingEnabled(true)
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else {
       throw NSError(domain: "pupu.live.speech", code: 2)
@@ -3173,11 +3205,13 @@ final class PupuLiveSpeech {
     listening = true
     text = ""
     speaking = false
+    finalizing = false
     lastVoiceAt = 0
+    failures = 0
     beginRecognition()
     silenceTimer?.invalidate()
     silenceTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
-      self?.checkSilence()
+      self?.tick()
     }
     event?(["type": "listening"])
   }
@@ -3203,15 +3237,45 @@ final class PupuLiveSpeech {
     guard listening else { return }
     guard rms > Self.voiceThreshold else { return }
     lastVoiceAt = Date().timeIntervalSince1970
-    if !speaking {
+    if !speaking && !finalizing {
       speaking = true
+      text = ""
       event?(["type": "speechStart"])
     }
   }
 
-  private func checkSilence() {
-    guard listening, speaking else { return }
-    if Date().timeIntervalSince1970 - lastVoiceAt > Self.silenceGap { finishUtterance() }
+  private func tick() {
+    guard listening, speaking, !finalizing else { return }
+    if Date().timeIntervalSince1970 - lastVoiceAt > Self.silenceGap { endUtterance() }
+  }
+
+  private func endUtterance() {
+    guard listening, !finalizing else { return }
+    guard speaking || !text.isEmpty else { return }
+    speaking = false
+    finalizing = true
+    event?(["type": "speechEnd"])
+    requestLock.lock()
+    request?.endAudio()
+    requestLock.unlock()
+    finalTimer?.invalidate()
+    finalTimer = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: false) { [weak self] _ in
+      self?.finishUtterance()
+    }
+  }
+
+  private func finishUtterance() {
+    guard listening else { return }
+    finalTimer?.invalidate()
+    finalTimer = nil
+    let hadText = !text.isEmpty
+    guard speaking || finalizing || hadText else { return }
+    speaking = false
+    finalizing = false
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    text = ""
+    if !value.isEmpty { event?(["type": "utterance", "text": value]) }
+    scheduleRestart(after: 0.06)
   }
 
   private func beginRecognition() {
@@ -3222,12 +3286,10 @@ final class PupuLiveSpeech {
     buffer.shouldReportPartialResults = true
     buffer.requiresOnDeviceRecognition = true
     buffer.taskHint = .dictation
-    buffer.contextualStrings = ["Pupu", PupuNative.text("噗噗")]
+    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "tab", "Tab", "Live"]
     requestLock.lock()
-    let previous = request
     request = buffer
     requestLock.unlock()
-    previous?.endAudio()
     task?.cancel()
     task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
       DispatchQueue.main.async { self?.handle(result: result, error: error, generation: gen) }
@@ -3237,27 +3299,34 @@ final class PupuLiveSpeech {
   private func handle(result: SFSpeechRecognitionResult?, error: Error?, generation gen: Int) {
     guard listening, gen == generation else { return }
     if let result = result {
+      failures = 0
       let value = result.bestTranscription.formattedString
       if !value.isEmpty {
         text = value
-        event?(["type": "partial", "text": value])
+        if speaking || finalizing { event?(["type": "partial", "text": value]) }
       }
       if result.isFinal {
-        finishUtterance()
+        if speaking || finalizing || !text.isEmpty {
+          finishUtterance()
+        } else {
+          scheduleRestart(after: 0.05)
+        }
         return
       }
     }
-    if error != nil { scheduleRestart(after: 0.4) }
-  }
-
-  private func finishUtterance() {
-    guard listening else { return }
-    let hadSpeech = speaking
-    speaking = false
-    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    text = ""
-    if hadSpeech && !value.isEmpty { event?(["type": "utterance", "text": value]) }
-    scheduleRestart(after: 0.05)
+    if error != nil {
+      if speaking || finalizing || !text.isEmpty {
+        finishUtterance()
+      } else {
+        failures += 1
+        if failures >= 3 {
+          failures = 0
+          event?(["type": "error", "message": PupuNative.text("语音识别已停止，请重试。已识别的文字会保留。")])
+        }
+        scheduleRestart(after: 0.5)
+      }
+    }
+    _ = gen
   }
 
   private func scheduleRestart(after delay: TimeInterval) {
@@ -3279,6 +3348,8 @@ final class PupuLiveSpeech {
     restartWork = nil
     silenceTimer?.invalidate()
     silenceTimer = nil
+    finalTimer?.invalidate()
+    finalTimer = nil
     if let audio = engine {
       audio.stop()
       if tapped {
@@ -3296,6 +3367,7 @@ final class PupuLiveSpeech {
     recognizer = nil
     text = ""
     speaking = false
+    finalizing = false
     stopSpeaking()
     event?(["type": "stopped"])
   }
