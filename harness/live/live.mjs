@@ -5,7 +5,7 @@ import { instantCommand } from './instant.mjs';
 import { assessCommand, confirmPrompt } from './safety.mjs';
 import { liveSystemPrompt, buildLiveContext } from './prompt.mjs';
 import { LiveActuator } from './actuator.mjs';
-import { sameScene, sceneChangeRatio } from './screen.mjs';
+import { sameScene, sceneChange } from './screen.mjs';
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason || new Error('ABORTED'));
@@ -60,6 +60,7 @@ export class Live {
     maxTurns = 5, confirmTimeoutMs = 60000, now = () => Date.now(), maxTokens = 600,
     settleTimeoutMs = 1500, settlePollMs = 250,
     replanPollMs = 700, replanGraceMs = 1200, replanChangeRatio = 0.12,
+    partialDeciderTimeoutMs = 2500,
     onTrace = () => {},
   } = {}) {
     this.screen = screen;
@@ -76,6 +77,12 @@ export class Live {
     this.replanGraceMs = replanGraceMs;
     this.replanChangeRatio = replanChangeRatio;
     this._lastActionAt = 0;
+    this._elementLabels = new Map();
+    this._changingAreas = new Map();
+    this.partialDeciderTimeoutMs = partialDeciderTimeoutMs;
+    this._partialTurn = null;
+    this._partialDeciding = null;
+    this._partialDeciderAbort = null;
     this.onTrace = onTrace;
     this._currentTurn = 0;
     this.actuator = actuatorFactory
@@ -156,6 +163,7 @@ export class Live {
     this.running = false;
     this.runId += 1;
     this._abortRun();
+    this._cancelPartial();
     for (const [id, pending] of this.pendingConfirms) pending.resolve(false);
     this.pendingConfirms.clear();
     try { await this.screen?.close(); } catch { /* best effort */ }
@@ -176,6 +184,7 @@ export class Live {
     if (!this.running) return this.status();
     this.runId += 1;
     this._abortRun();
+    this._cancelPartial();
     for (const [id, pending] of this.pendingConfirms) pending.resolve(false);
     this.pendingConfirms.clear();
     this._emitLive({ kind: 'interrupt', reason });
@@ -198,14 +207,14 @@ export class Live {
     const value = String(text ?? '').trim().slice(0, MAX_INPUT_CHARS);
     if (!this.running) return { accepted: false, reason: 'NOT_RUNNING' };
     if (!value) return { accepted: false, reason: 'EMPTY' };
-    // Partial voice results may start a deterministic local scroll before the
-    // final transcript arrives. Only scrolls qualify: re-running one is
-    // harmless, whereas a premature click/type would be a real side effect.
-    if (source === 'partial') {
-      const preview = instantCommand(value);
-      if (!preview || !preview.name.startsWith('scroll')) return { accepted: false, reason: 'NOT_EARLY' };
-      if (this.phase !== 'listening') return { accepted: false, reason: 'BUSY' };
+    if (source === 'partial') return this._askPartial(value, model);
+    if (source === 'voice' && this._partialTurn) {
+      return this._finalAfterPartial(value, { source, model });
     }
+    return this._askNormal(value, { source, model });
+  }
+
+  _askNormal(value, { source, model }) {
     // While a confirmation is waiting, a spoken yes/no answers it instead of
     // becoming a brand new task ("允许" / "拒绝").
     if (this.pendingConfirms.size) {
@@ -225,8 +234,120 @@ export class Live {
       this._emitLive({ kind: 'say', text: '好，停了', id: randomUUID() });
       return { accepted: true, stop: true };
     }
+    return this._startRun(value, { source, model });
+  }
+
+  _cancelPartial() {
+    this._partialDeciding = null;
+    if (this._partialDeciderAbort) {
+      try { this._partialDeciderAbort.abort(new Error('CANCELLED')); } catch { /* ignored */ }
+      this._partialDeciderAbort = null;
+    }
+    this._partialTurn = null;
+  }
+
+  /// Partial voice result (Freefall-style early start):
+  /// - a deterministic local scroll runs immediately without a model;
+  /// - anything else goes to a tiny YES/NO decider asking whether the partial
+  ///   transcript already states a complete request. Only on YES does a run
+  ///   begin; the final transcript later upgrades its task text instead of
+  ///   starting a second run.
+  _askPartial(value, model) {
+    if (this.phase !== 'listening' || this._partialDeciding || this._partialTurn) {
+      return { accepted: false, reason: 'BUSY' };
+    }
+    const instant = instantCommand(value);
+    if (instant) {
+      if (!instant.name.startsWith('scroll')) return { accepted: false, reason: 'NOT_EARLY' };
+      const started = this._startRun(value, { source: 'partial', model });
+      if (started.accepted) {
+        this._partialTurn = { kind: 'instant', runId: started.run, text: value };
+      }
+      return started;
+    }
+    if (Array.from(value).length < 4) return { accepted: false, reason: 'SHORT' };
+    const modelInfo = model || this.getModel();
+    if (!modelInfo?.config || !modelInfo?.key) return { accepted: false, reason: 'NO_MODEL' };
+    const token = {};
+    this._partialDeciding = token;
+    const abort = new AbortController();
+    this._partialDeciderAbort = abort;
+    this._decidePartial(value, modelInfo, abort.signal).then(complete => {
+      if (this._partialDeciderAbort === abort) this._partialDeciderAbort = null;
+      if (this._partialDeciding !== token) return;
+      this._partialDeciding = null;
+      if (!complete || !this.running || this.phase !== 'listening') return;
+      const started = this._startRun(value, { source: 'partial', model: modelInfo });
+      if (started.accepted) {
+        this._partialTurn = { kind: 'model', runId: started.run, text: value };
+      }
+    }).catch(() => {
+      if (this._partialDeciderAbort === abort) this._partialDeciderAbort = null;
+      if (this._partialDeciding === token) this._partialDeciding = null;
+    });
+    return { accepted: true, deciding: true };
+  }
+
+  async _decidePartial(text, modelInfo, signal) {
+    const timer = new AbortController();
+    const timeout = setTimeout(() => timer.abort(new Error('DECIDER_TIMEOUT')), this.partialDeciderTimeoutMs);
+    const combined = AbortSignal.any([signal, timer.signal]);
+    try {
+      const result = await streamLive(this.engine, modelInfo.config, modelInfo.key, {
+        systemPrompt: 'You decide whether a partial speech transcript already states a complete, actionable request for a computer assistant. The speaker may still be talking. Answer with exactly YES or NO.',
+        messages: [{ role: 'user', content: `Partial transcript: ${JSON.stringify(text)}` }],
+        signal: combined,
+        maxTokens: 4,
+        temperature: 0,
+      }, {});
+      const answer = String(result.text || '').trim().toLowerCase();
+      const complete = /^yes\b/.test(answer) || /^y$/.test(answer);
+      this._trace({
+        type: 'partial_decider', text, complete,
+        ms: result.durationMs, error: result.errorMessage || undefined,
+      });
+      return complete;
+    } catch (error) {
+      this._trace({
+        type: 'partial_decider', text, complete: false,
+        error: String(error?.message || error).slice(0, 120),
+      });
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  _finalAfterPartial(value, { source, model }) {
+    const partial = this._partialTurn;
+    this._partialTurn = null;
+    this._cancelPartial();
+    const norm = input => String(input || '').toLowerCase().replace(/[\s。.!！?？,，、]+/g, '');
+    if (partial && norm(partial.text) === norm(value)) {
+      this._trace({ type: 'utterance', source, text: value, merged: true });
+      return { accepted: true, merged: true };
+    }
+    if (partial && partial.kind === 'model') {
+      if (partial.runId === this.runId && this.phase !== 'listening') {
+        this.task = value;
+        this.feedback.push(`The user finished speaking; full request: ${JSON.stringify(value)}`);
+        this._trace({ type: 'utterance', source, text: value, refined: true });
+        this._emitLive({ kind: 'refine', text: value });
+        return { accepted: true, refined: true };
+      }
+      // The early task already ended; do not run it a second time.
+      this._trace({ type: 'utterance', source, text: value, late: true });
+      return { accepted: true, late: true };
+    }
+    // Early instant scroll, but the complete sentence differs: handle it as
+    // the real request (the scroll already happened harmlessly).
+    return this._askNormal(value, { source, model });
+  }
+
+  _startRun(value, { source = 'text', model = null } = {}) {
     this.runId += 1;
     this._abortRun();
+    this._cancelPartial();
     for (const [, pending] of this.pendingConfirms) pending.resolve(false);
     this.pendingConfirms.clear();
     const run = this.runId;
@@ -291,6 +412,7 @@ export class Live {
     while (alive() && turn < this.maxTurns) {
       turn += 1;
       this._currentTurn = turn;
+      const taskText = this.task || text;
       // Always observe fresh: one call returns the target window's screenshot
       // and accessibility table from the same snapshot (our HUD never appears).
       const captured = await this._captureForTurn({ signal });
@@ -299,6 +421,15 @@ export class Live {
       const front = captured.front;
       const elements = captured.elements;
       this.actuator.setElementTokens?.(elements?.elements || []);
+      this._elementLabels = new Map();
+      for (const element of elements?.elements || []) {
+        if (element?.element_index !== undefined) {
+          this._elementLabels.set(
+            element.element_index,
+            String(element.label || element.title || element.value || '').trim(),
+          );
+        }
+      }
       const cursor = await this.actuator.cursor(signal).catch(() => null);
       this._trace({
         type: 'turn', turn, maxTurns: this.maxTurns, app: front?.app || '',
@@ -308,7 +439,7 @@ export class Live {
         image: `${frame.width}x${frame.height}`, model: modelInfo?.config?.model || '',
       });
       const context = buildLiveContext({
-        task: text, frame, turn, maxTurns: this.maxTurns, feedback: this.feedback,
+        task: taskText, frame, turn, maxTurns: this.maxTurns, feedback: this.feedback,
         confirmed: this.confirmed, notes: this.notes, elements, recent: this.recent,
         app: front ? `${front.app || ''}${front.title ? ` — ${front.title.slice(0, 80)}` : ''}` : '',
         cursor,
@@ -396,7 +527,7 @@ export class Live {
       }
       if (this.recent.length === 0 || mutated || done || refused || replanNeeded) {
         // Keep a short running summary for later turns.
-        this.recent.push(summarizeTurn(text, done, streamResult.text));
+        this.recent.push(summarizeTurn(taskText, done, streamResult.text));
         this.recent = this.recent.slice(-8);
       }
       if (replanNeeded && alive()) {
@@ -468,7 +599,8 @@ export class Live {
     const front = await this.screen.frontWindow({ signal }).catch(() => null);
     if (front && typeof this.screen.captureWindow === 'function') {
       try {
-        const frame = await this.screen.captureWindow(front, { signal, tree: false });
+        // Signature-only capture: no JPEG conversion, no base64, no AX walk.
+        const frame = await this.screen.captureWindow(front, { signal, tree: false, image: false });
         this.latestFrame = frame;
         return frame;
       } catch { /* fall through to desktop */ }
@@ -481,7 +613,9 @@ export class Live {
   /// While the model is planning (before its first command), watch for a big
   /// unexpected screen change and re-plan from a fresh picture. Small
   /// animations are ignored by the coarse signature; our own recent actions
-  /// get a short grace window (Freefall's replan watch idea).
+  /// get a short grace window; a change inside an area that already changed
+  /// on its own (a video, a ticker) is not a new surprise (Freefall's
+  /// replan watch idea).
   async _watchForUnexpectedChange(base, { run, signal, stillWatching }) {
     while (run === this.runId && !signal?.aborted) {
       await sleep(this.replanPollMs, signal);
@@ -489,11 +623,21 @@ export class Live {
       if (this.now() - this._lastActionAt < this.replanGraceMs) continue;
       const fresh = await this._quietCapture(signal).catch(() => null);
       if (!fresh || run !== this.runId || signal?.aborted) continue;
-      const ratio = sceneChangeRatio(base, fresh);
-      if (ratio >= this.replanChangeRatio) {
-        this._trace({ type: 'replan', turn: this._currentTurn, ratio: Number(ratio.toFixed(3)) });
-        return { replan: true, ratio };
-      }
+      const change = sceneChange(base, fresh);
+      if (change.ratio < this.replanChangeRatio || !change.rect) continue;
+      const key = `${base.pid || 0}:${base.windowId || 0}`;
+      const areas = this._changingAreas.get(key) || [];
+      const margin = 1;
+      const known = areas.some(area => change.rect.x >= area.x - margin
+        && change.rect.y >= area.y - margin
+        && change.rect.x + change.rect.w <= area.x + area.w + margin
+        && change.rect.y + change.rect.h <= area.y + area.h + margin);
+      if (known) continue;
+      if (areas.length >= 8) areas.shift();
+      areas.push(change.rect);
+      this._changingAreas.set(key, areas);
+      this._trace({ type: 'replan', turn: this._currentTurn, ratio: Number(change.ratio.toFixed(3)) });
+      return { replan: true, ratio: change.ratio };
     }
     return null;
   }
@@ -553,7 +697,13 @@ export class Live {
     const cmd = parsed.command;
     if (!cmd) return {};
     if (run !== this.runId || !this.running || signal?.aborted) return { skipped: true };
-    const assessment = assessCommand(cmd, { lastTyped: this.lastTyped, lastTypedText: this.lastTypedText });
+    const assessment = assessCommand(cmd, {
+      lastTyped: this.lastTyped,
+      lastTypedText: this.lastTypedText,
+      elementLabel: (cmd.verb === 'el_press' || cmd.verb === 'el_type')
+        ? (this._elementLabels?.get(cmd.index) || '')
+        : '',
+    });
     if (assessment.verdict === 'deny') {
       return { feedback: `${describeCommand(cmd)} -> refused (${assessment.why})`, refused: true };
     }

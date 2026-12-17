@@ -6,7 +6,7 @@ import { assessCommand } from '../live/safety.mjs';
 import { thinkingOffParams, streamLive } from '../live/model.mjs';
 import { Live } from '../live/live.mjs';
 import { liveSystemPrompt, buildLiveContext } from '../live/prompt.mjs';
-import { sceneSignature, sameScene, elementLines } from '../live/screen.mjs';
+import { sceneSignature, sameScene, elementLines, sceneChange } from '../live/screen.mjs';
 import { cleanOpenTarget } from '../live/actuator.mjs';
 import { PNG } from 'pngjs';
 
@@ -101,6 +101,9 @@ test('safety gate confirms irreversible keys and line breaks only', () => {
   assert.equal(assessCommand({ verb: 'type', text: 'https://www.reddit.com\n' }).verdict, 'allow');
   assert.equal(assessCommand({ verb: 'type', text: 'hello\n' }).verdict, 'confirm');
   assert.equal(assessCommand({ verb: 'el_press', index: 3 }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'el_press', index: 3 }, { elementLabel: 'Reddit' }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'el_press', index: 3 }, { elementLabel: 'Send' }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'el_press', index: 3 }, { elementLabel: '删除' }).verdict, 'confirm');
   assert.equal(assessCommand({ verb: 'el_type', index: 3, text: 'hi\n' }).verdict, 'confirm');
 });
 
@@ -141,6 +144,12 @@ test('chatty open targets and tiny animation changes do not confuse Live', () =>
   assert.equal(sameScene(base, dot), true, 'a 2px pulse is the same scene');
   assert.equal(sameScene(base, page), false, 'a different page is a new scene');
   assert.equal(sameScene(base, { hash: 'unrelated', signature: null }), false);
+  const changed = sceneChange(
+    { hash: 'a', signature: Array.from({ length: 640 }, () => 0) },
+    { hash: 'b', signature: Array.from({ length: 640 }, (_, i) => (i < 64 ? 200 : 0)) },
+  );
+  assert.equal(changed.ratio, 0.1);
+  assert.deepEqual(changed.rect, { x: 0, y: 0, w: 32, h: 2 });
 });
 
 test('the planner prompt teaches in-app tab switching', () => {
@@ -577,6 +586,10 @@ test('a big unexpected screen change while planning triggers a replan', async ()
             }
             yield { type: 'text_delta', delta: 'click 10 10\n' };
           } else {
+            for (let i = 0; i < 8; i += 1) {
+              if (options.signal?.aborted) return;
+              await new Promise(resolve => setTimeout(resolve, 5));
+            }
             yield { type: 'text_delta', delta: 'say "看到了"\n' };
           }
           yield { type: 'done', message: { stopReason: 'stop' } };
@@ -644,10 +657,127 @@ test('partial voice results only start local scrolls while idle', async () => {
   assert.equal(calls[0].cmd.verb, 'scroll');
   assert.equal(calls[0].cmd.dy > 0, true);
   assert.ok(events.some(event => event.live?.kind === 'input' && event.live.source === 'partial'));
+  const merged = live.ask('往下滑。', { source: 'voice' });
+  assert.equal(merged.merged, true);
+  await tick(20);
+  assert.equal(calls.length, 1, 'the final transcript does not scroll twice');
   const rejected = live.ask('打开 Safari', { source: 'partial' });
   assert.equal(rejected.accepted, false);
   assert.equal(rejected.reason, 'NOT_EARLY');
   assert.equal(runtimeCalls.length, 0);
   assert.equal(calls.length, 1);
+  await live.stop();
+});
+
+function deciderEngine({ decision = 'YES', deciderDelayMs = 0, plannerDelayMs = 0 } = {}) {
+  const state = { deciderCalls: 0, plannerCalls: 0, plannerPrompts: [] };
+  const engine = {
+    async model() { return { provider: 'pupu-custom', id: 'm', baseUrl: 'https://x/v1' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        const system = String(context.systemPrompt || '');
+        const isDecider = system.includes('partial speech transcript');
+        const content = context.messages[0].content;
+        const text = typeof content === 'string' ? content : content[0]?.text || '';
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          if (isDecider) {
+            state.deciderCalls += 1;
+            if (deciderDelayMs) {
+              for (let i = 0; i < deciderDelayMs / 5; i += 1) {
+                if (options.signal?.aborted) return;
+                await new Promise(resolve => setTimeout(resolve, 5));
+              }
+            }
+            yield { type: 'text_delta', delta: decision };
+          } else {
+            state.plannerCalls += 1;
+            state.plannerPrompts.push(text);
+            if (plannerDelayMs) {
+              for (let i = 0; i < plannerDelayMs / 5; i += 1) {
+                if (options.signal?.aborted) return;
+                await new Promise(resolve => setTimeout(resolve, 5));
+              }
+            }
+            yield { type: 'text_delta', delta: 'say "好的"\n' };
+          }
+          yield { type: 'done', message: { stopReason: 'stop' } };
+        })();
+      },
+    },
+  };
+  return { engine, state };
+}
+
+function deciderScreen() {
+  return {
+    async start() {}, async close() {},
+    async capture() { return fakeFrame(); },
+    async frontWindow() { return null; }, async accessibility() { return null; },
+    async call() { return {}; }, async act() { return {}; },
+  };
+}
+
+test('partial voice decider starts a task early and the final transcript refines it', async () => {
+  const events = [];
+  const { engine, state } = deciderEngine({ decision: 'YES', plannerDelayMs: 80 });
+  const live = new Live({
+    screen: deciderScreen(), engine, emit: event => events.push(event),
+    getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
+    partialDeciderTimeoutMs: 1000,
+  });
+  await live.start();
+  const early = live.ask('帮我打开设置', { source: 'partial' });
+  assert.equal(early.accepted, true);
+  await tick(30);
+  assert.equal(state.deciderCalls, 1);
+  assert.equal(state.plannerCalls, 1);
+  assert.equal(live.phase !== 'listening', true);
+  const refined = live.ask('帮我打开系统设置面板', { source: 'voice' });
+  assert.equal(refined.refined, true);
+  assert.equal(live.task, '帮我打开系统设置面板');
+  assert.ok(events.some(event => event.live?.kind === 'refine' && event.live.text === '帮我打开系统设置面板'));
+  assert.ok(live.feedback.some(item => item.includes('帮我打开系统设置面板')));
+  await tick(120);
+  assert.equal(state.plannerCalls, 1, 'the final transcript does not start a second run');
+  await live.stop();
+});
+
+test('partial voice decider NO waits for the final transcript', async () => {
+  const { engine, state } = deciderEngine({ decision: 'NO' });
+  const live = new Live({
+    screen: deciderScreen(), engine, emit: () => {},
+    getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
+    partialDeciderTimeoutMs: 1000,
+  });
+  await live.start();
+  const early = live.ask('帮我打开设置', { source: 'partial' });
+  assert.equal(early.deciding, true);
+  await tick(40);
+  assert.equal(state.deciderCalls, 1);
+  assert.equal(state.plannerCalls, 0);
+  assert.equal(live.phase, 'listening');
+  await live.stop();
+});
+
+test('a final transcript while the partial decider is pending cancels the decider', async () => {
+  const { engine, state } = deciderEngine({ decision: 'YES', deciderDelayMs: 80 });
+  const live = new Live({
+    screen: deciderScreen(), engine, emit: () => {},
+    getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
+    partialDeciderTimeoutMs: 1000,
+  });
+  await live.start();
+  live.ask('帮我打开设置', { source: 'partial' });
+  await tick(10);
+  assert.equal(state.deciderCalls, 1);
+  const final = live.ask('帮我打开设置页面', { source: 'voice' });
+  assert.equal(final.accepted, true);
+  await tick(150);
+  assert.equal(state.plannerCalls, 1);
+  assert.equal(live.task, '帮我打开设置页面');
   await live.stop();
 });

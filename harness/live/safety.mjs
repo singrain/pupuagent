@@ -31,6 +31,10 @@ const renameKey = key => {
 };
 const sameSet = (keys, expected) => keys.length === expected.size && keys.every(key => expected.has(renameKey(key)));
 
+/// Buttons whose own name says pressing them sends, deletes or commits
+/// something. An element press on one asks first (Freefall's gate floor).
+const RISKY_LABEL = /(delete|remove|trash|erase|send|submit|post|reply|pay|purchase|buy|checkout|sign in|login|logout|quit|close|删除|移除|清空|发送|提交|发布|回复|支付|付款|购买|下单|确认|确定|登录|退出|关闭)/i;
+
 /// A URL or a single ASCII token typed into an address/search bar is navigation,
 /// not a message being sent — Return there needs no confirmation. Sentences and
 /// anything with CJK still ask.
@@ -89,12 +93,18 @@ export function assessCommand(cmd, context = {}) {
       }
       return { verdict: 'allow' };
     }
+    case 'el_press': {
+      const label = String(context.elementLabel || '').trim();
+      if (label && RISKY_LABEL.test(label)) {
+        return confirm('risky-element', `要按「${label.slice(0, 24)}」吗？`, '这个按钮可能发送、删除、提交或确认内容。');
+      }
+      return { verdict: 'allow' };
+    }
     case 'drag':
     case 'scroll':
     case 'move':
     case 'double':
     case 'click':
-    case 'el_press':
     case 'wait':
     case 'say':
     case 'done':

@@ -98,7 +98,7 @@ export class LiveScreen {
   /// table from the same snapshot), so our own HUD, a covering window or a
   /// different Space never ends up in the model's picture. Frame coordinates
   /// are window-local; the actuator sends them back with pid/window_id.
-  async captureWindow(window, { signal, tree = true, maxElements = 120 } = {}) {
+  async captureWindow(window, { signal, tree = true, image = true, maxElements = 120 } = {}) {
     if (!this.driver) throw new Error('LIVE_SCREEN_NOT_STARTED');
     if (!window?.pid || !window?.windowId) throw new Error('LIVE_WINDOW_MISSING');
     const seq = ++this.seq;
@@ -117,6 +117,12 @@ export class LiveScreen {
       throw error;
     }
     const structured = raw?.structuredContent || {};
+    if (structured.screenshot_frame_valid === false) {
+      await rm(png, { force: true }).catch(() => {});
+      const error = new Error('LIVE_WINDOW_CAPTURE_FAILED: screenshot frame does not match the window snapshot');
+      error.reason = 'frame-invalid';
+      throw error;
+    }
     const pngBytes = await readFile(png).catch(() => null);
     if (!pngBytes) {
       const error = new Error('LIVE_WINDOW_CAPTURE_FAILED: no screenshot returned');
@@ -125,33 +131,41 @@ export class LiveScreen {
     }
     const signature = sceneSignature(pngBytes);
     const native = pngDimensions(pngBytes);
-    let data;
-    let mimeType = 'image/png';
+    let data = '';
+    let mimeType = 'image/jpeg';
     let width = Number(structured.screenshot_width) || native?.width || 0;
     let height = Number(structured.screenshot_height) || native?.height || 0;
     let fullWidth = native?.width || width;
     let fullHeight = native?.height || height;
-    try {
-      const converted = await this.screenshotToJpeg(png, { maxEdge: this.maxEdge });
-      data = converted.data;
-      mimeType = converted.mimeType;
-      width = converted.width;
-      height = converted.height;
-      if (!fullWidth || !fullHeight) {
-        fullWidth = width;
-        fullHeight = height;
-      }
-    } catch {
-      data = pngBytes.toString('base64');
-      mimeType = 'image/png';
-      if (!width || !height) {
-        width = fullWidth || 0;
-        height = fullHeight || 0;
-      }
-    } finally {
+    if (!image) {
+      // Watcher/settle passes only need pixels for the signature: skip JPEG
+      // conversion and base64 entirely.
       await rm(png, { force: true }).catch(() => {});
+      width = fullWidth;
+      height = fullHeight;
+    } else {
+      try {
+        const converted = await this.screenshotToJpeg(png, { maxEdge: this.maxEdge });
+        data = converted.data;
+        mimeType = converted.mimeType;
+        width = converted.width;
+        height = converted.height;
+        if (!fullWidth || !fullHeight) {
+          fullWidth = width;
+          fullHeight = height;
+        }
+      } catch {
+        data = pngBytes.toString('base64');
+        mimeType = 'image/png';
+        if (!width || !height) {
+          width = fullWidth || 0;
+          height = fullHeight || 0;
+        }
+      } finally {
+        await rm(png, { force: true }).catch(() => {});
+      }
     }
-    const hash = createHash('sha1').update(data).digest('hex');
+    const hash = createHash('sha1').update(image && data ? data : pngBytes).digest('hex');
     const text = typeof structured.tree_markdown === 'string'
       ? structured.tree_markdown
       : (raw.content || []).filter(block => block?.type === 'text').map(block => block.text).join('\n');
@@ -319,17 +333,36 @@ export function sceneSignature(bytes) {
   }
 }
 
-export function sceneChangeRatio(a, b) {
-  if (!a || !b) return 1;
-  if (a.hash && b.hash && a.hash === b.hash) return 0;
+export function sceneChange(a, b) {
+  if (!a || !b) return { ratio: 1, rect: null };
+  if (a.hash && b.hash && a.hash === b.hash) return { ratio: 0, rect: null };
   const sa = a.signature;
   const sb = b.signature;
-  if (!Array.isArray(sa) || !Array.isArray(sb) || sa.length !== sb.length || !sa.length) return 1;
-  let changed = 0;
-  for (let i = 0; i < sa.length; i += 1) {
-    if (Math.abs(sa[i] - sb[i]) > 12) changed += 1;
+  if (!Array.isArray(sa) || !Array.isArray(sb) || sa.length !== sb.length || !sa.length) {
+    return { ratio: 1, rect: null };
   }
-  return changed / sa.length;
+  let changed = 0;
+  let minX = GRID_W;
+  let minY = GRID_H;
+  let maxX = -1;
+  let maxY = -1;
+  for (let i = 0; i < sa.length; i += 1) {
+    if (Math.abs(sa[i] - sb[i]) > 12) {
+      changed += 1;
+      const gx = i % GRID_W;
+      const gy = Math.floor(i / GRID_W);
+      if (gx < minX) minX = gx;
+      if (gx > maxX) maxX = gx;
+      if (gy < minY) minY = gy;
+      if (gy > maxY) maxY = gy;
+    }
+  }
+  const rect = changed ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
+  return { ratio: changed / sa.length, rect };
+}
+
+export function sceneChangeRatio(a, b) {
+  return sceneChange(a, b).ratio;
 }
 
 export function sameScene(a, b) {

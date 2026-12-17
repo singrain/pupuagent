@@ -3119,9 +3119,19 @@ extension MainFlutterWindow: NSWindowDelegate {
 final class PupuLiveSpeech {
   var event: (([String: Any]) -> Void)?
   private var recognizer: SFSpeechRecognizer?
+  private var recognizer2: SFSpeechRecognizer?
   private var engine: AVAudioEngine?
   private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var request2: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
+  private var task2: SFSpeechRecognitionTask?
+  private var secondaryEnabled = false
+  private var textPrimary = ""
+  private var textSecondary = ""
+  private var confidencePrimary: Float = 0
+  private var confidenceSecondary: Float = 0
+  private var finalPrimary = false
+  private var finalSecondary = false
   private var token: UUID?
   private var listening = false
   private var tapped = false
@@ -3202,6 +3212,13 @@ final class PupuLiveSpeech {
     return tag == "zh-Hant" ? "zh-TW" : tag == "zh-Hans" ? "zh-CN" : language
   }
 
+  private func secondaryLanguage(for primary: String) -> String? {
+    let lower = primary.lowercased()
+    if lower.hasPrefix("zh") { return "en-US" }
+    if lower.hasPrefix("en") { return "zh-CN" }
+    return nil
+  }
+
   func setLanguage(_ tag: String) {
     let normalized = (tag == "zh" || tag == "en") ? tag : ""
     guard normalized != languageTag else { return }
@@ -3218,6 +3235,25 @@ final class PupuLiveSpeech {
       throw NSError(domain: "pupu.live.speech", code: 1)
     }
     self.recognizer = recognizer
+    // Auto mode runs a second on-device recognizer in the other language
+    // (zh <-> en) on the same audio; the higher-confidence transcript wins.
+    recognizer2 = nil
+    secondaryEnabled = false
+    textPrimary = ""
+    textSecondary = ""
+    confidencePrimary = 0
+    confidenceSecondary = 0
+    finalPrimary = false
+    finalSecondary = false
+    if languageTag.isEmpty {
+      let primaryId = resolvedLanguage()
+      if let secondaryId = secondaryLanguage(for: primaryId),
+         let second = SFSpeechRecognizer(locale: Locale(identifier: secondaryId)),
+         second.isAvailable, second.supportsOnDeviceRecognition {
+        recognizer2 = second
+        secondaryEnabled = true
+      }
+    }
     let audio = AVAudioEngine()
     let input = audio.inputNode
     // Keep the plain hardware format: enabling voice processing changed the buffer
@@ -3273,6 +3309,7 @@ final class PupuLiveSpeech {
       return
     }
     request?.append(samples)
+    if secondaryEnabled { request2?.append(samples) }
     requestLock.unlock()
     let duration = samples.format.sampleRate > 0 ? Double(samples.frameLength) / samples.format.sampleRate : 0
     guard duration > 0 else { return }
@@ -3399,8 +3436,11 @@ final class PupuLiveSpeech {
     utteranceActive = false
     finalizing = true
     event?(["type": "speechEnd"])
+    finalPrimary = false
+    finalSecondary = false
     requestLock.lock()
     request?.endAudio()
+    request2?.endAudio()
     requestLock.unlock()
     finalTimer?.invalidate()
     finalTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
@@ -3415,12 +3455,27 @@ final class PupuLiveSpeech {
     let hadText = !text.isEmpty
     guard finalizing || hadText else { return }
     finalizing = false
+    finalPrimary = false
+    finalSecondary = false
     resetVad()
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     text = ""
+    textPrimary = ""
+    textSecondary = ""
+    confidencePrimary = 0
+    confidenceSecondary = 0
     lastTextAt = 0
     if !value.isEmpty { event?(["type": "utterance", "text": value]) }
     scheduleRestart(after: 0.03)
+  }
+
+  private func makeRecognitionRequest() -> SFSpeechAudioBufferRecognitionRequest {
+    let buffer = SFSpeechAudioBufferRecognitionRequest()
+    buffer.shouldReportPartialResults = true
+    buffer.requiresOnDeviceRecognition = true
+    buffer.taskHint = .dictation
+    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "WeChat", "微信", "Finder", "设置", "bilibili", "tab", "Tab", "Live"]
+    return buffer
   }
 
   private func beginRecognition() {
@@ -3428,35 +3483,93 @@ final class PupuLiveSpeech {
     generation += 1
     taskStartedAt = Date().timeIntervalSince1970
     let gen = generation
-    let buffer = SFSpeechAudioBufferRecognitionRequest()
-    buffer.shouldReportPartialResults = true
-    buffer.requiresOnDeviceRecognition = true
-    buffer.taskHint = .dictation
-    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "WeChat", "微信", "Finder", "设置", "bilibili", "tab", "Tab", "Live"]
+    let primary = makeRecognitionRequest()
+    let secondary = secondaryEnabled ? makeRecognitionRequest() : nil
     requestLock.lock()
-    request = buffer
+    request = primary
+    request2 = secondary
     let preRoll = pendingPreRoll
     pendingPreRoll = []
-    for samples in preRoll { buffer.append(samples) }
+    for samples in preRoll {
+      primary.append(samples)
+      secondary?.append(samples)
+    }
     requestLock.unlock()
     task?.cancel()
-    task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
-      DispatchQueue.main.async { self?.handle(result: result, error: error, generation: gen) }
+    task = recognizer.recognitionTask(with: primary) { [weak self] result, error in
+      DispatchQueue.main.async { self?.handle(result: result, error: error, generation: gen, channel: 0) }
+    }
+    task2?.cancel()
+    if let secondary = secondary, let second = recognizer2 {
+      task2 = second.recognitionTask(with: secondary) { [weak self] result, error in
+        DispatchQueue.main.async { self?.handle(result: result, error: error, generation: gen, channel: 1) }
+      }
+    } else {
+      task2 = nil
     }
   }
 
-  private func handle(result: SFSpeechRecognitionResult?, error: Error?, generation gen: Int) {
+  private func confidence(of result: SFSpeechRecognitionResult) -> Float {
+    let segments = result.bestTranscription.segments
+    guard !segments.isEmpty else { return 0 }
+    var sum: Float = 0
+    var weight: Float = 0
+    for segment in segments {
+      let w = Float(max(segment.duration, 0.05))
+      sum += segment.confidence * w
+      weight += w
+    }
+    return weight > 0 ? sum / weight : 0
+  }
+
+  private func chosenText() -> String {
+    let primary = textPrimary.trimmingCharacters(in: .whitespacesAndNewlines)
+    let secondary = textSecondary.trimmingCharacters(in: .whitespacesAndNewlines)
+    if primary.isEmpty { return secondary }
+    if secondary.isEmpty || !secondaryEnabled { return primary }
+    // The recognizer that actually understood the speech is usually clearly
+    // more confident. A close call keeps the system-language recognizer,
+    // whose contextual words also handle mixed Chinese/English sentences.
+    if confidenceSecondary > confidencePrimary + 0.08 { return secondary }
+    return primary
+  }
+
+  private func refreshChosenText() {
+    let chosen = chosenText()
+    guard chosen != text else { return }
+    text = chosen
+    guard !chosen.isEmpty else { return }
+    lastTextAt = Date().timeIntervalSince1970
+    if utteranceActive || finalizing { event?(["type": "partial", "text": chosen]) }
+  }
+
+  private func handle(result: SFSpeechRecognitionResult?, error: Error?, generation gen: Int, channel: Int) {
     guard listening, gen == generation else { return }
+    if channel == 1 {
+      if error != nil {
+        disableSecondary()
+        return
+      }
+      guard let result = result else { return }
+      textSecondary = result.bestTranscription.formattedString
+      confidenceSecondary = confidence(of: result)
+      refreshChosenText()
+      if result.isFinal {
+        finalSecondary = true
+        if finalizing && finalPrimary { finishUtterance() }
+      }
+      return
+    }
     if let result = result {
       failures = 0
-      let value = result.bestTranscription.formattedString
-      if !value.isEmpty {
-        if value != text { lastTextAt = Date().timeIntervalSince1970 }
-        text = value
-        if utteranceActive || finalizing { event?(["type": "partial", "text": value]) }
-      }
+      textPrimary = result.bestTranscription.formattedString
+      confidencePrimary = confidence(of: result)
+      refreshChosenText()
       if result.isFinal {
-        if finalizing || utteranceActive || !text.isEmpty {
+        finalPrimary = true
+        if finalizing {
+          if !secondaryEnabled || finalSecondary { finishUtterance() }
+        } else if utteranceActive || !text.isEmpty {
           finishUtterance()
         } else {
           scheduleRestart(after: 0.05)
@@ -3476,6 +3589,19 @@ final class PupuLiveSpeech {
         scheduleRestart(after: 0.5)
       }
     }
+  }
+
+  private func disableSecondary() {
+    secondaryEnabled = false
+    task2?.cancel()
+    task2 = nil
+    requestLock.lock()
+    request2 = nil
+    requestLock.unlock()
+    textSecondary = ""
+    confidenceSecondary = 0
+    refreshChosenText()
+    if finalizing && finalPrimary { finishUtterance() }
   }
 
   private func scheduleRestart(after delay: TimeInterval) {
@@ -3509,13 +3635,25 @@ final class PupuLiveSpeech {
     engine = nil
     requestLock.lock()
     request?.endAudio()
+    request2?.endAudio()
     request = nil
+    request2 = nil
     pendingPreRoll = []
     requestLock.unlock()
     task?.cancel()
+    task2?.cancel()
     task = nil
+    task2 = nil
     recognizer = nil
+    recognizer2 = nil
+    secondaryEnabled = false
     text = ""
+    textPrimary = ""
+    textSecondary = ""
+    confidencePrimary = 0
+    confidenceSecondary = 0
+    finalPrimary = false
+    finalSecondary = false
     utteranceActive = false
     finalizing = false
     resetVad()
