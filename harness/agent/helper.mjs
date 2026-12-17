@@ -14,8 +14,8 @@ export const HELPER_TOOLS = [
   'current_time', 'search_memory', 'read_memory', 'capability_help',
 ];
 
-/// Max helpers per call: their summaries would flood the main chat again.
-export const MAX_HELPERS = 3;
+/// Max helpers per call: they run concurrently and each summary needs to stay short.
+export const MAX_HELPERS = 10;
 
 /// Max dispatches per turn.
 ///

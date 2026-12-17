@@ -73,10 +73,11 @@ test('一个多步活的场合里能同时派几个，并各自拿到结论', as
 test('超过上限的只派前几个，不会无限分', async () => {
   const tools = build(engineWith());
   const result = await tools[0].execute('call', {
-    tasks: Array.from({ length: 6 }, (_, index) => ({ task: `活 ${index}` })),
+    tasks: Array.from({ length: MAX_HELPERS + 4 }, (_, index) => ({ task: `活 ${index}` })),
   }, undefined);
   const payload = JSON.parse(result.content[0].text);
   assert.equal(payload.results.length, MAX_HELPERS);
+  assert.ok(MAX_HELPERS >= 10, '分身并发上限至少 10 个');
 });
 
 test('分身失败时带回诊断，主对话不用猜', async () => {

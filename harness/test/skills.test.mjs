@@ -85,7 +85,7 @@ test('分身也有说明，且讲清了什么时候不该派', async () => {
   // Judgement beats feature: without when not to delegate the model delegates everything.
   assert.match(guide, /不派/);
   assert.match(guide, /专家型/);
-  assert.match(guide, /最多三个/);
+  assert.match(guide, /最多十个/);
 });
 
 test('codex 的说明能读到，并且写了后端与模型的边界', async () => {
