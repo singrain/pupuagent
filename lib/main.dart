@@ -1461,14 +1461,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } else if (type == 'stopped') {
       setState(() => _liveListening = false);
     } else if (type == 'speechStart') {
-      // Barge-in: the user speaks over Pupu → stop speech and drop pending work.
-      if (_livePhase != 'listening' || _liveSay.isNotEmpty) {
-        unawaited(_quietLiveInterrupt());
+      // Barge-in: stop speaking at once, but keep the pending request until the
+      // sentence actually arrives — a stray noise or a slow recognizer must not
+      // cancel the model call on its own.
+      if (_liveSay.isNotEmpty) {
+        setState(() => _liveSay = '');
         unawaited(_liveStopSpeaking());
       }
     } else if (type == 'utterance') {
       final text = event['text'] as String? ?? '';
-      if (text.trim().isNotEmpty) unawaited(_sendLive(text));
+      if (text.trim().isNotEmpty) unawaited(_sendLive(text, fromVoice: true));
     } else if (type == 'error') {
       setState(
         () => _liveListening = false,
@@ -1584,11 +1586,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     await _quietLiveInterrupt();
   }
 
-  Future<void> _sendLive(String text) async {
+  Future<void> _sendLive(String text, {bool fromVoice = false}) async {
     final value = text.trim();
     if (value.isEmpty || !_liveActive) return;
     try {
-      await _harness.liveAsk(value);
+      await _harness.liveAsk(value, source: fromVoice ? 'voice' : 'text');
     } catch (error) {
       if (!mounted) return;
       setState(

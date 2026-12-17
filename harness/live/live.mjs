@@ -53,6 +53,7 @@ export class Live {
     this.recent = [];
     this.feedback = [];
     this.lastTyped = false;
+    this.lastTypedText = '';
     this.lastScroll = null;
     this.pendingConfirms = new Map();
     this.modelName = '';
@@ -377,7 +378,7 @@ export class Live {
     const cmd = parsed.command;
     if (!cmd) return {};
     if (run !== this.runId || !this.running || signal?.aborted) return { skipped: true };
-    const assessment = assessCommand(cmd, { lastTyped: this.lastTyped });
+    const assessment = assessCommand(cmd, { lastTyped: this.lastTyped, lastTypedText: this.lastTypedText });
     if (assessment.verdict === 'deny') {
       return { feedback: `${describeCommand(cmd)} -> refused (${assessment.why})`, refused: true };
     }
@@ -420,8 +421,10 @@ export class Live {
       type: 'action', turn: this._currentTurn, command: describeCommand(cmd),
       ok: result.ok, detail: result.ok ? undefined : result.text,
     });
-    if (cmd.verb === 'type') this.lastTyped = true;
-    else if (cmd.verb !== 'wait' && cmd.verb !== 'say' && cmd.verb !== 'note') this.lastTyped = false;
+    if (cmd.verb === 'type') {
+      this.lastTyped = true;
+      this.lastTypedText = cmd.text;
+    } else if (cmd.verb !== 'wait' && cmd.verb !== 'say' && cmd.verb !== 'note') this.lastTyped = false;
     if (cmd.verb === 'say' || cmd.verb === 'note' || cmd.verb === 'point' || cmd.verb === 'box'
       || cmd.verb === 'circle' || cmd.verb === 'arrow' || cmd.verb === 'highlight' || cmd.verb === 'clear') {
       return { ok: true, mutated: false, feedback: '' };

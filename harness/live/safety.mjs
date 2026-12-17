@@ -31,6 +31,15 @@ const renameKey = key => {
 };
 const sameSet = (keys, expected) => keys.length === expected.size && keys.every(key => expected.has(renameKey(key)));
 
+/// A URL or a single ASCII token typed into an address/search bar is navigation,
+/// not a message being sent — Return there needs no confirmation. Sentences and
+/// anything with CJK still ask.
+function isNavigationLike(text) {
+  const value = String(text || '').trim();
+  if (!value || value.length > 120 || /\s/.test(value)) return false;
+  return /^[\x21-\x7e]+$/.test(value);
+}
+
 /// Context: { lastTyped: boolean } — true when the previous command in this run typed text.
 export function assessCommand(cmd, context = {}) {
   if (!cmd || typeof cmd !== 'object') return { verdict: 'allow' };
@@ -54,6 +63,7 @@ export function assessCommand(cmd, context = {}) {
         return confirm('close-shortcut', '要关闭吗？', `按下 ${keys.join('+')} 会关闭当前窗口或退出应用。`);
       }
       if (keys.length === 1 && keys[0] === 'return' && context.lastTyped) {
+        if (isNavigationLike(context.lastTypedText)) return { verdict: 'allow' };
         return confirm('return-after-type', '要按下回车吗？', '刚输入的文字可能被直接发送或提交。');
       }
       return { verdict: 'allow' };

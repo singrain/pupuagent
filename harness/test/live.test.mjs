@@ -88,6 +88,10 @@ test('safety gate confirms irreversible keys and line breaks only', () => {
   assert.equal(assessCommand({ verb: 'press', keys: ['cmd', 'delete'] }).verdict, 'confirm');
   assert.equal(assessCommand({ verb: 'press', keys: ['cmd', 'w'] }).verdict, 'confirm');
   assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: true }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: true, lastTypedText: 'https://www.reddit.com' }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: true, lastTypedText: 'reddit' }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: true, lastTypedText: 'see you at 5' }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: true, lastTypedText: '你好' }).verdict, 'confirm');
   assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: false }).verdict, 'allow');
   assert.equal(assessCommand({ verb: 'open', target: 'Safari' }).verdict, 'allow');
   assert.equal(assessCommand({ verb: 'open', target: 'javascript:alert(1)' }).verdict, 'confirm');

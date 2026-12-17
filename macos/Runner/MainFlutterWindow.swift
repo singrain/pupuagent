@@ -3131,7 +3131,8 @@ final class PupuLiveSpeech {
   private let synthesizer = AVSpeechSynthesizer()
 
   private static let voiceThreshold: Float = 0.012
-  private static let silenceGap: TimeInterval = 1.05
+  private static let silenceGap: TimeInterval = 1.0
+  private static let transcriptGap: TimeInterval = 2.2
 
   func start(completion: @escaping FlutterResult) {
     if listening { completion(true); return }
@@ -3252,9 +3253,14 @@ final class PupuLiveSpeech {
     // End an utterance on silence OR on a transcript that stopped changing: the
     // transcript path works even when the energy check sees nothing (quiet mic,
     // unusual audio layout), so a spoken sentence can never hang unheard.
-    if speaking || !text.isEmpty {
-      let last = max(lastVoiceAt, lastTextAt)
-      if now - last > Self.silenceGap { endUtterance() }
+    if speaking {
+      if now - lastVoiceAt > Self.silenceGap { endUtterance() }
+      return
+    }
+    if !text.isEmpty {
+      // No energy reading (quiet mic / unusual layout): rely on the transcript
+      // stopping, with a longer gap so a slow recognizer does not split a sentence.
+      if now - lastTextAt > Self.transcriptGap { endUtterance() }
       return
     }
     // A long empty recognition task can quietly stop; recycle it.
@@ -3300,7 +3306,7 @@ final class PupuLiveSpeech {
     buffer.shouldReportPartialResults = true
     buffer.requiresOnDeviceRecognition = true
     buffer.taskHint = .dictation
-    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "tab", "Tab", "Live"]
+    buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "tab", "Tab", "Live"]
     requestLock.lock()
     request = buffer
     requestLock.unlock()
