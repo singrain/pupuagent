@@ -33,6 +33,7 @@ import 'widgets/project_dialog.dart';
 import 'widgets/pupu_settings.dart';
 import 'widgets/thinking_indicator.dart';
 import 'widgets/live_panel.dart';
+import 'widgets/live_pill.dart';
 import 'ui/pupu_ui.dart';
 
 Future<void> main() async {
@@ -779,6 +780,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (call.method == 'liveSpeechEvent') {
         _handleLiveSpeech(Map<String, dynamic>.from(call.arguments as Map));
       }
+      if (call.method == 'liveHudAction') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        final action = args['action'] as String? ?? '';
+        if (action == 'interrupt') unawaited(_liveInterrupt());
+        if (action == 'stop') unawaited(_stopLive());
+        if (action == 'send') {
+          unawaited(_sendLive(args['text'] as String? ?? ''));
+        }
+        if (action == 'confirm') {
+          unawaited(_confirmLive(args['approved'] == true));
+        }
+        if (action == 'language') unawaited(_cycleLiveSpeechLang());
+      }
       if (call.method == 'beginPetVoice') {
         _petVoiceHeld = true;
         setState(() => _press = 1);
@@ -1451,6 +1465,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
       setState(() => _liveNotice = event['text'] as String? ?? '');
     }
+    unawaited(_syncLiveHud());
   }
 
   void _handleLiveSpeech(Map<String, dynamic> event) {
@@ -1477,6 +1492,70 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       );
       _toast(event['message'] as String? ?? tr('麦克风暂时不可用。'));
     }
+    unawaited(_syncLiveHud());
+  }
+
+  /// Localized phase line shown by the native system-wide HUD.
+  String _livePhaseText() {
+    switch (_livePhase) {
+      case 'listening':
+        return tr('正在聆听');
+      case 'thinking':
+        return tr('正在思考');
+      case 'acting':
+        return tr('正在操作');
+      case 'speaking':
+        return tr('正在播报');
+      default:
+        return tr('正在准备');
+    }
+  }
+
+  Map<String, dynamic> _liveHudPayload() {
+    final confirm = _liveConfirm;
+    return {
+      'active': _liveActive,
+      'phase': _livePhase,
+      'phaseLabel': _livePhaseText(),
+      'task': _liveTask,
+      'say': _liveSay,
+      'action': _liveAction,
+      'notice': _liveNotice,
+      'listening': _liveListening,
+      'languageLabel': _liveSpeechLang == 'auto'
+          ? tr('自动')
+          : _liveSpeechLang == 'zh'
+          ? tr('中文')
+          : 'EN',
+      'lines': _liveLines
+          .map((line) => {'role': line.role, 'text': line.text})
+          .toList(growable: false),
+      'confirm': confirm == null
+          ? null
+          : {
+              'title': '${confirm['title'] ?? ''}',
+              'detail': '${confirm['detail'] ?? ''}',
+            },
+      'labels': {
+        'interrupt': tr('打断'),
+        'stop': tr('退出 Live'),
+        'send': tr('发送'),
+        'allow': tr('允许'),
+        'deny': tr('拒绝'),
+        'hint': tr('直接说话，或输入一句话…'),
+        'languageTip': tr('识别语言'),
+      },
+    };
+  }
+
+  /// Mirror Live state to the native floating panel: it lives outside the
+  /// app window so it stays visible while the user works in other apps.
+  Future<void> _syncLiveHud() async {
+    try {
+      await _desktop.invokeMethod<void>('liveHudUpdate', _liveHudPayload());
+    } catch (_) {
+      // Previews and tests may not have the native side.
+    }
   }
 
   Future<void> _quietLiveInterrupt() async {
@@ -1489,8 +1568,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _startLive() async {
     if (_liveActive) return;
-    if (!_expanded) await _setExpanded(true);
-    if (!mounted) return;
+    if (mounted == false) return;
     if (_voiceListening) await _cancelVoice();
     try {
       final result = await _harness.liveStart();
@@ -1505,6 +1583,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveConfirm = null;
         _liveLines.clear();
       });
+      unawaited(_syncLiveHud());
       unawaited(_startLiveListening());
     } catch (error) {
       if (!mounted) return;
@@ -1522,6 +1601,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _ => 'auto',
     };
     setState(() => _liveSpeechLang = next);
+    unawaited(_syncLiveHud());
     try {
       await _desktop.invokeMethod<void>('liveSetLanguage', next);
       if (_liveActive && !_liveListening) unawaited(_startLiveListening());
@@ -1534,6 +1614,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final started = await _desktop.invokeMethod<bool>('liveListenStart');
       if (!mounted) return;
       setState(() => _liveListening = started == true);
+      unawaited(_syncLiveHud());
     } on MissingPluginException {
       // Preview backend without the native side.
     } on PlatformException catch (error) {
@@ -1551,6 +1632,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveConfirm = null;
       });
     }
+    unawaited(_syncLiveHud());
     try {
       await _desktop.invokeMethod<void>('liveListenStop');
       await _desktop.invokeMethod<void>('liveStopSpeaking');
@@ -1569,6 +1651,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveNotice = '';
       });
     }
+    unawaited(_syncLiveHud());
     await _stopNativeLive();
     try {
       await _harness.liveStop();
@@ -1582,6 +1665,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _liveSay = '';
       _liveConfirm = null;
     });
+    unawaited(_syncLiveHud());
     await _liveStopSpeaking();
     await _quietLiveInterrupt();
   }
@@ -1598,6 +1682,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             ? error.message
             : tr('没发出去，请再试一次。'),
       );
+      unawaited(_syncLiveHud());
     }
   }
 
@@ -1605,6 +1690,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final id = _liveConfirm?['id'] as String?;
     if (!_liveActive || id == null || id.isEmpty) return;
     setState(() => _liveConfirm = null);
+    unawaited(_syncLiveHud());
     try {
       await _harness.liveConfirm(id, approved);
     } catch (_) {
@@ -3988,9 +4074,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // forceNative for explicit collapse: state may already match while the native
     // window is still open.
     if (_expanded == expanded && !forceNative) return;
-    // Collapsing to the desktop hides the Live panel; leaving Live listening in
-    // the background would hold the microphone without any visible sign.
-    if (!expanded && _liveActive) unawaited(_stopLive());
+    // Live now has its own system-wide floating panel, so collapsing the app
+    // window no longer needs to stop the session (or touch the microphone).
     if (expanded && !_chat) await _setChat(true);
     // A failed native notify must not block Dart state; _syncRegions retries next frame.
     if (notifyNative) {
@@ -5767,25 +5852,6 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ),
       ],
     ),
-        if (_liveActive)
-          Positioned.fill(
-            child: LivePanel(
-              phase: _livePhase,
-              task: _liveTask,
-              say: _liveSay,
-              action: _liveAction,
-              lines: List<LiveLine>.unmodifiable(_liveLines),
-              confirm: _liveConfirm,
-              notice: _liveNotice,
-              listening: _liveListening,
-              speechLanguage: _liveSpeechLang,
-              onCycleLanguage: () => unawaited(_cycleLiveSpeechLang()),
-              onSend: (text) => unawaited(_sendLive(text)),
-              onInterrupt: () => unawaited(_liveInterrupt()),
-              onStop: () => unawaited(_stopLive()),
-              onConfirm: (approved) => unawaited(_confirmLive(approved)),
-            ),
-          ),
       ],
     );
   }
@@ -7607,17 +7673,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
-                    IconButton(
+                    LivePill(
+                      active: _liveActive,
                       tooltip: tr("实时协助（Live）"),
-                      onPressed: _liveActive ? _stopLive : _startLive,
-                      icon: PupuIcon(
-                        PupuSymbol.spark,
-                        size: 17,
-                        color: _liveActive
-                            ? PupuColors.of(context).accent
-                            : null,
+                      onPressed: () => unawaited(
+                        _liveActive ? _stopLive() : _startLive(),
                       ),
-                      visualDensity: VisualDensity.compact,
                     ),
                     IconButton(
                       tooltip: _busy || _harness.backgroundBusy

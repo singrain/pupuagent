@@ -100,7 +100,6 @@ class _LivePanelState extends State<LivePanel> {
   @override
   Widget build(BuildContext context) {
     final colors = PupuColors.of(context);
-    final active = widget.phase != 'listening';
     return ColoredBox(
       color: Colors.black.withValues(alpha: 0.28),
       child: Center(
@@ -118,7 +117,8 @@ class _LivePanelState extends State<LivePanel> {
                 children: [
                   Row(
                     children: [
-                      _Pulse(active: active, colors: colors),
+                      // A visible Live panel means Live is active: green, always.
+                      _Pulse(active: true, colors: colors),
                       const SizedBox(width: 8),
                       Text(
                         'Live',
@@ -382,7 +382,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: widget.active
-            ? widget.colors.accent
+            ? const Color(0xFF34C759)
             : widget.colors.muted,
       ),
     ),

@@ -1,4 +1,5 @@
 import Cocoa
+import SwiftUI
 import CryptoKit
 import FlutterMacOS
 import PDFKit
@@ -1111,6 +1112,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private let speechInput = PupuSpeechInput()
   private let liveSpeech = PupuLiveSpeech()
   private var liveOverlay: PupuLiveOverlay?
+  private var liveHud: PupuLiveHud?
   private var expandedMode = false
 
   /// Record the real current window form.
@@ -2397,6 +2399,14 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         result(nil)
       case "liveOverlayClear":
         self.liveOverlay?.clear(); result(nil)
+      case "liveHudUpdate":
+        if self.liveHud == nil {
+          self.liveHud = PupuLiveHud { [weak self] payload in
+            self?.channel?.invokeMethod("liveHudAction", arguments: payload)
+          }
+        }
+        self.liveHud?.update(call.arguments as? [String: Any] ?? [:])
+        result(nil)
       case "focusChat":
         if !self.expandedMode { self.bringChatOnscreen() }
         self.ignoresMouseEvents = false
@@ -3664,5 +3674,344 @@ final class PupuLiveOverlay {
     view.shapes.removeAll()
     view.needsDisplay = true
     panel.orderOut(nil)
+  }
+}
+
+// MARK: - Live system-wide HUD
+
+struct LiveHudLine: Identifiable, Equatable {
+  let id: UUID
+  let role: String
+  let text: String
+
+  init(id: UUID = UUID(), role: String, text: String) {
+    self.id = id
+    self.role = role
+    self.text = text
+  }
+}
+
+struct LiveHudConfirm: Equatable {
+  var title: String
+  var detail: String
+}
+
+final class LiveHudModel: ObservableObject {
+  @Published var active = false
+  @Published var phase = "listening"
+  @Published var phaseLabel = ""
+  @Published var task = ""
+  @Published var say = ""
+  @Published var action = ""
+  @Published var notice = ""
+  @Published var listening = false
+  @Published var languageLabel = ""
+  @Published var lines: [LiveHudLine] = []
+  @Published var confirm: LiveHudConfirm?
+  @Published var labels: [String: String] = [:]
+
+  func update(_ args: [String: Any]) {
+    active = args["active"] as? Bool ?? false
+    phase = args["phase"] as? String ?? "listening"
+    phaseLabel = args["phaseLabel"] as? String ?? ""
+    task = args["task"] as? String ?? ""
+    say = args["say"] as? String ?? ""
+    action = args["action"] as? String ?? ""
+    notice = args["notice"] as? String ?? ""
+    listening = args["listening"] as? Bool ?? false
+    languageLabel = args["languageLabel"] as? String ?? ""
+    labels = args["labels"] as? [String: String] ?? [:]
+    let incoming = args["lines"] as? [[String: Any]] ?? []
+    let previous = lines
+    lines = incoming.enumerated().map { index, item in
+      let role = item["role"] as? String ?? ""
+      let text = item["text"] as? String ?? ""
+      if index < previous.count, previous[index].role == role, previous[index].text == text {
+        return previous[index]
+      }
+      return LiveHudLine(role: role, text: text)
+    }
+    if let raw = args["confirm"] as? [String: Any] {
+      confirm = LiveHudConfirm(
+        title: raw["title"] as? String ?? "",
+        detail: raw["detail"] as? String ?? ""
+      )
+    } else {
+      confirm = nil
+    }
+  }
+}
+
+struct LiveHudView: View {
+  @ObservedObject var model: LiveHudModel
+  let onAction: ([String: Any]) -> Void
+  @State private var draft = ""
+  @State private var pulse = false
+
+  private let green = Color(red: 0.204, green: 0.780, blue: 0.349)
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      header
+      if !model.task.isEmpty {
+        Text(model.task)
+          .font(.system(size: 13.5))
+          .foregroundColor(.primary)
+          .lineLimit(2)
+      }
+      if !model.say.isEmpty {
+        Text(model.say)
+          .font(.system(size: 14))
+          .foregroundColor(.primary)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 9)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+              .fill(Color.accentColor.opacity(0.10))
+          )
+      }
+      if !model.lines.isEmpty {
+        ScrollViewReader { proxy in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+              ForEach(model.lines) { line in
+                Text(line.text)
+                  .font(.system(size: line.role == "action" ? 11.5 : 13))
+                  .foregroundColor(line.role == "action" ? .secondary : .primary)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .id(line.id)
+              }
+            }
+            .padding(.vertical, 2)
+          }
+          .frame(maxHeight: 200)
+          .onChange(of: model.lines.last?.id) { _ in
+            if let last = model.lines.last {
+              proxy.scrollTo(last.id, anchor: .bottom)
+            }
+          }
+        }
+      }
+      if !model.action.isEmpty {
+        Text(model.action)
+          .font(.system(size: 11.5))
+          .foregroundColor(.secondary)
+          .lineLimit(2)
+      }
+      if !model.notice.isEmpty {
+        Text(model.notice)
+          .font(.system(size: 12.5))
+          .foregroundColor(.red)
+      }
+      if let confirm = model.confirm {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(confirm.title).font(.system(size: 13, weight: .semibold))
+          if !confirm.detail.isEmpty {
+            Text(confirm.detail)
+              .font(.system(size: 12))
+              .foregroundColor(.secondary)
+          }
+          HStack(spacing: 10) {
+            Spacer()
+            Button(model.labels["deny"] ?? "Deny") {
+              onAction(["action": "confirm", "approved": false])
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(.secondary)
+            Button(model.labels["allow"] ?? "Allow") {
+              onAction(["action": "confirm", "approved": true])
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(
+              RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.accentColor)
+            )
+          }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(Color(nsColor: .controlBackgroundColor))
+            .overlay(
+              RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color(nsColor: .separatorColor), lineWidth: 0.6)
+            )
+        )
+      }
+      HStack(spacing: 8) {
+        Image(systemName: model.listening ? "waveform" : "mic.slash")
+          .font(.system(size: 14))
+          .foregroundColor(model.listening ? Color.accentColor : Color.secondary)
+        TextField("", text: $draft, prompt: Text(model.labels["hint"] ?? ""))
+          .textFieldStyle(.plain)
+          .font(.system(size: 13.5))
+          .padding(.horizontal, 12)
+          .padding(.vertical, 9)
+          .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+              .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+          )
+          .onSubmit { submit() }
+        Button(action: submit) {
+          Image(systemName: "arrow.up")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(Color(nsColor: .windowBackgroundColor))
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(Color.primary))
+        }
+        .buttonStyle(.plain)
+        .help(model.labels["send"] ?? "Send")
+      }
+    }
+    .padding(16)
+    .frame(width: 560, alignment: .topLeading)
+    .background(
+      RoundedRectangle(cornerRadius: 20, style: .continuous)
+        .fill(Color(nsColor: .windowBackgroundColor))
+        .shadow(color: Color.black.opacity(0.24), radius: 18, x: 0, y: 8)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 20, style: .continuous)
+        .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.6)
+    )
+    .onAppear {
+      withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+        pulse = true
+      }
+    }
+  }
+
+  private var header: some View {
+    HStack(spacing: 8) {
+      Circle()
+        .fill(green)
+        .frame(width: 9, height: 9)
+        .opacity(pulse ? 1.0 : 0.45)
+      Text("Live").font(.system(size: 16, weight: .bold))
+      Text(model.phaseLabel).font(.system(size: 12.5)).foregroundColor(.secondary)
+      Spacer(minLength: 8)
+      Button(model.languageLabel) { onAction(["action": "language"]) }
+        .buttonStyle(.plain)
+        .font(.system(size: 12))
+        .foregroundColor(.secondary)
+        .help(model.labels["languageTip"] ?? "")
+      Button(model.labels["interrupt"] ?? "Interrupt") {
+        onAction(["action": "interrupt"])
+      }
+      .buttonStyle(.plain)
+      .font(.system(size: 12.5))
+      .foregroundColor(.secondary)
+      Button(model.labels["stop"] ?? "Exit Live") {
+        onAction(["action": "stop"])
+      }
+      .buttonStyle(.plain)
+      .font(.system(size: 12.5))
+      .foregroundColor(.secondary)
+    }
+  }
+
+  private func submit() {
+    let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else { return }
+    draft = ""
+    onAction(["action": "send", "text": value])
+  }
+}
+
+final class LiveHudPanel: NSPanel {
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { false }
+}
+
+final class PupuLiveHud {
+  private let panel: LiveHudPanel
+  private let model = LiveHudModel()
+  private var onAction: (([String: Any]) -> Void)?
+  private var placed = false
+  private lazy var hosting: NSHostingView<AnyView> = {
+    let root = LiveHudView(model: model) { [weak self] payload in self?.onAction?(payload) }
+    let view = NSHostingView(
+      rootView: AnyView(root.frame(width: 560).fixedSize(horizontal: false, vertical: true))
+    )
+    view.translatesAutoresizingMaskIntoConstraints = true
+    view.frame = NSRect(x: 0, y: 0, width: 560, height: 240)
+    return view
+  }()
+
+  init(onAction: @escaping ([String: Any]) -> Void) {
+    self.onAction = onAction
+    panel = LiveHudPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 560, height: 240),
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.isFloatingPanel = true
+    panel.hidesOnDeactivate = false
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    panel.isMovableByWindowBackground = true
+    panel.contentView = hosting
+  }
+
+  func update(_ args: [String: Any]) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      self.model.update(args)
+      guard self.model.active else {
+        self.panel.orderOut(nil)
+        return
+      }
+      self.show()
+      DispatchQueue.main.async { [weak self] in self?.resize() }
+    }
+  }
+
+  private func show() {
+    if !placed {
+      placed = true
+      let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+        ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+      let width: CGFloat = 560
+      let height: CGFloat = 240
+      let frame = NSRect(
+        x: screen.midX - width / 2,
+        y: screen.maxY - height - 28,
+        width: width,
+        height: height
+      )
+      panel.setFrame(frame, display: true)
+    }
+    panel.orderFrontRegardless()
+  }
+
+  private func resize() {
+    hosting.layoutSubtreeIfNeeded()
+    let fit = hosting.fittingSize
+    let height = min(680, max(140, max(fit.height, estimateHeight())))
+    var frame = panel.frame
+    let top = frame.maxY
+    frame.size = NSSize(width: 560, height: height)
+    frame.origin.y = top - height
+    panel.setFrame(frame, display: true)
+  }
+
+  private func estimateHeight() -> CGFloat {
+    var height: CGFloat = 104
+    if !model.task.isEmpty { height += 30 }
+    if !model.say.isEmpty { height += 52 }
+    if !model.lines.isEmpty { height += min(CGFloat(model.lines.count), 9) * 22 + 10 }
+    if !model.action.isEmpty { height += 18 }
+    if !model.notice.isEmpty { height += 20 }
+    if model.confirm != nil { height += 92 }
+    return height
   }
 }
