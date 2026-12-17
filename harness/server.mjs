@@ -11,6 +11,7 @@ import { AppStore } from './store.mjs';
 import { refuseWhileWorking, serviceAccount, createCandidate } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
 import { resolveRealtimeProvider, createRealtimeProvider } from './live/realtime/registry.mjs';
+import { BackgroundJobs } from './live/background-jobs.mjs';
 import { PiEngine, parseTurnMode, validateAttachments, undeliverableAttachments } from './agent/pi-engine.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './agent/turn-context.mjs';
 import { Companion } from './agent/companion.mjs';
@@ -263,9 +264,28 @@ if (linux) {
 // as chat unless the UI picked a dedicated Live model. Only one driver touches
 // the computer at a time: while Live runs, the agent's computer tools refuse.
 let liveModelChoice = null;
-const live = linux ? null : new Live({
+let live = null;
+const backgroundJobs = linux ? null : new BackgroundJobs(root, {
+  engine,
+  getModel: () => store.config && companion.key ? { config: store.config, key: companion.key } : null,
+  emit: event => {
+    const job = event.job || {};
+    const name = String(job.task || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const text = event.action === 'delegated' ? `已放到后台：${name}`
+      : event.action === 'started' ? `后台任务开始：${name}`
+      : event.action === 'completed' ? `后台任务完成：${name}`
+      : event.action === 'failed' ? `后台任务没做成：${name}`
+      : event.action === 'cancelled' ? `后台任务已取消：${name}`
+      : event.action === 'appended' ? '后台任务已追加要求'
+      : '';
+    output({ live: { kind: 'background', action: event.action, job, text } });
+  },
+  onFinish: job => live?.announceBackground(job),
+});
+if (!linux) live = new Live({
   screen: new LiveScreen(root),
   engine,
+  background: backgroundJobs,
   emit: value => {
     output(value);
     if (value?.live?.kind === 'notice' && (value.live.code === 'LIVE_PERMISSION' || value.live.code === 'LIVE_SCREEN_PERMISSION')) {
@@ -316,6 +336,7 @@ const scheduler = new Scheduler(root, {
   },
 });
 await scheduler.init(); engine.scheduler = scheduler;
+await backgroundJobs?.init();
 // The helper may use a cheaper model: splitting texts and finding files doesn't need the best.
 // It changes the model name only, never the provider — another provider needs its own key.
 // The helper's model: { config, key }. The UI hands over that model's own key on selection,

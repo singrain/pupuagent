@@ -6,7 +6,8 @@ import { assessCommand, confirmPrompt } from './safety.mjs';
 import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemPrompt, buildScreenContext, nativeSystemPrompt } from './prompt.mjs';
 import { LiveActuator } from './actuator.mjs';
 import { sameScene, sceneChange } from './screen.mjs';
-import { normalizeCapabilities, capabilityMode, isOverlayVerb, isControlVerb, DEFAULT_CAPABILITIES } from './capabilities.mjs';
+import { normalizeCapabilities, capabilityMode, isOverlayVerb, isControlVerb, isBackgroundVerb, DEFAULT_CAPABILITIES } from './capabilities.mjs';
+import { statusLabel } from './background-jobs.mjs';
 import { SpeechChunker, ScreenReplyParser, stripMarkdownForSpeech } from './voice-output.mjs';
 import { resolveRealtimeProvider, createRealtimeProvider } from './realtime/registry.mjs';
 
@@ -59,7 +60,7 @@ function noChangeHint(command) {
 /// aborts the model request, cancels queued actions and drops late responses.
 export class Live {
   constructor({
-    screen, engine, emit = () => {}, getModel = () => null, actuatorFactory, realtimeFactory,
+    screen, engine, emit = () => {}, getModel = () => null, actuatorFactory, realtimeFactory, background = null,
     maxTurns = 5, confirmTimeoutMs = 60000, now = () => Date.now(), maxTokens = 600,
     settleTimeoutMs = 1500, settlePollMs = 250,
     replanPollMs = 700, replanGraceMs = 1200, replanChangeRatio = 0.12,
@@ -90,6 +91,7 @@ export class Live {
     this._currentTurn = 0;
     this.actuatorFactory = actuatorFactory;
     this.realtimeFactory = realtimeFactory;
+    this.background = background;
     this.realtime = null;
     this.realtimeInfo = null;
     this.realtimeFeatures = null;
@@ -150,6 +152,14 @@ export class Live {
       description: 'Return the current local time and time zone.',
       parameters: { type: 'object', properties: {} },
     }];
+    if (this.background) {
+      tools.push(
+        { name: 'delegate_background_task', description: 'Hand a long-running task to the background agent. It keeps running while the user talks with you; the result is announced later.', parameters: { type: 'object', properties: { task: { type: 'string' }, expect: { type: 'string' } }, required: ['task'] } },
+        { name: 'list_background_tasks', description: 'List background tasks and their current status.', parameters: { type: 'object', properties: {} } },
+        { name: 'append_background_task', description: 'Add a requirement to a queued or running background task.', parameters: { type: 'object', properties: { task_id: { type: 'string' }, requirement: { type: 'string' } }, required: ['task_id', 'requirement'] } },
+        { name: 'cancel_background_task', description: 'Cancel a queued or running background task.', parameters: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] } },
+      );
+    }
     if (this.capabilities.control && this.capabilities.screen) {
       tools.push({
         name: 'computer_command',
@@ -366,6 +376,26 @@ export class Live {
       if (call.name === 'get_current_time') {
         const now = new Date(this.now());
         result = { ok: true, now: now.toISOString(), local: now.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }), timeZone: 'Asia/Shanghai' };
+      } else if (call.name === 'delegate_background_task') {
+        if (!this.background) result = { ok: false, error: 'background tasks are unavailable' };
+        else {
+          const task = String(call.arguments?.task || '').trim();
+          if (!task) result = { ok: false, error: 'empty task' };
+          else {
+            const job = await this.background.delegate(task, { expect: String(call.arguments?.expect || ''), source: 'voice' });
+            result = { ok: true, job };
+          }
+        }
+      } else if (call.name === 'list_background_tasks') {
+        result = this.background ? { ok: true, jobs: this.background.list(10) } : { ok: false, error: 'background tasks are unavailable' };
+      } else if (call.name === 'append_background_task') {
+        result = this.background
+          ? await this.background.append(call.arguments?.task_id, call.arguments?.requirement)
+          : { ok: false, error: 'background tasks are unavailable' };
+      } else if (call.name === 'cancel_background_task') {
+        result = this.background
+          ? await this.background.cancel(call.arguments?.task_id)
+          : { ok: false, error: 'background tasks are unavailable' };
       } else if (call.name === 'computer_command') {
         if (!this.capabilities.control || !this.capabilities.screen) {
           result = { ok: false, error: 'computer control is off' };
@@ -392,6 +422,82 @@ export class Live {
     }
     this._trace({ type: 'native_tool', name: call.name || '', ok: result.ok === true });
     this.realtime?.sendToolResult(call.id, result, { name: call.name });
+  }
+
+  async _handleBackgroundCommand(cmd) {
+    const jobs = this.background;
+    if (!jobs) {
+      this._sayBackground('后台任务现在用不了。');
+      return { ok: false, refused: true, done: true, mutated: false, feedback: 'background jobs unavailable' };
+    }
+    try {
+      if (cmd.verb === 'bg_delegate') {
+        const job = await jobs.delegate(cmd.text, { source: 'voice' });
+        this._sayBackground(`好，我放到后台慢慢做，任务编号 ${job.id}。`);
+        return { ok: true, done: true, mutated: false, feedback: `background job delegated: ${job.id}` };
+      }
+      if (cmd.verb === 'bg_list') {
+        const list = jobs.list(8);
+        if (!list.length) this._sayBackground('现在后台没有任务。');
+        else {
+          const parts = list.map(job => `${trimTask(job.task, 28)}，${statusLabel(job.status)}`);
+          this._sayBackground(`后台有 ${list.length} 个任务：${parts.join('；')}。`);
+        }
+        return { ok: true, done: true, mutated: false, feedback: `background jobs: ${list.map(job => `${job.id}:${job.status}`).join(', ') || 'none'}` };
+      }
+      if (cmd.verb === 'bg_append') {
+        const outcome = await jobs.append(cmd.id, cmd.text);
+        this._sayBackground(outcome.ok ? '好，给这个后台任务补上了。' : '这个后台任务现在没法追加要求，可能已经结束了。');
+        return { ok: outcome.ok, done: true, mutated: false, refused: !outcome.ok, feedback: `background append: ${outcome.ok ? 'ok' : outcome.reason}` };
+      }
+      if (cmd.verb === 'bg_cancel') {
+        const outcome = await jobs.cancel(cmd.id);
+        this._sayBackground(outcome.ok ? '好，这个后台任务停下了。' : '没找到这个后台任务，可能已经结束了。');
+        return { ok: outcome.ok, done: true, mutated: false, refused: !outcome.ok, feedback: `background cancel: ${outcome.ok ? 'ok' : outcome.reason}` };
+      }
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 120);
+      this._sayBackground(`后台任务没操作成：${message}`);
+      return { ok: false, refused: true, done: true, mutated: false, feedback: `background error: ${message}` };
+    }
+    return { ok: false, refused: true, done: true, mutated: false, feedback: 'unknown background command' };
+  }
+
+  _sayBackground(text) {
+    const clean = stripMarkdownForSpeech(text);
+    if (!clean) return;
+    this._activeReply = this._activeReply ? `${this._activeReply} ${clean}` : clean;
+    this._emitLive({ kind: 'say', text: clean, id: randomUUID() });
+  }
+
+  /// Speak a message from outside a user turn: standard voice uses local TTS,
+  /// native realtime asks its model to say it aloud.
+  announce(text) {
+    if (!this.running) return false;
+    const clean = stripMarkdownForSpeech(text).slice(0, 420);
+    if (!clean) return false;
+    if (this.realtime) {
+      try {
+        const sent = this.realtime.sendText(`后台任务通知：${clean} 请用一到两句自然口语把结果简短告诉用户。`);
+        if (sent) this._setPhase('thinking');
+        return sent;
+      } catch { return false; }
+    }
+    this._emitLive({ kind: 'say', text: clean, id: randomUUID() });
+    this._rememberConversation('assistant', clean);
+    return true;
+  }
+
+  announceBackground(job) {
+    if (!job) return;
+    const title = trimTask(job.task, 36) || '后台任务';
+    if (job.status === 'completed') {
+      const summary = String(job.summary || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+      this.announce(summary ? `后台任务「${title}」完成了：${summary}` : `后台任务「${title}」完成了。`);
+    } else if (job.status === 'failed') {
+      const reason = String(job.error || '未知原因').replace(/\s+/g, ' ').trim().slice(0, 140);
+      this.announce(`后台任务「${title}」没做成：${reason}`);
+    }
   }
 
   _ensureActuator() {
@@ -851,22 +957,21 @@ export class Live {
       if (!spoken) { spoken = true; this._setPhase('speaking'); }
       this._emitLive({ kind: 'say', text: chunk, delta: true, streamId });
     };
-    const chunker = screenMode ? null : new SpeechChunker();
-    const screenParser = screenMode ? new ScreenReplyParser({
-      parseLine: line => parseLine(line, { width: frame.width, height: frame.height }),
+    const replyParser = new ScreenReplyParser({
+      parseLine: line => parseLine(line, { width: frame?.width ?? null, height: frame?.height ?? null }),
       onSpeech: emitChunk,
       onCommand: command => {
         this._pendingActions = this._pendingActions.then(async () => {
-          if (!alive() || this.capabilities.control) return;
+          if (!alive()) return;
           const outcome = await this._handleParsed({ command }, { frame, run, signal });
           if (outcome?.feedback) this.feedback.push(outcome.feedback);
         }).catch(() => {});
       },
       onIgnored: line => {
         this._trace({ type: 'screen_ignored_command', line });
-        this.feedback.push(`Ignored non-overlay command: ${line}`);
+        if (screenMode) this.feedback.push(`Ignored non-overlay command: ${line}`);
       },
-    }) : null;
+    });
     const streamResult = await streamLive(this.engine, modelInfo.config, modelInfo.key, {
       systemPrompt, messages, images, signal,
       maxTokens: this.maxTokens,
@@ -874,13 +979,11 @@ export class Live {
       onDelta: delta => {
         if (!alive()) return;
         fullText += delta;
-        if (screenParser) screenParser.feed(delta);
-        else for (const chunk of chunker.push(delta)) emitChunk(chunk);
+        replyParser.feed(delta);
       },
     }, {});
     if (!alive()) return;
-    if (screenParser) screenParser.flush();
-    else for (const chunk of chunker.flush()) emitChunk(chunk);
+    replyParser.flush();
     await this._pendingActions;
     if (!alive()) return;
     this._trace({
@@ -1257,6 +1360,7 @@ export class Live {
     const cmd = parsed.command;
     if (!cmd) return {};
     if (run !== this.runId || !this.running || signal?.aborted) return { skipped: true };
+    if (isBackgroundVerb(cmd.verb)) return this._handleBackgroundCommand(cmd);
     if (isOverlayVerb(cmd.verb)) {
       if (!this.capabilities.screen) return { feedback: `${describeCommand(cmd)} -> refused (screen sharing is off)`, refused: true };
     } else if (isControlVerb(cmd.verb)) {
@@ -1342,6 +1446,10 @@ export class Live {
       this.pendingConfirms.set(id, { resolve: finish, run });
     });
   }
+}
+
+function trimTask(task, max = 36) {
+  return String(task || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 function summarizeTurn(task, done, text) {

@@ -1,4 +1,4 @@
-import { OVERLAY_VERBS, CONTROL_VERBS } from './capabilities.mjs';
+import { OVERLAY_VERBS, CONTROL_VERBS, BACKGROUND_VERBS } from './capabilities.mjs';
 
 /// Remove things that should never be read aloud: code, links, markdown marks,
 /// HTML tags and coordinate/protocol punctuation. The model is told to speak
@@ -98,7 +98,7 @@ export class SpeechChunker {
 }
 
 const ALL_COMMAND_WORDS = new Set([
-  ...OVERLAY_VERBS, ...CONTROL_VERBS, 'say', 'note', 'done',
+  ...OVERLAY_VERBS, ...CONTROL_VERBS, ...BACKGROUND_VERBS, 'say', 'note', 'done',
   'doubleclick', 'double_click', 'dblclick', 'rightclick', 'right_click', 'mouse_move',
   'hover', 'key', 'hotkey', 'keypress', 'sleep', 'finish', 'write',
 ]);
@@ -153,7 +153,7 @@ export class ScreenReplyParser {
     const line = raw.trim();
     if (!line) return;
     const parsed = this.parseLine ? this.parseLine(line) : null;
-    if (parsed?.command && OVERLAY_VERBS.has(parsed.command.verb)) {
+    if (parsed?.command && (OVERLAY_VERBS.has(parsed.command.verb) || BACKGROUND_VERBS.has(parsed.command.verb))) {
       this.onCommand(parsed.command);
       return;
     }

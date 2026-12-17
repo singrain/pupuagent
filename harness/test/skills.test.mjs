@@ -28,6 +28,8 @@ test('Live 也有说明，能读到怎么开和限制', async () => {
   assert.match(guide, /退出 Live/);
   assert.match(guide, /Live 用的模型/);
   assert.match(guide, /原生实时/);
+  assert.match(guide, /后台 Agent/);
+  assert.match(guide, /交给后台/);
 });
 
 test('简单工具没有说明，返回 null 而不是报错', async () => {

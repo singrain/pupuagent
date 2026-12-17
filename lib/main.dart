@@ -1535,6 +1535,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } else if (kind == 'done') {
       final summary = (event['summary'] as String? ?? '').trim();
       if (summary.isNotEmpty) setState(() => _liveAction = summary);
+    } else if (kind == 'background') {
+      final text = (event['text'] as String? ?? '').trim();
+      if (text.isNotEmpty) {
+        setState(() {
+          _liveAction = text;
+          _liveLines.add(LiveLine('action', text, at: DateTime.now()));
+        });
+      }
     } else if (kind == 'draw') {
       unawaited(_liveOverlay(event));
     } else if (kind == 'confirm') {

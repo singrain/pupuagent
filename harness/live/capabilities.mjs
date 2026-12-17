@@ -38,3 +38,8 @@ export const CONTROL_VERBS = new Set([
 
 export function isOverlayVerb(verb) { return OVERLAY_VERBS.has(verb); }
 export function isControlVerb(verb) { return CONTROL_VERBS.has(verb); }
+
+/// Commands that talk to the background Agent rather than the computer.
+/// They are allowed in every Live mode, including pure voice.
+export const BACKGROUND_VERBS = new Set(['bg_delegate', 'bg_list', 'bg_append', 'bg_cancel']);
+export function isBackgroundVerb(verb) { return BACKGROUND_VERBS.has(verb); }

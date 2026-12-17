@@ -803,7 +803,7 @@ test('a final transcript while the partial decider is pending cancels the decide
 
 // --- Pupu Live 2.0 phase 1: capability decoupling -------------------------
 
-function capabilityHarness(script, { screen = true } = {}) {
+function capabilityHarness(script, { screen = true, background = null } = {}) {
   const events = [];
   const actions = [];
   const runtimeCalls = [];
@@ -838,7 +838,7 @@ function capabilityHarness(script, { screen = true } = {}) {
     },
   };
   const live = new Live({
-    screen: screenObj, engine, emit: event => events.push(event),
+    screen: screenObj, engine, emit: event => events.push(event), background,
     getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
     actuatorFactory: (_scr, onEvent) => ({
       setElementTokens() {},
@@ -996,7 +996,7 @@ test('control mode speaks prose and done summaries, and retries a malformed line
   await live.stop();
 });
 
-function nativeHarness({ failConnect = false } = {}) {
+function nativeHarness({ failConnect = false, background = null } = {}) {
   const events = [];
   const actions = [];
   const provider = {
@@ -1022,7 +1022,7 @@ function nativeHarness({ failConnect = false } = {}) {
     async act() { return { content: [{ type: 'text', text: 'ok' }] }; },
   };
   const live = new Live({
-    screen, engine: {},
+    screen, engine: {}, background,
     emit: event => events.push(event),
     getModel: () => ({ config: { model: 'gpt-realtime-2.1', provider: 'openai' }, key: 'sk-test' }),
     realtimeFactory: (_config, _key, callbacks) => {
@@ -1100,6 +1100,94 @@ test('native realtime falls back to standard mode when the provider connection f
   assert.equal(status.realtime, null);
   assert.equal(events.some(event => event.live?.code === 'LIVE_NATIVE_FALLBACK'), true);
   await live.stop();
+});
+
+function backgroundStub() {
+  const calls = [];
+  const jobs = [];
+  return {
+    calls, jobs,
+    async delegate(task, options = {}) {
+      calls.push({ kind: 'delegate', task, options });
+      const job = { id: 'bg-test-1', task, status: 'queued' };
+      jobs.unshift(job);
+      return { ...job };
+    },
+    list() { return jobs.map(job => ({ ...job })); },
+    async append(id, text) { calls.push({ kind: 'append', id, text }); return { ok: true, job: { id } }; },
+    async cancel(id) { calls.push({ kind: 'cancel', id }); return { ok: true, job: { id } }; },
+  };
+}
+
+test('background task commands parse and are detected by the voice parser', () => {
+  assert.deepEqual(parseLine('bg_delegate "整理下载文件夹"', {}).command, { verb: 'bg_delegate', text: '整理下载文件夹' });
+  assert.deepEqual(parseLine('bg_list', {}).command, { verb: 'bg_list' });
+  assert.deepEqual(parseLine('bg_append "bg-1" "只看图片"', {}).command, { verb: 'bg_append', id: 'bg-1', text: '只看图片' });
+  assert.deepEqual(parseLine('bg_cancel bg-1', {}).command, { verb: 'bg_cancel', id: 'bg-1' });
+  assert.match(parseLine('bg_delegate ""', {}).error, /empty task/);
+  const speech = [];
+  const commands = [];
+  const parser = new ScreenReplyParser({
+    parseLine: line => parseLine(line, {}),
+    onSpeech: chunk => speech.push(chunk),
+    onCommand: command => commands.push(command),
+  });
+  parser.feed('好，我安排一下。\nbg_delegate "整理下载文件夹"\n');
+  parser.flush();
+  assert.equal(commands[0].verb, 'bg_delegate');
+  assert.equal(commands[0].text, '整理下载文件夹');
+  assert.doesNotMatch(speech.join(' '), /bg_delegate/);
+});
+
+test('pure voice delegates and reports background tasks without leaving Live', async () => {
+  const background = backgroundStub();
+  const { live, events, runtimeCalls } = capabilityHarness(() => ['好，这个交给后台。\nbg_delegate "整理下载文件夹"\n'], { screen: false, background });
+  await live.start();
+  live.ask('这个麻烦你在后台整理一下');
+  await tick(140);
+  assert.equal(runtimeCalls.length, 1);
+  assert.equal(background.calls[0].kind, 'delegate');
+  assert.equal(background.calls[0].task, '整理下载文件夹');
+  const said = events.filter(event => event.live?.kind === 'say').map(event => event.live.text).join(' ');
+  assert.match(said, /放到后台/);
+  assert.doesNotMatch(said, /bg_delegate/);
+  await live.stop();
+});
+
+test('control and native Live modes expose background list/append/cancel and announcements', async () => {
+  const background = backgroundStub();
+  const { live, events } = capabilityHarness(() => 'bg_list', { background });
+  await startControl(live);
+  live.ask('后台做得怎么样了');
+  await tick(160);
+  assert.match(events.filter(event => event.live?.kind === 'say').map(event => event.live.text).join(' '), /后台没有任务/);
+  await live.stop();
+
+  const nativeBg = backgroundStub();
+  const native = nativeHarness({ background: nativeBg });
+  await native.live.start();
+  native.provider.callbacks.onToolCall({ id: 't1', name: 'delegate_background_task', arguments: { task: '整理文件' } });
+  await tick(15);
+  assert.equal(native.provider.toolResults.at(-1).result.ok, true);
+  assert.equal(nativeBg.calls.at(-1).kind, 'delegate');
+  native.provider.callbacks.onToolCall({ id: 't2', name: 'list_background_tasks', arguments: {} });
+  await tick(15);
+  assert.equal(native.provider.toolResults.at(-1).result.jobs.length, 1);
+  native.provider.callbacks.onToolCall({ id: 't3', name: 'append_background_task', arguments: { task_id: 'bg-test-1', requirement: '只看图片' } });
+  await tick(15);
+  assert.equal(nativeBg.calls.at(-1).kind, 'append');
+  native.provider.callbacks.onToolCall({ id: 't4', name: 'cancel_background_task', arguments: { task_id: 'bg-test-1' } });
+  await tick(15);
+  assert.equal(nativeBg.calls.at(-1).kind, 'cancel');
+  native.live.announceBackground({ status: 'completed', task: '整理文件', summary: '都整理好了' });
+  assert.match(native.provider.texts.at(-1), /后台任务通知/);
+  await native.live.stop();
+
+  const standard = capabilityHarness(() => [], { background: backgroundStub() });
+  await standard.live.start();
+  standard.live.announceBackground({ status: 'completed', task: '整理文件', summary: '都整理好了' });
+  assert.match(standard.events.filter(event => event.live?.kind === 'say').at(-1).live.text, /后台任务「整理文件」完成了：都整理好了/);
+  await standard.live.stop();
 });
 
 test('Live actuator retries a window action in the foreground when background input is refused', async () => {

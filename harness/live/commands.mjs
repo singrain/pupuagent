@@ -196,6 +196,35 @@ export function parseLine(rawLine, { width = null, height = null } = {}) {
       if (Array.from(string.value).length > MAX_TYPE_CHARS) return fail('text too long');
       return { command: { verb: 'type', text: string.value } };
     }
+    case 'bg_list': {
+      if (rest.trim()) return fail('bg_list takes no arguments');
+      return { command: { verb: 'bg_list' } };
+    }
+    case 'bg_delegate': {
+      const string = readQuoted(rest, 0);
+      if (!string || rest.slice(string.end + 1).trim()) return fail('need one quoted task');
+      if (!string.value.trim()) return fail('empty task');
+      if (Array.from(string.value).length > 1200) return fail('task too long');
+      return { command: { verb: 'bg_delegate', text: string.value.trim() } };
+    }
+    case 'bg_append': {
+      const first = readQuoted(rest, 0);
+      if (!first) return fail('need quoted job id and requirement');
+      const after = rest.slice(first.end + 1).trimStart();
+      const second = readQuoted(after, 0);
+      if (!second || after.slice(second.end + 1).trim()) return fail('need quoted job id and requirement');
+      if (!first.value.trim() || !second.value.trim()) return fail('empty argument');
+      if (first.value.length > 80 || Array.from(second.value).length > 1000) return fail('argument too long');
+      return { command: { verb: 'bg_append', id: first.value.trim(), text: second.value.trim() } };
+    }
+    case 'bg_cancel': {
+      const string = readQuoted(rest, 0);
+      const id = string ? string.value.trim() : rest.trim();
+      if (!id) return fail('need job id');
+      if (string && rest.slice(string.end + 1).trim()) return fail('unexpected trailing words');
+      if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) return fail('bad job id');
+      return { command: { verb: 'bg_cancel', id } };
+    }
     case 'say':
     case 'note':
     case 'done': {
@@ -357,6 +386,10 @@ export function describeCommand(cmd) {
     case 'say': return `say(${JSON.stringify(cmd.text)})`;
     case 'done': return `done(${JSON.stringify(cmd.text)})`;
     case 'note': return `note(${JSON.stringify(cmd.text)})`;
+    case 'bg_delegate': return `bg_delegate(${JSON.stringify(cmd.text)})`;
+    case 'bg_list': return 'bg_list()';
+    case 'bg_append': return `bg_append(${JSON.stringify(cmd.id)},${JSON.stringify(cmd.text)})`;
+    case 'bg_cancel': return `bg_cancel(${JSON.stringify(cmd.id)})`;
     case 'open': return `open(${JSON.stringify(cmd.target)})`;
     case 'point': return `point(${cmd.x},${cmd.y})`;
     case 'box': return `box(${cmd.x},${cmd.y},${cmd.w},${cmd.h})`;
