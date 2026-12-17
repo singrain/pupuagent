@@ -7720,6 +7720,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
+                    const SizedBox(width: 6),
                     LivePill(
                       active: _liveActive,
                       tooltip: tr("实时协助（Live）"),
@@ -7727,6 +7728,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         _liveActive ? _stopLive() : _startLive(),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     IconButton(
                       tooltip: _busy || _harness.backgroundBusy
                           ? tr("停止")
