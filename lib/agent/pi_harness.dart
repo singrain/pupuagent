@@ -193,6 +193,11 @@ class PiHarness extends CompanionHarness {
     });
   }
 
+  @override
+  Future<Map<String, dynamic>> liveSetCapabilities(
+    Map<String, dynamic> capabilities,
+  ) => _request('live_set_capabilities', {'capabilities': capabilities});
+
   /// UI preferences: display only, model behaviour unaffected.
   @override
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});

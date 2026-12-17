@@ -250,6 +250,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   String _liveAction = '';
   String _liveNotice = '';
   bool _liveListening = false;
+  bool _liveMicOn = false;
+  bool _liveScreenOn = false;
+  bool _liveControlOn = false;
+  String _liveSayStreamId = '';
+  bool _liveBargeInPending = false;
   String _liveSpeechLang = 'auto'; // auto | zh | en
   String _livePartialText = '';
   int _livePartialSentAt = 0;
@@ -799,6 +804,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           unawaited(_confirmLive(args['approved'] == true));
         }
         if (action == 'language') unawaited(_cycleLiveSpeechLang());
+        if (action == 'capability') {
+          unawaited(_setLiveCapability(
+            args['capability'] as String? ?? '',
+            args['enabled'] == true,
+          ));
+        }
       }
       if (call.method == 'beginPetVoice') {
         _petVoiceHeld = true;
@@ -1422,9 +1433,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       setState(() {
         _livePhase = event['phase'] as String? ?? _livePhase;
         _liveTask = (event['task'] as String?) ?? _liveTask;
+        _applyLiveCapabilities(event['capabilities']);
         if (event['running'] == false) _liveActive = false;
       });
       if (!_liveActive) unawaited(_stopNativeLive());
+    } else if (kind == 'capabilities') {
+      setState(() => _applyLiveCapabilities(event['capabilities']));
     } else if (kind == 'input') {
       final text = event['text'] as String? ?? '';
       if (text.isNotEmpty) {
@@ -1432,6 +1446,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           _liveLines.add(LiveLine('user', text, at: DateTime.now()));
           _liveTask = text;
           _liveSay = '';
+          _liveSayStreamId = '';
           _liveAction = '';
           _liveNotice = '';
           _liveConfirm = null;
@@ -1453,9 +1468,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } else if (kind == 'say') {
       final text = event['text'] as String? ?? '';
       if (text.isEmpty) return;
+      final delta = event['delta'] == true;
+      final streamId = event['streamId'] as String? ?? '';
       setState(() {
-        _liveSay = text;
-        _liveLines.add(LiveLine('assistant', text, at: DateTime.now()));
+        if (delta) {
+          if (_liveSayStreamId == streamId && _liveLines.isNotEmpty && _liveLines.last.role == 'assistant') {
+            _liveSay += text;
+            final last = _liveLines.removeLast();
+            _liveLines.add(LiveLine('assistant', '${last.text}$text', at: last.at));
+          } else {
+            _liveSayStreamId = streamId;
+            _liveSay = text;
+            _liveLines.add(LiveLine('assistant', text, at: DateTime.now()));
+          }
+        } else {
+          _liveSayStreamId = '';
+          _liveSay = text;
+          _liveLines.add(LiveLine('assistant', text, at: DateTime.now()));
+        }
       });
       unawaited(_liveSpeak(text));
     } else if (kind == 'action') {
@@ -1500,27 +1530,35 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _livePartialSentAt = 0;
       setState(() => _liveListening = false);
     } else if (type == 'speechStart') {
-      // Barge-in: stop speaking at once, but keep the pending request until the
-      // sentence actually arrives — a stray noise or a slow recognizer must not
-      // cancel the model call on its own.
+      // Barge-in: stop speaking at once. Wait for a real recognized word before
+      // cancelling the backend run, so a cough or room noise does not kill it.
       _livePartialText = '';
       _livePartialSentAt = 0;
+      _liveBargeInPending = _liveSay.isNotEmpty;
       if (_liveSay.isNotEmpty) {
         setState(() => _liveSay = '');
         unawaited(_liveStopSpeaking());
       }
     } else if (type == 'partial') {
       final text = (event['text'] as String? ?? '').trim();
-      if (text.isNotEmpty) unawaited(_maybeEarlyLive(text));
+      if (text.isNotEmpty) {
+        if (_liveBargeInPending) {
+          _liveBargeInPending = false;
+          unawaited(_quietLiveInterrupt());
+        }
+        unawaited(_maybeEarlyLive(text));
+      }
     } else if (type == 'utterance') {
       final text = (event['text'] as String? ?? '').trim();
       _livePartialText = '';
       _livePartialSentAt = 0;
+      _liveBargeInPending = false;
       if (text.isNotEmpty) unawaited(_sendLive(text, fromVoice: true));
     } else if (type == 'error') {
-      setState(
-        () => _liveListening = false,
-      );
+      setState(() {
+        _liveListening = false;
+        _liveMicOn = false;
+      });
       _toast(event['message'] as String? ?? tr('麦克风暂时不可用。'));
     }
     unawaited(_syncLiveHud());
@@ -1544,6 +1582,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  /// Apply the backend's capability snapshot inside an existing setState.
+  void _applyLiveCapabilities(dynamic raw) {
+    if (raw is Map) {
+      _liveScreenOn = raw['screen'] == true;
+      _liveControlOn = raw['control'] == true;
+    }
+  }
+
   /// Localized phase line shown by the native system-wide HUD.
   String _livePhaseText() {
     switch (_livePhase) {
@@ -1551,10 +1597,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         return tr('正在聆听');
       case 'thinking':
         return tr('正在思考');
+      case 'observing':
+        return tr('正在观察屏幕');
       case 'acting':
-        return tr('正在操作');
+        return tr('正在操作电脑');
       case 'speaking':
-        return tr('正在播报');
+        return tr('正在说话');
       default:
         return tr('正在准备');
     }
@@ -1571,6 +1619,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       'action': _liveAction,
       'notice': _liveNotice,
       'listening': _liveListening,
+      'mic': _liveMicOn,
+      'screen': _liveScreenOn,
+      'control': _liveControlOn,
       'languageLabel': _liveSpeechLang == 'auto'
           ? tr('自动')
           : _liveSpeechLang == 'zh'
@@ -1593,6 +1644,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         'deny': tr('拒绝'),
         'hint': tr('直接说话，或输入一句话…'),
         'languageTip': tr('识别语言'),
+        'mic': tr('麦克风'),
+        'screen': tr('屏幕共享'),
+        'control': tr('电脑控制'),
+        'micHint': tr('开启或关闭语音输入'),
+        'screenHint': tr('让 Pupu 看到当前屏幕'),
+        'controlHint': tr('允许操作鼠标和键盘（会同时开启屏幕共享）'),
       },
     };
   }
@@ -1605,6 +1662,40 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       // Previews and tests may not have the native side.
     }
+  }
+
+  /// Toggle one independent Live capability. Screen/control are enforced by the
+  /// backend; mic only controls local capture and never ends the session.
+  Future<void> _setLiveCapability(String capability, bool enabled) async {
+    if (!_liveActive) return;
+    if (capability == 'mic') {
+      setState(() => _liveMicOn = enabled);
+      if (enabled) {
+        await _startLiveListening();
+      } else {
+        setState(() => _liveListening = false);
+        try {
+          await _desktop.invokeMethod<void>('liveListenStop');
+        } catch (_) {}
+      }
+      unawaited(_syncLiveHud());
+      return;
+    }
+    if (capability != 'screen' && capability != 'control') return;
+    try {
+      final result = await _harness.liveSetCapabilities({
+        capability: enabled,
+      });
+      if (!mounted) return;
+      setState(() => _applyLiveCapabilities(result['capabilities']));
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is StateError && error.message.isNotEmpty
+          ? error.message
+          : tr('没能切换这个能力，请重试。');
+      _toast(message);
+    }
+    unawaited(_syncLiveHud());
   }
 
   Future<void> _quietLiveInterrupt() async {
@@ -1631,6 +1722,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveNotice = '';
         _liveConfirm = null;
         _liveLines.clear();
+        _liveSayStreamId = '';
+        _liveBargeInPending = false;
+        _liveMicOn = true;
+        _liveScreenOn = false;
+        _liveControlOn = false;
+        _applyLiveCapabilities(result['capabilities']);
       });
       unawaited(_syncLiveHud());
       unawaited(_startLiveListening());
@@ -1653,11 +1750,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_syncLiveHud());
     try {
       await _desktop.invokeMethod<void>('liveSetLanguage', next);
-      if (_liveActive && !_liveListening) unawaited(_startLiveListening());
+      if (_liveActive && _liveMicOn && !_liveListening) unawaited(_startLiveListening());
     } catch (_) {}
   }
 
   Future<void> _startLiveListening() async {
+    if (!_liveMicOn) return;
     try {
       await _desktop.invokeMethod<void>('liveSetLanguage', _liveSpeechLang);
       final started = await _desktop.invokeMethod<bool>('liveListenStart');
@@ -1668,7 +1766,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Preview backend without the native side.
     } on PlatformException catch (error) {
       if (!mounted) return;
-      setState(() => _liveListening = false);
+      setState(() {
+        _liveListening = false;
+        _liveMicOn = false;
+      });
       _toast(error.message ?? tr('麦克风没能开启，可以直接打字和我说话。'));
     }
   }
@@ -1698,6 +1799,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         _liveConfirm = null;
         _liveSay = '';
         _liveNotice = '';
+        _liveSayStreamId = '';
+        _liveBargeInPending = false;
+        _liveMicOn = false;
+        _liveScreenOn = false;
+        _liveControlOn = false;
+        _liveListening = false;
       });
     }
     unawaited(_syncLiveHud());

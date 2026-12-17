@@ -5,7 +5,9 @@ import { instantCommand, parseChord } from '../live/instant.mjs';
 import { assessCommand } from '../live/safety.mjs';
 import { thinkingOffParams, streamLive } from '../live/model.mjs';
 import { Live } from '../live/live.mjs';
-import { liveSystemPrompt, buildLiveContext } from '../live/prompt.mjs';
+import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemPrompt, buildScreenContext } from '../live/prompt.mjs';
+import { normalizeCapabilities, capabilityMode } from '../live/capabilities.mjs';
+import { SpeechChunker, ScreenReplyParser, stripMarkdownForSpeech } from '../live/voice-output.mjs';
 import { sceneSignature, sameScene, elementLines, sceneChange } from '../live/screen.mjs';
 import { cleanOpenTarget } from '../live/actuator.mjs';
 import { PNG } from 'pngjs';
@@ -264,10 +266,14 @@ function makeHarness(script, { confirm = true } = {}) {
 }
 
 const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
+async function startControl(live) {
+  await live.start();
+  await live.setCapabilities({ control: true });
+}
 
 test('Live streams commands and executes each line as it arrives', async () => {
   const { live, events, calls, runtimeCalls } = makeHarness(turn => 'click 640 400\nsay "好了"\ndone "完成"');
-  await live.start();
+  await startControl(live);
   const accepted = live.ask('帮我点一下中间那个按钮');
   assert.equal(accepted.accepted, true);
   await tick(120);
@@ -287,7 +293,7 @@ test('Live traces utterance, planner text and action outcomes for diagnosis', as
   const traces = [];
   const { live, calls } = makeHarness(() => 'click 640 400\ndone "完成"');
   live.onTrace = entry => traces.push(entry);
-  await live.start();
+  await startControl(live);
   live.ask('帮我点一下中间那个按钮', { source: 'voice' });
   await tick(120);
   const types = traces.map(entry => entry.type);
@@ -306,7 +312,7 @@ test('Live traces utterance, planner text and action outcomes for diagnosis', as
 
 test('Live answers without acting stop after one turn', async () => {
   const { live, calls, runtimeCalls } = makeHarness(() => 'say "这是设置页"\npoint 100 200 "设置"\ndone');
-  await live.start();
+  await startControl(live);
   live.ask('这个页面是什么');
   await tick(120);
   assert.equal(runtimeCalls.length, 1);
@@ -316,7 +322,7 @@ test('Live answers without acting stop after one turn', async () => {
 
 test('Live runs instant commands with no model call', async () => {
   const { live, calls, runtimeCalls } = makeHarness(() => 'done "never"');
-  await live.start();
+  await startControl(live);
   live.ask('往下滚');
   await tick(80);
   assert.equal(runtimeCalls.length, 0);
@@ -336,7 +342,7 @@ test('a capture permission failure tells the UI to stop instead of retrying fore
   };
   const engine = { async model() { return { provider: 'p', id: 'm' }; }, runtime: { streamSimple() { throw new Error('should not call the model'); } } };
   const live = new Live({ screen, engine, emit: event => events.push(event), getModel: () => ({ config: { provider: 'p', model: 'm' }, key: 'k' }), actuatorFactory: () => ({ async execute() { return { ok: true }; }, async cursor() { return null; } }) });
-  await live.start();
+  await startControl(live);
   live.ask('帮我点一下中间那个按钮');
   await tick(80);
   const notice = events.find(event => event.live?.kind === 'notice');
@@ -348,7 +354,7 @@ test('a capture permission failure tells the UI to stop instead of retrying fore
 
 test('a confirm is required before a send shortcut', async () => {
   const { live, calls } = makeHarness(() => 'type "hello"\npress cmd+return\ndone "ok"');
-  await live.start();
+  await startControl(live);
   live.ask('帮我发出去');
   await tick(150);
   assert.deepEqual(calls.map(c => c.cmd?.verb), ['type', 'press']);
@@ -361,7 +367,7 @@ test('a refused confirm stops the task before executing', async () => {
   const screen = { async start() {}, async close() {}, async capture() { return fakeFrame(); }, async frontWindow() { return null; }, async accessibility() { return null; }, async call() { return { structuredContent: { x: 1, y: 2 } }; }, async act(name, args) { calls.push(name); return {}; } };
   const engine = { async model() { return { provider: 'p', id: 'm' }; }, runtime: { streamSimple() { return (async function* () { yield { type: 'start', partial: {} }; yield { type: 'text_delta', delta: 'press cmd+return\ndone' }; yield { type: 'done', message: { stopReason: 'stop' } }; })(); } } };
   const live = new Live({ screen, engine, emit: e => { events.push(e); if (e.live?.kind === 'confirm') setTimeout(() => live.confirm(e.live.id, false), 5); }, getModel: () => ({ config: { provider: 'p', model: 'm' }, key: 'k' }), actuatorFactory: () => ({ async execute(cmd) { calls.push(cmd.verb); return { ok: true }; }, async cursor() { return null; } }) });
-  await live.start();
+  await startControl(live);
   live.ask('按一下发送');
   await tick(100);
   assert.deepEqual(calls, []);
@@ -401,7 +407,7 @@ test('a new utterance interrupts the model request and its late commands never r
       async execute(cmd, frame, signal) { order.push(cmd.y); void signal; void frame; onEvent({ type: 'noop' }); return { ok: true }; },
     }),
   });
-  await live.start();
+  await startControl(live);
   live.ask('第一个任务');
   await tick(60);
   live.ask('第二个任务');
@@ -459,7 +465,7 @@ test('voice stop words stop the running task without another model call', async 
 
 test('a spoken yes answers the pending confirmation instead of starting a new task', async () => {
   const { live, calls, runtimeCalls, events } = makeHarness(turn => (turn === 1 ? 'press cmd+return' : 'done "ok"'), { confirm: false });
-  await live.start();
+  await startControl(live);
   live.ask('发送吧');
   await tick(60);
   const confirm = events.find(event => event.live?.kind === 'confirm');
@@ -530,7 +536,7 @@ test('window capture uses window-scoped actions and keeps elements from the same
     getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
     settleTimeoutMs: 20, settlePollMs: 2, replanPollMs: 5,
   });
-  await live.start();
+  await startControl(live);
   live.ask('点一下标题');
   await tick(120);
   const click = calls.find(call => call.name === 'click');
@@ -603,7 +609,7 @@ test('a big unexpected screen change while planning triggers a replan', async ()
     maxTurns: 3, settleTimeoutMs: 15, settlePollMs: 2,
     replanPollMs: 5, replanGraceMs: 0, replanChangeRatio: 0.12,
   });
-  await live.start();
+  await startControl(live);
   live.ask('看看那个页面');
   await tick(160);
   assert.equal(turn, 2);
@@ -633,12 +639,15 @@ test('context stays bounded (elements, feedback, history)', () => {
   assert.equal(out.length < 20000, true);
 });
 
-test('Live makes no screen or model calls while idle after an answer', async () => {
-  const { live, runtimeCalls, captures } = makeHarness(() => 'say "这是设置页"\n');
+test('pure voice Live answers without capturing the screen and makes no idle calls', async () => {
+  const { live, runtimeCalls, captures } = makeHarness(() => '这是设置页，在右上角。\n');
   await live.start();
+  assert.equal(live.status().mode, 'voice');
   live.ask('这个页面是什么');
   await tick(100);
   assert.equal(runtimeCalls.length, 1);
+  assert.equal(captures(), 0);
+  assert.equal(runtimeCalls[0].context.messages.length, 1, 'voice turns carry no screenshot context');
   const before = captures();
   await tick(120);
   assert.equal(captures(), before);
@@ -648,7 +657,7 @@ test('Live makes no screen or model calls while idle after an answer', async () 
 
 test('partial voice results only start local scrolls while idle', async () => {
   const { live, calls, runtimeCalls, events } = makeHarness(() => 'say "x"\n');
-  await live.start();
+  await startControl(live);
   const accepted = live.ask('往下滑', { source: 'partial' });
   assert.equal(accepted.accepted, true);
   await tick(40);
@@ -727,7 +736,7 @@ test('partial voice decider starts a task early and the final transcript refines
     actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
     partialDeciderTimeoutMs: 1000,
   });
-  await live.start();
+  await startControl(live);
   const early = live.ask('帮我打开设置', { source: 'partial' });
   assert.equal(early.accepted, true);
   await tick(30);
@@ -752,7 +761,7 @@ test('partial voice decider NO waits for the final transcript', async () => {
     actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
     partialDeciderTimeoutMs: 1000,
   });
-  await live.start();
+  await startControl(live);
   const early = live.ask('帮我打开设置', { source: 'partial' });
   assert.equal(early.deciding, true);
   await tick(40);
@@ -770,7 +779,7 @@ test('a final transcript while the partial decider is pending cancels the decide
     actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
     partialDeciderTimeoutMs: 1000,
   });
-  await live.start();
+  await startControl(live);
   live.ask('帮我打开设置', { source: 'partial' });
   await tick(10);
   assert.equal(state.deciderCalls, 1);
@@ -780,4 +789,176 @@ test('a final transcript while the partial decider is pending cancels the decide
   assert.equal(state.plannerCalls, 1);
   assert.equal(live.task, '帮我打开设置页面');
   await live.stop();
+});
+
+// --- Pupu Live 2.0 phase 1: capability decoupling -------------------------
+
+function capabilityHarness(script, { screen = true } = {}) {
+  const events = [];
+  const actions = [];
+  const runtimeCalls = [];
+  const screenState = { starts: 0, closes: 0, captures: 0, quiet: 0 };
+  const screenObj = screen ? {
+    async start() { screenState.starts += 1; },
+    async close() { screenState.closes += 1; },
+    async capture() { screenState.captures += 1; return fakeFrame(); },
+    async frontWindow() { screenState.captures += 1; return null; },
+    async accessibility() { return null; },
+    async call() { return { structuredContent: { x: 100, y: 120 } }; },
+    async act() { return { content: [{ type: 'text', text: 'ok' }] }; },
+  } : null;
+  let turn = 0;
+  const engine = {
+    async model() { return { provider: 'pupu-custom', id: 'm', baseUrl: 'https://x/v1' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        turn += 1;
+        runtimeCalls.push({ context, options, turn });
+        const text = script(turn, context);
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          for (const piece of Array.isArray(text) ? text : [text]) {
+            if (options.signal?.aborted) throw new Error('aborted');
+            yield { type: 'text_delta', delta: piece };
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+          yield { type: 'done', message: { stopReason: 'stop' } };
+        })();
+      },
+    },
+  };
+  const live = new Live({
+    screen: screenObj, engine, emit: event => events.push(event),
+    getModel: () => ({ config: { provider: 'pupu-custom', model: 'm' }, key: 'k' }),
+    actuatorFactory: (_scr, onEvent) => ({
+      setElementTokens() {},
+      async cursor() { return { x: 100, y: 120 }; },
+      async execute(cmd, frame) {
+        actions.push({ verb: cmd.verb, frame });
+        if (cmd.verb === 'say' || cmd.verb === 'done') onEvent({ type: cmd.verb, text: cmd.text || '' });
+        return { ok: true, text: '' };
+      },
+    }),
+    settleTimeoutMs: 6, settlePollMs: 2, now: () => Date.now(),
+  });
+  return { live, events, actions, runtimeCalls, screenState };
+}
+
+test('capability normalization enforces screen before control', () => {
+  assert.deepEqual(normalizeCapabilities({ screen: false }), { screen: false, control: false });
+  assert.deepEqual(normalizeCapabilities({ control: true }), { screen: true, control: true });
+  assert.deepEqual(normalizeCapabilities({ screen: false }, { screen: true, control: true }), { screen: false, control: false });
+  assert.deepEqual(normalizeCapabilities({ screen: true }, { screen: true, control: true }), { screen: true, control: true });
+  assert.equal(capabilityMode({ screen: false, control: false }), 'voice');
+  assert.equal(capabilityMode({ screen: true, control: false }), 'screen');
+});
+
+test('pure voice Live starts without touching the screen and streams spoken chunks', async () => {
+  const { live, events, actions, runtimeCalls, screenState } = capabilityHarness(() => ['这是第一句回答。', '这是第二句。']);
+  await live.start();
+  assert.equal(live.status().mode, 'voice');
+  assert.equal(screenState.starts, 0);
+  live.ask('你好呀');
+  await tick(80);
+  assert.equal(runtimeCalls.length, 1);
+  assert.equal(screenState.starts, 0);
+  assert.equal(screenState.captures, 0);
+  assert.equal(actions.length, 0);
+  const deltas = events.filter(event => event.live?.kind === 'say' && event.live?.delta === true);
+  assert.ok(deltas.length >= 2, 'answer is spoken in streaming chunks');
+  assert.equal(deltas.map(event => event.live.text).join(''), '这是第一句回答。这是第二句。');
+  assert.equal(new Set(deltas.map(event => event.live.streamId)).size, 1);
+  assert.equal(runtimeCalls[0].context.systemPrompt, voiceSystemPrompt());
+  assert.equal(runtimeCalls[0].context.messages.length, 1);
+  await live.stop();
+});
+
+test('pure voice never runs computer shortcuts and rejects speculative partial starts', async () => {
+  const { live, actions, runtimeCalls } = capabilityHarness(() => '我还在，想聊点什么？');
+  await live.start();
+  const partial = live.ask('往下滑', { source: 'partial' });
+  assert.equal(partial.accepted, false);
+  assert.equal(partial.reason, 'NOT_EARLY');
+  live.ask('往下滚');
+  await tick(60);
+  assert.equal(actions.length, 0);
+  assert.equal(runtimeCalls.length, 1);
+  await live.stop();
+});
+
+test('voice conversation keeps context across capability switches without recreating the session', async () => {
+  const { live, runtimeCalls, screenState } = capabilityHarness((turn) => turn === 1 ? '记住啦，你叫小明。' : (turn === 2 ? '这是设置页。' : '你刚才说自己叫小明。'));
+  await live.start();
+  live.ask('我叫小明，请记住');
+  await tick(60);
+  await live.setCapabilities({ screen: true });
+  assert.equal(screenState.starts, 1);
+  live.ask('这个页面是什么');
+  await tick(80);
+  await live.setCapabilities({ screen: false });
+  assert.equal(screenState.closes, 1);
+  live.ask('我刚才说我叫什么？');
+  await tick(80);
+  assert.equal(runtimeCalls.length, 3);
+  const screenContent = runtimeCalls[1].context.messages.at(-1).content;
+  const screenText = typeof screenContent === 'string' ? screenContent
+    : screenContent.filter(block => block.type === 'text').map(block => block.text).join('\n');
+  assert.match(screenText, /Screen|Screenshot|Accessibility/i);
+  const lastMessages = runtimeCalls[2].context.messages;
+  assert.ok(lastMessages.some(m => m.role === 'user' && /我叫小明/.test(m.content)));
+  assert.ok(lastMessages.some(m => m.role === 'assistant' && /记住啦/.test(m.content)));
+  const beforeSwitch = live.status();
+  assert.equal(beforeSwitch.mode, 'voice');
+  await live.stop();
+});
+
+test('screen sharing allows overlay pointing but never executes or speaks control commands', async () => {
+  const { live, events, actions, runtimeCalls } = capabilityHarness(() => '这是设置页。\npoint 100 200 "设置"\nclick 10 10\n');
+  await live.start();
+  await live.setCapabilities({ screen: true });
+  live.ask('设置在哪');
+  await tick(100);
+  assert.equal(runtimeCalls.length, 1);
+  assert.equal(runtimeCalls[0].context.systemPrompt, screenSystemPrompt());
+  assert.ok(Array.isArray(runtimeCalls[0].context.messages.at(-1).content));
+  assert.deepEqual(actions.map(action => action.verb), ['point']);
+  const spoken = events.filter(event => event.live?.kind === 'say').map(event => event.live.text).join('');
+  assert.match(spoken, /这是设置页/);
+  assert.ok(!/click|10 10|point/.test(spoken), 'commands and coordinates are never spoken');
+  await live.stop();
+});
+
+test('computer control turns screen on automatically and turning screen off turns control off', async () => {
+  const { live, screenState } = capabilityHarness(() => 'done');
+  await live.start();
+  await live.setCapabilities({ control: true });
+  assert.deepEqual(live.status().capabilities, { screen: true, control: true });
+  assert.equal(screenState.starts, 1);
+  await live.setCapabilities({ screen: false });
+  assert.deepEqual(live.status().capabilities, { screen: false, control: false });
+  assert.equal(screenState.closes, 1);
+  await live.stop();
+});
+
+test('speech chunker and screen parser keep protocol text out of TTS', () => {
+  assert.equal(stripMarkdownForSpeech('**你好**，看[这里](https://x.test) `code`'), '你好，看这里 code');
+  const chunker = new SpeechChunker();
+  const first = chunker.push('好的，我先看一下。接下来');
+  assert.deepEqual(first, ['好的，我先看一下。']);
+  assert.deepEqual(chunker.flush(), ['接下来']);
+  const speech = [];
+  const commands = [];
+  const ignored = [];
+  const parser = new ScreenReplyParser({
+    parseLine: line => parseLine(line, { width: 800, height: 600 }),
+    onSpeech: text => speech.push(text),
+    onCommand: command => commands.push(command.verb),
+    onIgnored: line => ignored.push(line),
+  });
+  parser.feed('按钮在右上角。\npoint 100 200 "设置"\nclick 10 10\n');
+  parser.flush();
+  assert.equal(speech.join(''), '按钮在右上角。');
+  assert.deepEqual(commands, ['point']);
+  assert.equal(ignored.length, 1);
+  assert.match(buildScreenContext({ task: '看看', frame: fakeFrame(), elements: null }), /Reply spoken prose/);
 });

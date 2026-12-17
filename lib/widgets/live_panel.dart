@@ -81,10 +81,12 @@ class _LivePanelState extends State<LivePanel> {
         return tr('正在聆听');
       case 'thinking':
         return tr('正在思考');
+      case 'observing':
+        return tr('正在观察屏幕');
       case 'acting':
-        return tr('正在操作');
+        return tr('正在操作电脑');
       case 'speaking':
-        return tr('正在播报');
+        return tr('正在说话');
       default:
         return tr('正在准备');
     }

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { LineParser, describeCommand } from './commands.mjs';
+import { LineParser, parseLine, describeCommand } from './commands.mjs';
 import { streamLive } from './model.mjs';
 import { instantCommand } from './instant.mjs';
 import { assessCommand, confirmPrompt } from './safety.mjs';
-import { liveSystemPrompt, buildLiveContext } from './prompt.mjs';
+import { liveSystemPrompt, buildLiveContext, voiceSystemPrompt, screenSystemPrompt, buildScreenContext } from './prompt.mjs';
 import { LiveActuator } from './actuator.mjs';
 import { sameScene, sceneChange } from './screen.mjs';
+import { normalizeCapabilities, capabilityMode, isOverlayVerb, isControlVerb, DEFAULT_CAPABILITIES } from './capabilities.mjs';
+import { SpeechChunker, ScreenReplyParser } from './voice-output.mjs';
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(signal.reason || new Error('ABORTED'));
@@ -85,9 +87,12 @@ export class Live {
     this._partialDeciderAbort = null;
     this.onTrace = onTrace;
     this._currentTurn = 0;
-    this.actuator = actuatorFactory
-      ? actuatorFactory(screen, event => this._handleActuatorEvent(event))
-      : new LiveActuator(screen, { onEvent: event => this._handleActuatorEvent(event) });
+    this.actuatorFactory = actuatorFactory;
+    this.actuator = null;
+    this.screenStarted = false;
+    this.capabilities = { ...DEFAULT_CAPABILITIES };
+    this.conversation = [];
+    this._activeReply = '';
     this.running = false;
     this.phase = 'idle';
     this.runId = 0;
@@ -111,6 +116,7 @@ export class Live {
     return {
       running: this.running, phase: this.phase, task: this.task,
       model: this.modelName || '', notes: this.notes.length,
+      capabilities: { ...this.capabilities }, mode: capabilityMode(this.capabilities),
     };
   }
 
@@ -123,13 +129,35 @@ export class Live {
   _setPhase(phase, force = false) {
     if (!force && this.phase === phase) return;
     this.phase = phase;
-    this._emitLive({ kind: 'state', phase, task: this.task, running: this.running });
+    this._emitLive({ kind: 'state', phase, task: this.task, running: this.running, capabilities: { ...this.capabilities } });
+  }
+
+  _ensureActuator() {
+    if (!this.screen) throw new Error('LIVE_SCREEN_MISSING');
+    if (!this.actuator) {
+      this.actuator = this.actuatorFactory
+        ? this.actuatorFactory(this.screen, event => this._handleActuatorEvent(event))
+        : new LiveActuator(this.screen, { onEvent: event => this._handleActuatorEvent(event) });
+    }
+    return this.actuator;
+  }
+
+  _rememberConversation(role, content) {
+    const text = String(content ?? '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+    if (!text) return;
+    this.conversation.push({ role, content: text });
+    while (this.conversation.length > 12) this.conversation.shift();
+    let total = this.conversation.reduce((sum, entry) => sum + entry.content.length, 0);
+    while (total > 12000 && this.conversation.length > 2) {
+      total -= this.conversation.shift().content.length;
+    }
   }
 
   _handleActuatorEvent(event) {
     if (!event || typeof event !== 'object') return;
     if (event.type === 'say') {
       this.transcript.push({ role: 'assistant', text: event.text, at: this.now() });
+      this._activeReply = this._activeReply ? `${this._activeReply} ${event.text || ''}`.trim() : String(event.text || '');
       this._emitLive({ kind: 'say', text: event.text, id: randomUUID() });
       this._setPhase('speaking');
     } else if (event.type === 'note') {
@@ -149,12 +177,21 @@ export class Live {
 
   async start() {
     if (this.running) return this.status();
-    if (!this.screen) throw new Error('LIVE_SCREEN_MISSING');
-    await this.screen.start();
     this.running = true;
     this.runId += 1;
     this.task = '';
+    this.notes = [];
+    this.confirmed = [];
+    this.transcript = [];
+    this.recent = [];
+    this.feedback = [];
+    this.conversation = [];
+    this.actuator = null;
+    this.screenStarted = false;
+    this.capabilities = { ...DEFAULT_CAPABILITIES };
+    this.latestFrame = null;
     this._setPhase('listening', true);
+    this._emitLive({ kind: 'capabilities', capabilities: { ...this.capabilities } });
     return this.status();
   }
 
@@ -166,10 +203,45 @@ export class Live {
     this._cancelPartial();
     for (const [id, pending] of this.pendingConfirms) pending.resolve(false);
     this.pendingConfirms.clear();
-    try { await this.screen?.close(); } catch { /* best effort */ }
+    if (this.screenStarted) { try { await this.screen?.close(); } catch { /* best effort */ } }
+    this.screenStarted = false;
+    this.actuator = null;
+    this.latestFrame = null;
+    this.capabilities = { ...DEFAULT_CAPABILITIES };
     this.task = '';
     this._setPhase('idle', true);
     this._emitLive({ kind: 'interrupt', reason: 'stopped' });
+    return this.status();
+  }
+
+  /// Switch voice/screen/control capabilities without recreating the session.
+  /// Control implies screen; turning screen off also turns control off. Context
+  /// and task identity stay; an in-flight turn is interrupted for safety.
+  async setCapabilities(input = {}) {
+    const next = normalizeCapabilities(input, this.capabilities);
+    const changed = next.screen !== this.capabilities.screen || next.control !== this.capabilities.control;
+    if (!changed) return this.status();
+    if (next.screen && !this.screenStarted) {
+      if (!this.screen) throw new Error('LIVE_SCREEN_MISSING');
+      try {
+        await this.screen.start();
+        this.screenStarted = true;
+      } catch (error) {
+        throw new Error(`LIVE_SCREEN_START_FAILED: ${String(error?.message || error).slice(0, 160)}`);
+      }
+    }
+    if (!next.screen && this.screenStarted) {
+      try { await this.screen?.close(); } catch { /* best effort */ }
+      this.screenStarted = false;
+      this.latestFrame = null;
+      this.actuator = null;
+    }
+    this.capabilities = next;
+    if (this.running && (this.phase !== 'listening' || this.currentAbort)) {
+      this.interrupt('capabilities');
+    }
+    if (this.running) this._setPhase('listening', true);
+    this._emitLive({ kind: 'capabilities', capabilities: { ...this.capabilities } });
     return this.status();
   }
 
@@ -207,7 +279,12 @@ export class Live {
     const value = String(text ?? '').trim().slice(0, MAX_INPUT_CHARS);
     if (!this.running) return { accepted: false, reason: 'NOT_RUNNING' };
     if (!value) return { accepted: false, reason: 'EMPTY' };
-    if (source === 'partial') return this._askPartial(value, model);
+    // Speculative early starts are only safe in explicit computer-control mode.
+    // Voice/screen conversations wait for the final transcript instead.
+    if (source === 'partial') {
+      if (!this.capabilities.control) return { accepted: false, reason: 'NOT_EARLY' };
+      return this._askPartial(value, model);
+    }
     if (source === 'voice' && this._partialTurn) {
       return this._finalAfterPartial(value, { source, model });
     }
@@ -234,7 +311,8 @@ export class Live {
       this._emitLive({ kind: 'say', text: '好，停了', id: randomUUID() });
       return { accepted: true, stop: true };
     }
-    return this._startRun(value, { source, model });
+    if (this.capabilities.control) return this._startRun(value, { source, model });
+    return this._startVoiceRun(value, { source, model });
   }
 
   _cancelPartial() {
@@ -344,7 +422,7 @@ export class Live {
     return this._askNormal(value, { source, model });
   }
 
-  _startRun(value, { source = 'text', model = null } = {}) {
+  _beginRun(value, { source, model, kind }) {
     this.runId += 1;
     this._abortRun();
     this._cancelPartial();
@@ -354,28 +432,164 @@ export class Live {
     const abort = new AbortController();
     this.currentAbort = abort;
     this.task = value;
+    this._activeReply = '';
     this._emitLive({ kind: 'input', text: value, source });
     this._emitLive({ kind: 'interrupt', reason: 'new-request' });
     const modelInfo = model || this.getModel();
     this.modelName = modelInfo?.config?.model || '';
-    this._trace({ type: 'utterance', source, text: value, model: this.modelName, turns: this.maxTurns });
-    this._runTask(value, run, abort.signal, modelInfo)
-      .catch(error => {
-        if (run !== this.runId) return;
-        const raw = String(error?.message || error);
-        this._trace({ type: 'failure', error: raw.slice(0, 300) });
-        if (raw.startsWith('LIVE_CAPTURE_FAILED') || /screencapture failed|could not create image from display/i.test(raw)) {
-          this._emitLive({
-            kind: 'notice', code: 'LIVE_PERMISSION',
-            text: '没能读取屏幕：请在弹窗里点「去授权」重新允许屏幕录制，授权后重启 pupu 再开 Live。',
-          });
-        } else {
-          this._emitLive({ kind: 'notice', text: raw.slice(0, 200), code: 'LIVE_FAILED' });
-        }
-        this._emitLive({ kind: 'turn', phase: 'end', reason: 'error' });
-        this._setPhase('listening', true);
+    this._trace({ type: 'utterance', source, text: value, model: this.modelName, turns: this.maxTurns, mode: kind });
+    return { run, signal: abort.signal, modelInfo };
+  }
+
+  _handleRunFailure(run, error) {
+    if (run !== this.runId) return;
+    const raw = String(error?.message || error);
+    this._trace({ type: 'failure', error: raw.slice(0, 300) });
+    if (raw.startsWith('LIVE_CAPTURE_FAILED') || /screencapture failed|could not create image from display/i.test(raw)) {
+      const code = this.capabilities.control ? 'LIVE_PERMISSION' : 'LIVE_SCREEN_PERMISSION';
+      this._emitLive({
+        kind: 'notice', code,
+        text: this.capabilities.control
+          ? '没能读取屏幕：请在弹窗里点「去授权」重新允许屏幕录制，授权后重启 pupu 再开 Live。'
+          : '没能读取屏幕：请检查系统设置里的屏幕录制权限，或关闭屏幕共享继续语音对话。',
       });
+    } else if (raw.startsWith('LIVE_SCREEN_START_FAILED') || raw === 'LIVE_SCREEN_MISSING') {
+      this._emitLive({
+        kind: 'notice', code: 'LIVE_SCREEN_PERMISSION',
+        text: '没能开启屏幕共享：请检查系统设置里的屏幕录制权限。',
+      });
+    } else {
+      this._emitLive({ kind: 'notice', text: raw.slice(0, 200), code: 'LIVE_FAILED' });
+    }
+    this._emitLive({ kind: 'turn', phase: 'end', reason: 'error' });
+    this._setPhase('listening', true);
+  }
+
+  _startRun(value, { source = 'text', model = null } = {}) {
+    const { run, signal, modelInfo } = this._beginRun(value, { source, model, kind: 'control' });
+    this._rememberConversation('user', value);
+    this._runTask(value, run, signal, modelInfo)
+      .catch(error => this._handleRunFailure(run, error));
     return { accepted: true, run };
+  }
+
+  _startVoiceRun(value, { source = 'text', model = null } = {}) {
+    const { run, signal, modelInfo } = this._beginRun(value, { source, model, kind: 'voice' });
+    this._runVoiceTask(value, run, signal, modelInfo)
+      .catch(error => this._handleRunFailure(run, error));
+    return { accepted: true, run };
+  }
+
+  /// Standard Live voice conversation with an ordinary text model. No screen
+  /// access and no actuator unless screen sharing is explicitly on.
+  async _runVoiceTask(text, run, signal, modelInfo) {
+    const alive = () => run === this.runId && this.running && !signal.aborted;
+    this._setPhase('thinking', true);
+    this._emitLive({ kind: 'turn', phase: 'start' });
+    this.feedback = [];
+    if (!modelInfo?.config || !modelInfo?.key) {
+      this._emitLive({ kind: 'notice', text: 'Live 需要先配置模型。请在设置里选好模型后再试。', code: 'MODEL_NOT_CONFIGURED' });
+      this._emitLive({ kind: 'turn', phase: 'end', reason: 'error' });
+      this._setPhase('listening', true);
+      return;
+    }
+    const screenMode = this.capabilities.screen && !this.capabilities.control;
+    let systemPrompt = voiceSystemPrompt();
+    let messages;
+    let images = [];
+    let frame = null;
+    let front = null;
+    const prior = this.conversation.map(entry => ({ role: entry.role === 'assistant' ? 'assistant' : 'user', content: entry.content }));
+    if (screenMode) {
+      this._setPhase('observing', true);
+      const captured = await this._captureForTurn({ signal });
+      if (!alive()) return;
+      frame = captured.frame;
+      front = captured.front;
+      const elements = captured.elements;
+      const actuator = this._ensureActuator();
+      actuator.setElementTokens?.(elements?.elements || []);
+      this._elementLabels = new Map();
+      for (const element of elements?.elements || []) {
+        if (element?.element_index !== undefined) {
+          this._elementLabels.set(element.element_index,
+            String(element.label || element.title || element.value || '').trim());
+        }
+      }
+      const cursor = await actuator.cursor(signal).catch(() => null);
+      const context = buildScreenContext({
+        task: text, frame, elements, conversation: this.conversation,
+        app: front ? `${front.app || ''}${front.title ? ` — ${front.title.slice(0, 80)}` : ''}` : '',
+        cursor,
+      });
+      this._trace({
+        type: 'screen_turn', app: front?.app || '', window: (front?.title || '').slice(0, 80),
+        scope: frame?.scope || 'desktop', image: `${frame?.width || 0}x${frame?.height || 0}`,
+        model: modelInfo?.config?.model || '',
+      });
+      systemPrompt = screenSystemPrompt();
+      messages = [...prior, { role: 'user', content: context }];
+      images = [{ data: frame.data, mimeType: frame.mimeType }];
+    } else {
+      messages = [...prior, { role: 'user', content: text }];
+    }
+    this._setPhase('thinking', true);
+    const streamId = randomUUID();
+    let fullText = '';
+    let spoken = false;
+    const emitChunk = chunk => {
+      if (!chunk || !alive()) return;
+      if (!spoken) { spoken = true; this._setPhase('speaking'); }
+      this._emitLive({ kind: 'say', text: chunk, delta: true, streamId });
+    };
+    const chunker = screenMode ? null : new SpeechChunker();
+    const screenParser = screenMode ? new ScreenReplyParser({
+      parseLine: line => parseLine(line, { width: frame.width, height: frame.height }),
+      onSpeech: emitChunk,
+      onCommand: command => {
+        this._pendingActions = this._pendingActions.then(async () => {
+          if (!alive() || this.capabilities.control) return;
+          const outcome = await this._handleParsed({ command }, { frame, run, signal });
+          if (outcome?.feedback) this.feedback.push(outcome.feedback);
+        }).catch(() => {});
+      },
+      onIgnored: line => {
+        this._trace({ type: 'screen_ignored_command', line });
+        this.feedback.push(`Ignored non-overlay command: ${line}`);
+      },
+    }) : null;
+    const streamResult = await streamLive(this.engine, modelInfo.config, modelInfo.key, {
+      systemPrompt, messages, images, signal,
+      maxTokens: this.maxTokens,
+      temperature: screenMode ? 0.3 : 0.5,
+      onDelta: delta => {
+        if (!alive()) return;
+        fullText += delta;
+        if (screenParser) screenParser.feed(delta);
+        else for (const chunk of chunker.push(delta)) emitChunk(chunk);
+      },
+    }, {});
+    if (!alive()) return;
+    if (screenParser) screenParser.flush();
+    else for (const chunk of chunker.flush()) emitChunk(chunk);
+    await this._pendingActions;
+    if (!alive()) return;
+    this._trace({
+      type: 'planner', turn: 1, mode: screenMode ? 'screen' : 'voice',
+      stopReason: streamResult.stopReason, ms: streamResult.durationMs,
+      firstTokenMs: streamResult.firstTokenMs,
+      error: streamResult.errorMessage || undefined,
+      text: String(fullText || '').slice(0, 3000),
+    });
+    if (streamResult.stopReason === 'error') {
+      this._emitLive({ kind: 'notice', text: `Live 模型请求失败：${(streamResult.errorMessage || '未知错误').slice(0, 160)}`, code: 'LIVE_MODEL_ERROR' });
+    }
+    this.recent.push(summarizeTurn(text, false, fullText));
+    this.recent = this.recent.slice(-8);
+    this._rememberConversation('user', text);
+    if (fullText.trim()) this._rememberConversation('assistant', fullText.trim());
+    this._emitLive({ kind: 'turn', phase: 'end', reason: 'answered' });
+    this._setPhase('listening', true);
   }
 
   async _runTask(text, run, signal, modelInfo) {
@@ -386,8 +600,9 @@ export class Live {
     this.lastTyped = false;
     this.lastTypedText = '';
 
-    // Instant commands: no model call at all.
-    const instant = instantCommand(text);
+    // Instant commands are computer-control shortcuts; voice and screen modes
+    // must never take this shortcut.
+    const instant = this.capabilities.control && this.capabilities.screen ? instantCommand(text) : null;
     if (instant) {
       this._trace({ type: 'instant', name: instant.name });
       const handled = await this._runInstant(instant, text, run, signal);
@@ -420,7 +635,8 @@ export class Live {
       const frame = captured.frame;
       const front = captured.front;
       const elements = captured.elements;
-      this.actuator.setElementTokens?.(elements?.elements || []);
+      const actuator = this._ensureActuator();
+      actuator.setElementTokens?.(elements?.elements || []);
       this._elementLabels = new Map();
       for (const element of elements?.elements || []) {
         if (element?.element_index !== undefined) {
@@ -430,7 +646,7 @@ export class Live {
           );
         }
       }
-      const cursor = await this.actuator.cursor(signal).catch(() => null);
+      const cursor = await actuator.cursor(signal).catch(() => null);
       this._trace({
         type: 'turn', turn, maxTurns: this.maxTurns, app: front?.app || '',
         window: (front?.title || '').slice(0, 80), scope: frame.scope || 'desktop',
@@ -441,6 +657,7 @@ export class Live {
       const context = buildLiveContext({
         task: taskText, frame, turn, maxTurns: this.maxTurns, feedback: this.feedback,
         confirmed: this.confirmed, notes: this.notes, elements, recent: this.recent,
+        conversation: this.conversation,
         app: front ? `${front.app || ''}${front.title ? ` — ${front.title.slice(0, 80)}` : ''}` : '',
         cursor,
       });
@@ -569,6 +786,7 @@ export class Live {
       this._setPhase('thinking');
     }
     if (!alive()) return;
+    if (this._activeReply) this._rememberConversation('assistant', this._activeReply);
     this._emitLive({ kind: 'turn', phase: 'end', reason: completed ? 'done' : 'idle' });
     this._setPhase('listening', true);
   }
@@ -576,6 +794,7 @@ export class Live {
   /// Screenshot + accessibility from one window snapshot; desktop fallback when
   /// the target window cannot be read (never leaves Live blind).
   async _captureForTurn({ signal } = {}) {
+    if (!this.screen || !this.screenStarted) throw new Error('LIVE_SCREEN_NOT_STARTED');
     const front = await this.screen.frontWindow({ signal }).catch(() => null);
     if (front && typeof this.screen.captureWindow === 'function') {
       try {
@@ -596,6 +815,7 @@ export class Live {
   /// Capture without the accessibility walk, so the current snapshot's element
   /// tokens stay valid while polling for screen changes.
   async _quietCapture(signal) {
+    if (!this.screen || !this.screenStarted) throw new Error('LIVE_SCREEN_NOT_STARTED');
     const front = await this.screen.frontWindow({ signal }).catch(() => null);
     if (front && typeof this.screen.captureWindow === 'function') {
       try {
@@ -660,9 +880,11 @@ export class Live {
 
   async _runInstant(instant, text, run, signal) {
     if (!this.running || run !== this.runId) return false;
+    if (!this.capabilities.control || !this.capabilities.screen) return false;
     let commands = [];
+    const actuator = this._ensureActuator();
     if (instant.pointer) {
-      const cursor = await this.actuator.cursor(signal);
+      const cursor = await actuator.cursor(signal);
       if (!cursor) {
         this._emitLive({ kind: 'notice', text: '没找到鼠标位置，先点一下屏幕或直接说要点哪里。', code: 'NO_CURSOR' });
         return true;
@@ -697,6 +919,13 @@ export class Live {
     const cmd = parsed.command;
     if (!cmd) return {};
     if (run !== this.runId || !this.running || signal?.aborted) return { skipped: true };
+    if (isOverlayVerb(cmd.verb)) {
+      if (!this.capabilities.screen) return { feedback: `${describeCommand(cmd)} -> refused (screen sharing is off)`, refused: true };
+    } else if (isControlVerb(cmd.verb)) {
+      if (!this.capabilities.control || !this.capabilities.screen) {
+        return { feedback: `${describeCommand(cmd)} -> refused (computer control is off)`, refused: true };
+      }
+    }
     const assessment = assessCommand(cmd, {
       lastTyped: this.lastTyped,
       lastTypedText: this.lastTypedText,
@@ -719,12 +948,12 @@ export class Live {
       this._handleActuatorEvent({ type: 'done', text: cmd.text || '' });
       return { ok: true, mutated: false, done: true, feedback: `done: ${cmd.text || ''}` };
     }
-    this._setPhase('acting');
+    if (isControlVerb(cmd.verb)) this._setPhase('acting');
     this._emitLive({ kind: 'action', command: describeCommand(cmd), verb: cmd.verb });
     this._lastActionAt = this.now();
     let result;
     try {
-      result = await this.actuator.execute(cmd, frame, signal);
+      result = await this._ensureActuator().execute(cmd, frame, signal);
     } catch (error) {
       if (signal?.aborted || run !== this.runId) return { skipped: true };
       result = { ok: false, text: String(error?.message || error).slice(0, 200) };

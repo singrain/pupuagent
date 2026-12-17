@@ -8710,5 +8710,85 @@
     "ja": "中国語",
     "ko": "중국어",
     "zh-Hant": "中文"
+  },
+  "正在观察屏幕": {
+    "en": "Watching the screen",
+    "es": "Mirando la pantalla",
+    "pt": "Observando a tela",
+    "ja": "画面を確認中",
+    "ko": "화면 확인 중",
+    "zh-Hant": "正在觀察螢幕"
+  },
+  "正在操作电脑": {
+    "en": "Controlling the computer",
+    "es": "Controlando el equipo",
+    "pt": "Controlando o computador",
+    "ja": "パソコンを操作中",
+    "ko": "컴퓨터 조작 중",
+    "zh-Hant": "正在操作電腦"
+  },
+  "正在说话": {
+    "en": "Speaking",
+    "es": "Hablando",
+    "pt": "Falando",
+    "ja": "話しています",
+    "ko": "말하는 중",
+    "zh-Hant": "正在說話"
+  },
+  "麦克风": {
+    "en": "Microphone",
+    "es": "Micrófono",
+    "pt": "Microfone",
+    "ja": "マイク",
+    "ko": "마이크",
+    "zh-Hant": "麥克風"
+  },
+  "屏幕共享": {
+    "en": "Screen sharing",
+    "es": "Compartir pantalla",
+    "pt": "Compartilhamento de tela",
+    "ja": "画面共有",
+    "ko": "화면 공유",
+    "zh-Hant": "螢幕分享"
+  },
+  "电脑控制": {
+    "en": "Computer control",
+    "es": "Control del equipo",
+    "pt": "Controle do computador",
+    "ja": "パソコン操作",
+    "ko": "컴퓨터 제어",
+    "zh-Hant": "電腦控制"
+  },
+  "开启或关闭语音输入": {
+    "en": "Turn voice input on or off",
+    "es": "Activar o desactivar la entrada de voz",
+    "pt": "Ativar ou desativar a entrada de voz",
+    "ja": "音声入力をオンまたはオフにする",
+    "ko": "음성 입력 켜기 또는 끄기",
+    "zh-Hant": "開啟或關閉語音輸入"
+  },
+  "让 Pupu 看到当前屏幕": {
+    "en": "Let Pupu see the current screen",
+    "es": "Permitir que Pupu vea la pantalla actual",
+    "pt": "Deixar o Pupu ver a tela atual",
+    "ja": "Pupu に現在の画面を見せる",
+    "ko": "Pupu가 현재 화면을 보게 하기",
+    "zh-Hant": "讓 Pupu 看到目前螢幕"
+  },
+  "允许操作鼠标和键盘（会同时开启屏幕共享）": {
+    "en": "Allow mouse and keyboard control (also enables screen sharing)",
+    "es": "Permitir controlar el ratón y el teclado (también activa compartir pantalla)",
+    "pt": "Permitir controlar o mouse e o teclado (também ativa o compartilhamento de tela)",
+    "ja": "マウスとキーボードの操作を許可（画面共有もオンになります）",
+    "ko": "마우스와 키보드 조작 허용(화면 공유도 함께 켜집니다)",
+    "zh-Hant": "允許操作滑鼠和鍵盤（會同時開啟螢幕分享）"
+  },
+  "没能切换这个能力，请重试。": {
+    "en": "Couldn't switch this capability. Please try again.",
+    "es": "No se pudo cambiar esta función. Inténtalo de nuevo.",
+    "pt": "Não foi possível alternar esse recurso. Tente novamente.",
+    "ja": "この機能を切り替えられませんでした。もう一度お試しください。",
+    "ko": "이 기능을 전환하지 못했어요. 다시 시도해 주세요.",
+    "zh-Hant": "無法切換這項能力，請重試。"
   }
 }

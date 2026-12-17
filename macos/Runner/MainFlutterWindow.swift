@@ -2390,6 +2390,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         result(nil)
       case "liveStopSpeaking":
         self.liveSpeech.stopSpeaking(); result(nil)
+      case "livePauseSpeaking":
+        self.liveSpeech.pauseSpeaking(); result(nil)
+      case "liveResumeSpeaking":
+        self.liveSpeech.resumeSpeaking(); result(nil)
       case "liveOverlay":
         if let args = call.arguments as? [String: Any],
            let command = args["command"] as? [String: Any] {
@@ -2410,6 +2414,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         // the microphone/recognizers here as well, not only in Dart.
         if (hudArgs["active"] as? Bool) == false {
           self.liveSpeech.stop()
+          self.liveSpeech.stopSpeaking()
         }
         self.liveHud?.update(hudArgs)
         result(nil)
@@ -3665,12 +3670,33 @@ final class PupuLiveSpeech {
     utteranceActive = false
     finalizing = false
     resetVad()
-    stopSpeaking()
+    // Stop listening must not stop an answer that is still being read aloud;
+    // callers that exit Live call stopSpeaking explicitly.
     event?(["type": "stopped"])
   }
 
+  private func speakable(_ text: String) -> String {
+    var value = text
+    let simple: [(String, String)] = [
+      ("```[\\s\\S]*?(?:```|$)", " "),
+      ("`([^`]*)`", "$1"),
+      ("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1"),
+      ("\\[([^\\]]+)\\]\\([^)]*\\)", "$1"),
+      ("(?m)^#{1,6}\\s+", ""),
+      ("(?m)^\\s*[-*•]\\s+", ""),
+      ("\\*\\*|__|~~", ""),
+      ("<[^>]+>", " "),
+      ("[|>]", " "),
+    ]
+    for (pattern, replacement) in simple {
+      value = value.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+    }
+    return value.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   func speak(_ text: String) {
-    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let value = speakable(text)
     guard !value.isEmpty else { return }
     let language = Locale.preferredLanguages.first ?? "zh-CN"
     let voice = AVSpeechSynthesisVoice(language: language)
@@ -3691,7 +3717,20 @@ final class PupuLiveSpeech {
     }
   }
 
-  func stopSpeaking() { synthesizer.stopSpeaking(at: .immediate) }
+  func stopSpeaking() {
+    // .immediate drops the current utterance and the queued sentences with it.
+    if synthesizer.isSpeaking || synthesizer.isPaused {
+      synthesizer.stopSpeaking(at: .immediate)
+    }
+  }
+
+  func pauseSpeaking() {
+    if synthesizer.isSpeaking { synthesizer.pauseSpeaking(at: .immediate) }
+  }
+
+  func resumeSpeaking() {
+    if synthesizer.isPaused { synthesizer.continueSpeaking() }
+  }
 }
 
 // MARK: - Live mode overlay
@@ -3875,6 +3914,9 @@ final class LiveHudModel: ObservableObject {
   @Published var action = ""
   @Published var notice = ""
   @Published var listening = false
+  @Published var mic = false
+  @Published var screen = false
+  @Published var control = false
   @Published var languageLabel = ""
   @Published var lines: [LiveHudLine] = []
   @Published var confirm: LiveHudConfirm?
@@ -3889,6 +3931,9 @@ final class LiveHudModel: ObservableObject {
     action = args["action"] as? String ?? ""
     notice = args["notice"] as? String ?? ""
     listening = args["listening"] as? Bool ?? false
+    mic = args["mic"] as? Bool ?? false
+    screen = args["screen"] as? Bool ?? false
+    control = args["control"] as? Bool ?? false
     languageLabel = args["languageLabel"] as? String ?? ""
     labels = args["labels"] as? [String: String] ?? [:]
     let incoming = args["lines"] as? [[String: Any]] ?? []
@@ -3923,6 +3968,7 @@ struct LiveHudView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       header
+      capabilityBar
       if !model.task.isEmpty {
         Text(model.task)
           .font(.system(size: 13.5))
@@ -4051,6 +4097,53 @@ struct LiveHudView: View {
         pulse = true
       }
     }
+  }
+
+  private var capabilityBar: some View {
+    HStack(spacing: 8) {
+      capabilityButton(
+        key: "mic", title: model.labels["mic"] ?? "Mic",
+        symbol: model.mic ? "mic.fill" : "mic.slash.fill", on: model.mic,
+        hint: model.labels["micHint"] ?? ""
+      ) { onAction(["action": "capability", "capability": "mic", "enabled": !model.mic]) }
+      capabilityButton(
+        key: "screen", title: model.labels["screen"] ?? "Screen",
+        symbol: model.screen ? "rectangle.on.rectangle" : "rectangle", on: model.screen,
+        hint: model.labels["screenHint"] ?? ""
+      ) { onAction(["action": "capability", "capability": "screen", "enabled": !model.screen]) }
+      capabilityButton(
+        key: "control", title: model.labels["control"] ?? "Control",
+        symbol: "cursorarrow", on: model.control,
+        hint: model.labels["controlHint"] ?? ""
+      ) { onAction(["action": "capability", "capability": "control", "enabled": !model.control]) }
+      Spacer(minLength: 4)
+    }
+  }
+
+  private func capabilityButton(
+    key: String, title: String, symbol: String, on: Bool, hint: String,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+        Text(title).font(.system(size: 11.5, weight: .medium))
+      }
+      .foregroundColor(on ? Color.accentColor : Color.secondary)
+      .padding(.horizontal, 9)
+      .padding(.vertical, 5)
+      .background(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(on ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor))
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .stroke(on ? Color.accentColor.opacity(0.65) : Color(nsColor: .separatorColor), lineWidth: 1)
+      )
+    }
+    .buttonStyle(.plain)
+    .help(hint)
+    .accessibilityLabel(title)
   }
 
   private var header: some View {
@@ -4195,7 +4288,7 @@ final class PupuLiveHud {
   }
 
   private func estimateHeight() -> CGFloat {
-    var height: CGFloat = 104
+    var height: CGFloat = 136
     if !model.task.isEmpty { height += 30 }
     if !model.say.isEmpty { height += 52 }
     if !model.lines.isEmpty { height += min(CGFloat(model.lines.count), 9) * 22 + 10 }

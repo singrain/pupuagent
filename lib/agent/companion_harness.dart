@@ -824,6 +824,8 @@ abstract class CompanionHarness {
   }) async => {'accepted': false};
   Future<void> liveInterrupt() async {}
   Future<void> liveConfirm(String confirmId, bool approved) async {}
+  Future<Map<String, dynamic>> liveSetCapabilities(Map<String, dynamic> capabilities) async =>
+      {'capabilities': {'screen': false, 'control': false}};
 
   /// UI preferences. Real implementation in pi_harness.dart; this only keeps the base type compiling.
   Future<Map<String, dynamic>> uiPrefs() async => const {};

@@ -267,7 +267,7 @@ const live = linux ? null : new Live({
   engine,
   emit: value => {
     output(value);
-    if (value?.live?.kind === 'notice' && value.live.code === 'LIVE_PERMISSION') {
+    if (value?.live?.kind === 'notice' && (value.live.code === 'LIVE_PERMISSION' || value.live.code === 'LIVE_SCREEN_PERMISSION')) {
       // Same recovery as computer use: an ad-hoc rebuild leaves a stale TCC record
       // that System Settings still shows as on. Clear it, then ask macOS again from
       // the "去授权" alert (also clears Accessibility when that one is stale).
@@ -286,8 +286,10 @@ if (!linux) {
   const buildComputerTools = computer.tools.bind(computer);
   computer.tools = (...args) => {
     const tools = buildComputerTools(...args);
-    if (!live?.running) return tools;
-    return tools.map(tool => ({ ...tool, execute: async () => { throw new Error('Live 正在使用电脑，先退出 Live 再操作。'); } }));
+    // Voice-only and screen-sharing Live sessions do not touch the computer;
+    // only an explicitly enabled live computer-control session owns it.
+    if (!live?.running || !live.capabilities?.control) return tools;
+    return tools.map(tool => ({ ...tool, execute: async () => { throw new Error('Live 正在控制电脑，先关闭电脑控制再操作。'); } }));
   };
 }
 const codexTasks = new CodexTasks(root, { host: requestHost, files: engine.files, inbox: callbacks, resolveSession: id => history.target(id), onActivity: busy => output({ codexActivity: busy }) });
@@ -570,6 +572,8 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
 function liveErrorText(error) {
   const code = String(error?.message || '');
   if (code.startsWith('LIVE_CAPTURE_FAILED')) return '没能截取屏幕，请检查系统设置里的屏幕录制权限。';
+  if (code.startsWith('LIVE_SCREEN_START_FAILED')) return '没能开启屏幕共享，请检查系统设置里的屏幕录制权限。';
+  if (code === 'LIVE_SCREEN_MISSING') return '当前环境无法使用屏幕共享。';
   if (code === 'DESKTOP_DRIVER_START_FAILED') return '桌面组件没能启动，稍后再试。';
   if (code === 'DESKTOP_RUNTIME_CHANGED' || code === 'DESKTOP_RUNTIME_SIGNATURE' || code === 'DESKTOP_RUNTIME_PATH') return '桌面组件校验未通过，请重新安装或更新 Pupu。';
   return code && code.length < 80 ? code : 'Live 暂时没能启动，请重试。';
@@ -852,7 +856,6 @@ function handleLocalizedRequest(request) {
     if (request.method === 'live_start') {
       if (!abilityCenter.enabled('live')) { reply(null, 'Live 已在能力中心关闭。'); return; }
       if (!store.config || !companion.key) { reply(null, '请先在设置里配置模型。'); return; }
-      if (working()) { reply(null, '我正忙着手上的事，稍后再开 Live。'); return; }
       if (request.model && typeof request.model === 'object' && request.model.config && typeof request.model.key === 'string') {
         liveModelChoice = { config: request.model.config, key: request.model.key };
       } else if (request.model === null) liveModelChoice = null;
@@ -865,6 +868,15 @@ function handleLocalizedRequest(request) {
       });
       if (!outcome.accepted) reply(null, outcome.reason === 'NOT_RUNNING' ? 'Live 还没开启。' : '没有听清，再说一次。');
       else reply({ accepted: true, run: outcome.run });
+      return;
+    }
+    if (request.method === 'live_set_capabilities') {
+      const wanted = request.capabilities && typeof request.capabilities === 'object' ? request.capabilities : {};
+      if (wanted.control === true && (activeRun || engine.session || scheduler.running)) {
+        reply(null, '我正忙着手上的事，稍后再开启电脑控制。');
+        return;
+      }
+      live.setCapabilities(wanted).then(status => reply(status)).catch(error => reply(null, liveErrorText(error)));
       return;
     }
     if (request.method === 'live_interrupt') { live.interrupt(request.reason || 'user'); reply({ ok: true }); return; }
