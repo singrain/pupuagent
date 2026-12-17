@@ -21,6 +21,7 @@ mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
 cp "$PUPU_ROOT/harness/licenses/cloudflared-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/computer-use-runtime.json" "$PUPU_RESOURCES/pupu-harness/licenses/"
+cp "$PUPU_ROOT/harness/licenses/freefall-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 # Don't bundle if ability guides mismatch: a build error is more reliable
 # than remembering.
 node "$PUPU_ROOT/scripts/check-skills.mjs"
