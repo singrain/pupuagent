@@ -3879,6 +3879,10 @@ struct LiveHudView: View {
       RoundedRectangle(cornerRadius: 20, style: .continuous)
         .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.6)
     )
+    // Transparent margin so the rounded shadow is never clipped by the
+    // window's rectangular bounds (that was the grey wedge in each corner).
+    .padding(20)
+    .frame(width: 600)
     .onAppear {
       withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
         pulse = true
@@ -3936,17 +3940,20 @@ final class PupuLiveHud {
   private lazy var hosting: NSHostingView<AnyView> = {
     let root = LiveHudView(model: model) { [weak self] payload in self?.onAction?(payload) }
     let view = NSHostingView(
-      rootView: AnyView(root.frame(width: 560).fixedSize(horizontal: false, vertical: true))
+      rootView: AnyView(root.frame(width: 600).fixedSize(horizontal: false, vertical: true))
     )
     view.translatesAutoresizingMaskIntoConstraints = true
-    view.frame = NSRect(x: 0, y: 0, width: 560, height: 240)
+    view.frame = NSRect(x: 0, y: 0, width: 600, height: 260)
+    view.wantsLayer = true
+    view.layer?.backgroundColor = NSColor.clear.cgColor
+    view.layer?.isOpaque = false
     return view
   }()
 
   init(onAction: @escaping ([String: Any]) -> Void) {
     self.onAction = onAction
     panel = LiveHudPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 560, height: 240),
+      contentRect: NSRect(x: 0, y: 0, width: 600, height: 260),
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
       defer: false
@@ -3980,8 +3987,8 @@ final class PupuLiveHud {
       placed = true
       let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
         ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-      let width: CGFloat = 560
-      let height: CGFloat = 240
+      let width: CGFloat = 600
+      let height: CGFloat = 260
       let frame = NSRect(
         x: screen.midX - width / 2,
         y: screen.maxY - height - 28,
@@ -3999,7 +4006,7 @@ final class PupuLiveHud {
     let height = min(680, max(140, max(fit.height, estimateHeight())))
     var frame = panel.frame
     let top = frame.maxY
-    frame.size = NSSize(width: 560, height: height)
+    frame.size = NSSize(width: 600, height: height)
     frame.origin.y = top - height
     panel.setFrame(frame, display: true)
   }
