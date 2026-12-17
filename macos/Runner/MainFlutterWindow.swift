@@ -3120,6 +3120,8 @@ final class PupuLiveSpeech {
   private var speaking = false
   private var finalizing = false
   private var lastVoiceAt: TimeInterval = 0
+  private var lastTextAt: TimeInterval = 0
+  private var taskStartedAt: TimeInterval = 0
   private var silenceTimer: Timer?
   private var finalTimer: Timer?
   private var restartWork: DispatchWorkItem?
@@ -3188,9 +3190,8 @@ final class PupuLiveSpeech {
     self.recognizer = recognizer
     let audio = AVAudioEngine()
     let input = audio.inputNode
-    // Echo cancellation: while our own spoken reply plays, the microphone should
-    // not hear it as barge-in. The input format must be read after enabling it.
-    try? input.setVoiceProcessingEnabled(true)
+    // Keep the plain hardware format: enabling voice processing changed the buffer
+    // layout and left the level check blind, so no utterance ever ended.
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else {
       throw NSError(domain: "pupu.live.speech", code: 2)
@@ -3207,6 +3208,8 @@ final class PupuLiveSpeech {
     speaking = false
     finalizing = false
     lastVoiceAt = 0
+    lastTextAt = 0
+    taskStartedAt = 0
     failures = 0
     beginRecognition()
     silenceTimer?.invalidate()
@@ -3239,14 +3242,23 @@ final class PupuLiveSpeech {
     lastVoiceAt = Date().timeIntervalSince1970
     if !speaking && !finalizing {
       speaking = true
-      text = ""
       event?(["type": "speechStart"])
     }
   }
 
   private func tick() {
-    guard listening, speaking, !finalizing else { return }
-    if Date().timeIntervalSince1970 - lastVoiceAt > Self.silenceGap { endUtterance() }
+    guard listening, !finalizing else { return }
+    let now = Date().timeIntervalSince1970
+    // End an utterance on silence OR on a transcript that stopped changing: the
+    // transcript path works even when the energy check sees nothing (quiet mic,
+    // unusual audio layout), so a spoken sentence can never hang unheard.
+    if speaking || !text.isEmpty {
+      let last = max(lastVoiceAt, lastTextAt)
+      if now - last > Self.silenceGap { endUtterance() }
+      return
+    }
+    // A long empty recognition task can quietly stop; recycle it.
+    if taskStartedAt > 0, now - taskStartedAt > 50 { scheduleRestart(after: 0.05) }
   }
 
   private func endUtterance() {
@@ -3274,6 +3286,7 @@ final class PupuLiveSpeech {
     finalizing = false
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     text = ""
+    lastTextAt = 0
     if !value.isEmpty { event?(["type": "utterance", "text": value]) }
     scheduleRestart(after: 0.06)
   }
@@ -3281,6 +3294,7 @@ final class PupuLiveSpeech {
   private func beginRecognition() {
     guard listening, let recognizer = recognizer else { return }
     generation += 1
+    taskStartedAt = Date().timeIntervalSince1970
     let gen = generation
     let buffer = SFSpeechAudioBufferRecognitionRequest()
     buffer.shouldReportPartialResults = true
@@ -3302,6 +3316,7 @@ final class PupuLiveSpeech {
       failures = 0
       let value = result.bestTranscription.formattedString
       if !value.isEmpty {
+        if value != text { lastTextAt = Date().timeIntervalSince1970 }
         text = value
         if speaking || finalizing { event?(["type": "partial", "text": value]) }
       }
