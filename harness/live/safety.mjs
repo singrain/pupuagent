@@ -40,13 +40,27 @@ function isNavigationLike(text) {
   return /^[\x21-\x7e]+$/.test(value);
 }
 
+/// A newline inside `type` is only treated as navigation when the typed text is
+/// clearly a URL (scheme or dotted host): a bare word plus newline could send a
+/// chat message.
+function isUrlLike(text) {
+  const value = String(text || '').trim();
+  if (!value || value.length > 120 || /\s/.test(value)) return false;
+  return /^(?:https?:\/\/|www\.)/i.test(value) || /^[\w-]+(?:\.[\w-]+)+(?:\/\S*)?$/.test(value);
+}
+
 /// Context: { lastTyped: boolean } — true when the previous command in this run typed text.
 export function assessCommand(cmd, context = {}) {
   if (!cmd || typeof cmd !== 'object') return { verdict: 'allow' };
   const confirm = (why, title, detail) => ({ verdict: 'confirm', why, title, detail });
   switch (cmd.verb) {
-    case 'type': {
-      if (/[\r\n]/.test(cmd.text || '')) {
+    case 'type':
+    case 'el_type': {
+      const text = String(cmd.text || '');
+      if (/[\r\n]/.test(text)) {
+        // A trailing newline after a URL/short ASCII token is address-bar
+        // navigation (the newline presses Return), not a message being sent.
+        if (isUrlLike(text.replace(/[\r\n]+$/g, ''))) return { verdict: 'allow' };
         return confirm('type-newline', '要输入包含换行的文字吗？', '换行可能会直接发送内容。确认后才会输入。');
       }
       return { verdict: 'allow' };
@@ -80,6 +94,7 @@ export function assessCommand(cmd, context = {}) {
     case 'move':
     case 'double':
     case 'click':
+    case 'el_press':
     case 'wait':
     case 'say':
     case 'done':

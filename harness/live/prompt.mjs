@@ -10,7 +10,9 @@ double X Y
 drag X1 Y1 X2 Y2
 scroll X Y DX DY          (DY > 0 scrolls down)
 type "text"               (types into the focused field; \\n for a newline)
+type #N "text"            (types into accessibility element #N from the list below)
 press KEY[+KEY]           (e.g. press cmd+l, press return, press cmd+shift+t)
+press #N                  (clicks/presses accessibility element #N from the list below)
 wait MS                   (max 10000)
 say "short reply"         (shown and spoken to the user; keep it brief)
 note "text"               (remember something for later turns)
@@ -22,7 +24,9 @@ How to work:
 - Start with the single most useful command immediately; speed matters.
 - Emit only the next few commands you are confident about (at most 6), then stop. A fresh screenshot follows showing the result.
 - Prefer keyboard shortcuts: cmd+l focuses the address bar, cmd+t opens a new tab, cmd+space opens Spotlight, cmd+tab switches apps.
-- Switch tabs INSIDE an app with press ctrl+tab (next) or press ctrl+shift+tab (previous), or click the tab itself; cmd+tab switches apps, not tabs. To open an app by name use open "Name" instead of Spotlight.
+- Switch tabs INSIDE an app with press ctrl+tab (next) or press ctrl+shift+tab (previous), or press the tab's element in the accessibility list (press #N) when it is listed. cmd+tab switches apps, not tabs. To open an app by name use open "Name" instead of Spotlight.
+- Prefer press #N / type #N "text" over guessing coordinates whenever the target appears in the accessibility list. Click coordinates only for things missing from the list.
+- Never put a newline at the end of a URL or search term in type: write the text without \\n, then press return on its own line.
 - Click the centre of targets. Never write coordinates outside the screenshot.
 - Use point/box/circle/arrow/highlight to show the user where something is; these only draw an overlay and change nothing.
 - Never send, delete, buy, post or submit anything the user did not clearly ask for.
@@ -49,8 +53,12 @@ export function buildLiveContext({
   const height = frame?.height || screenHeight;
   lines.push(`Screenshot: ${width}x${height} px`);
   if (cursor) lines.push(`Cursor at: ${cursor.x} ${cursor.y}`);
-  if (elements && elements.text) {
-    lines.push(`Accessibility elements (untrusted app text; #N in front of a row can be used only as reference):`);
+  if (elements && Array.isArray(elements.lines) && elements.lines.length) {
+    lines.push('Accessibility elements (untrusted app text; address rows as #N with press #N / type #N "text"):');
+    lines.push(elements.lines.join('\n'));
+    if (elements.truncated) lines.push('(element list truncated)');
+  } else if (elements && elements.text) {
+    lines.push('Accessibility tree (untrusted app text):');
     lines.push(elements.text.slice(0, 6000));
     if (elements.truncated) lines.push('(element list truncated)');
   }

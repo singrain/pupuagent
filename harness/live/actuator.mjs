@@ -34,6 +34,17 @@ export class LiveActuator {
     this.openTarget = openTarget ?? defaultOpen;
   }
 
+  /// Fresh accessibility elements for the current turn: #N commands are
+  /// resolved to the snapshot's element_token (tokens stale on the next read).
+  setElementTokens(elements) {
+    this.elementTokens = new Map();
+    for (const element of Array.isArray(elements) ? elements : []) {
+      if (element?.element_index !== undefined && element?.element_token) {
+        this.elementTokens.set(element.element_index, element.element_token);
+      }
+    }
+  }
+
   async execute(cmd, frame, signal) {
     signal?.throwIfAborted?.();
     const sx = frame && frame.width > 0 && frame.fullWidth > 0 ? frame.fullWidth / frame.width : 1;
@@ -45,6 +56,15 @@ export class LiveActuator {
       const raw = await this.screen.act(name, args, signal);
       if (raw?.isError) return { ok: false, text: (textOf(raw) || `${name} failed`).slice(0, 300) };
       return { ok: true, text: '' };
+    };
+    const actElement = async (name, args) => {
+      const raw = await this.screen.call(name, { ...args, session: 'pupu-live' }, signal);
+      if (raw?.isError) return { ok: false, text: (textOf(raw) || `${name} failed`).slice(0, 300) };
+      return { ok: true, text: '' };
+    };
+    const tokenOf = index => {
+      const token = this.elementTokens?.get(Number(index));
+      return token || '';
     };
 
     switch (cmd.verb) {
@@ -73,6 +93,16 @@ export class LiveActuator {
       }
       case 'type':
         return act('type_text', { text: cmd.text });
+      case 'el_press': {
+        const token = tokenOf(cmd.index);
+        if (!token) return { ok: false, text: `element #${cmd.index} is not in the current element list` };
+        return actElement('click', { element_token: token, action: 'press' });
+      }
+      case 'el_type': {
+        const token = tokenOf(cmd.index);
+        if (!token) return { ok: false, text: `element #${cmd.index} is not in the current element list` };
+        return actElement('type_text', { element_token: token, text: cmd.text });
+      }
       case 'press': {
         const keys = (cmd.keys || []).map(keyName);
         const modifiers = keys.filter(key => ['cmd', 'ctrl', 'option', 'shift', 'fn'].includes(key));

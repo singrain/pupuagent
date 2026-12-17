@@ -15,8 +15,39 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', onAbort, { once: true });
 });
 
-const POINTER_VERBS = new Set(['click', 'double', 'drag', 'scroll']);
 const MAX_INPUT_CHARS = 2000;
+const STOP_WORDS = new Set([
+  'stop', 'stop it', 'stop now', 'stop that', 'cancel', 'cancel that', 'cancel it', 'abort', 'halt',
+  'never mind', 'nevermind', 'freeze', '停', '停止', '停下', '别动', '取消', '算了',
+]);
+const YES_WORDS = /^(?:好|好的|可以|行|允许|同意|确认|对|是的|yes|yeah|yep|ok|okay|allow|approve|do it)$/i;
+const NO_WORDS = /^(?:不|不要|不行|不可以|不同意|不允许|拒绝|不用|别|取消|no|nope|deny|denied|reject|don't|do not)$/i;
+
+function normalizeWord(text) {
+  return String(text || '').trim().toLowerCase().replace(/[。.!！,，?？]+$/g, '').trim();
+}
+
+function isStopWord(text) {
+  const value = normalizeWord(text).replace(/^(?:hey|ok|okay|please|嗯|哎|喂)\s+/, '');
+  if (!value) return false;
+  if (STOP_WORDS.has(value)) return true;
+  const parts = value.split(/\s+/);
+  return parts.length >= 2 && parts.length <= 3 && parts.every(part => part === parts[0]) && STOP_WORDS.has(parts[0]);
+}
+
+function confirmAnswer(text) {
+  const value = normalizeWord(text);
+  if (YES_WORDS.test(value)) return true;
+  if (NO_WORDS.test(value)) return false;
+  return null;
+}
+
+function noChangeHint(command) {
+  if (/return|enter/i.test(command)) {
+    return `No visible screen change after ${command}. In web browsers or background input, Return may not submit the form: try clicking the Search or Submit button or focusing the field first.`;
+  }
+  return `No visible screen change after ${command}. Verify the target position or try a different control.`;
+}
 
 /// Live Standard runtime: voice/text utterances → planner turns → line commands
 /// executed while the model is still writing.
@@ -27,6 +58,7 @@ export class Live {
   constructor({
     screen, engine, emit = () => {}, getModel = () => null, actuatorFactory,
     maxTurns = 5, confirmTimeoutMs = 60000, now = () => Date.now(), maxTokens = 600,
+    settleTimeoutMs = 1500, settlePollMs = 250,
     onTrace = () => {},
   } = {}) {
     this.screen = screen;
@@ -37,6 +69,8 @@ export class Live {
     this.confirmTimeoutMs = confirmTimeoutMs;
     this.now = now;
     this.maxTokens = maxTokens;
+    this.settleTimeoutMs = settleTimeoutMs;
+    this.settlePollMs = settlePollMs;
     this.onTrace = onTrace;
     this._currentTurn = 0;
     this.actuator = actuatorFactory
@@ -156,6 +190,25 @@ export class Live {
     const value = String(text ?? '').trim().slice(0, MAX_INPUT_CHARS);
     if (!this.running) return { accepted: false, reason: 'NOT_RUNNING' };
     if (!value) return { accepted: false, reason: 'EMPTY' };
+    // While a confirmation is waiting, a spoken yes/no answers it instead of
+    // becoming a brand new task ("允许" / "拒绝").
+    if (this.pendingConfirms.size) {
+      const answer = confirmAnswer(value);
+      if (answer !== null) {
+        this._emitLive({ kind: 'input', text: value, source });
+        const [id] = [...this.pendingConfirms.keys()];
+        this.confirm(id, answer);
+        return { accepted: true, confirm: answer };
+      }
+    }
+    // Whole-utterance stop words stop the running task without a model call.
+    if (isStopWord(value)) {
+      this._emitLive({ kind: 'input', text: value, source });
+      this._trace({ type: 'utterance', source, text: value, model: this.modelName, stop: true });
+      this.interrupt('stop-word');
+      this._emitLive({ kind: 'say', text: '好，停了', id: randomUUID() });
+      return { accepted: true, stop: true };
+    }
     this.runId += 1;
     this._abortRun();
     for (const [, pending] of this.pendingConfirms) pending.resolve(false);
@@ -194,6 +247,7 @@ export class Live {
     this._emitLive({ kind: 'turn', phase: 'start' });
     this.feedback = [];
     this.lastTyped = false;
+    this.lastTypedText = '';
 
     // Instant commands: no model call at all.
     const instant = instantCommand(text);
@@ -218,6 +272,7 @@ export class Live {
     let frame = null;
     let turn = 0;
     let completed = false;
+    let lastTurnKey = '';
     while (alive() && turn < this.maxTurns) {
       turn += 1;
       this._currentTurn = turn;
@@ -228,10 +283,11 @@ export class Live {
       const elements = front
         ? await this.screen.accessibility(front.pid, front.windowId, { signal, maxElements: 120 }).catch(() => null)
         : null;
+      this.actuator.setElementTokens?.(elements?.elements || []);
       const cursor = await this.actuator.cursor(signal).catch(() => null);
       this._trace({
         type: 'turn', turn, maxTurns: this.maxTurns, app: front?.app || '',
-        window: (front?.title || '').slice(0, 80), appElements: Boolean(elements?.text),
+        window: (front?.title || '').slice(0, 80), appElements: Boolean(elements?.lines?.length || elements?.text),
         appElementCount: Array.isArray(elements?.elements) ? elements.elements.length : 0,
         image: `${frame.width}x${frame.height}`, model: modelInfo?.config?.model || '',
       });
@@ -244,24 +300,27 @@ export class Live {
 
       // Commands stream in; execute each complete line as it arrives, off the read loop.
       this.lastTyped = false;
+      this.lastTypedText = '';
       let done = false;
       let doneHandled = false;
-      let stale = false;
       let refused = false;
       let mutated = false;
+      let lastCheckable = '';
       let turnAbort = null;
+      const turnCommands = [];
       const parser = new LineParser({ width: frame.width, height: frame.height });
       const queueItem = parsed => {
         this._pendingActions = this._pendingActions.then(async () => {
           if (!alive() || doneHandled) return;
           const outcome = await this._handleParsed(parsed, { frame, run, signal });
           if (outcome?.feedback) this.feedback.push(outcome.feedback);
+          if (outcome?.command) turnCommands.push(outcome.command);
           if (outcome?.mutated) mutated = true;
+          if (outcome?.checkable) lastCheckable = outcome.checkable;
           if (outcome?.done) {
             done = true; doneHandled = true;
             try { turnAbort?.abort(); } catch { /* done */ }
           }
-          if (outcome?.stale) stale = true;
           if (outcome?.refused) refused = true;
         }).catch(() => {});
       };
@@ -299,19 +358,43 @@ export class Live {
         this._emitLive({ kind: 'notice', text: `Live 模型请求失败：${(streamResult.errorMessage || '未知错误').slice(0, 160)}`, code: 'LIVE_MODEL_ERROR' });
         this.feedback.push(`model error: ${(streamResult.errorMessage || '').slice(0, 120)}`);
       }
-      if (this.recent.length === 0 || mutated || done || refused || stale) {
+      if (this.recent.length === 0 || mutated || done || refused) {
         // Keep a short running summary for later turns.
         this.recent.push(summarizeTurn(text, done, streamResult.text));
         this.recent = this.recent.slice(-8);
       }
-      if (done || refused) { completed = done; break; }
-      if (!mutated && !stale) break; // answer only: wait for the user
+      // Wait (bounded) for the screen to react to our own actions, then reuse
+      // the newest frame. No coordinates are discarded because of a hash:
+      // model latency alone used to make every frame look "stale".
+      let screenChanged = true;
+      if (mutated) {
+        const settled = await this._settle(frame, { run, signal });
+        frame = settled.frame;
+        screenChanged = settled.changed;
+        if (!screenChanged && lastCheckable) this.feedback.push(noChangeHint(lastCheckable));
+      }
+      if (done) {
+        if (mutated && !screenChanged && lastCheckable && turn < this.maxTurns) {
+          done = false;
+          this.feedback.push(
+            'You wrote done, but your last action changed nothing on screen, so it may not have taken effect. ' +
+            'If the task was already complete before it, reply with done alone; otherwise try another way.',
+          );
+        } else {
+          completed = true;
+          break;
+        }
+      }
+      if (refused) break;
+      if (!mutated) break; // answer only: wait for the user
+      const turnKey = turnCommands.join('|');
+      if (turnKey && turnKey === lastTurnKey && !screenChanged) {
+        this._emitLive({ kind: 'notice', text: '试了同样的操作但画面没变，我先停下。', code: 'LIVE_NO_PROGRESS' });
+        break;
+      }
+      lastTurnKey = turnKey;
       if (turn >= this.maxTurns) break;
-
-      // Screen changed by our actions: pick up the new picture before re-planning.
       this._setPhase('thinking');
-      frame = await this._awaitChangedFrame(frame, { run, signal });
-      if (!alive()) return;
     }
     if (!alive()) return;
     this._emitLive({ kind: 'turn', phase: 'end', reason: completed ? 'done' : 'idle' });
@@ -323,15 +406,15 @@ export class Live {
     return frame;
   }
 
-  async _awaitChangedFrame(previous, { run, signal, timeout = 1500 }) {
+  async _settle(previous, { run, signal, timeout = this.settleTimeoutMs }) {
     const started = this.now();
     for (;;) {
       if (run !== this.runId || signal?.aborted) throw new Error('INTERRUPTED');
-      await sleep(300, signal);
+      await sleep(this.settlePollMs, signal);
       const frame = await this.screen.capture({ signal });
       this.latestFrame = frame;
-      if (!sameScene(previous, frame)) return frame;
-      if (this.now() - started >= timeout) return frame;
+      if (!previous || !sameScene(previous, frame)) return { frame, changed: true };
+      if (this.now() - started >= timeout) return { frame, changed: false };
     }
   }
 
@@ -340,11 +423,11 @@ export class Live {
     let commands = [];
     if (instant.pointer) {
       const cursor = await this.actuator.cursor(signal);
-      const size = this.latestFrame || (await this.screen.capture({ signal }).then(frame => { this.latestFrame = frame; return frame; }));
-      if (!cursor || !size) {
+      if (!cursor) {
         this._emitLive({ kind: 'notice', text: '没找到鼠标位置，先点一下屏幕或直接说要点哪里。', code: 'NO_CURSOR' });
         return true;
       }
+      // get_cursor_position is already in desktop pixels: no screenshot scale.
       commands = [{ verb: 'click', x: cursor.x, y: cursor.y, button: instant.pointer.button, count: instant.pointer.count }];
     } else if (instant.repeatScroll) {
       const last = this.lastScroll && this.now() - this.lastScroll.at < 15000 ? this.lastScroll : null;
@@ -358,15 +441,11 @@ export class Live {
     } else {
       commands = instant.commands || [];
     }
-    // Only pointer/draw commands need a picture; open/type/press must keep
-    // working even when screen capture permission is unavailable.
-    const needsFrame = commands.some(cmd => ['click', 'double', 'drag', 'scroll', 'move', 'point', 'box', 'circle', 'arrow', 'highlight'].includes(cmd.verb));
-    const frame = needsFrame
-      ? (this.latestFrame || await this._rememberFrame(await this.screen.capture({ signal })))
-      : this.latestFrame;
+    // Local commands never wait for a screenshot: scrolling and keys do not
+    // depend on pixels, so they must keep working even when a picture is slow.
     for (const cmd of commands) {
       if (!this.running || run !== this.runId || signal?.aborted) return true;
-      const outcome = await this._handleParsed({ command: cmd }, { frame, run, signal, instant: true });
+      const outcome = await this._handleParsed({ command: cmd }, { frame: null, run, signal, instant: true });
       if (outcome?.feedback) this.feedback.push(outcome.feedback);
       if (instant.name.startsWith('scroll') && outcome?.ok) this.lastScroll = { cmd, at: this.now() };
     }
@@ -390,19 +469,6 @@ export class Live {
       this.confirmed.push(describeCommand(cmd));
     }
 
-    // Stale-coordinate guard: the screenshot the model looked at is old, and the
-    // screen changed since — re-observe next turn instead of acting on old pixels.
-    if (POINTER_VERBS.has(cmd.verb) && this.now() - (frame?.capturedAt || 0) > 2500) {
-      if (run !== this.runId) return { skipped: true };
-      const fresh = await this.screen.capture({ signal });
-      this.latestFrame = fresh;
-      if (!frame || !sameScene(frame, fresh)) {
-        this._trace({ type: 'stale', turn: this._currentTurn, command: describeCommand(cmd) });
-        return { feedback: `${describeCommand(cmd)} -> skipped: screen changed, coordinates are stale`, stale: true };
-      }
-      frame = fresh;
-    }
-
     if (cmd.verb === 'done') {
       this._handleActuatorEvent({ type: 'done', text: cmd.text || '' });
       return { ok: true, mutated: false, done: true, feedback: `done: ${cmd.text || ''}` };
@@ -421,7 +487,7 @@ export class Live {
       type: 'action', turn: this._currentTurn, command: describeCommand(cmd),
       ok: result.ok, detail: result.ok ? undefined : result.text,
     });
-    if (cmd.verb === 'type') {
+    if (cmd.verb === 'type' || cmd.verb === 'el_type') {
       this.lastTyped = true;
       this.lastTypedText = cmd.text;
     } else if (cmd.verb !== 'wait' && cmd.verb !== 'say' && cmd.verb !== 'note') this.lastTyped = false;
@@ -430,10 +496,14 @@ export class Live {
       return { ok: true, mutated: false, feedback: '' };
     }
     if (cmd.verb === 'wait') return { ok: true, mutated: false, feedback: '' };
+    const rendered = describeCommand(cmd);
+    let checkable = '';
+    if (cmd.verb === 'click' || cmd.verb === 'double' || cmd.verb === 'el_press') checkable = rendered;
+    else if (cmd.verb === 'press' && (cmd.keys || []).some(key => ['return', 'enter'].includes(String(key).toLowerCase()))) checkable = rendered;
     const mutated = true;
     return {
-      ok: result.ok, mutated,
-      feedback: result.ok ? `${describeCommand(cmd)} -> ok` : `${describeCommand(cmd)} -> ${result.text || 'failed'}`,
+      ok: result.ok, mutated, checkable, command: rendered,
+      feedback: result.ok ? `${rendered} -> ok` : `${rendered} -> ${result.text || 'failed'}`,
     };
   }
 

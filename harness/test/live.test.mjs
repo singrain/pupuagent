@@ -6,7 +6,7 @@ import { assessCommand } from '../live/safety.mjs';
 import { thinkingOffParams, streamLive } from '../live/model.mjs';
 import { Live } from '../live/live.mjs';
 import { liveSystemPrompt } from '../live/prompt.mjs';
-import { sceneSignature, sameScene } from '../live/screen.mjs';
+import { sceneSignature, sameScene, elementLines } from '../live/screen.mjs';
 import { cleanOpenTarget } from '../live/actuator.mjs';
 import { PNG } from 'pngjs';
 
@@ -22,6 +22,9 @@ test('parses pointer and keyboard commands', () => {
   assert.deepEqual(parseLine('press cmd+shift+t', {}).command, { verb: 'press', keys: ['cmd', 'shift', 't'] });
   assert.deepEqual(parseLine('press return', {}).command, { verb: 'press', keys: ['return'] });
   assert.deepEqual(parseLine('wait 300', {}).command, { verb: 'wait', ms: 300 });
+  assert.deepEqual(parseLine('press #12', {}).command, { verb: 'el_press', index: 12 });
+  assert.deepEqual(parseLine('type #5 "hello"', {}).command, { verb: 'el_type', index: 5, text: 'hello' });
+  assert.deepEqual(parseLine('press cmd+#', {}).error.includes('key'), true);
 });
 
 test('quoted strings keep escapes and smart quotes are accepted', () => {
@@ -95,6 +98,18 @@ test('safety gate confirms irreversible keys and line breaks only', () => {
   assert.equal(assessCommand({ verb: 'press', keys: ['return'] }, { lastTyped: false }).verdict, 'allow');
   assert.equal(assessCommand({ verb: 'open', target: 'Safari' }).verdict, 'allow');
   assert.equal(assessCommand({ verb: 'open', target: 'javascript:alert(1)' }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'type', text: 'https://www.reddit.com\n' }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'type', text: 'hello\n' }).verdict, 'confirm');
+  assert.equal(assessCommand({ verb: 'el_press', index: 3 }).verdict, 'allow');
+  assert.equal(assessCommand({ verb: 'el_type', index: 3, text: 'hi\n' }).verdict, 'confirm');
+});
+
+test('element lines keep #N compact and hide tokens', () => {
+  const lines = elementLines([
+    { element_index: 3, element_token: 's1:3', role: 'AXButton', label: 'Reddit — The heart of the internet' },
+    { element_index: 7, element_token: 's1:7', role: 'AXTextField', value: 'Search', enabled: false },
+  ]);
+  assert.deepEqual(lines, ['#3 AXButton "Reddit — The heart of the internet"', '#7 AXTextField value="Search" (disabled)']);
 });
 
 // --- model adapter ---------------------------------------------------------
@@ -183,10 +198,10 @@ function makeHarness(script, { confirm = true } = {}) {
   const events = [];
   const calls = [];
   const runtimeCalls = [];
-  let screenFrame = fakeFrame();
+  let screenSeq = 1;
   const screen = {
     async start() {}, async close() {},
-    async capture() { return screenFrame; },
+    async capture() { return fakeFrame(screenSeq, `h${screenSeq}`); },
     async frontWindow() { return null; },
     async accessibility() { return null; },
     async call() { return { content: [{ type: 'text', text: '{"x":100,"y":120}' }], structuredContent: { x: 100, y: 120 } }; },
@@ -222,9 +237,17 @@ function makeHarness(script, { confirm = true } = {}) {
     },
     getModel: () => ({ config: { baseUrl: 'https://x/v1', provider: 'pupu-custom', model: 'm' }, key: 'k' }),
     actuatorFactory: (scr, onEvent) => ({
+      setElementTokens() {},
       async cursor() { return { x: 100, y: 120 }; },
-      async execute(cmd, frame) { calls.push({ name: 'cmd', cmd, frame: { width: frame.width, fullWidth: frame.fullWidth } }); onEvent({ type: cmd.verb === 'say' ? 'say' : 'noop', text: cmd.text }); return { ok: true, text: '' }; },
+      async execute(cmd, frame) {
+        calls.push({ name: 'cmd', cmd, frame: frame ? { width: frame.width, fullWidth: frame.fullWidth } : null });
+        onEvent({ type: cmd.verb === 'say' ? 'say' : 'noop', text: cmd.text });
+        if (!['say', 'note', 'done', 'wait', 'point', 'box', 'circle', 'arrow', 'highlight', 'clear'].includes(cmd.verb)) screenSeq += 1;
+        return { ok: true, text: '' };
+      },
     }),
+    settleTimeoutMs: 6,
+    settlePollMs: 2,
     now: () => Date.now(),
   });
   return { live, events, calls, runtimeCalls, screen };
@@ -314,7 +337,7 @@ test('a capture permission failure tells the UI to stop instead of retrying fore
 });
 
 test('a confirm is required before a send shortcut', async () => {
-  const { live, calls } = makeHarness(() => 'type "hello"\npress cmd+return\ndone');
+  const { live, calls } = makeHarness(() => 'type "hello"\npress cmd+return\ndone "ok"');
   await live.start();
   live.ask('帮我发出去');
   await tick(150);
@@ -377,5 +400,65 @@ test('a new utterance interrupts the model request and its late commands never r
   assert.equal(order.length > before, true);
   // Commands from the first request (y == 1) must never arrive after the interruption.
   assert.equal(order.slice(before).every(y => y === 2), true);
+  await live.stop();
+});
+
+test('voice stop words stop the running task without another model call', async () => {
+  const events = [];
+  let runtimeCalls = 0;
+  const screen = {
+    async start() {}, async close() {},
+    async capture() { return fakeFrame(); },
+    async frontWindow() { return null; }, async accessibility() { return null; },
+    async call() { return {}; }, async act() { return {}; },
+  };
+  const engine = {
+    async model() { return { provider: 'p', id: 'm' }; },
+    runtime: {
+      streamSimple(model, context, options) {
+        runtimeCalls += 1;
+        return (async function* () {
+          yield { type: 'start', partial: {} };
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, 5000);
+            options.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('aborted')); }, { once: true });
+          });
+          yield { type: 'text_delta', delta: 'say "too late"\n' };
+          yield { type: 'done', message: { stopReason: 'stop' } };
+        })();
+      },
+    },
+  };
+  const live = new Live({
+    screen, engine, emit: event => events.push(event),
+    getModel: () => ({ config: { provider: 'p', model: 'm' }, key: 'k' }),
+    actuatorFactory: () => ({ setElementTokens() {}, async cursor() { return null; }, async execute() { return { ok: true, text: '' }; } }),
+    onTrace: () => {},
+  });
+  await live.start();
+  live.ask('帮我点一下中间那个按钮');
+  await tick(40);
+  assert.equal(runtimeCalls, 1);
+  const result = live.ask('停');
+  assert.equal(result.stop, true);
+  assert.equal(live.phase, 'listening');
+  assert.ok(events.some(event => event.live?.kind === 'say' && /停了/.test(event.live.text)));
+  assert.equal(runtimeCalls, 1);
+  await live.stop();
+});
+
+test('a spoken yes answers the pending confirmation instead of starting a new task', async () => {
+  const { live, calls, runtimeCalls, events } = makeHarness(turn => (turn === 1 ? 'press cmd+return' : 'done "ok"'), { confirm: false });
+  await live.start();
+  live.ask('发送吧');
+  await tick(60);
+  const confirm = events.find(event => event.live?.kind === 'confirm');
+  assert.ok(confirm);
+  assert.equal(calls.length, 0);
+  const answer = live.ask('允许');
+  assert.equal(answer.confirm, true);
+  await tick(120);
+  assert.deepEqual(calls.map(c => c.cmd?.verb), ['press']);
+  assert.equal(runtimeCalls.length, 2);
   await live.stop();
 });

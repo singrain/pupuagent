@@ -3117,11 +3117,20 @@ final class PupuLiveSpeech {
   private var tapped = false
   private var generation = 0
   private var text = ""
-  private var speaking = false
   private var finalizing = false
-  private var lastVoiceAt: TimeInterval = 0
+  private var utteranceActive = false
+  private var noiseDb: Float = -60
+  private var voicedSeconds: TimeInterval = 0
+  private var silentSeconds: TimeInterval = 0
+  private var steadySeconds: TimeInterval = 0
+  private var steadyLoDb: Float = 0
+  private var steadyHiDb: Float = 0
+  private var peakDb: Float = -120
+  private var utteranceStartedAt: TimeInterval = 0
   private var lastTextAt: TimeInterval = 0
   private var taskStartedAt: TimeInterval = 0
+  private var energySeen = false
+  private var pendingPreRoll: [AVAudioPCMBuffer] = []
   private var silenceTimer: Timer?
   private var finalTimer: Timer?
   private var restartWork: DispatchWorkItem?
@@ -3130,9 +3139,19 @@ final class PupuLiveSpeech {
   private let requestLock = NSLock()
   private let synthesizer = AVSpeechSynthesizer()
 
-  private static let voiceThreshold: Float = 0.012
-  private static let silenceGap: TimeInterval = 1.0
-  private static let transcriptGap: TimeInterval = 2.2
+  // Energy VAD parameters mirror Freefall's audio/vad.py: an adaptive noise
+  // floor, 90 ms of speech to open, 500 ms of silence to close (shorter cut
+  // words after a brief pause in their benchmarks), steady-noise escape, and
+  // a 20 s cap on one utterance.
+  private static let voiceMarginDb: Float = 12
+  private static let voiceMinDb: Float = -45
+  private static let startSeconds: TimeInterval = 0.09
+  private static let hangoverSeconds: TimeInterval = 0.5
+  private static let noiseEscapeSeconds: TimeInterval = 0.75
+  private static let noiseEscapeDb: Float = 10
+  private static let noiseSteadyDb: Float = 6
+  private static let maxUtteranceSeconds: TimeInterval = 20
+  private static let transcriptGap: TimeInterval = 2.5
 
   func start(completion: @escaping FlutterResult) {
     if listening { completion(true); return }
@@ -3205,13 +3224,13 @@ final class PupuLiveSpeech {
     try audio.start()
     tapped = true
     listening = true
-    text = ""
-    speaking = false
-    finalizing = false
-    lastVoiceAt = 0
-    lastTextAt = 0
-    taskStartedAt = 0
     failures = 0
+    resetVad()
+    text = ""
+    finalizing = false
+    taskStartedAt = 0
+    energySeen = false
+    pendingPreRoll = []
     beginRecognition()
     silenceTimer?.invalidate()
     silenceTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
@@ -3220,64 +3239,161 @@ final class PupuLiveSpeech {
     event?(["type": "listening"])
   }
 
+  private func resetVad() {
+    utteranceActive = false
+    voicedSeconds = 0
+    silentSeconds = 0
+    steadySeconds = 0
+    steadyLoDb = 0
+    steadyHiDb = 0
+    peakDb = -120
+    utteranceStartedAt = 0
+  }
+
   private func consume(_ samples: AVAudioPCMBuffer) {
     guard listening else { return }
     requestLock.lock()
+    if finalizing {
+      // Audio captured while the previous request is finishing goes into a
+      // short pre-roll for the next recognition task, never lost.
+      if let copy = Self.copyBuffer(samples), pendingPreRoll.count < 48 {
+        pendingPreRoll.append(copy)
+      }
+      requestLock.unlock()
+      return
+    }
     request?.append(samples)
     requestLock.unlock()
-    guard let channel = samples.floatChannelData?[0] else { return }
-    let count = Int(samples.frameLength)
-    guard count > 0 else { return }
-    var sum: Float = 0
-    for i in 0..<count {
-      let value = channel[i]
-      sum += value * value
-    }
-    let rms = sqrt(sum / Float(count))
-    DispatchQueue.main.async { [weak self] in self?.heard(rms) }
+    let duration = samples.format.sampleRate > 0 ? Double(samples.frameLength) / samples.format.sampleRate : 0
+    guard duration > 0 else { return }
+    let db = Self.dbfs(of: samples)
+    DispatchQueue.main.async { [weak self] in self?.processChunk(db: db, duration: duration) }
   }
 
-  private func heard(_ rms: Float) {
-    guard listening else { return }
-    guard rms > Self.voiceThreshold else { return }
-    lastVoiceAt = Date().timeIntervalSince1970
-    if !speaking && !finalizing {
-      speaking = true
-      event?(["type": "speechStart"])
+  private static func dbfs(of samples: AVAudioPCMBuffer) -> Float? {
+    let frames = Int(samples.frameLength)
+    guard frames > 0 else { return nil }
+    let channels = max(1, Int(samples.format.channelCount))
+    var sum: Double = 0
+    var count = 0
+    if let data = samples.floatChannelData {
+      for c in 0..<channels {
+        let channel = data[c]
+        for i in 0..<frames {
+          let value = Double(channel[i])
+          sum += value * value
+        }
+        count += frames
+      }
+    } else if let data = samples.int16ChannelData {
+      for c in 0..<channels {
+        let channel = data[c]
+        for i in 0..<frames {
+          let value = Double(channel[i]) / 32768.0
+          sum += value * value
+        }
+        count += frames
+      }
+    } else {
+      return nil
+    }
+    guard count > 0 else { return nil }
+    let rms = sqrt(sum / Double(count))
+    return Float(20.0 * log10(max(rms, 0.0000001)))
+  }
+
+  private static func copyBuffer(_ samples: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let copy = AVAudioPCMBuffer(pcmFormat: samples.format, frameCapacity: samples.frameLength) else { return nil }
+    copy.frameLength = samples.frameLength
+    let frames = Int(samples.frameLength)
+    let channels = Int(samples.format.channelCount)
+    if let src = samples.floatChannelData, let dst = copy.floatChannelData {
+      for c in 0..<channels { memcpy(dst[c], src[c], frames * MemoryLayout<Float>.size) }
+      return copy
+    }
+    if let src = samples.int16ChannelData, let dst = copy.int16ChannelData {
+      for c in 0..<channels { memcpy(dst[c], src[c], frames * MemoryLayout<Int16>.size) }
+      return copy
+    }
+    return nil
+  }
+
+  private func processChunk(db: Float?, duration: TimeInterval) {
+    guard listening, !finalizing else { return }
+    guard let db = db else { return }
+    energySeen = true
+    let voiced = db > max(Self.voiceMinDb, noiseDb + Self.voiceMarginDb)
+    if !utteranceActive {
+      if !voiced { noiseDb = 0.95 * noiseDb + 0.05 * db }
+      voicedSeconds = voiced ? voicedSeconds + duration : 0
+      peakDb = voiced ? max(peakDb, db) : -120
+      if voicedSeconds >= Self.startSeconds {
+        utteranceActive = true
+        silentSeconds = 0
+        steadySeconds = 0
+        steadyLoDb = db
+        steadyHiDb = db
+        peakDb = db
+        utteranceStartedAt = Date().timeIntervalSince1970
+        event?(["type": "speechStart"])
+      }
+      return
+    }
+    if Date().timeIntervalSince1970 - utteranceStartedAt > Self.maxUtteranceSeconds {
+      endUtterance()
+      return
+    }
+    if voiced {
+      silentSeconds = 0
+      peakDb = max(peakDb, db)
+    } else {
+      silentSeconds += duration
+    }
+    if db <= peakDb - Self.noiseEscapeDb {
+      if steadySeconds == 0 {
+        steadyLoDb = db
+        steadyHiDb = db
+      } else {
+        steadyLoDb = min(steadyLoDb, db)
+        steadyHiDb = max(steadyHiDb, db)
+      }
+      steadySeconds += duration
+      if steadySeconds >= Self.noiseEscapeSeconds, steadyHiDb - steadyLoDb <= Self.noiseSteadyDb {
+        endUtterance()
+        return
+      }
+    } else {
+      steadySeconds = 0
+    }
+    if silentSeconds >= Self.hangoverSeconds {
+      endUtterance()
     }
   }
 
   private func tick() {
     guard listening, !finalizing else { return }
     let now = Date().timeIntervalSince1970
-    // End an utterance on silence OR on a transcript that stopped changing: the
-    // transcript path works even when the energy check sees nothing (quiet mic,
-    // unusual audio layout), so a spoken sentence can never hang unheard.
-    if speaking {
-      if now - lastVoiceAt > Self.silenceGap { endUtterance() }
-      return
-    }
-    if !text.isEmpty {
-      // No energy reading (quiet mic / unusual layout): rely on the transcript
-      // stopping, with a longer gap so a slow recognizer does not split a sentence.
-      if now - lastTextAt > Self.transcriptGap { endUtterance() }
+    if !energySeen, !text.isEmpty, now - lastTextAt > Self.transcriptGap {
+      // No usable audio levels at all (unusual format): fall back to the
+      // transcript stopping rather than hanging forever.
+      endUtterance()
       return
     }
     // A long empty recognition task can quietly stop; recycle it.
-    if taskStartedAt > 0, now - taskStartedAt > 50 { scheduleRestart(after: 0.05) }
+    if taskStartedAt > 0, now - taskStartedAt > 50, !utteranceActive { scheduleRestart(after: 0.05) }
   }
 
   private func endUtterance() {
     guard listening, !finalizing else { return }
-    guard speaking || !text.isEmpty else { return }
-    speaking = false
+    guard utteranceActive || !text.isEmpty else { return }
+    utteranceActive = false
     finalizing = true
     event?(["type": "speechEnd"])
     requestLock.lock()
     request?.endAudio()
     requestLock.unlock()
     finalTimer?.invalidate()
-    finalTimer = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: false) { [weak self] _ in
+    finalTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
       self?.finishUtterance()
     }
   }
@@ -3287,14 +3403,14 @@ final class PupuLiveSpeech {
     finalTimer?.invalidate()
     finalTimer = nil
     let hadText = !text.isEmpty
-    guard speaking || finalizing || hadText else { return }
-    speaking = false
+    guard finalizing || hadText else { return }
     finalizing = false
+    resetVad()
     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     text = ""
     lastTextAt = 0
     if !value.isEmpty { event?(["type": "utterance", "text": value]) }
-    scheduleRestart(after: 0.06)
+    scheduleRestart(after: 0.03)
   }
 
   private func beginRecognition() {
@@ -3309,6 +3425,9 @@ final class PupuLiveSpeech {
     buffer.contextualStrings = ["Pupu", "噗噗", "Safari", "Chrome", "Reddit", "GitHub", "Google", "YouTube", "Gmail", "tab", "Tab", "Live"]
     requestLock.lock()
     request = buffer
+    let preRoll = pendingPreRoll
+    pendingPreRoll = []
+    for samples in preRoll { buffer.append(samples) }
     requestLock.unlock()
     task?.cancel()
     task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
@@ -3324,10 +3443,10 @@ final class PupuLiveSpeech {
       if !value.isEmpty {
         if value != text { lastTextAt = Date().timeIntervalSince1970 }
         text = value
-        if speaking || finalizing { event?(["type": "partial", "text": value]) }
+        if utteranceActive || finalizing { event?(["type": "partial", "text": value]) }
       }
       if result.isFinal {
-        if speaking || finalizing || !text.isEmpty {
+        if finalizing || utteranceActive || !text.isEmpty {
           finishUtterance()
         } else {
           scheduleRestart(after: 0.05)
@@ -3336,7 +3455,7 @@ final class PupuLiveSpeech {
       }
     }
     if error != nil {
-      if speaking || finalizing || !text.isEmpty {
+      if finalizing || utteranceActive || !text.isEmpty {
         finishUtterance()
       } else {
         failures += 1
@@ -3347,7 +3466,6 @@ final class PupuLiveSpeech {
         scheduleRestart(after: 0.5)
       }
     }
-    _ = gen
   }
 
   private func scheduleRestart(after delay: TimeInterval) {
@@ -3382,13 +3500,15 @@ final class PupuLiveSpeech {
     requestLock.lock()
     request?.endAudio()
     request = nil
+    pendingPreRoll = []
     requestLock.unlock()
     task?.cancel()
     task = nil
     recognizer = nil
     text = ""
-    speaking = false
+    utteranceActive = false
     finalizing = false
+    resetVad()
     stopSpeaking()
     event?(["type": "stopped"])
   }

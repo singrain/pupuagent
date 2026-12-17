@@ -121,16 +121,18 @@ export class LiveScreen {
     try {
       const raw = await this.call('get_window_state', {
         pid, window_id: windowId, include_screenshot: false, include_accessibility_tree: true,
-        max_depth: 10, max_elements: maxElements, timeout_ms: 1500, tree_format: 'markdown',
+        max_depth: 10, max_elements: maxElements, timeout_ms: 1500, tree_format: 'both',
       }, signal);
       if (!raw || raw.isError) return null;
       const structured = raw.structuredContent || {};
       const text = typeof structured.tree_markdown === 'string'
         ? structured.tree_markdown
         : (raw.content || []).filter(block => block?.type === 'text').map(block => block.text).join('\n');
+      const elements = Array.isArray(structured.elements) ? structured.elements : [];
       return {
         text: String(text || '').trim(),
-        elements: Array.isArray(structured.elements) ? structured.elements : [],
+        elements,
+        lines: elementLines(elements),
         snapshotId: structured.snapshot_id || null,
         truncated: structured.elements_complete === false || structured.truncated === true,
         degraded: structured.degraded === true ? structured.degraded_reason || 'degraded' : null,
@@ -144,6 +146,25 @@ export class LiveScreen {
   async act(name, args, signal) {
     return this.call(name, { scope: 'desktop', session: 'pupu-live', ...args }, signal);
   }
+}
+
+/// Compact `#N role "label"` lines for the planner prompt. `#N` is the
+/// element's `element_index`; its token stays out of the prompt and is only
+/// used when a command (`press #N`, `type #N "..."`) refers to it.
+export function elementLines(elements, { limit = 80 } = {}) {
+  const clip = (value, max = 60) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const lines = [];
+  for (const element of (Array.isArray(elements) ? elements : []).slice(0, limit)) {
+    if (element?.element_index === undefined || !element?.element_token) continue;
+    const label = clip(element.label || element.title || '');
+    const value = clip(element.value || '');
+    let line = `#${element.element_index} ${clip(element.role || 'element', 24)}`;
+    if (label) line += ` "${label}"`;
+    if (value && value !== label) line += ` value="${value}"`;
+    if (element.enabled === false) line += ' (disabled)';
+    lines.push(line);
+  }
+  return lines;
 }
 
 export function textOf(result) {

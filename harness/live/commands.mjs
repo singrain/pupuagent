@@ -180,6 +180,16 @@ export function parseLine(rawLine, { width = null, height = null } = {}) {
       return { command: { verb: 'scroll', x, y, dx, dy } };
     }
     case 'type': {
+      // `type #N "text"` types into accessibility element #N from the current
+      // window table; plain `type "text"` types into the focused field.
+      const target = /^#(\d+)\s+([\s\S]+)$/.exec(rest.trim());
+      if (target) {
+        const string = readQuoted(target[2].trim(), 0);
+        if (!string || target[2].trim().slice(string.end + 1).trim()) return fail('need one quoted string');
+        if (!string.value) return fail('empty text');
+        if (Array.from(string.value).length > MAX_TYPE_CHARS) return fail('text too long');
+        return { command: { verb: 'el_type', index: Number(target[1]), text: string.value } };
+      }
       const string = readQuoted(rest, 0);
       if (!string || rest.slice(string.end + 1).trim()) return fail('need one quoted string');
       if (!string.value) return fail('empty text');
@@ -196,6 +206,10 @@ export function parseLine(rawLine, { width = null, height = null } = {}) {
     }
     case 'press': {
       if (!rest) return fail('need a key');
+      if (!rest.includes('+')) {
+        const element = /^#(\d+)$/.exec(rest.trim());
+        if (element) return { command: { verb: 'el_press', index: Number(element[1]) } };
+      }
       const keys = rest.split('+').map(part => part.trim().toLowerCase()).filter(Boolean);
       if (!keys.length || keys.length > 4) return fail('bad key combo');
       const bad = keys.some(key => !(MODIFIERS.has(key) || KEY_NAMES.has(key) || /^[a-z0-9]$/.test(key)));
@@ -324,6 +338,8 @@ export function describeCommand(cmd) {
     case 'drag': return `drag(${cmd.fromX},${cmd.fromY}->${cmd.toX},${cmd.toY})`;
     case 'scroll': return `scroll(${cmd.x},${cmd.y},${cmd.dx},${cmd.dy})`;
     case 'type': return `type(${JSON.stringify(cmd.text)})`;
+    case 'el_press': return `press(#${cmd.index})`;
+    case 'el_type': return `type(#${cmd.index},${JSON.stringify(cmd.text)})`;
     case 'press': return `press(${cmd.keys.join('+')})`;
     case 'hold': return `hold(${cmd.what}${cmd.button ? ':' + cmd.button : ''}${cmd.key ? ':' + cmd.key : ''})`;
     case 'release': return `release(${cmd.what}${cmd.button ? ':' + cmd.button : ''}${cmd.key ? ':' + cmd.key : ''})`;
