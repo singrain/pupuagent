@@ -3,29 +3,40 @@
 export const WINDOW_CHARS = 3000;
 export const SAMPLE_CHARS = 24;
 export const REPEAT_LIMIT = 6;
+export const MAX_PERIOD_CHARS = 500;
 
-/**
- * Look at the tail only: sample the last 24 chars and count in the last 3000.
- *
- * Six repeats of 24 chars is virtually impossible in normal text; degeneration hits
- * within a couple hundred chars.
- */
-export function createRepetitionGuard({ window = WINDOW_CHARS, sample = SAMPLE_CHARS, limit = REPEAT_LIMIT } = {}) {
+/// Detect real decoding loops, not repeated cells in structured output.
+///
+/// The previous version counted the same 24-char needle anywhere in a 3000-char
+/// window. A normal table whose rows share a prompt/spec cell (for example many
+/// "Photorealistic 1:1 lifestyle photo..." rows) hit that count at row 10 and
+/// was wrongly aborted as repetitive output. A real loop repeats the *whole*
+/// block back-to-back, so require the tail itself to be consecutive identical
+/// blocks for `limit` repeats.
+function isRepeatedTail(value, { limit, maxPeriod }) {
+  const upper = Math.min(maxPeriod, Math.floor(value.length / limit));
+  for (let period = 1; period <= upper; period += 1) {
+    if (value.length < period * limit) continue;
+    // Quick reject: adjacent blocks must share their last character.
+    if (value[value.length - 1] !== value[value.length - 1 - period]) continue;
+    let repeated = true;
+    const span = (limit - 1) * period;
+    for (let i = value.length - 1; i >= value.length - span; i -= 1) {
+      if (value[i] !== value[i - period]) { repeated = false; break; }
+    }
+    if (repeated) return true;
+  }
+  return false;
+}
+
+export function createRepetitionGuard({ window = WINDOW_CHARS, sample: _sample = SAMPLE_CHARS, limit = REPEAT_LIMIT, maxPeriod = MAX_PERIOD_CHARS } = {}) {
   let text = '';
   return {
     push(chunk) {
       if (typeof chunk !== 'string' || !chunk) return false;
       text = `${text}${chunk}`.slice(-window);
-      if (text.length < sample * limit) return false;
-      const needle = text.slice(-sample);
-      let count = 0;
-      let index = 0;
-      while ((index = text.indexOf(needle, index)) !== -1) {
-        count += 1;
-        if (count >= limit) return true;
-        index += 1;
-      }
-      return false;
+      if (text.length < limit) return false;
+      return isRepeatedTail(text, { limit, maxPeriod });
     },
     reset() {
       text = '';

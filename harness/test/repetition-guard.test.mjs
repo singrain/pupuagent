@@ -33,6 +33,20 @@ test('a short burst below the threshold is not mistaken for a loop', () => {
   assert.equal(feed(guard, '好。'.repeat(4)), false);
 });
 
+test('a long table with a shared prompt prefix is not mistaken for a repetition loop', () => {
+  // Reproduces the 14-image prompt table: every row starts with the same
+  // 24+ char "Photorealistic 1:1 lifestyle photo..." cell, but each row is a
+  // different product/size. The old any-substring-in-3000 guard aborted around
+  // row 10 while streaming that shared prefix.
+  const guard = createRepetitionGuard();
+  const header = '| # / 建议文件名 | 用在哪 | 尺寸 | 生图提示词 (English) |\n|---|---|---|---|\n';
+  const rows = Array.from({ length: 14 }, (_, index) =>
+    `| ${index + 1} row_${index} | US AC1.0 [Vendor${index % 3}] | 1:1 1200x1200; 旧图 ${324523578467 + index} | ` +
+    `Photorealistic 1:1 lifestyle photo: a hand holding a TV remote in a bright living room, variant ${index} |\n`
+  ).join('');
+  assert.equal(feed(guard, header + rows, 7), false);
+});
+
 test('the window only keeps the tail, so a long healthy answer stays cheap', () => {
   const guard = createRepetitionGuard({ window: 400 });
   const long = '这是一段正常的长回答，内容在推进，没有原地打转。'.repeat(20);
