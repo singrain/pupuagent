@@ -28,11 +28,21 @@ class _AbilityCenterState extends State<AbilityCenter> {
     _load();
   }
 
-  /// User-installed MCP servers; built-ins are not here — they cannot be deleted.
+  /// User-installed abilities (MCP servers and Skills). Backend marks them
+  /// `removable: true` and `source: 'MCP' | 'Skill'`; the old `'外部 MCP'`
+  /// label is kept for compatibility with older harness responses.
+  bool _isExternalAbility(dynamic raw) {
+    if (raw is! Map) return false;
+    final source = raw['source']?.toString() ?? '';
+    return raw['removable'] == true ||
+        source == 'MCP' ||
+        source == 'Skill' ||
+        source == '外部 MCP';
+  }
+
   List<Map<String, dynamic>> get _externalItems => [
     for (final raw in (_state?['items'] as List? ?? const []))
-      if (raw is Map && raw['source'] == '外部 MCP')
-        Map<String, dynamic>.from(raw),
+      if (_isExternalAbility(raw)) Map<String, dynamic>.from(raw as Map),
   ];
 
   String _failure(Object error) {
@@ -219,7 +229,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
               ],
               // New adapters remain visible even before they have a curated group.
               if ((_state?['items'] as List? ?? []).any(
-                (item) => ![
+                (item) => !_isExternalAbility(item) && ![
                   'memory',
                   'network',
                   'scheduler',
@@ -237,7 +247,7 @@ class _AbilityCenterState extends State<AbilityCenter> {
                   child: Column(
                     children: [
                       for (final raw in (_state?['items'] as List? ?? []).where(
-                        (item) => ![
+                        (item) => !_isExternalAbility(item) && ![
                           'memory',
                           'network',
                           'scheduler',

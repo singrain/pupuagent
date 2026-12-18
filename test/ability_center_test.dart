@@ -9,6 +9,7 @@ import 'package:pupu/widgets/ability_center.dart';
 class AbilityFake extends PreviewHarness {
   int revision = 0, writes = 0, turns = 0, cancels = 0;
   bool enabled = true, rejectBusy = false, background = false;
+  List<Map<String, dynamic>> extraItems = [];
   @override
   bool get backgroundBusy => background;
   @override
@@ -39,6 +40,7 @@ class AbilityFake extends PreviewHarness {
           'source': 'Pupu 内置',
           'impact': '关闭后不执行命令，已有授权保留。',
         },
+        ...extraItems,
       ],
     };
   }
@@ -94,6 +96,38 @@ void main() {
       },
     );
   }
+  testWidgets('installed external abilities stay in the top group, not 更多能力', (tester) async {
+    tester.view.physicalSize = const Size(900, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final h = AbilityFake();
+    h.extraItems = [
+      {
+        'id': 'mcp:newsnow',
+        'title': 'NewsNow 新闻',
+        'description': '本地 MCP：/usr/bin/env',
+        'enabled': true,
+        'status': '已连接 · 1 个工具',
+        'source': 'MCP',
+        'removable': true,
+        'impact': '关闭后停止向模型提供这些工具；连接配置会保留，可以再打开。',
+      },
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PupuTheme.light(),
+        home: Scaffold(body: AbilityCenter(harness: h)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('你安装的能力'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ability-row-mcp:newsnow')), findsOneWidget);
+    expect(find.text('更多能力'), findsNothing);
+    expect(find.text('NewsNow 新闻'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'my abilities opens real center and returns to draft without a model call or cancel',
     (tester) async {
