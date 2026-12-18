@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.23-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.24-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -85,6 +85,7 @@ The page listens on loopback only and asks for no account. It can reach nothing 
 
 ## Features
 
+- **Live 2.0 — native realtime voice and a background agent.** Live starts as voice-only, with screen sharing and computer control as separate switches. It can use OpenAI Realtime, Gemini Live or Qwen Realtime directly, or the standard local voice pipeline with smarter endpointing and higher-quality system voices. Long tasks can be handed to a background agent while you keep talking; Live announces the result when it finishes.
 - **Live mode.** Start Live from the composer's Live pill and talk while Pupu watches the active app window and acts on it — clicking, scrolling, typing and pressing shortcuts, preferring accessibility elements over guessed coordinates. It answers aloud, stays in a draggable always-on-top panel across apps, asks before irreversible actions, and runs on ordinary streaming models without a realtime audio model. Speech stays on-device with automatic Chinese/English recognition.
 - A draggable desktop character with edge peeking, animation, and a typing pose while working.
 - A compact chat card and a resizable conversation window with session history, renaming, Markdown rendering, selection, and message copying.

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.23-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.24-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -85,6 +85,7 @@ A página escuta apenas no loopback e não pede conta. Ela não alcança nada al
 
 ## Recursos
 
+- **Live 2.0 — voz em tempo real nativa e um agent em segundo plano.** O Live começa só com voz, com compartilhamento de tela e controle do computador como interruptores separados. Pode conectar direto ao OpenAI Realtime, Gemini Live ou Qwen Realtime, ou usar o pipeline de voz local padrão com melhor detecção de fim de frase e vozes do sistema de maior qualidade. Tarefas demoradas podem ser entregues a um agent em segundo plano enquanto você continua falando; o Live anuncia o resultado em voz alta quando termina.
 - **Modo Live.** Toque no botão Live do compositor e fale enquanto o Pupu observa a janela ativa e age nela — clique, rolagem, digitação e atalhos, preferindo elementos de acessibilidade a coordenadas adivinhadas. Responde em voz alta, fica em um painel flutuante arrastável sempre no topo, pergunta antes de ações irreversíveis e roda com modelos de streaming comuns, sem um modelo de áudio em tempo real. A voz fica no dispositivo, com reconhecimento automático de chinês e inglês.
 
 - Um personagem de área de trabalho arrastável, que espia pela borda e assume uma pose de digitação enquanto trabalha.

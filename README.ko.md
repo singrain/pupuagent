@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.23-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.24-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -85,6 +85,7 @@ Mac마다 Pupu를 설치하면 컴퓨터 수만큼 Pupu가 생깁니다. 각각 
 
 ## 기능
 
+- **Live 2.0 — 네이티브 실시간 음성과 백그라운드 Agent 협업.** Live는 음성 전용으로 시작하고 화면 공유와 컴퓨터 제어는 각각 별도 스위치입니다. OpenAI Realtime, Gemini Live, Qwen Realtime에 직접 연결하거나, 더 나은 문장 끝 판정과 고품질 시스템 음성을 쓰는 표준 로컬 음성 파이프라인으로 동작할 수 있습니다. 오래 걸리는 작업은 백그라운드 Agent에 맡기고 계속 대화할 수 있으며, Live가 완료되면 결과를 음성으로 알려 줍니다.
 - **Live 모드.** 입력창의 Live 알약 버튼을 누르고 말하면 Pupu가 현재 앱 창을 보며 클릭·스크롤·입력·단축키를 실행합니다. 좌표를 찍지 않고 접근성 요소를 우선 사용합니다. 음성으로 답하고, 드래그할 수 있는 항상 위 패널은 다른 앱으로 전환해도 보입니다. 되돌릴 수 없는 동작은 먼저 확인하며, 일반 스트리밍 모델로 동작해 실시간 음성 모델이 필요 없습니다. 음성 인식은 기기에서 오프라인으로 처리되고 중국어/영어를 자동으로 구분합니다.
 - 끌어 옮길 수 있는 바탕화면 캐릭터. 가장자리에서 고개를 내밀고, 작업 중에는 타이핑 자세를 취합니다.
 - 간결한 채팅 카드와 크기를 조절할 수 있는 대화 창. 기록, 이름 변경, Markdown 렌더링, 선택과 복사.

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="release" src="https://img.shields.io/badge/release-0.1.23-8b5cf6">
+  <img alt="release" src="https://img.shields.io/badge/release-0.1.24-8b5cf6">
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20%C2%B7%20Apple%20Silicon-1f6feb">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ea043">
   <img alt="flutter" src="https://img.shields.io/badge/Flutter-Dart-027dfd">
@@ -85,6 +85,7 @@ Pupu 在桌面上有三种形态。切换时对话、记忆和授权都不会断
 
 ## 功能
 
+- **Live 2.0：原生实时语音与后台 Agent 协同。** 进入 Live 默认纯语音，屏幕共享和电脑控制各自独立开关；可以直连 OpenAI Realtime、Gemini Live、Qwen Realtime，也可以走带语义判停和高质量系统音色的标准本地语音流水线。耗时任务可以交给后台 Agent 继续跑，Live 继续陪你说话，完成后主动语音播报结果。
 - **Live 模式。** 点输入栏的 Live 胶囊，边说话边让它看着当前应用窗口动手——点击、滚动、输入、快捷键，优先用无障碍元素而不是猜坐标。回复用本地语音播报；面板是可拖动的系统级悬浮窗，切到别的应用也看得见；发送、删除、关闭等不可逆操作先确认。普通流式模型就能驱动，不要求原生实时语音模型；语音本地离线识别，自动模式中英双识别器。
 - 可拖动的桌面角色，贴边会探头，干活时有打字姿势。
 - 紧凑聊天卡和可缩放的会话窗口：历史、重命名、Markdown 渲染、选中复制。
