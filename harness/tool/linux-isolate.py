@@ -70,6 +70,10 @@ def restrict_calls():
     # Only existing stdio sockets and local process/thread primitives. No socket creation, signal
     # to other processes, process group escape, tracing, link or namespace APIs.
     sec.seccomp_init.restype = c.c_void_p
+    sec.seccomp_rule_add.argtypes = (c.c_void_p, c.c_uint32, c.c_int, c.c_uint)
+    sec.seccomp_rule_add.restype = c.c_int
+    sec.seccomp_rule_add_array.argtypes = (c.c_void_p, c.c_uint32, c.c_int, c.c_uint, c.c_void_p)
+    sec.seccomp_rule_add_array.restype = c.c_int
     ctx = c.c_void_p(sec.seccomp_init(0x00050000 | errno.EPERM))
     if not ctx:
         raise RuntimeError("seccomp unavailable")
@@ -91,16 +95,23 @@ def restrict_calls():
       rt_sigprocmask rt_sigreturn rt_sigsuspend rt_sigpending rt_sigtimedwait
       restart_syscall alarm setitimer prctl execve fork vfork wait4 waitid exit exit_group
     """
-    def rule(name, action=0x7fff0000, *args):
+    def rule(name, action=0x7fff0000, *compares):
         nr = sec.seccomp_syscall_resolve_name(name.encode())
-        if nr >= 0:
-            check(sec.seccomp_rule_add(ctx, c.c_uint32(action), nr, len(args), *args))
+        if nr < 0:
+            return
+        if not compares:
+            check(sec.seccomp_rule_add(ctx, c.c_uint32(action), nr, 0))
+            return
+        array = (Compare * len(compares))(*compares)
+        check(sec.seccomp_rule_add_array(ctx, c.c_uint32(action), nr, len(compares),
+                                         c.cast(array, c.c_void_p)))
+
+    class Compare(c.Structure):
+        _fields_ = [('arg', c.c_uint), ('op', c.c_int), ('a', c.c_uint64), ('b', c.c_uint64)]
 
     for name in calls.split():
         rule(name)
     # libc retries clone() on ENOSYS. Reject new namespaces and CLONE_PARENT.
-    class Compare(c.Structure):
-        _fields_ = [('arg', c.c_uint), ('op', c.c_uint), ('a', c.c_uint64), ('b', c.c_uint64)]
     rule('clone3', 0x00050000 | errno.ENOSYS)
     rule('clone', 0x7fff0000, Compare(0, 7, 0x7e008080, 0))
     rule('prlimit64', 0x7fff0000, Compare(0, 4, 0, 0))
