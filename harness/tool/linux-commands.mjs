@@ -13,7 +13,7 @@ const isolation = ['--unshare-all','--die-with-parent','--new-session','--cap-dr
   '--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64',
   '--dev','/dev','--proc','/proc','--tmpfs','/tmp','--clearenv','--setenv','PATH','/usr/bin:/bin',
   '--setenv','HOME','/tmp','--setenv','LANG','C.UTF-8'];
-const limits = ['--as=8589934592','--nproc=64','--fsize=16777216','--cpu=45','--core=0','--'];
+const limits = ['--as=8589934592','--nproc=256','--fsize=16777216','--cpu=45','--core=0','--'];
 const launcher = '/usr/bin/prlimit';
 const env = {PATH:'/usr/bin:/bin', LANG:'C.UTF-8'};
 const outputLimit = 65536;
