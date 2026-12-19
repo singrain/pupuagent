@@ -1,6 +1,8 @@
 // Only the private Unix socket can issue pairing codes or revoke every login.
 import { createConnection, createServer } from 'node:net';
 import { lstat, mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises';
+import { createDiagnostics } from './linux-diagnostics.mjs';
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
@@ -8,7 +10,8 @@ import { once } from 'node:events';
 const root = resolve(process.env.PUPU_DATA_DIR || join(homedir(), '.local/share/pupu'));
 const socketPath = join(root, 'control.sock');
 const actions = ['status', 'pair', 'admin', 'revoke-all'];
-const unsupported = new Set(['desktop', 'codex', 'mcp', 'skills']);
+// The legacy installers allow local processes. Linux uses the owner-confirmed extension tools.
+const unsupported = new Set(['desktop', 'codex', 'live', 'mcp', 'skills']);
 
 // Web credentials have one source of truth. Never put the key in profile
 // history, the remote device database, or the JSON backup rotation.
@@ -50,28 +53,63 @@ export async function createLinuxHost() {
   const old = await lstat(socketPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
   if (old?.isSocket()) await unlink(socketPath);
 
+  const { LinuxReceipts } = await import('./store/linux-receipts.mjs');
+  const receipts = new LinuxReceipts(root);
   const local = env.PUPU_ALLOW_LOCAL_MODEL === '1';
   let saved = null;
   if (!managed) {
     try { saved = JSON.parse(await readFile(secretPath, 'utf8')); }
     catch (e) { if (e.code !== 'ENOENT') throw Error('PUPU_MODEL_FILE_INVALID'); }
   }
-  const initial = managed ? credentials(input, true) : saved ? credentials(saved, local) : {model:null, key:''};
+  // The first entry stays readable by single-model installations after rollback.
+  const rows = managed ? [input] : saved ? [saved, ...(saved.others || [])] : [];
+  let profiles = rows.map(row => ({
+    ...credentials(row, managed || local),
+    id: !managed && typeof row.id === 'string' ? row.id : randomUUID(),
+  }));
+  const flatten = ({model,key,id}) => ({...model,key,id});
+  const revision = () => profiles.map(item => item.id).join('.');
   return {
-    root, bind, port, unsupported, timeZone, managed, ...initial,
+    root, bind, port, receipts, unsupported, timeZone, managed,
+    diagnostics:createDiagnostics(root,timeZone),
+    get model() { return profiles[0]?.model || null; },
+    get key() { return profiles[0]?.key || ''; },
     origin: env.PUPU_PUBLIC_URL || '',
+    snapshot() {
+      return { configured:!!this.model, managed, model:this.model?.model || '',
+        baseUrl:this.model?.baseUrl || '', revision:revision(),
+        profiles:profiles.map(({model,id},i)=>({...model,id,current:i===0})) };
+    },
     async configure(body, probe, authorized) {
-      if (managed) throw Error('MODEL_MANAGED');
-      const candidate = credentials(body, local);
-      try { await probe(candidate.model, candidate.key); }
-      catch { throw Error('MODEL_CHECK_FAILED'); }
-      const tmp = secretPath + '.tmp';
+      const {action,id} = body;
+      if (managed && !(action === 'test' && id)) throw Error('MODEL_MANAGED');
+      if (!authorized()) throw Error('ADMIN_REQUIRED');
+      if (body.revision !== undefined && body.revision !== revision()) throw Error('MODEL_CHANGED');
+      const stored = profiles.find(item => item.id === id);
+      if ((id || ['switch','remove'].includes(action)) && !stored) throw Error('MODEL_CHANGED');
+      if (action === 'remove' && profiles[0] === stored) throw Error('MODEL_CURRENT');
+      let next;
+      if (action === 'remove') next = profiles.filter(item => item !== stored);
+      else {
+        // A saved key is only usable with its original URL and model.
+        const candidate = stored || {...credentials(body,local),id:randomUUID()};
+        const remaining = profiles.filter(item => item.model.baseUrl !== candidate.model.baseUrl ||
+          item.model.model !== candidate.model.model);
+        if (action !== 'test' && remaining.length >= 20) throw Error('MODEL_LIMIT');
+        try { await probe(candidate.model,candidate.key); }
+        catch { throw Error('MODEL_CHECK_FAILED'); }
+        if (!authorized()) throw Error('ADMIN_REQUIRED');
+        if (action === 'test') return;
+        next = [candidate,...remaining];
+      }
+      const tmp = secretPath + '.' + randomUUID() + '.tmp';
       try {
-        await writeFile(tmp, JSON.stringify({ ...candidate.model, key:candidate.key }), {mode:0o600});
-        if (!authorized()) throw Error('PAIR_REQUIRED');
-        await rename(tmp, secretPath);
+        const [active,...others] = next.map(flatten);
+        await writeFile(tmp, JSON.stringify({...active,others}), {flag:'wx',mode:0o600});
+        if (!authorized()) throw Error('ADMIN_REQUIRED');
+        await rename(tmp,secretPath);
+        profiles = next;
       } finally { await unlink(tmp).catch(() => {}); }
-      Object.assign(this, candidate);
     },
     async host(method, args) {
       if (method === 'remoteDocumentText') {
@@ -81,7 +119,7 @@ export async function createLinuxHost() {
       if (method === 'remoteSpaceStorage' || method === 'remoteSpaceSnapshot') return null;
       throw Error('HOST_UNSUPPORTED');
     },
-    async serve(remote, channels) {
+    async serve(remote, channels, busy = () => false) {
       const control = createServer({ allowHalfOpen:true }, connection => {
         connection.on('error', () => {});
         connection.setTimeout(3000, () => connection.destroy());
@@ -99,7 +137,7 @@ export async function createLinuxHost() {
               await remote.revoke();
             }
             const { localURL, publicURL, devices } = remote.status();
-            connection.end(JSON.stringify({ ready:true, configured:!!this.model, localURL, publicURL, devices:devices.length,
+            connection.end(JSON.stringify({ ready:true, busy:busy(), timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone, configured:!!this.model, localURL, publicURL, devices:devices.length,
               channels:Object.fromEntries(channels.state().map(({id, status}) => [id, status])) }));
           } catch { connection.end('CONTROL_FAILED'); }
         });
@@ -107,7 +145,7 @@ export async function createLinuxHost() {
       control.listen(socketPath);
       await once(control, 'listening');
       console.log('Pupu ready ' + remote.status().localURL);
-      return () => { control.close(); lock.close(); };
+      return () => { control.close(); receipts.close(); lock.close(); };
     },
   };
 }

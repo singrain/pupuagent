@@ -1127,6 +1127,12 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<Map<String, dynamic>> spaceResource(
+    String id, String url, String domain, bool imageOnly, bool embed,
+  ) =>
+      _request('space_resource', {'spaceId': id, 'url': url, 'domain': domain, 'imageOnly': imageOnly, 'embed': embed});
+
+  @override
   Future<bool> setSpacePinned(String id, bool pinned) async {
     await initialize();
     final result = await _request('pin_space', {'spaceId': id, 'pinned': pinned});

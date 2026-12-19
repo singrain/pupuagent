@@ -1029,6 +1029,10 @@ abstract class CompanionHarness {
 
   Future<bool> renameSpace(String id, String title) async => false;
   Future<bool> removeSpace(String id) async => false;
+  Future<Map<String, dynamic>?> spaceResource(
+    String id, String url, String domain, bool imageOnly, bool embed,
+  ) async => null;
+
   Future<bool> setSpacePinned(String id, bool pinned) async => false;
 
   /// Change a space's sidebar icon; empty string restores the default.

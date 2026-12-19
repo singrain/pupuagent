@@ -2132,7 +2132,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         // Closing doesn't destroy it: reuse the window next time, keeping scroll and page state.
         window.isReleasedWhenClosed = false
         window.delegate = self
-        let view = PupuSpaceView(frame: NSRect(origin: .zero, size: frame.size), args: args)
+        let view = PupuSpaceView(frame: NSRect(origin: .zero, size: frame.size), args: args, detached: true)
         if let messenger = self.flutterMessenger {
           let channel = FlutterMethodChannel(
             name: "pupu/space/window-\(spaceId)",
@@ -2345,6 +2345,17 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       case "showNotice":
         self.orderFrontRegardless()
         self.channel?.invokeMethod("setPaused", arguments: false)
+        result(nil)
+      case "reloadSpace":
+        if let id = call.arguments as? String { PupuSpaceView.reload(id) }
+        result(nil)
+      case "spacePermissions":
+        if let args = call.arguments as? [String: Any] {
+          SpacePermissions(args).manage(in: self)
+        }
+        result(nil)
+      case "resetSpacePermissions":
+        if let id = call.arguments as? String { SpacePermissions(["spaceId": id]).reset() }
         result(nil)
       case "openExternalLink":
         guard let value = call.arguments as? String, let url = URL(string: value),

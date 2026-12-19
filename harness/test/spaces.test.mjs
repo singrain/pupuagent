@@ -261,7 +261,7 @@ test('space packages exclude links, dot files, manifests, remote URLs and parent
   await assert.rejects(spaces.bundle('../private.json'));
 });
 
-test('remote news thumbnails are bundled once from local JSON and fall back without rewriting the space', async () => {
+test('bundling a space never fetches news images before device consent', async () => {
   const { spaceBundle } = await import('../store/space-bundle.mjs');
   const { readFile } = await import('node:fs/promises');
   const { root } = await sandbox();
@@ -274,16 +274,59 @@ test('remote news thumbnails are bundled once from local JSON and fall back with
   ], other: { image: 'https://ignored.example.org/' } });
   const path = join(dir, 'data.json');
   await writeFile(path, original);
-  const calls = [];
-  const bundle = await spaceBundle(dir, async src => {
-    calls.push(src);
-    if (src !== image) throw Error('offline');
-    return { mime: 'image/jpeg', bytes: Buffer.from('thumbnail') };
-  });
-  const data = JSON.parse(Buffer.from(bundle.files.find(f => f.path === 'data.json').base64, 'base64'));
-  assert.deepEqual(calls, [image, 'https://images.example.org/missing.jpg']);
-  const inline = 'data:image/jpeg;base64,' + Buffer.from('thumbnail').toString('base64');
-  assert.deepEqual(data.news.map(n => n.image), [inline, inline, '', '', 'local.png']);
-  assert.equal(data.news[0].url, url);
+  const bundle = await spaceBundle(dir, () => assert.fail('unapproved access'));
+  assert.equal(Buffer.from(bundle.files.find(f => f.path === 'data.json').base64, 'base64').toString(),original);
   assert.equal(await readFile(path, 'utf8'), original);
+});
+
+test('linked pages include nested dependencies and declared downloads without enumerating the directory', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root,'pages', `
+    <a href="reports/day.html?view=compact#chart">Day</a>
+    <a href="other.json">Unrelated</a><a href="../secret.html">Outside</a>
+    <a href="https://example.org/external.html">External</a>`);
+  await mkdir(join(dir,'reports'));
+  await writeFile(join(dir,'reports/day.html'), `
+    <a href="../index.html">Back</a><a href="data.csv" download>Export</a>
+    <a href="escape.html">Invalid</a><script src="../shared.js"></script>
+    <link rel="stylesheet" href="chart.css"><img src="image.png">`);
+  await writeFile(join(dir,'shared.js'),"fetch('chart.json')");
+  for (const path of ['reports/data.csv','reports/chart.json','reports/chart.css','reports/image.png',
+    'other.json','other.html']) await writeFile(join(dir,path),'');
+  await writeFile(join(root,'secret.html'),'private');
+  await symlink(join(root,'secret.html'),join(dir,'reports/escape.html'));
+  const {item} = await spaces.add({path:dir});
+  const {files} = await spaces.bundle(item.id);
+  assert.deepEqual(files.map(f => f.path).sort(), [
+    'index.html','reports/chart.css','reports/chart.json','reports/data.csv','reports/day.html','reports/image.png','shared.js',
+  ]);
+});
+
+test('local entry redirects and explicit document downloads work without following external redirects', async () => {
+  const { root, spaces } = await sandbox();
+  const dir = await makeSpace(root,'redirect','<meta http-equiv="refresh" content="0;url=board.html">');
+  await writeFile(join(dir,'board.html'), '<a download href="table.xlsx">Export</a><a href="private.pdf">Other</a>');
+  await writeFile(join(dir,'table.xlsx'),'data');
+  await writeFile(join(dir,'private.pdf'),'private');
+  const {item} = await spaces.add({path:dir});
+  const bundle = await spaces.bundle(item.id);
+  assert.equal(bundle.entryPath,'board.html');
+  assert.deepEqual(bundle.files.map(f => f.path), ['index.html','board.html','table.xlsx']);
+  await writeFile(join(dir,'index.html'), '<meta http-equiv="refresh" content="0;url=https://example.org/other.html">');
+  assert.equal((await spaces.bundle(item.id)).entryPath,undefined);
+});
+
+test('embedded local pages are bundled without collecting external, private or unrelated documents', async () => {
+  const {spaceBundle} = await import('../store/space-bundle.mjs');
+  const {root} = await sandbox();
+  const dir = await makeSpace(root,'gallery', `
+    <iframe src="child.html?v=1"></iframe>
+    <iframe src="https://other.example.org/index.html"></iframe>
+    <iframe src="../secret.html"></iframe>
+    <iframe src=".hidden.html"></iframe>
+    <iframe src="pupu.json"></iframe>`);
+  for (const path of ['child.html','other.html','.hidden.html','pupu.json']) await writeFile(join(dir,path),'example');
+  await writeFile(join(root,'secret.html'),'private');
+  const bundle = await spaceBundle(dir);
+  assert.deepEqual(bundle.files.map(f=>f.path),['index.html','child.html']);
 });

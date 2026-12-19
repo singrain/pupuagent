@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readJson, writeJson } from '../store.mjs';
 
@@ -59,7 +60,7 @@ export class RemoteBridge {
       // TemporaryTunnel.stop() also notifies on an idle tunnel. It must never
       // erase a fixed reverse-proxy origin, including during a failed switch.
       if (url || this.temporary) this.publicURL = url;
-    });
+    }, headless ? {binary:process.env.PUPU_CLOUDFLARED || fileURLToPath(new URL('../bin/cloudflared', import.meta.url))} : {});
   }
   async persist() {
     if (this.root) await writeJson(join(this.root, 'remote-access.json'), { enabled: this.enabled, temporary: this.temporary === true, publicURL: this.temporary ? null : this.publicURL, devices: [...this.devices], operations: [...this.operations].map(([key, op]) => [key, { ...op, context: undefined }]) });
@@ -346,7 +347,7 @@ export class RemoteBridge {
   }
   catalogChanged() { this.catalogVersion++; }
   publish(event) {
-    if (event.channel || event.dream || event.run?.phase === 'ended' || event.remoteTurn?.phase === 'done') this.catalogChanged();
+    if (event.channel || event.dream || event.notice || event.run?.phase === 'ended' || event.remoteTurn?.phase === 'done') this.catalogChanged();
     // Private host traffic, configuration and credentials never leave the local pipe.
     if (typeof event.id !== 'string' || !event.id.startsWith('remote_')) return;
     const operation = [...this.operations.values()].find(item => item.runId === event.id);
@@ -439,7 +440,9 @@ export class RemoteBridge {
       res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=()');
       res.setHeader('X-DNS-Prefetch-Control', 'off');
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end(await readFile(new URL('./remote-web/space-frame.html', import.meta.url)));
+      const [shell, actions] = await Promise.all(['space-frame.html', 'space-actions.js'].map(
+        name => readFile(new URL('./remote-web/' + name, import.meta.url), 'utf8')));
+      res.end(shell.replace('/*SPACE_ACTIONS*/', () => actions));
       return;
     }
     // Only the public shell and approved icon assets are available before pairing.
@@ -553,16 +556,56 @@ export class RemoteBridge {
         helpers: live.helpers, replying: live.replying, seconds: Math.max(0, Math.floor((this.clock() - (live.roundStartedAt ?? live.startedAt)) / 1000)) } : null;
       this.json(res, 200, { ...(this.linuxSettings && { linux: { admin:device.admin === true,
           configured:this.linuxSettings.snapshot().configured } }), progress, busySource: remoteBusy ? 'remote' : !available && !live ? this.busySource() : null,
-        showReasoning: this.showReasoning(), csrf: device.csrf, cursor: this.sequence, catalogVersion: this.catalogVersion,
+        showReasoning: this.showReasoning(), deviceId: device.id, csrf: device.csrf, cursor: this.sequence, catalogVersion: this.catalogVersion,
         activeSession: live?.sessionId || null,
         session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.pendingTaskCards(device),
         folders: this.folders(), available, receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req, url.pathname === '/api/send' ? MAX_SEND_BODY : 240000);
-    if (this.linuxSettings && ['/api/linux','/api/linux/channels'].includes(url.pathname)) {
+    if (this.linuxSettings && url.pathname === '/api/linux/spaces') {
+      const authorized = () => {
+        const current = this.deviceById(device.id);
+        return !!current && (body.action === 'save' || current.admin === true);
+      };
+      if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+      try {
+        const result = await this.linuxSettings.spaces.request(body, authorized);
+        if (!authorized()) throw Error('ADMIN_REQUIRED');
+        this.json(res, 200, result);
+      } catch (e) {
+        if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+        if (e.message === 'SPACE_CONFLICT') throw failure(e.message, 409);
+        throw failure(['SPACE_TASK_DENIED','SPACE_QUOTA','DUPLICATE','NO_ENTRY'].includes(e.message)
+          ? e.message : 'SPACE_UNAVAILABLE', 400);
+      }
+      return;
+    }
+    if (this.linuxSettings && ['/api/linux','/api/linux/channels','/api/linux/extensions','/api/linux/workspace'].includes(url.pathname)) {
       const authorized = () => this.deviceById(device.id)?.admin === true;
       if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+      if (url.pathname === '/api/linux/workspace') {
+        try {
+          const result = await this.linuxSettings.workspace(body, authorized);
+          if (!authorized()) throw Error('ADMIN_REQUIRED');
+          this.json(res, 200, result);
+        } catch (e) {
+          if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+          throw failure(e.message === 'WORKSPACE_BUSY' ? 'WORKSPACE_BUSY' : 'WORKSPACE_INVALID', 400);
+        }
+        return;
+      }
+      if (url.pathname === '/api/linux/extensions') {
+        try {
+          const result = await this.linuxSettings.extensions(body, device.id, authorized);
+          if (!authorized()) throw Error('ADMIN_REQUIRED');
+          this.json(res, 200, result);
+        } catch (e) {
+          if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+          throw failure(/^(EXT_|SEARCH_|SKILL_)[A-Z_0-9]+$/.test(e.message) ? e.message : 'EXT_FAILED', 400);
+        }
+        return;
+      }
       if (url.pathname === '/api/linux/channels') {
         try {
           const data = await this.linuxSettings.channels(body, device.id, authorized);
@@ -574,12 +617,19 @@ export class RemoteBridge {
         }
         return;
       }
-      if (body.action === 'configure') {
+      if (body.action === 'diagnostics') {
+        const result = await this.linuxSettings.diagnostics();
+        if (!authorized()) throw failure('ADMIN_REQUIRED',403);
+        this.json(res,200,result);
+        return;
+      }
+      if (['configure','test','switch','remove'].includes(body.action)) {
         await this.linuxSettings.configure(body, authorized);
       } else if (body.action === 'revoke') {
         if (!body.id || body.id === device.id || !this.deviceById(body.id)) throw failure('INVALID_DEVICE');
         await this.revoke(body.id);
       } else if (body.action !== 'list') throw failure('INVALID_ACTION');
+      if (!authorized()) throw failure('ADMIN_REQUIRED',403);
       const devices = this.status().devices.filter(d => this.deviceById(d.id)).map(d => ({
         ...d, current:d.id === device.id, admin:this.deviceById(d.id).admin === true,
       }));
@@ -588,7 +638,12 @@ export class RemoteBridge {
     }
     if (url.pathname === '/api/task') {
       if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');
-      if (body.action === 'channel') {
+      if (this.headless && body.action === 'trigger') {
+        if (!device.admin) throw failure('ADMIN_REQUIRED', 403);
+        if (body.confirmed !== true || typeof body.taskId !== 'string') throw failure('INVALID_TASK_ACTION');
+        const result = await this.tasks.manualRun(body.taskId, body.runs, body.dueAt);
+        if (!result.ok) throw failure('TASK_CHANGED',409);
+      } else if (body.action === 'channel') {
         if (body.confirmed !== true || typeof body.taskId !== 'string' || typeof body.destination !== 'string') throw failure('INVALID_TASK_ACTION');
         const options = await this.tasks.deliveryOptions();
         const option = options.find(o => destinationId(o) === body.destination);
@@ -613,6 +668,7 @@ export class RemoteBridge {
       return;
     }
     if (url.pathname === '/api/abilities') {
+      if (this.linuxSettings && body.action === 'set' && /^(mcp|skill)(:|s?$)/.test(body.abilityId)) throw failure('METHOD_NOT_ALLOWED', 403);
       if (!this.abilities || !['list', 'set'].includes(body.action)) throw failure('METHOD_NOT_ALLOWED');
       try { this.json(res, 200, await this.abilities({ action: body.action, abilityId: body.abilityId, enabled: body.enabled, revision: body.revision, confirmImpact: body.confirmImpact })); }
       catch (error) { throw failure(/^ABILITY_[A-Z_]+$/.test(error.message) ? error.message : 'REQUEST_FAILED', 409); }
@@ -635,12 +691,21 @@ export class RemoteBridge {
       if (body.method === 'remote_settings' || body.method === 'list_spaces') {
         this.json(res, 200, await this.dispatch({ method: body.method }, true)); return;
       }
+      if (body.method === 'space_resource' && typeof body.spaceId === 'string') {
+        const {spaceId, url, domain, imageOnly, embed} = body;
+        let resource;
+        try { resource = await this.dispatch({method:'space_resource',spaceId,url,domain,imageOnly,embed},true); }
+        catch { throw failure('SPACE_NETWORK_DENIED',403); }
+        if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED',401);
+        this.json(res,200,resource); return;
+      }
       if (body.method === 'space_bundle' && typeof body.spaceId === 'string') {
         let bundle;
         try { bundle = await this.dispatch({ method: 'space_bundle', spaceId: body.spaceId }, true); }
         catch { throw failure('SPACE_UNAVAILABLE', 404); }
-        const { storageKeys, ...page } = bundle;
-        if (storageKeys?.length) {
+        const { storageKeys, taskIds, ...page } = bundle;
+        if (this.linuxSettings && device.admin && taskIds) page.taskIds = taskIds;
+        if (!this.headless && storageKeys?.length) {
           const context = this.newContext(device, null, resolveLocale(body.locale));
           try {
             const pairs = await this.context.run(context, async () => this.host('remoteSpaceStorage',
@@ -657,7 +722,7 @@ export class RemoteBridge {
           const page = await this.dispatch({ method: 'preview_space', spaceId: body.spaceId }, true);
           const context = this.newContext(device, null, resolveLocale(body.locale));
           try {
-            const image = await this.context.run(context, async () => this.host('remoteSpaceSnapshot', { spaceId: body.spaceId })).catch(() => null);
+            const image = !this.headless && await this.context.run(context, async () => this.host('remoteSpaceSnapshot', { spaceId: body.spaceId })).catch(() => null);
             if (typeof image === 'string') page.snapshot = image;
           } finally { this.cancelContext(context); }
           if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED');
@@ -741,7 +806,8 @@ export class RemoteBridge {
         this.json(res, 200, { total: page.total, nextOffset: page.nextOffset ?? null,
           options: options.map(o => ({ id: destinationId(o), label: o.label })),
           items: page.tasks.map(({ id, title, text, kind, dueAt, status, repeatMinutes, target, result,
-            resultTruncated, lastRunStatus, nextAttemptAt, attempts, runs, deliveryStatus }) => ({
+            resultTruncated, lastRunStatus, nextAttemptAt, attempts, runs, deliveryStatus, history, canTrigger }) => ({
+            ...(this.headless && {history, canTrigger:!!device.admin && canTrigger}),
             id, title, text, kind, dueAt, status, repeatMinutes, result, resultTruncated, lastRunStatus,
             nextAttemptAt, attempts, runs, deliveryStatus, destination: destinationId(target || {}), channel: target?.channelId || 'local',
           })) });
@@ -786,12 +852,21 @@ export class RemoteBridge {
       if (this.headless && url.pathname === '/api/folder') throw failure('HOST_UNSUPPORTED', 400);
       const text = typeof body.message === 'string' ? body.message : '';
       if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
+      const contextData = this.linuxSettings && body.spaceContext;
+      if (contextData && Buffer.byteLength(JSON.stringify(contextData)) > 8192) throw failure('INVALID_MESSAGE');
       // Images are part of the message: same text with different images is two requests, not a replay.
-      const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, text, body.path,
+      const fingerprint = hash(JSON.stringify([url.pathname, body.sessionId, text, body.path, ...(contextData ? [contextData] : []),
         pictures.map(file => file.mime.startsWith('image/') && !file.id
           ? hash(file.bytesBase64).toString('hex') : [file.id, file.name, file.mime, hash(file.bytesBase64).toString('hex')]),
         ...(body.mode || body.steer ? [body.mode, body.steer, body.targetRunId] : [])])).toString('hex');
-      const key = `${device.id}:${body.requestId}`, known = this.operations.get(key);
+      let spaceContext;
+      if (contextData) {
+        const item = await this.linuxSettings.spaces.target(contextData.spaceId, () => !!this.deviceById(device.id))
+          .catch(() => null);
+        if (item) spaceContext = { spaceId:item.id, title:item.title, state:contextData.state };
+        if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED', 401);
+      }
+      const key = `${device.id}:${body.requestId}`, known = this.operations.get(key) || this.linuxSettings?.receipts?.get(key);
       if (known) { await this.admissions.get(key); if (known.fingerprint !== fingerprint) throw failure('REQUEST_ID_CONFLICT', 409); this.json(res, 200, { runId: known.runId, duplicate: true }); return; }
       const live = [...this.operations.values()].find(o => !o.ended);
       if (url.pathname === '/api/send' && body.steer === true) {
@@ -820,6 +895,7 @@ export class RemoteBridge {
         throw failure(!live ? 'PUPU_UNAVAILABLE' : pictures.length ? 'PUPU_BUSY_ATTACHMENT' : 'PUPU_BUSY_TURN', 409);
       }
       for (const [oldKey, op] of this.operations) if (op.ended && !this.deviceById(op.deviceId)) this.operations.delete(oldKey);
+      if (this.operations.size >= 256) this.linuxSettings?.receipts?.compact(this);
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
       const runId = `remote_${randomBytes(16).toString('hex')}`;
       // Images without text still count as a message.
@@ -830,7 +906,7 @@ export class RemoteBridge {
       try { await admission; } catch { this.operations.delete(key); this.cancelContext(context); throw failure('ADMISSION_NOT_SAVED', 503); } finally { this.admissions.delete(key); }
       // The phone offers Plan and Triple-think too: the same sentence in another mode.
       const mode = body.mode === 'plan' ? 'plan' : body.mode === 'think' ? 'think' : null;
-      const request = url.pathname === '/api/send' ? { method: 'remote_send', locale: resolveLocale(body.locale), id: runId, message: text, sessionId: body.sessionId, ...(mode === 'plan' ? { plan: true } : {}), ...(mode === 'think' ? { think: 3 } : {}), ...(pictures.length ? { attachments: pictures } : {}) } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
+      const request = url.pathname === '/api/send' ? { method: 'remote_send', ...(spaceContext && { spaceContext }), locale: resolveLocale(body.locale), id: runId, message: text, sessionId: body.sessionId, ...(mode === 'plan' ? { plan: true } : {}), ...(mode === 'think' ? { think: 3 } : {}), ...(pictures.length ? { attachments: pictures } : {}) } : { method: 'remote_folder', locale: resolveLocale(body.locale), id: runId, path: body.path };
       this.context.run(context, () => this.dispatch(request));
       this.json(res, 202, { runId }); return;
     }

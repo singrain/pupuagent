@@ -91,7 +91,7 @@ export class AbilityCenter {
         title: item.title,
         description: item.description || '',
         enabled,
-        status: !enabled ? '已关闭' : item.error ? item.error : item.status === 'ready' ? `已连接 · ${item.tools?.length ?? 0} 个工具` : '待连接',
+        status: !enabled ? '已关闭' : item.error ? item.error : item.kind === 'skill' ? '已开启' : item.status === 'ready' ? `已连接 · ${item.tools?.length ?? 0} 个工具` : '待连接',
         // Source is a weak label: users needn't know MCP from skill, but must tell two installs apart.
         // But with two installed you still need to tell them apart.
         source: item.kind === 'skill' ? 'Skill' : 'MCP',
@@ -115,7 +115,12 @@ export class AbilityCenter {
   /// New external abilities start off: installing is not the same as putting dozens
   /// of tools into context. Not via set() — that is a user action needing a revision
   /// and confirmation. At install time the user decided nothing, so the system stores off.
-  async markDisabledByDefault(id) {
+  markDisabledByDefault(id) {
+    this.queue = this.queue.catch(() => {}).then(() => this.disableNew(id));
+    return this.queue;
+  }
+
+  async disableNew(id) {
     if (this.state.disabled.includes(id)) return;
     const next = { revision: this.state.revision + 1, disabled: [...this.state.disabled, id] };
     await writeJson(this.path, next); this.state = next;

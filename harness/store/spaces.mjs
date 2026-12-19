@@ -1,4 +1,5 @@
-import { constants, open, lstat, readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
+import { constants, open, lstat, readFile, mkdir, stat, readdir } from 'node:fs/promises';
+import { writeJson } from '../store.mjs';
 import { join, basename, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -42,7 +43,7 @@ export class Spaces {
   }
 
   async _persist() {
-    await writeFile(this.file, JSON.stringify({ version: 1, items: this.items }, null, 2), 'utf8');
+    await writeJson(this.file, { version: 1, items: this.items });
   }
 
   /// Whether the entry file exists; importing without it would open a blank page.
@@ -143,6 +144,7 @@ export class Spaces {
       const directory = await lstat(item.path).catch(() => null);
       const current = directory?.isDirectory() ? await this.fingerprint(item.path, meta) : '';
       return { id: item.id, title: item.title, pinned: !!item.pinned, icon: item.icon,
+        ...(this.files && { fingerprint:current }),
         updated: !!item.seenFingerprint && current !== item.seenFingerprint,
         updatedAt: meta.modified ? new Date(meta.modified).toISOString() : item.createdAt };
     }));
@@ -239,6 +241,13 @@ export class Spaces {
   find(id) {
     if (!ID_PATTERN.test(String(id || ''))) return null;
     return this.items.find(item => item.id === id) || null;
+  }
+
+  async updateDisplay(item, { title, pinned, icon }) {
+    const previous = {title:item.title, pinned:item.pinned, icon:item.icon};
+    Object.assign(item, {title,pinned,icon});
+    try { await this._persist(); }
+    catch (error) { Object.assign(item,previous); throw error; }
   }
 
   async rename(id, title) {

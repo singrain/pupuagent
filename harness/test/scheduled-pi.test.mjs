@@ -64,7 +64,7 @@ test('a task flag or forged runtime cannot introduce desktop tools or memory wri
  await assert.rejects(engine.run({},'PUBLIC','PUBLIC',()=>{},false,{taskId:'forged',taskRuntime:{}}),/INVALID_TASK_CONTEXT/);
 });
 
-for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked', 'verified']) {
+for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked', 'verified', 'linux outage', 'linux forbidden']) {
   test('scheduled lookup through PI and scheduler: ' + scenario, async t => {
     const root = await mkdtemp(join(tmpdir(), 'pupu-query-'));
     t.after(() => rm(root, {recursive:true, force:true}));
@@ -76,6 +76,7 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
     engine.network.weather = async () => ({city:'邵阳', temperature:0.7});
     engine.network.read = async url => {
       reads.push(url);
+      if (scenario === 'linux outage') throw Error('网页返回 HTTP 503');
       if (scenario === 'empty') return {body:'   ', type:'text/plain'};
       if (url.includes('denied')) throw new Error('网页返回 HTTP 403');
       return {body:'News from alternate source',type:'text/plain'};
@@ -103,7 +104,7 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
     await new Promise(resolve => provider.listen(0,'127.0.0.1',resolve));
     t.after(() => {provider.closeAllConnections();provider.close()});
     const config = {provider:'pupu-custom', model:'fixture', baseUrl:'http://127.0.0.1:'+provider.address().port+'/v1'};
-    const scheduler = new Scheduler(root,{execute:async task => {
+    const scheduler = new Scheduler(root,{headless:scenario.startsWith('linux'),execute:async task => {
       const runtime = new ScheduledExecution(task, () => scheduler.save());
       try {
         return await scheduledContext.run(runtime, () => engine.run(config,'PUBLIC_KEY',runtime.prompt(),()=>{},false,
@@ -118,7 +119,11 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
       repeatMinutes:1440},{sessionId:'origin'});
     Object.assign(task,{lastRunStatus:'failed', lastError:{code:'AUTH'},execution:{stopped:true,records:{},actionScopes:{}}});
     await scheduler.runDue();
-    if (['all denied', 'empty', 'blocked'].includes(scenario)) {
+    if (scenario === 'linux outage') {
+      assert.equal(task.lastRunStatus,'retrying',task.result);
+      assert.equal(task.lastError.code,'QUERY');
+      assert.equal(scheduler.events.length,0);
+    } else if (['all denied', 'empty', 'blocked', 'linux forbidden'].includes(scenario)) {
       assert.equal(task.lastRunStatus,'failed',task.result);
       assert.equal(task.lastError.code,scenario === 'blocked' ? 'EXECUTION' : 'QUERY',task.result);
       assert.doesNotMatch(task.result,/认证失败|News reply/);

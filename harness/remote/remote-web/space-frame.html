@@ -7,6 +7,7 @@ window.addEventListener('message', function receive(event) {
   if (event.source !== parent || !event.ports[0]) return;
   window.removeEventListener('message', receive);
   const port = event.ports[0];
+  const post = port.postMessage.bind(port);
   try {
     const files = new Map();
     const root = 'https://space.invalid/';
@@ -15,11 +16,12 @@ window.addEventListener('message', function receive(event) {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       files.set(root + path, { bytes, mime });
     }
-    function key(raw, base = root) {
+    const page = new URL(event.data.page || 'index.html', root);
+    function key(raw, base = page) {
       try { return decodeURIComponent(new URL(raw, base).href.split(/[?#]/)[0]); }
       catch { return ''; }
     }
-    function asset(raw, base = root) {
+    function asset(raw, base = page) {
       const file = files.get(key(raw, base));
       if (!file) return raw;
       return file.url + (raw.includes('#') ? raw.slice(raw.indexOf('#')) : '');
@@ -42,17 +44,22 @@ window.addEventListener('message', function receive(event) {
     for (const [name, file] of [...files].reverse()) {
       if (file.mime === 'text/css') file.url = URL.createObjectURL(new Blob([css(text(file), name)], { type:file.mime }));
     }
-    const doc = new DOMParser().parseFromString(text(files.get(root + 'index.html')), 'text/html');
-    doc.querySelectorAll('base,meta[http-equiv],iframe,object,embed').forEach(n => n.remove());
+    const doc = new DOMParser().parseFromString(text(files.get(key(page))), 'text/html');
+    doc.querySelectorAll('base,meta[http-equiv],object,embed').forEach(n => n.remove());
     for (const el of doc.querySelectorAll('img,script,source,link,image')) {
       for (const attr of ['src','href']) {
         if (el.hasAttribute(attr)) el.setAttribute(attr, asset(el.getAttribute(attr)));
       }
       el.removeAttribute('srcset');
-      if (el.type === 'module' && !el.src) el.textContent = moduleSource(el.textContent, root);
+      if (el.type === 'module' && !el.src) el.textContent = moduleSource(el.textContent, page);
     }
-    for (const el of doc.querySelectorAll('style')) el.textContent = css(el.textContent, root);
-    for (const el of doc.querySelectorAll('[style]')) el.setAttribute('style', css(el.getAttribute('style'), root));
+    for (const el of doc.querySelectorAll('style')) el.textContent = css(el.textContent, page);
+    for (const el of doc.querySelectorAll('[style]')) el.setAttribute('style', css(el.getAttribute('style'), page));
+    for (const child of doc.querySelectorAll('iframe[src]')) {
+      child.dataset.pupuFrame = child.getAttribute('src');
+      child.removeAttribute('src');
+      child.removeAttribute('srcdoc');
+    }
     const map = doc.createElement('script');
     map.type = 'importmap';
     map.textContent = JSON.stringify({ imports }).replaceAll('<', '\\u003c');
@@ -65,20 +72,66 @@ window.addEventListener('message', function receive(event) {
       if (!file || (options?.method || input?.method || 'GET').toUpperCase() !== 'GET') throw TypeError('Offline space');
       return new Response(file.bytes, {headers:{'Content-Type':file.mime}});
     };
-    // Some dashboards use localStorage for transient filters. Never share the
-    // host browser's storage or claim to write the Mac's WebKit state.
+    const sdk = event.data.sdk;
+    // Keep snapshots local to this opaque frame. Only the host assigns their destination.
+    const stores = {};
     for (const name of ['localStorage','sessionStorage']) {
-      const data = new Map(name === 'localStorage' ? event.data.storage || [] : []);
-      Object.defineProperty(window, name, { value: {
+      const data = new Map(name === 'localStorage' ? event.data.storage || [] : event.data.session || []);
+      stores[name] = data;
+      let pending = false;
+      function changed() {
+        if (name !== 'localStorage' || pending) return;
+        pending = true;
+        queueMicrotask(() => {
+          pending = false;
+          if (sdk?.persistent) post({type:'storage', storage:[...data]});
+          else post({type:'temporaryChange'});
+        });
+      }
+      const storage = {
         get length() { return data.size; }, key: i => [...data.keys()][i] ?? null,
-        getItem: k => data.get(String(k)) ?? null, setItem: (k,v) => data.set(String(k), String(v)),
-        removeItem: k => data.delete(String(k)), clear: () => data.clear(),
-      } });
+        getItem: k => data.get(String(k)) ?? null,
+        setItem(k,v) {
+          k = String(k); v = String(v);
+          if (data.get(k) !== v) { data.set(k,v); changed(); }
+        },
+        removeItem(k) { if (data.delete(String(k))) changed(); },
+        clear() { if (data.size) { data.clear(); changed(); } },
+      };
+      Object.defineProperty(window, name, { value:new Proxy(storage, {
+        get: (obj,k) => k in obj ? obj[k] : data.get(k),
+        set(obj,k,v) { obj.setItem(k,v); return true; },
+        deleteProperty(obj,k) { obj.removeItem(k); return true; },
+        ownKeys: () => [...data.keys()],
+        getOwnPropertyDescriptor: (_,k) => data.has(k) ? {enumerable:true,configurable:true,value:data.get(k)} : undefined,
+      }) });
     }
     document.open();
-    window.addEventListener('load', () => { port.postMessage('loaded'); port.close(); }, { once:true });
+    const install = /*SPACE_ACTIONS*/;
+    let deliverRead, deliverMedia;
+    // Flush synchronous edits before asking the parent to replace this document.
+    const navigate = message => queueMicrotask(()=>queueMicrotask(()=>{
+      post({...message,storage:[...stores.localStorage],session:[...stores.sessionStorage]});
+    }));
+    install(action => action.type === 'refresh' ? navigate(action) : post(action), page, url => {
+      const file = files.get(key(url));
+      if (file?.mime !== 'text/html') return post({type:'unavailable'});
+      navigate({type:'navigate',page:url.href});
+    }, url => {
+      const file = files.get(key(url));
+      return file && new Blob([file.bytes], {type:file.mime});
+    }, finish => {
+      port.onmessage = ({data}) => {
+        if (data.type === 'mediaData') deliverMedia(data);
+        if (data.type === 'readResult') deliverRead(data);
+        if (data.type === 'copied') finish(data.id, data.ok);
+        if (data.type === 'back') navigate({type:'back'});
+      };
+    }, receive => { deliverRead = receive; }, receive => { deliverMedia = receive; }, sdk);
+    window.addEventListener('load', () => { post('loaded');
+      if (page.hash) document.getElementById(decodeURIComponent(page.hash.slice(1)))?.scrollIntoView(); }, { once:true });
     document.write('<!doctype html>' + doc.documentElement.outerHTML);
     document.close();
-  } catch { port.postMessage('failed'); port.close(); }
+  } catch { post('failed'); port.close(); }
 });
 </script>

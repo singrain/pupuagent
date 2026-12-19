@@ -15,7 +15,10 @@ async function until(check) {
   assert.fail('condition not met');
 }
 const ok = () => true;
-const fixture = async t => {
+import { RemoteBridge } from '../remote/remote.mjs';
+import { weixinRemote } from '../channels/weixin-remote.mjs';
+
+const fixture = async (t, remote) => {
   const root = await mkdtemp(join(tmpdir(),'pupu-channel-'));
   const turns = [], frames = [], posts = [], updates = [], sockets = [];
   const history = new SessionHistory(root);
@@ -52,7 +55,11 @@ const fixture = async t => {
     if (updates.length) return Response.json(updates.shift());
     return new Promise((_,reject) => opts.signal.addEventListener('abort', () => reject(opts.signal.reason), {once:true}));
   };
-  const create = () => new LinuxChannels({root,gateway,fetcher,socketFactory});
+  const create = () => {
+    const manager = new LinuxChannels({root,gateway,fetcher,socketFactory});
+    if (remote) manager.remoteCommand = weixinRemote(remote);
+    return manager;
+  };
   let manager = create();
   t.after(async () => {
     await manager.close();
@@ -187,4 +194,95 @@ test('Weixin accepts owner voice transcripts once and asks for text when missing
   await until(() => replies().length >= 3);
   assert.deepEqual(f.turns.map(turn => turn.text), ['查天气','查天气']);
   assert.equal(replies().filter(s => s.includes('转写文字')).length, 1);
+});
+
+test('WeCom reconnects a silent owner socket without accepting events from the retired socket',async t=>{
+  const f=await fixture(t);
+  await f.send('wecom','connect',wecom);
+  const previous=f.sockets.at(-1);
+  const bot=f.gateway.connections.get('wecom').bot;
+  previous.send=()=>{};
+  bot.heartbeatMs=10;
+  bot.reconnectCeilingMs=10;
+  bot._startHeartbeat();
+  await until(()=>f.sockets.length===2 && bot.status==='online');
+  inbound(previous,'trusted','old');
+  inbound(f.sockets.at(-1),'trusted','new');
+  await until(()=>f.turns.length>0);
+  assert.equal(f.turns.length,1);
+});
+
+test('only a direct owner text gets a regular fixed-origin code, outside model history', async t => {
+  const remote = new RemoteBridge({headless:true});
+  remote.enabled = true;
+  remote.setURL('https://pupu.example.org');
+  remote.pairing(true);
+  const f = await fixture(t,remote);
+  const msg = {message_id:'4',message_type:1,from_user_id:'wx-owner',context_token:'owner-context',
+    item_list:[{type:1,text_item:{text:'给我远程连接的地址和匹配码'}}]};
+  f.updates.push({get_updates_buf:'one',msgs:[
+    {...msg,message_id:'1',group_id:'room'}, {...msg,message_id:'2',from_user_id:'other'},msg,msg,
+  ]});
+  const {ticket} = await f.send('weixin','qr');
+  await f.send('weixin','poll',{ticket});
+  const sent = () => f.posts.filter(x=>x.route==='sendmessage');
+  await until(()=>sent().length===1);
+  const reply = sent()[0].body.msg;
+  assert.equal(reply.to_user_id,'wx-owner');
+  assert.equal(reply.context_token,'owner-context');
+  assert.match(reply.item_list[0].text_item.text,/^https:\/\/pupu\.example\.org\n/);
+  assert.match(remote.code,/^\d{12}$/);
+  assert.ok(reply.item_list[0].text_item.text.includes(remote.code));
+  assert.equal(remote.adminCode,false);
+  assert.ok(remote.codeExpires <= Date.now()+300000);
+  assert.equal(f.turns.length,0);
+  assert.equal(remote.tunnel.process,null);
+});
+
+test('Weixin reuses temporary access, closes it and cleans up undelivered credentials',async t=>{
+  const remote = new RemoteBridge({headless:true});
+  remote.enabled = true;
+  t.after(()=>remote.close());
+  const children = [];
+  remote.tunnel.spawnProcess = () => {
+    const child = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => { child.killed = true; };
+    children.push(child);
+    return child;
+  };
+  const run = weixinRemote(remote);
+  const replies = [];
+  let active = true, delivered = true;
+  const command = (text,directText=true) => run({text,directText},
+    {sendText:async reply=>{replies.push(reply); return delivered;}},()=>active);
+  const publish = () => children.at(-1).stderr.emit('data','https://linux-test.trycloudflare.com');
+  assert.equal(command('打开远程连接',false),false);
+  assert.equal(command('远程连接？'),false);
+  assert.equal(command('解释一下打开远程连接的原理'),false);
+  assert.equal(command('打开远程连接'),true);
+  command('/remote');
+  assert.equal(children.length,1);
+  publish();
+  await until(()=>replies.length===1);
+  assert.ok(replies[0].includes(remote.publicURL));
+  command('/remote');
+  await until(()=>replies.length===2);
+  assert.equal(children.length,1);
+  command('关闭临时连接');
+  await until(()=>replies.length===3);
+  assert.equal(remote.publicURL,null);
+  assert.equal(remote.code,null);
+  assert.ok(children[0].killed);
+  delivered = false;
+  command('/remote');
+  publish();
+  await until(()=>children[1].killed);
+  assert.equal(remote.code,null);
+  command('/remote');
+  active = false;
+  publish();
+  await until(()=>children[2].killed);
+  assert.equal(replies.length,4);
+  assert.equal(remote.code,null);
 });

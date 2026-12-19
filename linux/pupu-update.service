@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for signed Pupu releases
+After=network-online.target pupu.service
+ConditionPathExists=/etc/pupu/release.pem
+ConditionPathExists=/etc/pupu/channel
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pupu update --signed
+TimeoutStartSec=30min

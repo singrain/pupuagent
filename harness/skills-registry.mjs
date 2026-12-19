@@ -75,6 +75,7 @@ export async function searchSkills(query, { fetchImpl = fetch } = {}) {
 /// so match by suffix.
 export function locateSkillDir(tree, skillId) {
   const target = `/${skillId}/SKILL.md`;
+  if (tree.some(entry => entry.type === 'blob' && entry.path === target.slice(1))) return skillId;
   const hit = tree.find(entry => entry.type === 'blob' && String(entry.path).endsWith(target));
   if (!hit) return null;
   return String(hit.path).slice(0, -'SKILL.md'.length).replace(/\/$/, '');
@@ -113,23 +114,26 @@ export async function fetchSkillBundle(source, skillId, { fetchImpl = fetch } = 
   const tree = (await treeResponse.json().catch(() => { throw new Error('SKILL_BAD_JSON'); }))?.tree;
   if (!Array.isArray(tree)) throw new Error('SKILL_BAD_JSON');
 
-  const dir = locateSkillDir(tree, name);
-  if (!dir) throw new Error('SKILL_NOT_FOUND');
+  const found = locateSkillDir(tree, name);
+  // Standalone repositories put the entry at the root. Never substitute it for a missing sibling.
+  const dir = found ?? (repo.split('/')[1].toLowerCase() === name ? '' : null);
+  if (dir === null) throw new Error('SKILL_NOT_FOUND');
 
   // All files under the directory, minus oversized and non-text ones.
+  const prefix = dir ? dir + '/' : '';
   const wanted = tree.filter(entry =>
     entry.type === 'blob'
-    && String(entry.path).startsWith(`${dir}/`)
+    && (prefix ? String(entry.path).startsWith(prefix) : /^(SKILL\.md$|(?:scripts|references|assets|templates)\/)/.test(entry.path))
     && TEXT_EXT.has(extOf(entry.path))
     && Number(entry.size ?? 0) <= MAX_FILE_BYTES);
 
-  if (!wanted.some(entry => entry.path === `${dir}/SKILL.md`)) throw new Error('SKILL_NOT_FOUND');
+  if (!wanted.some(entry => entry.path === `${prefix}SKILL.md`)) throw new Error('SKILL_NOT_FOUND');
   const total = wanted.reduce((sum, entry) => sum + Number(entry.size ?? 0), 0);
   if (total > MAX_BUNDLE_BYTES) throw new Error('SKILL_TOO_LARGE');
 
   const files = [];
   for (const entry of wanted) {
-    const relative = String(entry.path).slice(dir.length + 1);
+    const relative = String(entry.path).slice(prefix.length);
     let fileResponse;
     try {
       fileResponse = await fetchImpl(`${RAW_BASE}/${repo}/HEAD/${entry.path}`, {

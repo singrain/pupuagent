@@ -1,2 +1,5 @@
-"NSMicrophoneUsageDescription" = "音声入力を開始したときだけマイクを使います。離すか停止すると録音を終了します。";
+"NSCameraUsageDescription" = "許可したスペースで映像のためにカメラを使用します。";
+"NSMicrophoneUsageDescription" = "音声入力と許可したスペースでの録音にマイクを使用します。";
 "NSSpeechRecognitionUsageDescription" = "Apple の音声認識で、話した内容を入力欄の文字に変換します。";
+"NSLocationUsageDescription" = "地域の天気などのため、許可したスペースにのみ現在地を共有します。";
+"NSLocationWhenInUseUsageDescription" = "地域の天気などのため、許可したスペースにのみ現在地を共有します。";

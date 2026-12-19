@@ -1,17 +1,18 @@
 import { constants, lstat, open, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parse } from 'parse5';
-import { readPublicImage } from '../tool/network.mjs';
 
 // A registered directory may also be a project checkout. Only follow local web
 // dependencies of its entry, never a path requested by the browser.
 const types = new Map(Object.entries({
-  html: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
+  html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
   json: 'application/json', csv: 'text/csv', tsv: 'text/tab-separated-values',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml',
   webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', ico: 'image/x-icon',
   woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
 }));
+// Documents are included only when the page offers an explicit download.
+const downloadTypes = new Set(['txt','md','pdf','xlsx','docx','pptx','zip','ics']);
 const maxBytes = 16 * 1024 * 1024;
 
 async function readAsset(root, path, budget) {
@@ -32,72 +33,15 @@ async function readAsset(root, path, budget) {
   } finally { await file.close(); }
 }
 
-// Only the copy sent to the paired device changes. News cards use these
-// values as dynamic CSS backgrounds, beyond the static HTML asset pass.
-async function newsImages(files, remaining, loadImage) {
-  const targets = [];
-  const urls = new Set();
-  for (const file of files) {
-    if (file.mime !== 'application/json' || file.base64.length > 1024 * 1024) continue;
-    const original = Buffer.from(file.base64, 'base64');
-    let data;
-    try { data = JSON.parse(original); } catch { continue; }
-    if (!Array.isArray(data?.news)) continue;
-    const cards = data.news.filter(n => typeof n?.image === 'string' && /^https:\/\//i.test(n.image));
-    if (!cards.length) continue;
-    for (const card of cards) {
-      if (urls.size < 12 && card.image.length <= 2048) urls.add(card.image);
-    }
-    targets.push({ file, original, data, cards });
-  }
-  if (!targets.length) return;
-
-  const images = new Map();
-  let downloadBudget = remaining;
-  const signal = AbortSignal.timeout(5000);
-  const queue = [...urls];
-  async function worker() {
-    while (queue.length && !signal.aborted && downloadBudget > 0) {
-      const url = queue.shift();
-      try {
-        const { mime, bytes } = await loadImage(url, signal);
-        if (signal.aborted || bytes.length > downloadBudget) continue;
-        const image = 'data:' + mime + ';base64,' + bytes.toString('base64');
-        if (image.length <= downloadBudget) {
-          images.set(url, image);
-          downloadBudget -= image.length;
-        }
-      } catch { /* The space supplies its normal no-image placeholder. */ }
-    }
-  }
-  await Promise.race([
-    Promise.all(Array.from({ length: 4 }, worker)),
-    new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })),
-  ]);
-  for (const { file, original, data, cards } of targets) {
-    // A repeated URL is fetched once but costs space for every inline copy.
-    let available = remaining;
-    for (const card of cards) {
-      const image = images.get(card.image);
-      card.image = image && image.length <= available ? image : '';
-      available -= card.image.length;
-    }
-    try {
-      const copy = Buffer.from(JSON.stringify(data));
-      if (copy.length > original.length + remaining) continue;
-      file.base64 = copy.toString('base64');
-      remaining -= copy.length - original.length;
-    } catch { /* Keep the original JSON if it cannot be serialized. */ }
-  }
-}
-
-export async function spaceBundle(directory, loadImage = readPublicImage) {
+export async function spaceBundle(directory) {
   if (!(await lstat(directory)).isDirectory()) throw Error('SPACE_UNAVAILABLE');
   const root = await realpath(directory);
   const storageKeys = new Set();
   const files = [], queue = new Set(['index.html']);
   let remaining = maxBytes, incomplete = false;
-  function add(raw, relativeTo = 'index.html') {
+  let landing;
+  const scriptPages = new Map();
+  function add(raw, relativeTo = 'index.html', purpose = 'asset', page = relativeTo) {
     if (!raw || /^(?:[#?]|[a-z][\w+.-]*:|\/\/)/i.test(raw)) return;
     let name;
     try { name = decodeURIComponent(raw.split(/[?#]/)[0]); } catch { return; }
@@ -105,14 +49,20 @@ export async function spaceBundle(directory, loadImage = readPublicImage) {
     if (path.length > 512 || /[\\:\x00-\x1f]/.test(path) ||
         path.split('/').some(s => !s || s.startsWith('.') || /^(pupu\.json|node_modules)$/i.test(s))) return;
     const ext = posix.extname(path).slice(1).toLowerCase();
-    if (!types.has(ext) || ext === 'html') return;
+    if (!types.has(ext) && !(purpose === 'download' && downloadTypes.has(ext))) return;
+    if (types.get(ext) === 'text/html' && purpose !== 'page') return;
     if (queue.size >= 160) { incomplete = true; return; }
+    if (types.get(ext) === 'text/javascript') {
+      if (!scriptPages.has(path)) scriptPages.set(path, new Set());
+      scriptPages.get(path).add(page);
+    }
     queue.add(path);
+    return path;
   }
   function styles(text, path) {
     for (const m of text.matchAll(/(?:url\(\s*|@import\s+)["']?([^"')\s]+)/gi)) add(m[1], path);
   }
-  function scripts(text, path) {
+  function scripts(text, path, documents) {
     // Only keys declared by the space itself. The remote query cannot request
     // storage by name or enumerate the origin.
     if (text.includes('localStorage')) {
@@ -126,25 +76,47 @@ export async function spaceBundle(directory, loadImage = readPublicImage) {
         if (key && storageKeys.size < 32) storageKeys.add(key);
       }
     }
-    for (const m of text.matchAll(/\b(?:import\s*(?:\(\s*)?|from\s+|new\s+URL\(\s*)['"]([^'"\n]+)['"]/g)) add(m[1], path);
-    for (const m of text.matchAll(/\b(?:fetch\s*\(\s*|\.src\s*=\s*|(?:d3\.)?(?:csv|tsv|json)\s*\(\s*)["'\x60]([^"'\x60\n]+)["'\x60]/g)) add(m[1]);
+    for (const m of text.matchAll(/\b(?:import\s*(?:\(\s*)?|from\s+|new\s+URL\(\s*)['"]([^'"\n]+)['"]/g)) {
+      for (const page of documents) add(m[1], path, 'asset', page);
+    }
+    for (const m of text.matchAll(/\b(?:fetch\s*\(\s*|\.src\s*=\s*|(?:d3\.)?(?:csv|tsv|json)\s*\(\s*)["'\x60]([^"'\x60\n]+)["'\x60]/g)) {
+      for (const page of documents) add(m[1], page);
+    }
   }
-  function entry(html) {
+  function entry(html, path) {
     const stack = [parse(html)];
     while (stack.length) {
       const node = stack.pop();
       const attrs = Object.fromEntries((node.attrs || []).map(a => [a.name, a.value]));
-      if (['img', 'script', 'source'].includes(node.tagName)) add(attrs.src);
-      if (node.tagName === 'link' && /stylesheet|icon|preload/i.test(attrs.rel || '')) add(attrs.href);
-      if (node.tagName === 'image') add(attrs.href);
-      if (attrs.style) styles(attrs.style, 'index.html');
-      if (node.tagName === 'style') styles(node.childNodes[0]?.value || '', 'index.html');
-      if (node.tagName === 'script') scripts(node.childNodes[0]?.value || '', 'index.html');
+      if (['img', 'script', 'source'].includes(node.tagName)) add(attrs.src, path);
+      if (node.tagName === 'link' && /stylesheet|icon|preload/i.test(attrs.rel || '')) add(attrs.href, path);
+      if (node.tagName === 'iframe' && /\.html?(?:[?#]|$)/i.test(attrs.src || '')) add(attrs.src, path, 'page');
+      if (node.tagName === 'image') add(attrs.href, path);
+      // A registered dashboard may use a tiny index.html redirect. Never follow
+      // a network destination or let the browser navigate the sandbox itself.
+      if (path === 'index.html' && node.tagName === 'meta' && attrs['http-equiv']?.toLowerCase() === 'refresh') {
+        const match = attrs.content?.match(/^\s*0\s*;\s*url\s*=\s*['"]?([^'"]+?\.html?)['"]?\s*$/i);
+        if (match) landing = add(match[1], path, 'page');
+      }
+      if (node.tagName === 'a' || node.tagName === 'area') {
+        const linked = attrs.href || '';
+        if (/\.html?(?:[?#]|$)/i.test(linked)) add(linked, path, 'page');
+        else if (Object.hasOwn(attrs, 'download')) add(linked, path, 'download');
+      }
+      if (attrs.style) styles(attrs.style, path);
+      if (node.tagName === 'style') styles(node.childNodes[0]?.value || '', path);
+      if (node.tagName === 'script') scripts(node.childNodes[0]?.value || '', path, [path]);
       for (const child of node.childNodes || []) stack.push(child);
     }
   }
-  for (const path of queue) {
-    const mime = types.get(posix.extname(path).slice(1).toLowerCase());
+  // Visit linked pages first. A shared script's relative fetch() is resolved
+  // against every containing document, while import paths use the script URL.
+  const visited = new Set();
+  while (visited.size < queue.size) {
+    const pending = [...queue].filter(path => !visited.has(path));
+    const path = pending.find(path => /\.html?$/i.test(path)) || pending[0];
+    visited.add(path);
+    const mime = types.get(posix.extname(path).slice(1).toLowerCase()) || 'application/octet-stream';
     let data;
     try { data = await readAsset(root, path, remaining); }
     catch (error) {
@@ -153,10 +125,10 @@ export async function spaceBundle(directory, loadImage = readPublicImage) {
     }
     remaining -= data.length;
     files.push({ path, mime, base64: data.toString('base64') });
-    if (path === 'index.html') entry(data.toString('utf8'));
+    if (mime === 'text/html') entry(data.toString('utf8'), path);
     if (mime === 'text/css') styles(data.toString('utf8'), path);
-    if (mime === 'text/javascript') scripts(data.toString('utf8'), path);
+    if (mime === 'text/javascript') scripts(data.toString('utf8'), path, scriptPages.get(path));
   }
-  await newsImages(files, remaining, loadImage);
-  return { files, incomplete, storageKeys: [...storageKeys] };
+  const entryPath = files.find(f => f.path === landing && f.mime === 'text/html')?.path;
+  return { files, incomplete, storageKeys: [...storageKeys], ...(entryPath && {entryPath}) };
 }

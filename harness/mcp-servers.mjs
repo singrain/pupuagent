@@ -50,7 +50,8 @@ export function normalizeServer(input) {
 }
 
 export class McpServers {
-  constructor(root) {
+  constructor(root, policy = {}) {
+    this.policy = policy;
     this.root = root;
     this.path = root ? join(root, 'mcp-servers.json') : null;
     this.servers = [];
@@ -64,7 +65,7 @@ export class McpServers {
     const rows = Array.isArray(saved?.servers) ? saved.servers : [];
     this.servers = [];
     for (const row of rows) {
-      try { this.servers.push(normalizeServer(row)); } catch { /* skip a bad row, keep the rest */ }
+      try { const server = normalizeServer(row); this.policy.validate?.(server); this.servers.push(server); } catch { /* skip a bad row, keep the rest */ }
     }
   }
 
@@ -94,12 +95,15 @@ export class McpServers {
     if (this.sessions.has(id)) return this.sessions.get(id).tools;
 
     this.errors.delete(id);
+    let client;
     try {
+      this.policy.validate?.(server);
       const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
       let transport;
       if (server.source.type === 'remote') {
         const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
         transport = new StreamableHTTPClientTransport(new URL(server.source.url), {
+          fetch: this.policy.fetch,
           requestInit: server.source.headers ? { headers: server.source.headers } : undefined,
         });
       } else {
@@ -113,7 +117,7 @@ export class McpServers {
         // Third-party process output stays out of our logs: it may hold user keys or data.
         transport.stderr?.on('data', () => {});
       }
-      const client = new Client({ name: 'pupu', version: '1' }, { capabilities: {} });
+      client = new Client({ name: 'pupu', version: '1' }, { capabilities: {} });
       await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
       const listed = await client.listTools(undefined, { timeout: CONNECT_TIMEOUT_MS });
       const tools = (listed?.tools ?? []).map(tool => ({
@@ -122,9 +126,11 @@ export class McpServers {
         description: String(tool.description || '').slice(0, 400),
         inputSchema: tool.inputSchema,
       }));
+      this.policy.validateTools?.(tools);
       this.sessions.set(id, { client, transport, tools });
       return tools;
     } catch (error) {
+      await client?.close().catch(() => {});
       this.errors.set(id, explain(error));
       throw error;
     }
@@ -141,6 +147,7 @@ export class McpServers {
 
   async add(input) {
     const server = normalizeServer(input);
+    this.policy.validate?.(server);
     if (this.servers.some(item => item.id === server.id)) throw new Error('MCP_DUPLICATE_ID');
     this.servers.push(server);
     await this.persist();
@@ -163,7 +170,18 @@ export class McpServers {
     if (!session) throw new Error('MCP_NOT_CONNECTED');
     const tool = session.tools.find(item => item.name === fullName);
     if (!tool) throw new Error('MCP_UNKNOWN_TOOL');
-    return session.client.callTool({ name: tool.originalName, arguments: args ?? {} }, undefined, { timeout: CALL_TIMEOUT_MS });
+    try {
+      return await session.client.callTool({ name: tool.originalName, arguments: args ?? {} }, undefined, { timeout: CALL_TIMEOUT_MS });
+    } catch (error) {
+      // Reconnect for a future request only. A lost response may still have applied a write.
+      if (this.policy.fetch && this.sessions.get(id) === session) {
+        this.sessions.delete(id);
+        this.errors.set(id, explain(error));
+        await session.client.close().catch(() => {});
+        throw Error('MCP_CALL_FAILED');
+      }
+      throw error;
+    }
   }
 
   /// All connected servers' tools with prefixes. Unreachable ones are skipped —

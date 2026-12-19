@@ -1,0 +1,27 @@
+[Unit]
+Description=Pupu personal agent
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=pupu
+StateDirectory=pupu
+StateDirectoryMode=0700
+WorkingDirectory=/opt/pupu/app
+Environment=NODE_ENV=production PUPU_DATA_DIR=/var/lib/pupu/data PUPU_BIND=127.0.0.1
+EnvironmentFile=/etc/pupu/pupu.env
+ExecStart=/opt/pupu/node/bin/node server.mjs --headless
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

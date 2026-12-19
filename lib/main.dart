@@ -5168,6 +5168,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
+  Future<void> _manageSpacePermissions(CompanionSpace space) =>
+      _native('spacePermissions', {
+        'spaceId': space.id,
+        'title': space.title,
+        'tasks': space.tasks,
+      });
+
   Future<void> _showSpaceMenu(CompanionSpace space, Offset at) async {
     final choice = await showMenu<String>(
       context: context,
@@ -5177,6 +5184,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           value: 'pin',
           child: Text(space.pinned ? tr("取消置顶") : tr("置顶")),
         ),
+        PopupMenuItem(value: 'permissions', child: Text(tr("空间权限"))),
         const PopupMenuDivider(),
         // Rename and icon live here, like projects — no need to open it first.
         PopupMenuItem(value: 'rename', child: Text(tr("重命名"))),
@@ -5186,6 +5194,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       ],
     );
     if (!mounted || choice == null) return;
+    if (choice == 'permissions') {
+      await _manageSpacePermissions(space);
+      return;
+    }
     if (choice == 'rename') {
       _beginSpaceRename(space);
       return;
@@ -5342,6 +5354,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _toast(tr("没移除成功，请重试。"));
       return;
     }
+    await _native('resetSpacePermissions', space.id);
+    if (!mounted) return;
     setState(() => _closeSpaceTab(space.id));
     await _loadSpaces();
     if (choice != 'trash') return;
@@ -5363,13 +5377,20 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Entry for space page messages.
   ///
   /// Whitelist kinds only — the page is not a trusted source.
-  /// Only presence and refresh requests; everything else dropped.
-  Future<void> _onSpaceMessage(MethodCall call) async {
+  Future<dynamic> _onSpaceMessage(MethodCall call) async {
     // The separate window closed: the embedded side can render again.
     if (call.method == 'spaceWindowClosed') {
       final id = (call.arguments as Map?)?['spaceId'] as String? ?? '';
       if (id.isNotEmpty && mounted) setState(() => _detachedSpaces.remove(id));
       return;
+    }
+    if (call.method == 'spaceResource') {
+      final data = call.arguments as Map;
+      final id = data['spaceId'] as String;
+      if (_activeSpace?.id != id && !_detachedSpaces.contains(id)) return null;
+      return _harness.spaceResource(
+        id, data['url'] as String, data['domain'] as String, data['imageOnly'] == true, data['embed'] == true,
+      );
     }
     if (call.method != 'spaceMessage') return;
     final args = call.arguments as Map?;
@@ -5391,14 +5412,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           'title': space?.title ?? '',
           'state': Map<String, dynamic>.from(context),
         });
-      case 'pupu-space/refresh':
-        if (_activeSpace?.id == spaceId) _reloadActiveSpace();
       case 'pupu-space/run_task':
         // The page may trigger only tasks declared in the space's pupu.json, not ids of its choosing.
         final taskId = payload['taskId'] as String? ?? '';
-        final space = _activeSpace;
-        if (space == null || space.id != spaceId) return;
-        if (!space.tasks.contains(taskId)) {
+        if (_activeSpace?.id != spaceId && !_detachedSpaces.contains(spaceId)) return;
+        final space = _spaces.where((item) => item.id == spaceId).firstOrNull;
+        if (space == null || !space.tasks.contains(taskId)) {
           return;
         }
         await _triggerTask(taskId);
@@ -5476,6 +5495,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final opened = await _desktop.invokeMethod<bool>('openSpaceWindow', {
         'spaceId': space.id,
         'path': space.path,
+        'tasks': space.tasks,
         'title': space.title,
       });
       if (opened == true && mounted) {
@@ -6217,8 +6237,17 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               Expanded(
                 child: _spaceTabStrip(context),
               ),
-              // Icon plus text and state: only then does the user know whether it can be
-              // clicked; never greyed out for no refresh script — say so instead.
+              IconButton(
+                tooltip: tr("空间权限"),
+                onPressed: () => unawaited(_manageSpacePermissions(space)),
+                icon: const PupuIcon(PupuSymbol.settings, size: 16),
+              ),
+              IconButton(
+                tooltip: tr("重新加载页面"),
+                onPressed: () => unawaited(_native('reloadSpace', space.id)),
+                icon: const PupuIcon(PupuSymbol.refresh, size: 16),
+              ),
+              // Updating the data is a chat action and may need command approval.
               TextButton.icon(
                 onPressed: _reloadActiveSpace,
                 style: TextButton.styleFrom(
@@ -6228,7 +6257,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                icon: const PupuIcon(PupuSymbol.refresh, size: 15),
+                icon: const PupuIcon(PupuSymbol.chat, size: 15),
                 label: Text(tr("立即更新"), style: PupuType.label(context)),
               ),
               const SizedBox(width: 4),
@@ -6253,7 +6282,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   // across tabs.
                   key: ValueKey('space-${space.id}'),
                   viewType: 'pupu/space',
-                  creationParams: {'spaceId': space.id, 'path': space.path},
+                  creationParams: {
+                    'spaceId': space.id,
+                    'path': space.path,
+                    'title': space.title,
+                    'tasks': space.tasks,
+                  },
                   creationParamsCodec: const StandardMessageCodec(),
                 ),
         ),
@@ -6373,7 +6407,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     );
   }
 
-  /// Toolbar refresh: reload the page and hand back to chat.
+  /// Ask for a data update separately from reloading the current document.
   ///
   /// Don't spawn scripts here — one execution path via command approval.
   void _reloadActiveSpace() {
