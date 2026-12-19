@@ -1,6 +1,9 @@
 [Unit]
 Description=Pupu personal agent
 After=network.target
+# Maintenance can restart the service several times within seconds.
+StartLimitIntervalSec=120
+StartLimitBurst=20
 
 [Service]
 Type=simple
