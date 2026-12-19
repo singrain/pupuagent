@@ -102,6 +102,12 @@ export class Dreamer {
     await writeJson(this.path, this.state);
   }
 
+  // Owner DMs delay a morning interruption without entering the personal recap or its routine.
+  async recordChannelActivity() {
+    this.state.lastActiveAt = new Date(this.now()).toISOString();
+    await this._save();
+  }
+
   /// Called on every user message. Records time and date only — never content.
   async recordActivity(at = this.now()) {
     const day = dayOf(at);
@@ -133,6 +139,8 @@ export class Dreamer {
     // The earliest real user message of a day answers "when does he start talking to me".
     const earliest = {};
     for (const item of list.filter(personal)) {
+      const modified = Date.parse(item.updatedAt);
+      if (Number.isFinite(modified) && dayOf(modified) < cutoff) continue;
       let opened;
       try { opened = await this.history.open(item.id); } catch { continue; }
       const messages = Array.isArray(opened?.messages) ? opened.messages : [];
@@ -205,8 +213,8 @@ export class Dreamer {
 
   /// Not spoken today → deliver now; already spoken → wait for IDLE_MS of quiet.
   _idleForDelivery(now) {
-    if (!this.state.activity[dayOf(now)]) return true;
     const last = Date.parse(this.state.lastActiveAt || '');
+    if (!this.state.activity[dayOf(now)] && (!Number.isFinite(last) || dayOf(last) !== dayOf(now))) return true;
     return Number.isFinite(last) && now - last >= IDLE_MS;
   }
 
@@ -320,6 +328,8 @@ export class Dreamer {
     try { list = (await this.history.list())?.items ?? []; } catch { return []; }
     const out = [];
     for (const item of list.filter(personal)) {
+      const modified = Date.parse(item.updatedAt);
+      if (Number.isFinite(modified) && dayOf(modified) < day) continue;
       let opened;
       try { opened = await this.history.open(item.id); } catch { continue; }
       for (const message of opened?.messages ?? []) {

@@ -110,6 +110,7 @@ export class WeixinBot {
           this.profile.seen = [...(this.profile.seen || []).slice(-199), id];
           if (msg.context_token) this.profile.context = msg.context_token;
           pending.push({ userId:msg.from_user_id, chatType:'single', messageId:id,
+            directText:items.length === 1 && plain.length === 1 && !msg.refer_msg && !items[0].ref_msg,
             reqId:msg.context_token || '', text, loadAttachments, unsupported:!text && !loadAttachments, missingTranscript:!text && voice.length > 0 });
         }
         const changed = data.get_updates_buf && data.get_updates_buf !== this.profile.cursor;

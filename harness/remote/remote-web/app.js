@@ -60,12 +60,32 @@ function error(message) {
   showToast(message, tr('关闭'));
 }
 const errors = {
+  SPACE_CONFLICT:tr('另一台设备已修改此空间，请刷新后重试。'),
+  SPACE_TASK_DENIED:tr('该任务未在空间中声明或暂时无法运行。'),
+  SPACE_QUOTA:tr('空间数据超出限制。'),
+  SPACE_UNAVAILABLE:tr('空间暂时无法预览'),
+  DUPLICATE:tr('这个目录已经在空间里了'),
+  NO_ENTRY:tr('目录里没有 index.html'),
+  SEARCH_QUERY_TOO_SHORT:tr('至少输入 3 个字符。'),
+  WORKSPACE_BUSY:tr('Pupu 正在做任务，完成后再调整开关。'),
+  WORKSPACE_INVALID:tr('命令工作目录未授权或不可用。'),
+  EXT_CHANGED:tr('另一端修改了能力，请刷新后再试。'),
+  EXT_EXISTS:tr('扩展已安装。'),
+  SKILL_REPO_NOT_FOUND:tr('仓库不存在或无法公开访问。'),
+  SKILL_NOT_FOUND:tr('仓库中找不到对应的 Skill。'),
+  EXT_CONNECT:tr('连接失败，稍后再试。'),
+  EXT_INVALID:tr('请检查扩展名称和来源。'),
+  EXT_FAILED:tr('请检查扩展名称和来源。'),
+  SEARCH_UNREACHABLE:tr('连接失败，稍后再试。'),
   CHANNEL_FAILED:'连接失败，稍后再试。', CHANNEL_BUSY:'正在忙',
   CHANNEL_QR_EXPIRED:'二维码已失效，请刷新后重试。',
   MODEL_CHECK_FAILED:'验证失败，请检查地址、模型和密钥。',
   PUPU_BASE_URL_INVALID:'请填写有效的 HTTPS 服务地址。',
   PUPU_API_KEY_REQUIRED:'API 密钥', PUPU_MODEL_REQUIRED:'模型',
   MODEL_BUSY:'正在忙',
+  MODEL_CHANGED:tr('模型列表已更新，请重新打开设置。'),
+  MODEL_CURRENT:tr('请先切换到其他模型。'),
+  MODEL_LIMIT:tr('最多保存 20 个模型。'),
   SESSION_ACTIVE: tr('请先在 Mac 上切换到其他会话'),
   SESSION_BUSY: tr('请等待当前任务完成再修改会话'),
   SESSION_NOT_FOUND: tr('来源对话已删除或不可用'),
@@ -82,7 +102,7 @@ async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { clearSpaces(); endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Error(`${tr(errors[value.error] || value.error || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`); }
+  if (!response.ok) { if (response.status === 401) { clearSpaces(); endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Object.assign(Error(`${tr(errors[value.error] || (/^EXT_HTTP_\d+$/.test(value.error) ? tr('连接失败') + ' · HTTP ' + value.error.slice(9) : value.error) || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`),{code:value.error}); }
   return value;
 }
 function inline(parent, source) {
@@ -121,6 +141,19 @@ function cells(line) {
   return row;
 }
 function divider(line) { const row = cells(line); return row !== null && row.every(cell => /^:?-{2,}:?$/.test(cell)); }
+async function copyPlainText(code, container) {
+  let done = false;
+  try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
+  // Old or insecure contexts reject the clipboard API: fall back to selection copy.
+  if (!done) {
+    const area = document.createElement('textarea');
+    area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
+    container.append(area); area.select();
+    try { done = document.execCommand('copy'); } catch (_) { done = false; }
+    area.remove();
+  }
+  return done;
+}
 function copyButton(getText, className, label) {
   const copy = document.createElement('button');
   copy.type = 'button';
@@ -129,16 +162,7 @@ function copyButton(getText, className, label) {
   copy.textContent = tr('复制');
   copy.onclick = async () => {
     const code = getText();
-    let done = false;
-    try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
-    // Old or insecure contexts reject the clipboard API: fall back to selection copy.
-    if (!done) {
-      const area = document.createElement('textarea');
-      area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
-      (copy.closest('dialog') || document.body).append(area); area.select();
-      try { done = document.execCommand('copy'); } catch (_) { done = false; }
-      area.remove();
-    }
+    const done = await copyPlainText(code, copy.closest('dialog') || document.body);
     copy.textContent = done ? tr('已复制') : tr('复制失败');
     setTimeout(() => { copy.textContent = tr('复制'); }, 1600);
   };
@@ -771,17 +795,31 @@ async function poll() {
   if (polling) return; polling = true;
   try {
     const beforeSend = deliveryVersion, viewed = current;
-    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf; lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
+    const state = await api(`state?after=${cursor}${current ? `&session=${encodeURIComponent(current)}` : ''}`); csrf = state.csrf;
+    if (spaceDevice !== state.deviceId) {
+      if (spaceDevice) clearSpaces();
+      spaceDevice = state.deviceId;
+    }
+    lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = false;
     $('foldersButton').hidden = false;
     $('permissionsButton').hidden = linuxHost;
     if (linuxHost) {
       $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
-      $('linuxManage').hidden = !state.linux?.admin;
+      $('addSpace').hidden = $('manageSpace').hidden = !state.linux?.admin;
+      $('linuxHealthOpen').hidden = $('linuxManage').hidden = !state.linux?.admin;
+      $('settingsMemory').hidden = $('settingsTasks').hidden = false;
+      $('folderForm').hidden = !state.linux?.admin;
+      if (!state.linux?.admin) {
+        $('workspaceAccess').replaceChildren();
+        $('workspaceAccess').hidden = true;
+      }
+      $('extensions').hidden = !state.linux?.admin;
       if (wasPaired && state.linux?.admin && !state.linux.configured) void openLinuxSettings();
     }
     $('pairHeader').hidden = true;
-    if (wideWindow?.matches && (wasPaired || Date.now() - lastSpaceList > 60000) && !$('sideSpaceList').hidden) void loadSpaceList();
+    if ((wasPaired || Date.now() - lastSpaceList > 60000) &&
+        ($('spacesDialog').open || (wideWindow?.matches && !$('sideSpaceList').hidden))) void loadSpaceList();
     connectionStatus(state.active.length || (state.busySource && state.busySource !== 'setup') ? 'busy' : 'online');
     if ($('sidebar')) $('sidebar').hidden = false; offline = false;
     if (current && state.session?.id === current) {
@@ -812,7 +850,7 @@ async function poll() {
     progressStatus(state);
     approvals(state.approvals);
     roots = state.folders;
-    $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
+    if (!linuxHost || !state.linux?.admin) $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
     const stick = atBottom();
     for (const event of state.events) {
       if (viewed !== current || (event.sessionId && event.sessionId !== current)) continue;
@@ -1291,6 +1329,7 @@ async function deliver(job, targetRunId = null) {
         attachments.push({ ...attachment, id: crypto.randomUUID() });
       }
       job.request = { requestId: crypto.randomUUID(), sessionId: job.sessionId, message: body,
+        ...(job.spaceContext && {spaceContext:job.spaceContext}),
         ...(attachments.length ? { attachments } : {}), ...(job.mode ? { mode: job.mode } : {}),
         ...(targetRunId ? { steer: true, targetRunId } : {}) };
     }
@@ -1339,6 +1378,10 @@ function submit(steer = false) {
   const job = snapshot();
   if (!job.text.trim() && !job.pictures.length) return;
   job.text = job.text.trim();
+  if (spaceDraft?.sessionId === current) {
+    if (!steer && job.text.includes(spaceDraft.draft)) job.spaceContext = spaceDraft.context;
+    spaceDraft = null;
+  }
   queued.push(job);
   restore();
   paintQueued();
@@ -1361,8 +1404,60 @@ function flushQueued() {
 }
 
 $('stop').onclick = async () => { if (runId) await api('stop', { runId }).catch(e => error(e.message)); };
+function showFolders() {
+  $('folders').showModal();
+  if (linuxHost && !$('folderForm').hidden) void workspaceAccess();
+}
+
+async function workspaceAccess(action = 'list', fields = {}) {
+  const panel = $('workspaceAccess');
+  if (panel.getAttribute('aria-busy') === 'true') return;
+  panel.setAttribute('aria-busy', 'true');
+  try {
+    const state = await api('linux/workspace', {action, ...fields});
+    if ($('folderForm').hidden) return;
+    if (action === 'add') $('folderPath').value = '';
+    const list = $('folderList');
+    list.replaceChildren();
+    const row = (parent, label, name, run) => {
+      const item = node('div', 'workspace-row');
+      item.append(node('span', '', label));
+      if (run) {
+        const button = node('button', '', name);
+        button.onclick = () => { if (confirm(name + '？\n' + label)) void run(); };
+        item.append(button);
+      }
+      parent.append(item);
+    };
+    state.roots.forEach((path, index) => row(list, path, tr('移除'),
+      index ? () => workspaceAccess('remove', {path}) : null));
+    if (state.parents.length) list.append(node('small', '', tr('可授权的父目录') + ' · ' + state.parents.join(' · ')));
+    const modes = {write:tr('读写'),read:tr('只读'),install:tr('安装')};
+    const channels = {web:tr('网页'),weixin:tr('微信'),wecom:tr('企业微信')};
+    const labels = {add:tr('添加授权'),remove:tr('移除'),revoke:tr('取消始终允许'),denied:tr('拒绝'),
+      trusted:tr('始终允许的操作'), allow:tr('始终允许此文件夹'), once:tr('确认这次操作'), finish:tr('已完成')};
+    panel.hidden = false;
+    panel.replaceChildren(node('h3', '', tr('命令与代码')));
+    panel.append(node('p', '', [state.shell ? 'Shell · Node.js · ' + state.shell : tr('仅支持内置只读检查'),
+      state.packages ? 'Python · npm · PyPI' : ''].filter(Boolean).join(' · ')));
+    if (state.grants.length) panel.append(node('h3', '', tr('始终允许的操作')));
+    for (const g of state.grants) row(panel, [channels[g.channel], modes[g.mode], g.root].join(' · '),
+      tr('取消始终允许'), () => workspaceAccess('revoke', {id:g.id}));
+    const history = node('details', 'workspace-history');
+    history.append(node('summary', '', tr('操作记录')));
+    for (const e of state.events) {
+      const result = e.action === 'finish' && e.exitCode !== 0 ? tr('失败') + ' (' + e.exitCode + ')' : labels[e.action];
+      const line = [new Date(e.at).toLocaleString(),channels[e.channel],modes[e.mode],e.program,result,e.fingerprint].filter(Boolean).join(' · ');
+      const entry = node('article', '');
+      entry.append(node('small', '', line), node('div', '', e.root + (e.cwd && e.cwd !== '.' ? '/' + e.cwd : '')));
+      history.append(entry);
+    }
+    panel.append(history);
+  } catch (e) { error(e.message); }
+  finally { panel.removeAttribute('aria-busy'); }
+}
 function closeFolders() { $('folders').close(); if (foldersFromAbilities) { foldersFromAbilities = false; $('abilities').showModal(); } }
-$('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = tr("返回对话"); $('folders').showModal(); };
+$('foldersButton').onclick = () => { foldersFromAbilities = false; $('closeFolders').textContent = tr("返回对话"); showFolders(); };
 $('closeFolders').onclick = closeFolders;
 $('folders').addEventListener('cancel', event => { event.preventDefault(); closeFolders(); });
 $('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('folder', { requestId: crypto.randomUUID(), path: $('folderPath').value }); closeFolders(); } catch(e) { error(e.message); } };
@@ -1397,7 +1492,90 @@ $('closePermissions').onclick = closePermissions;
 $('permissions').addEventListener('cancel', event => { event.preventDefault(); closePermissions(); });
 
 let abilityState = null;
+const extensionApi = payload => api('linux/extensions', payload, 60000);
+let extensionBusy = false;
+async function extensionOperation(run) {
+  if (extensionBusy) return;
+  extensionBusy = true;
+  const status = $('extensionStatus');
+  status.textContent = '…';
+  $('abilities').setAttribute('aria-busy', 'true');
+  try { status.textContent = await run() || ''; }
+  catch (e) { status.textContent = e.message; await abilityList().catch(() => {}); }
+  finally { extensionBusy = false; $('abilities').removeAttribute('aria-busy'); }
+}
+async function confirmExtension(preview, title, warning) {
+  if (preview.trusted) return 'once';
+  const dialog = node('dialog', 'extension-confirm');
+  const form = node('form', '');
+  form.method = 'dialog';
+  form.append(node('h2', '', title), node('pre', '', preview.detail));
+  if (warning) form.append(node('p', '', warning));
+  const choices = [['cancel', tr('取消')], ['once', tr('确认这次操作')]];
+  if (preview.scope) {
+    form.append(node('p', '', preview.scope));
+    choices.push(['always', tr('始终允许此扩展')]);
+  }
+  for (const [value, label] of choices) {
+    const button = node('button', '', label);
+    button.value = value;
+    form.append(button);
+  }
+  dialog.append(form);
+  document.body.append(dialog);
+  try {
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+    return dialog.returnValue;
+  } finally { dialog.remove(); }
+}
+function changeExtension(request) {
+  return extensionOperation(async () => {
+    const preview = await extensionApi(request);
+    const labels = { revoke:tr('取消始终允许'), install:tr('安装'), enable:tr('开启'), disable:tr('停用'), test:tr('测试连接'), update:tr('更新'), remove:tr('移除') };
+    const warning = request.action === 'enable' && !preview.scope ? tr('定时任务也可使用。外部服务会收到调用参数。')
+      : ['install','update'].includes(request.action) ? tr('安装或更新后默认关闭。') : '';
+    if (!$('abilities').open) return;
+    const choice = await confirmExtension(preview, labels[request.action], warning);
+    if (!$('abilities').open || !['once','always'].includes(choice)) return;
+    const result = await extensionApi({action:'apply', token:preview.token, trust:choice === 'always'});
+    await abilityList();
+    if (request.action === 'install') {
+      $('extensionDirect').reset();
+      $('extensionResults').replaceChildren();
+      $('extensions').open = false;
+    }
+    return result.tools ? tr('已连接') + ' · ' + result.tools.length + '  ' + result.tools.join(', ') : tr('已完成');
+  });
+}
+if (linuxHost) {
+  $('extensionSearch').onsubmit = event => {
+    event.preventDefault();
+    const query = event.target.elements[0].value.trim();
+    void extensionOperation(async () => {
+      const list = $('extensionResults');
+      list.replaceChildren();
+      const {results, failed} = await extensionApi({action:'search', query});
+      for (const entry of results) {
+        const add = node('button', '', tr('安装'));
+        add.onclick = () => changeExtension({...entry, action:'install'});
+        const row = node('article', '');
+        row.append(node('span', '', entry.title + ' · ' + (entry.url || entry.repo + '/' + entry.id)), add);
+        list.append(row);
+      }
+      if (failed.length) return failed.join(', ') + ' · ' + tr('连接失败');
+      return results.length ? '' : tr('没有找到扩展。');
+    });
+  };
+  $('extensionDirect').onsubmit = event => {
+    event.preventDefault();
+    const [id, url] = event.target.elements;
+    void changeExtension({action:'install', kind:'mcp', id:id.value, url:url.value.trim()});
+  };
+}
+
 async function abilityList() {
+  const grants = linuxHost && !$('extensions').hidden ? (await extensionApi({action:'grants'})).keys : [];
   abilityState = await api('abilities', { action: 'list' });
   $('abilityList').replaceChildren();
   const containers = new Map();
@@ -1432,16 +1610,35 @@ async function abilityList() {
       catch (e) { error(e.message); await abilityList().catch(() => {}); }
     };
     body.append(title, description, status); row.append(icon, body, toggle);
+    if (linuxHost && item.removable) {
+      const [kind, id] = item.id.split(':');
+      const manage = action => changeExtension({ action, kind, id });
+      toggle.disabled = $('extensions').hidden;
+      toggle.onclick = () => manage(item.enabled ? 'disable' : 'enable');
+      if (item.enabled && item.toolCount != null) status.textContent = tr('已连接') + ' · MCP · ' + item.toolCount;
+      if (!toggle.disabled) {
+        const test = node('button', '', kind === 'mcp' ? tr('测试连接') : tr('更新'));
+        test.onclick = () => manage(kind === 'mcp' ? 'test' : 'update');
+        const remove = node('button', '', tr('移除'));
+        remove.onclick = () => manage('remove');
+        body.append(test, remove);
+        if (grants.includes(item.id)) {
+          const revoke = node('button', '', tr('取消始终允许'));
+          revoke.onclick = () => manage('revoke');
+          body.append(revoke);
+        }
+      }
+    }
     if (item.id === 'memory' || item.id === 'scheduler') {
       const jump = node('button', '', item.id === 'memory' ? tr('查看记忆') : tr('查看任务'));
       jump.onclick = item.id === 'memory' ? openMemory : openTasks;
       body.append(jump);
     }
-    if (item.manage === 'permissions' && (!linuxHost || item.id === 'files')) {
+    if (item.manage === 'permissions' && (!linuxHost || ['files','commands'].includes(item.id))) {
       const manage = document.createElement('button'); manage.textContent = tr("管理权限");
       manage.onclick = () => {
         $('abilities').close();
-        if (item.id === 'files') { foldersFromAbilities = true; $('closeFolders').textContent = tr("返回能力中心"); $('folders').showModal(); }
+        if (item.id === 'files' || linuxHost) { foldersFromAbilities = true; $('closeFolders').textContent = tr("返回能力中心"); showFolders(); }
         else void openPermissions(true);
       };
       body.append(manage);
@@ -1601,26 +1798,89 @@ if (linuxHost) {
   };
 }
 
+let modelInfo, modelGeneration = 0;
 async function openLinuxSettings() {
-  returnToChat();
   endDictation(true);
-  const dialog = $('linuxDialog'), form = $('linuxModel');
-  form.hidden = $('linuxAccess').hidden = true;
+  const dialog = $('linuxDialog'), version = ++modelGeneration;
+  for (const id of ['linuxModel','linuxProfiles','linuxAccess','linuxNew']) $(id).hidden = true;
   $('linuxError').textContent = '';
-  $('linuxNotice').textContent = 'Linux';
+  $('linuxNotice').textContent = tr('加载中…');
   dialog.showModal();
   try {
-    const info = await api('linux', { action:'list' });
-    if (!dialog.open) return;
-    $('linuxTitle').textContent = info.configured ? tr('模型与设备') : tr('连接第一个模型');
-    $('linuxNotice').textContent = info.managed ? tr('模型由服务器环境变量管理。') : 'Linux · OpenAI API';
-    $('linuxName').value = info.model;
-    $('linuxUrl').value = info.baseUrl || 'https://api.openai.com/v1';
-    $('linuxName').readOnly = $('linuxUrl').readOnly = info.managed;
-    $('linuxKey').disabled = $('linuxKeyLabel').hidden = $('linuxHint').hidden = $('linuxSave').hidden = info.managed;
-    form.hidden = $('linuxAccess').hidden = false;
-    renderLinuxDevices(info.devices);
+    const info = await api('linux', {action:'list'});
+    if (dialog.open && version === modelGeneration) renderLinuxModels(info);
   } catch (e) { $('linuxError').textContent = e.message; }
+}
+
+function renderLinuxModels(info) {
+  modelInfo = info;
+  $('linuxTitle').textContent = info.configured ? tr('模型与设备') : tr('连接第一个模型');
+  $('linuxNotice').textContent = info.managed ? tr('模型由服务器环境变量管理。') : 'Linux · OpenAI API';
+  $('linuxAccess').hidden = false;
+  $('linuxNew').hidden = info.managed || !info.configured;
+  $('linuxModel').hidden = info.configured;
+  $('linuxName').value = '';
+  $('linuxUrl').value = info.baseUrl || 'https://api.openai.com/v1';
+  $('linuxKey').value = '';
+  const list = $('linuxProfiles');
+  list.hidden = !info.configured;
+  list.replaceChildren();
+  for (const profile of info.profiles) {
+    const row = node('div','profile-row');
+    const title = node('strong','',profile.model);
+    if (profile.current) title.append(node('small','current-model',tr('使用中')));
+    const actions = node('div','model-actions');
+    const button = (label,action) => {
+      const control = node('button',action === 'remove' ? 'danger' : '',label);
+      control.onclick = () => {
+        if (action === 'remove' && !confirm(tr('删掉这个模型设置？')+'\n'+profile.model)) return;
+        if (action === 'switch' && !confirm(tr('切换到 {0}？',[profile.model])+'\n'+profile.baseUrl)) return;
+        void changeLinuxModel({action,id:profile.id});
+      };
+      actions.append(control);
+    };
+    button(tr('测试连接'),'test');
+    if (!profile.current && !info.managed) {
+      button(tr('更换模型'),'switch');
+      button(tr('移除'),'remove');
+    }
+    row.append(title,node('small','',profile.baseUrl),actions);
+    list.append(row);
+  }
+  renderLinuxDevices(info.devices);
+}
+
+async function changeLinuxModel(body) {
+  const dialog = $('linuxDialog');
+  if (dialog.hasAttribute('aria-busy') || !modelInfo) return;
+  const feedback = $('linuxError');
+  const controls = dialog.querySelectorAll('button,input');
+  dialog.setAttribute('aria-busy','true');
+  for (const control of controls) control.disabled = true;
+  feedback.textContent = '';
+  $('linuxNotice').textContent = body.action === 'remove' ? tr('保存中…') : tr('我正在验证连接…');
+  try {
+    const info = await api('linux',{...body,revision:modelInfo.revision},45000);
+    if (!dialog.open) return;
+    if (body.action === 'test') {
+      $('linuxNotice').textContent = tr('测试通过，当前模型未改变。');
+      dialog.scrollTop = 0;
+      return;
+    }
+    renderLinuxModels(info);
+    if (body.action === 'configure') {
+      dialog.close();
+      showToast(tr('模型已连接'),tr('关闭'));
+      void poll();
+    }
+  } catch (e) {
+    $('linuxNotice').textContent = '';
+    feedback.textContent = e.message;
+    feedback.scrollIntoView({block:'nearest'});
+  } finally {
+    dialog.removeAttribute('aria-busy');
+    for (const control of controls) control.disabled = false;
+  }
 }
 
 function renderLinuxDevices(devices) {
@@ -1648,37 +1908,78 @@ async function updateLinuxDevices(body) {
   catch (e) { $('linuxError').textContent = e.message; }
 }
 
+function storageSize(bytes) {
+  const unit = Math.min(4,Math.floor(Math.log(Math.max(1,bytes))/Math.log(1024)));
+  return (bytes / 1024**unit).toLocaleString(uiLocale,{maximumFractionDigits:1})+' '+['B','KiB','MiB','GiB','TiB'][unit];
+}
+
+async function showDiagnostics() {
+  const dialog = $('linuxHealth'), list = $('linuxStats');
+  if (!dialog.open) dialog.showModal();
+  $('healthRefresh').disabled = true;
+  list.replaceChildren(node('small','',tr('加载中…')));
+  try {
+    const info = await api('linux',{action:'diagnostics'});
+    if (!dialog.open) return;
+    list.replaceChildren();
+    function line(label,value) {
+      const row = node('div','stat-line');
+      row.append(node('span','',label),node('strong','',value));
+      list.append(row);
+    }
+    const duration = [Math.floor(info.uptime/3600),Math.floor(info.uptime/60)%60,info.uptime%60]
+      .map(v=>String(v).padStart(2,'0')).join(':');
+    line('Pupu · '+info.version,info.busy ? tr('工作中') : tr('运行中'));
+    line('Linux · '+info.arch,'Node.js '+info.node);
+    line(tr('运行时长'),duration);
+    line(tr('时区'),info.timeZone);
+    line(tr('待执行'),String(info.pending));
+    for (const channel of info.channels) {
+      const status = {online:tr('已连接'),reconnecting:tr('等待重新连接'),connecting:tr('连接中'),expired:tr('授权已过期')};
+      line(channel.id === 'weixin' ? tr('微信') : tr('企业微信'),status[channel.status] || tr('未连接'));
+    }
+    list.append(node('h3','',tr('资源占用')));
+    line(tr('进程内存'),storageSize(info.rss));
+    line(tr('应用数据'),storageSize(info.storage.data));
+    line(tr('内置工作目录'),storageSize(info.storage.workspace));
+    line(tr('日志'),storageSize(info.storage.logs));
+    line(tr('磁盘可用'),storageSize(info.free));
+    if (info.storage.partial) list.append(node('small','',tr('仅统计了部分文件。')));
+    list.append(node('h3','',tr('最近 7 天的错误')));
+    const phases = {setup:tr('设置'),chat:tr('对话'),think:tr('三思'),scheduler:tr('定时任务'),dream:tr('做梦'),model:tr('模型')};
+    if (!info.errors.length) list.append(node('small','',tr('未发现错误记录。')));
+    for (const event of info.errors) line(localTime(event.at),[phases[event.phase],event.status && 'HTTP '+event.status].filter(Boolean).join(' · '));
+  } catch (e) { list.textContent = e.message; }
+  finally { $('healthRefresh').disabled = false; }
+}
+
 if (linuxHost) {
+  $('linuxHealthOpen').onclick = $('healthRefresh').onclick = showDiagnostics;
+  $('healthClose').onclick = () => $('linuxHealth').close();
+  $('settingsMemory').onclick = openMemory;
+  $('settingsTasks').onclick = openTasks;
   $('linuxManage').onclick = openLinuxSettings;
   $('linuxRefresh').onclick = () => updateLinuxDevices({action:'list'});
   $('linuxClose').onclick = () => $('linuxDialog').close();
-  $('linuxDialog').oncancel = event => { if ($('linuxSave').disabled) event.preventDefault(); };
+  $('linuxDialog').oncancel = event => { if ($('linuxDialog').hasAttribute('aria-busy')) event.preventDefault(); };
   $('linuxDialog').onclose = () => {
+    modelGeneration++;
+    modelInfo = null;
     $('linuxModel').reset();
+    $('linuxProfiles').replaceChildren();
     $('linuxDevices').replaceChildren();
+    if ($('settingsDialog').open) void openSettings();
   };
-  $('linuxModel').onsubmit = async event => {
+  $('linuxNew').onclick = () => {
+    $('linuxModel').hidden = !$('linuxModel').hidden;
+    if (!$('linuxModel').hidden) { $('linuxModel').scrollIntoView({block:'nearest'}); $('linuxName').focus(); }
+    else $('linuxKey').value = '';
+  };
+  $('linuxModel').onsubmit = event => {
     event.preventDefault();
-    const save = $('linuxSave');
-    if (save.disabled || save.hidden) return;
-    save.disabled = $('linuxClose').disabled = true;
-    $('linuxName').readOnly = $('linuxUrl').readOnly = $('linuxKey').readOnly = true;
-    save.textContent = tr('我正在验证连接…');
-    $('linuxError').textContent = '';
-    try {
-      await api('linux', { action:'configure', baseUrl:$('linuxUrl').value.trim(),
-        model:$('linuxName').value.trim(), key:$('linuxKey').value.trim() }, 45000);
-      $('linuxDialog').close();
-      showToast(tr('模型已连接'), tr('关闭'));
-      await poll();
-    } catch (e) {
-      $('linuxError').textContent = e.message;
-    } finally {
-      $('linuxKey').value = '';
-      save.disabled = $('linuxClose').disabled = false;
-      $('linuxName').readOnly = $('linuxUrl').readOnly = $('linuxKey').readOnly = false;
-      save.textContent = tr('验证并保存');
-    }
+    const action = event.submitter === $('linuxTest') ? 'test' : 'configure';
+    void changeLinuxModel({action,baseUrl:$('linuxUrl').value.trim(),
+      model:$('linuxName').value.trim(),key:$('linuxKey').value.trim()});
   };
 }
 
@@ -1725,6 +2026,7 @@ function staticSpace(content, parent) {
 }
 const wideWindow = globalThis.matchMedia?.('(min-width:900px)');
 function returnToChat() {
+  stopSpaceDevices();
   for (const id of ['spacesDialog', 'settingsDialog']) if ($(id).open) $(id).close();
 }
 function openPanel(id) {
@@ -1748,23 +2050,247 @@ $('sideSpaces').onclick = () => {
   if (!$('sideSpaceList').hidden) void loadSpaceList();
 };
 
+let spaceDraft = null;
 let spaceItems = [], selectedSpace = null, catalogVersion = 0, lastSpaceList = 0;
 const spacePanels = new Map();
+if (linuxHost) {
+  const editor = $('spaceEditor');
+  let active, mode, icon;
+  function edit(next) {
+    mode = next;
+    const updating = mode === 'update';
+    $('spaceName').value = updating ? active.title : '';
+    $('spaceName').required = mode !== 'import';
+    $('spaceHtml').hidden = mode !== 'create';
+    $('spacePath').hidden = mode !== 'import';
+    $('spaceOptions').hidden = !updating;
+    $('spacePinned').checked = updating && active.pinned;
+    $('spaceProblem').textContent = '';
+    for (const button of editor.querySelectorAll('[data-mode]')) {
+      button.hidden = button.dataset.mode === 'update' && !active;
+      button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
+    }
+    icon = updating ? active.icon || '' : '';
+    const icons = $('spaceIcons');
+    icons.replaceChildren();
+    for (const name of ['', ...PROJECT_ICONS]) {
+      const button = node('button','icon-option');
+      button.type = 'button';
+      button.setAttribute('aria-label',name || tr('空间'));
+      button.setAttribute('aria-pressed',String(name === icon));
+      button.append(sessionIcon({kind:'space', project:{icon:name}}));
+      button.onclick = () => {
+        icon = name;
+        for (const option of icons.children) option.setAttribute('aria-pressed',String(option === button));
+      };
+      icons.append(button);
+    }
+  }
+  function openEditor(item) {
+    active = item;
+    $('spaceHtml').value = $('spacePath').value = '';
+    edit(active ? 'update' : 'create');
+    editor.showModal();
+  }
+  $('addSpace').onclick = () => openEditor(null);
+  $('manageSpace').onclick = () => openEditor(spaceItems.find(item => item.id === selectedSpace));
+  for (const button of editor.querySelectorAll('[data-mode]')) button.onclick = () => edit(button.dataset.mode);
+  editor.addEventListener('cancel', event => { if ($('spaceFields').disabled) event.preventDefault(); });
+  $('spaceCancel').onclick = () => editor.close();
+  async function apply(action) {
+    const item = active;
+    const body = {action,title:$('spaceName').value.trim()};
+    if (action === 'create') {
+      body.html = $('spaceHtml').value;
+      if (!body.html.trim()) {
+        const heading = node('h1','',body.title);
+        body.html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
+          '<style>body{font:16px system-ui;padding:5%;color-scheme:light dark}</style>' + heading.outerHTML;
+      }
+    }
+    if (action === 'import') body.path = $('spacePath').value.trim();
+    if (action === 'update') Object.assign(body,{spaceId:item.id,icon,pinned:$('spacePinned').checked});
+    if (action === 'remove') {
+      if (!confirm(tr('把这个空间从侧栏移除？'))) return;
+      body.spaceId = item.id;
+    }
+    if (action === 'create' && new TextEncoder().encode(body.html).length > 163840 ||
+        action === 'import' && !body.path) {
+      $('spaceProblem').textContent = action === 'create' ? tr('请填写 HTML，最多 160 KB。') : tr('目录路径');
+      return;
+    }
+    $('spaceFields').disabled = true;
+    try {
+      const result = await api('linux/spaces',body);
+      if (action === 'remove') {
+        try { localStorage.removeItem(accessKey(item.id)); } catch {}
+      }
+      editor.close();
+      await loadSpaceList();
+      const saved = spaceItems.find(i => i.id === result.spaceId);
+      if (saved) await showSpace(saved);
+    } catch (e) { $('spaceProblem').textContent = e.message; }
+    finally { $('spaceFields').disabled = false; }
+  }
+  $('spaceForm').onsubmit = e => { e.preventDefault(); void apply(mode); };
+  $('spaceRemove').onclick = () => apply('remove');
+  async function ask(refresh) {
+    if (!current) {
+      try { await sessions(); }
+      catch (e) { $('spaceProblem').textContent = e.message; return; }
+      if (!current || !editor.open) return;
+    }
+    const panel = spacePanels.get(active.id);
+    editor.close();
+    returnToChat();
+    const message = $('message');
+    const draft = refresh ? tr('请按空间「{0}」的刷新配置更新数据。',[active.title])
+      : tr('请修改空间「{0}」',[active.title]);
+    spaceDraft = {sessionId:current,draft,context:{spaceId:active.id,state:panel?.context}};
+    message.value = [message.value,draft].filter(Boolean).join('\n');
+    grow();
+    message.focus();
+  }
+  $('spaceAsk').onclick = () => ask(false);
+  $('spaceUpdate').onclick = () => ask(true);
+
+}
+
 function discardSpace(id) {
+  if (id === selectedSpace) $('spaceAccess').close();
   const panel = spacePanels.get(id);
   panel?.cancel?.();
   panel?.remove();
   spacePanels.delete(id);
 }
+let spaceDevice = '';
+const accessKey = id => 'pupu.space.permissions.' + JSON.stringify([spaceDevice,id]);
+function accessChoices(id) {
+  try {
+    if (!spaceDevice) return null;
+    const values = JSON.parse(localStorage.getItem(accessKey(id)) || '{}');
+    return values && typeof values === 'object' && !Array.isArray(values) ? values : null;
+  } catch { return null; }
+}
+function spaceRights(panel, choices, key) {
+  const rights = new Map([
+    ['external', tr('打开外部链接')], ['copy', tr('写入剪贴板')], ['download', tr('下载文件')],
+  ]);
+  rights.set('camera',tr('使用摄像头'));
+  rights.set('microphone',tr('使用麦克风'));
+  rights.set('pickFiles',tr('读取所选文件'));
+  rights.set('location', tr('获取此设备的位置'));
+  for (const name of new Set([...Object.keys(choices || {}),key])) {
+    if (name?.startsWith('embed:')) rights.set(name,tr('嵌入 {0}',[name.slice(6)]));
+    if (name?.startsWith('network:')) rights.set(name,tr('访问 {0}',[name.slice(8)]));
+  }
+  if (!$('linuxManage').hidden) {
+    for (const id of panel.taskIds || []) rights.set('task:' + id, tr('运行任务 {0}', [id]));
+  }
+  return rights;
+}
+function accessDefault(key) { return ['external','download','copy'].includes(key) ? 'allow' : 'ask'; }
+
+// Decisions live in the paired browser, outside the space's own storage.
+function spaceAccess(panel, space, key, detail, valid) {
+  const dialog = $('spaceAccess'), rows = $('spaceAccessRows'), buttons = $('spaceAccessButtons');
+  const choices = accessChoices(space.id), rights = spaceRights(panel,choices,key);
+  if (dialog.open || (key && !rights.has(key))) return false;
+  if (key) {
+    const mode = choices ? choices[key] ?? accessDefault(key) : 'ask';
+    if (mode === 'allow') return true;
+    if (mode === 'block') {
+      if (!key.startsWith('network:')) showToast(tr('已在空间权限中拒绝'), tr('关闭'));
+      return false;
+    }
+  }
+  const storageKey = accessKey(space.id);
+  const current = () => accessKey(space.id) === storageKey && spacePanels.get(space.id) === panel &&
+    selectedSpace === space.id && $('spacesDialog').open && (!valid || valid());
+  $('spaceAccessName').textContent = space.title;
+  $('spaceAccessTitle').textContent = key ? tr('允许此空间执行以下操作吗？') : tr('空间权限');
+  $('spaceAccessError').textContent = '';
+  rows.replaceChildren();
+  buttons.replaceChildren();
+  function save(next) {
+    if (!current()) { dialog.close(); return false; }
+    try {
+      if (!spaceDevice) throw Error();
+      if (!key) panel.stopDevices?.();
+      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
+      else localStorage.removeItem(storageKey);
+      panel.querySelector('.space-outbound')?.remove();
+      return true;
+    } catch { $('spaceAccessError').textContent = tr('无法保存权限'); return false; }
+  }
+  function button(id, label, action, primary = false) {
+    const el = node('button', primary ? 'primary' : '', label);
+    el.id = id;
+    el.onclick = action;
+    buttons.append(el);
+  }
+  if (!key) {
+    const fields = new Map();
+    for (const [name, title] of rights) {
+      const row = node('label','',title), select = node('select','');
+      for (const [value, label] of [['ask',tr('每次询问')],['allow',tr('始终允许')],['block',tr('拒绝')]])
+        select.add(new Option(label,value));
+      select.value = choices?.[name] ?? accessDefault(name);
+      fields.set(name, select);
+      row.append(select);
+      rows.append(row);
+    }
+    button('resetAccess', tr('恢复默认权限'), () => { if (save(null)) dialog.close(); });
+    button('cancelAccess', tr('取消'), () => dialog.close());
+    button('saveAccess', tr('保存'), () => {
+      const next = Object.fromEntries([...fields].map(([k,field]) => [k,field.value]));
+      if (save(next)) dialog.close();
+    }, true);
+    dialog.showModal();
+    return;
+  }
+  rows.append(node('strong','',rights.get(key)));
+  if (detail) rows.append(node('p','',detail));
+  return new Promise(resolve => {
+    dialog.onclose = () => {
+      if (dialog.open) return;
+      dialog.onclose = null;
+      resolve(false);
+    };
+    const decide = mode => {
+      if (!current()) return dialog.close();
+      const latest = accessChoices(space.id);
+      if (latest?.[key] !== choices?.[key]) return dialog.close();
+      if (mode !== 'once' && !save({...latest, [key]:mode})) return;
+      resolve(mode !== 'block');
+      dialog.close();
+    };
+    button('blockAccess', tr('拒绝'), () => decide('block'));
+    button('allowAccess', tr('始终允许'), () => decide('allow'));
+    button('onceAccess', tr('仅允许这一次'), () => decide('once'), true);
+    dialog.showModal();
+  });
+}
+$('spacePermissions').onclick = () => {
+  const panel = spacePanels.get(selectedSpace), space = spaceItems.find(s => s.id === selectedSpace);
+  if (panel && space) spaceAccess(panel,space);
+};
 function clearSpaces() {
+  $('spaceAccess').close();
   ++catalogVersion;
   for (const id of spacePanels.keys()) discardSpace(id);
+  spaceDraft = null;
   spaceItems = [];
   selectedSpace = null;
   lastSpaceList = 0;
   for (const id of ['sideSpaceList', 'spaceList', 'spaceTabs', 'spacePage']) $(id).replaceChildren();
 }
 function paintSpaces() {
+  const selected = spacePanels.get(selectedSpace);
+  $('spacePermissions').hidden = !selected;
+  $('spaceFallback').hidden = !selected;
+  $('spaceFallback').textContent = selected?.preview ? tr('返回交互页面') : tr('只读预览');
+  $('refreshSpaces').title = tr('重新加载页面');
   const side = $('sideSpaceList'), list = $('spaceList'), tabs = $('spaceTabs');
   for (const container of [side, list, tabs]) container.replaceChildren();
   if (!spaceItems.length) side.append(node('small', 'empty', tr('还没有空间，导入一个网页即可')));
@@ -1784,6 +2310,7 @@ function paintSpaces() {
   }
   for (const [id, panel] of spacePanels) {
     panel.hidden = id !== selectedSpace;
+    if (panel.hidden || !$('spacesDialog').open) panel.stopDevices?.();
     const item = spaceItems.find(s => s.id === id);
     if (!item) continue;
     const tab = node('div', 'space-tab');
@@ -1792,7 +2319,8 @@ function paintSpaces() {
     title.onclick = () => showSpace(item);
     const close = node('button', 'tab-close', '×');
     close.setAttribute('aria-label', tr('关闭') + ' ' + item.title);
-    close.onclick = () => {
+    close.onclick = async () => {
+      if (panel.flush && !await panel.flush()) return;
       discardSpace(id);
       if (selectedSpace !== id) return paintSpaces();
       const next = spaceItems.find(s => spacePanels.has(s.id));
@@ -1814,6 +2342,16 @@ async function loadSpaceList() {
     for (const id of spacePanels.keys()) if (!items.some(s => s.id === id)) discardSpace(id);
     if (selectedSpace && !items.some(s => s.id === selectedSpace)) selectedSpace = null;
     paintSpaces();
+    const selected = items.find(item => item.id === selectedSpace);
+    const panel = spacePanels.get(selectedSpace);
+    if (selected && panel && !linuxHost && selected.updatedAt && panel.updatedAt !== selected.updatedAt) {
+      panel.changed = true;
+      updateSpaceNotice(panel,selected);
+    }
+    if (linuxHost && selected && panel && !panel.preview && panel.fingerprint !== selected.fingerprint &&
+        !panel.unsaved?.() && $('spacesDialog').open) {
+      await showSpace(selected);
+    }
     if (!selectedSpace && $('spacesDialog').open) {
       if (items.length) await showSpace(items[0]);
       else $('spacePage').textContent = tr('还没有空间，导入一个网页即可');
@@ -1827,30 +2365,375 @@ async function loadSpaceList() {
   }
 }
 
-// The data is sent only once to a fresh, sandboxed, opaque-origin frame. No
-// request or command messages from a dashboard are handled by the parent.
-function mountSpace(panel, space, bundle) {
+function updateSpaceNotice(panel,space) {
+  if (!panel.changed || panel.querySelector('.space-changed')) return;
+  const update = node('button','space-changed',tr('空间已更新，点击重新加载'));
+  update.onclick = () => showSpace(space,'reload');
+  panel.prepend(update);
+}
+
+// The parent owns the space id. No frame can choose another storage target or issue a command.
+function spaceBridge(panel, space, bundle, port) {
+  const status = node('small', 'space-warning');
+  status.hidden = true;
+  status.setAttribute('role','status');
+  panel.append(status);
+  const retry = node('button','space-retry',tr('重试'));
+  let revision = bundle.storageRevision, queued, writing, failed, replaceFailed = false, lastTask = 0;
+  function notice(text) {
+    status.hidden = !text;
+    status.textContent = text;
+  }
+  async function drain() {
+    while (failed || queued) {
+      const storage = failed || queued;
+      const replay = !!failed;
+      if (!replay) queued = null;
+      try {
+        const result = await api('linux/spaces',{action:'save',spaceId:space.id,storageRevision:revision,storage,retry:replay});
+        failed = null;
+        revision = result.storageRevision;
+        bundle.storageRevision = revision;
+        bundle.storage = storage;
+      } catch (e) {
+        const conflict = e.code === 'SPACE_CONFLICT', quota = e.code === 'SPACE_QUOTA';
+        failed = storage;
+        replaceFailed = quota || conflict;
+        notice(tr('未保存') + ' · ' + e.message);
+        if (!conflict && !quota) status.append(retry);
+        // A smaller subsequent edit can recover from the quota error.
+        if (quota && queued) { failed = null; continue; }
+        return;
+      }
+    }
+    notice('');
+  }
+  function save() {
+    if (writing) return;
+    notice(tr('保存中…'));
+    writing = drain().finally(() => { writing = null; });
+  }
+  retry.onclick = save;
+  panel.flush = async () => {
+    while (writing) await writing;
+    return !failed || confirm(tr('未保存的修改将丢失，继续吗？'));
+  };
+  panel.unsaved = () => !!writing || !!failed;
+  port.onmessage = ({data}) => {
+    if (!data || spacePanels.get(space.id) !== panel) return;
+    if (data.type === 'storage' && Array.isArray(data.storage)) {
+      queued = data.storage;
+      if (failed && replaceFailed) failed = null;
+      save();
+    }
+    if (data.type === 'context') panel.context = data.state;
+    if (selectedSpace !== space.id || !$('spacesDialog').open) return;
+    if (data.type === 'task' && !$('linuxManage').hidden && typeof data.taskId === 'string' &&
+        /^[A-Za-z0-9_-]{1,64}$/.test(data.taskId) && Date.now() - lastTask > 3000) {
+      lastTask = Date.now();
+      if (panel.taskIds?.includes(data.taskId)) {
+        void api('linux/spaces',{action:'trigger',confirmed:true,spaceId:space.id,taskId:data.taskId})
+          .then(() => error(tr('已触发'))).catch(e => error(e.message));
+      }
+    }
+  };
+}
+
+function spaceLink(panel, raw) {
+  let url;
+  try { url = new URL(raw); } catch { return error(tr('无法打开这个链接')); }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.href.length > 8192)
+    return error(tr('无法打开这个链接'));
+  const link = node('a', 'space-outbound', url.hostname + ' ↗');
+  link.href = url.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const key = accessKey(selectedSpace);
+  const original = accessChoices(selectedSpace)?.external;
+  link.onclick = event => {
+    if (key !== accessKey(selectedSpace) || accessChoices(selectedSpace)?.external !== original) event.preventDefault();
+  };
+  // Mobile browsers can require a fresh tap in the top-level document.
+  panel.querySelector('.space-outbound')?.remove();
+  panel.append(link);
+  link.click();
+  const hide = () => link.remove();
+  window.addEventListener('blur', hide, {once:true});
+  setTimeout(() => { window.removeEventListener('blur',hide); hide(); }, 6000);
+}
+
+function spaceDownload(data) {
+  if (typeof data.name !== 'string' || typeof data.base64 !== 'string' || data.base64.length > 22369624)
+    return error(tr('空间暂时无法预览'));
+  const bytes = Uint8Array.from(atob(data.base64), c => c.charCodeAt(0));
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+  link.download = data.name;
+  $('spacesDialog').append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+async function spaceRead(panel, space, data, valid) {
+  if (!valid()) return {error:1};
+  const location = data.type === 'location';
+  let domain;
+  if (!location) {
+    const url = new URL(data.url);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+        !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(url.hostname)) return {error:1};
+    domain = url.hostname;
+  }
+  const embed = data.type === 'embed';
+  const key = location ? 'location' : (embed ? 'embed:' : 'network:') + domain;
+  const detail = location ? tr('使用当前设备的位置，需要系统授权。') : tr('由 Pupu 所在设备向此域名发送只读请求。');
+  if (!await spaceAccess(panel,space,key,detail,valid) || !valid()) return {error:1};
+  const mode = accessChoices(space.id)?.[key];
+  const current = () => valid() && accessChoices(space.id)?.[key] === mode;
+  if (!location) {
+    const result = await api('query',{method:'space_resource',spaceId:space.id,url:data.url,domain,embed,imageOnly:data.imageOnly === true},18000);
+    return current() ? result : {error:1};
+  }
+  if (!window.isSecureContext || !navigator.geolocation) {
+    showToast(tr('定位需要 HTTPS 或本机浏览器支持'),tr('关闭'));
+    return {error:2};
+  }
+  return new Promise(resolve => navigator.geolocation.getCurrentPosition(({coords,timestamp})=>{
+    const {latitude,longitude,accuracy} = coords;
+    resolve(current() ? {coords:{latitude,longitude,accuracy},timestamp} : {error:1});
+  }, e=>resolve({error:e.code}),{timeout:15000,maximumAge:0}));
+}
+
+// Keep input and capture in the viewing browser. The sandbox receives only
+// selected files and live frames, with no access to device identifiers.
+function installSpaceDevices(panel,space,port,active) {
+  let generation = 0, session = 0, device, picker;
+  const valid = () => active() && !document.hidden;
+  function stop() {
+    generation++;
+    picker?.();
+    const old = device;
+    device = null;
+    if (!old) return;
+    clearInterval(old.interval);
+    old.stream.getTracks().forEach(track=>track.stop());
+    old.processor?.disconnect();
+    old.audio?.close().catch(()=>{});
+    if (old.video) old.video.srcObject = null;
+    port.postMessage({type:'mediaData',session:old.session,stopped:true});
+    if ($('stopSpaceMedia').onclick === stop) {
+      $('stopSpaceMedia').hidden = true;
+      $('stopSpaceMedia').onclick = null;
+    }
+  }
+  panel.stopDevices = stop;
+  function select(data,current) {
+    return new Promise(resolve=>{
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = data.multiple === true;
+      input.accept = String(data.accept || '').slice(0,1024);
+      const finish = () => {
+        if (picker !== finish) return;
+        const files = [...input.files];
+        picker = null;
+        input.remove();
+        resolve(current() && files.length ? {files} : {error:1});
+      };
+      input.onchange = input.oncancel = picker = finish;
+      input.hidden = true;
+      $('spacesDialog').append(input);
+      input.click();
+    });
+  }
+  async function capture(data,current) {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      showToast(tr('摄像头和麦克风需要 HTTPS 及浏览器支持'),tr('关闭'));
+      return {error:2};
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:data.camera ? {width:{ideal:640},height:{ideal:480},frameRate:{ideal:20}} : false,
+      audio:data.microphone === true,
+    });
+    if (!current()) { stream.getTracks().forEach(t=>t.stop()); return {error:1}; }
+    const source = device = {stream,session:++session};
+    const send = (packet,transfer) => {
+      if (device !== source || !current()) { packet.bitmap?.close(); return; }
+      port.postMessage({type:'mediaData',session:source.session,...packet},transfer);
+    };
+    $('stopSpaceMedia').hidden = false;
+    $('stopSpaceMedia').onclick = stop;
+    for (const track of stream.getTracks()) track.onended = () => { if (device === source) stop(); };
+    if (data.camera) {
+      const video = source.video = document.createElement('video');
+      video.muted = video.playsInline = true;
+      video.srcObject = stream;
+      await video.play();
+      if (!current()) return {error:1};
+      let drawing = false;
+      source.interval = setInterval(async ()=>{
+        if (!current()) { if (device === source) stop(); return; }
+        if (drawing || video.readyState < 2) return;
+        drawing = true;
+        try {
+          const bitmap = await createImageBitmap(video);
+          send({bitmap},[bitmap]);
+        } catch { if (device === source) stop(); }
+        finally { drawing = false; }
+      },50);
+    }
+    if (data.microphone) {
+      const audio = source.audio = new AudioContext();
+      const processor = source.processor = audio.createScriptProcessor(2048,1,1);
+      audio.createMediaStreamSource(stream).connect(processor);
+      processor.onaudioprocess = event=>{
+        const samples = event.inputBuffer.getChannelData(0).slice();
+        send({samples,rate:audio.sampleRate},[samples.buffer]);
+      };
+      processor.connect(audio.destination);
+      await audio.resume();
+    }
+    return {session:source.session,width:source.video?.videoWidth,height:source.video?.videoHeight};
+  }
+  return async data=>{
+    if (data.type === 'stopMedia') {
+      if (!device || data.session !== device.session) return;
+      if (!data.kind) return stop();
+      for (const track of device.stream.getTracks()) if (track.kind === data.kind) track.stop();
+      if (data.kind === 'video') clearInterval(device.interval);
+      if (data.kind === 'audio') device.processor?.disconnect();
+      if (!device.stream.active) stop();
+      return;
+    }
+    const file = data.type === 'pickFiles';
+    if (!file) stop();
+    const token = generation, current = () => valid() && token === generation;
+    const deadline = setTimeout(()=>{
+      if (token === generation) stop();
+    },115000);
+    const keys = file ? ['pickFiles'] : ['camera','microphone'].filter(k=>data[k] === true);
+    const detail = file ? tr('每次都由你选择文件。') : tr('仅在当前空间使用，离开时停止。');
+    const reply = result => port.postMessage({type:'readResult',id:data.id,result});
+    try {
+      if (!keys.length) return reply({error:1});
+      for (const key of keys) {
+        if (!current() || !await spaceAccess(panel,space,key,detail,current) || !current()) return reply({error:1});
+      }
+      const result = file ? await select(data,current) : await capture(data,current);
+      reply(current() ? result : {error:1});
+    } catch (e) {
+      if (!file && token === generation) stop();
+      reply({error:e.name === 'NotAllowedError' ? 1 : 2});
+    } finally { clearTimeout(deadline); }
+  };
+}
+
+function mountSpace(panel, space, bundle, pages, session = []) {
+  const entry = (bundle.entryPath || 'index.html').split('/').map(encodeURIComponent).join('/');
+  pages ??= [new URL(entry, 'https://space.invalid/').href];
   return new Promise((resolve, reject) => {
     const frame = node('iframe', 'space-frame');
     frame.title = space.title;
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.referrerPolicy = 'no-referrer';
     const channel = new MessageChannel();
+    panel.taskIds = Array.isArray(bundle.taskIds) ? bundle.taskIds : [];
+    const persistent = linuxHost && Number.isSafeInteger(bundle.storageRevision);
+    panel.pages = pages;
     const finish = ok => {
-      clearTimeout(timer); channel.port1.close(); panel.cancel = null;
+      clearTimeout(timer);
+      if (!ok) panel.stopDevices?.();
+      if (ok) panel.cancel = () => { panel.stopDevices?.(); channel.port1.close(); };
+      else { channel.port1.close(); panel.cancel = null; }
       if (ok) resolve();
       else { frame.remove(); reject(Error('SPACE_UNAVAILABLE')); }
     };
     const timer = setTimeout(() => finish(false), 15000);
     panel.cancel = () => finish(false);
-    channel.port1.onmessage = event => finish(event.data === 'loaded');
+    panel.replaceChildren(frame);
+    if (pages.length > 1) {
+      const back = node('button','space-page-back','← ' + tr('返回'));
+      back.onclick = () => channel.port1.postMessage({type:'back'});
+      panel.prepend(back);
+    }
+    if (persistent) spaceBridge(panel, space, bundle, channel.port1);
+    const bridge = channel.port1.onmessage;
+    let navigating = false;
+    const active = () => frame.isConnected && spacePanels.get(space.id) === panel &&
+      selectedSpace === space.id && $('spacesDialog').open;
+    const devices = installSpaceDevices(panel,space,channel.port1,()=>active() && !navigating);
+    channel.port1.onmessage = async event => {
+      const data = event.data;
+      if (data === 'loaded' || data === 'failed') return finish(data === 'loaded');
+      if (persistent && ['storage','context'].includes(data?.type)) return bridge(event);
+      if (!persistent && data?.type === 'temporaryChange') {
+        panel.unsaved = () => true;
+        panel.flush = async () => confirm(tr('未保存的修改将丢失，继续吗？'));
+        return;
+      }
+      if (data?.type === 'refresh') {
+        if (active() && !navigating && !document.hidden) {
+          const latest = spaceItems.find(item=>item.id === space.id);
+          if (latest) void showSpace(latest,'reload',data.session);
+        }
+        return;
+      }
+      if (['media','stopMedia','pickFiles'].includes(data?.type)) return devices(data);
+      if (data?.type === 'network' || data?.type === 'location' || data?.type === 'embed') {
+        const valid = () => active() && !navigating && !document.hidden;
+        const result = await spaceRead(panel,space,data,valid).catch(()=>({error:2}));
+        channel.port1.postMessage({type:'readResult',id:data.id,result});
+        return;
+      }
+      if (!active() || navigating) return;
+      try {
+        if (['external','download','copy','task'].includes(data.type)) {
+          const key = data.type === 'task' ? 'task:' + data.taskId : data.type;
+          const detail = key === 'external' ? new URL(data.url).host : key === 'download' ? data.name : '';
+          const valid = () => active() && !navigating && !document.hidden;
+          if (!valid() || !await spaceAccess(panel,space,key,detail,valid) || !valid()) {
+            if (data.type === 'copy') channel.port1.postMessage({type:'copied',id:data.id,ok:false});
+            return;
+          }
+          if (data.type === 'task' && persistent) return bridge(event);
+        }
+        if (data.type === 'external') spaceLink(panel, data.url);
+        if (data.type === 'unavailable') error(tr('无法打开这个链接'));
+        if (data.type === 'download') spaceDownload(data);
+        if (data.type === 'copy') {
+          const ok = typeof data.text === 'string' && data.text.length <= 1048576 &&
+            await copyPlainText(data.text, $('spacesDialog'));
+          channel.port1.postMessage({type:'copied',id:data.id,ok});
+          if (active()) showToast(ok ? tr('已复制') : tr('复制失败'), tr('关闭'));
+        }
+        if (data.type === 'navigate' || data.type === 'back') {
+          const next = data.type === 'back' ? pages.slice(0,-1) : [...pages.slice(-49),data.page];
+          if (!next.length) return;
+          const url = new URL(next.at(-1));
+          if (url.origin !== 'https://space.invalid' ||
+              !bundle.files.some(f => f.mime === 'text/html' && f.path === decodeURIComponent(url.pathname.slice(1))))
+            return error(tr('无法打开这个链接'));
+          navigating = true;
+          if (persistent && !await panel.flush()) return;
+          if (!active()) return;
+          if (!persistent) bundle.storage = data.storage;
+          panel.cancel?.();
+          await mountSpace(panel, space, bundle, next, data.session);
+        }
+      } catch { error(tr('无法打开这个链接')); }
+      finally { navigating = false; }
+    };
     frame.onload = () => {
-      frame.onload = null;
-      frame.contentWindow.postMessage({ files:bundle.files, storage:bundle.storage }, '*', [channel.port2]);
+      frame.onload = () => panel.stopDevices?.();
+      const admin = persistent && !$('linuxManage').hidden;
+      const sdk = {spaceId:space.id, persistent, context:admin, tasks:admin ? panel.taskIds : [],
+        location:!!(window.isSecureContext && navigator.geolocation),
+        media:!!(window.isSecureContext && navigator.mediaDevices?.getUserMedia)};
+      frame.contentWindow.postMessage({files:bundle.files, storage:bundle.storage, page:pages.at(-1), session, sdk}, '*', [channel.port2]);
     };
     frame.src = '/space-frame';
-    panel.replaceChildren(frame);
-    if (bundle.storage !== undefined) panel.append(node('small', 'space-warning', linuxHost ? tr('此空间的交互数据仅在当前标签内有效，刷新后重置。') : bundle.storage === null
+    if (!persistent && bundle.storage !== undefined) panel.append(node('small', 'space-warning', linuxHost ? tr('此空间的交互数据仅在当前标签内有效，刷新后重置。') : bundle.storage === null
       ? tr('未能读取 Mac 保存的内容。可切换到只读预览。')
       : tr('来自 Mac 的副本，修改仅在当前标签内有效，刷新后重置。')));
     if (bundle.incomplete) panel.append(node('small', 'space-warning', tr('部分资源不可用')));
@@ -1871,12 +2754,20 @@ async function markSpaceSeen(space) {
   } catch { /* try again next time */ }
 }
 
-async function showSpace(space, mode = 'open') {
+async function showSpace(space, mode = 'open', session = []) {
   openPanel('spacesDialog');
   selectedSpace = space.id;
-  if (mode !== 'open') discardSpace(space.id);
+  const previous = spacePanels.get(space.id);
+  if (previous && (mode !== 'open' || linuxHost && !previous.preview && previous.fingerprint !== space.fingerprint)) {
+    if (previous.flush && !await previous.flush()) { paintSpaces(); return; }
+    if (spacePanels.get(space.id) !== previous || selectedSpace !== space.id) return;
+    discardSpace(space.id);
+  }
   if (spacePanels.has(space.id)) { paintSpaces(); return; }
   const panel = node('div', 'space-panel');
+  panel.fingerprint = space.fingerprint;
+  panel.updatedAt = space.updatedAt;
+  panel.preview = mode === 'preview';
   if (!spacePanels.size) $('spacePage').replaceChildren();
   $('spacePage').append(panel);
   spacePanels.set(space.id, panel);
@@ -1887,15 +2778,25 @@ async function showSpace(space, mode = 'open') {
     try {
       const bundle = await api('query', { method:'space_bundle', spaceId:space.id }, 45000);
       if (!currentPanel()) return;
-      if (bundle.files?.length) { await mountSpace(panel, space, bundle); await markSpaceSeen(space); return; }
+      if (bundle.files?.length) {
+        let pages = mode === 'reload' ? previous?.pages : null;
+        if (pages && !pages.every(raw=>bundle.files.some(file=>file.mime === 'text/html' &&
+            file.path === decodeURIComponent(new URL(raw).pathname.slice(1))))) pages = null;
+        await mountSpace(panel, space, bundle, pages, session);
+        if (currentPanel()) await markSpaceSeen(space);
+        return;
+      }
     } catch { /* Retain the read-only preview for unsupported dashboards. */ }
   }
   if (!currentPanel()) return;
+  panel.preview = true;
   panel.classList.add('read-only');
+  paintSpaces();
   try {
     const result = await api('query', { method: 'preview_space', spaceId: space.id });
     if (!currentPanel()) return;
     panel.replaceChildren(node('h2', '', space.title));
+    if (mode !== 'preview') panel.append(node('small','space-warning',tr('交互页面暂时无法加载，已切换到只读预览。')));
     if (result.snapshot) {
       const image = node('img', 'space-shot');
       image.alt = space.title;
@@ -1913,12 +2814,20 @@ async function showSpace(space, mode = 'open') {
     }
     panel.scrollTop = 0;
     await markSpaceSeen(space);
-  } catch { if (currentPanel()) panel.textContent = tr('空间暂时无法预览'); }
+  } catch {
+    if (!currentPanel()) return;
+    const retry = node('button','space-retry',tr('重试'));
+    retry.onclick = () => showSpace(space,'reload');
+    panel.replaceChildren(node('p','',tr('空间暂时无法预览')),retry);
+  }
 }
 async function openSpaces() {
   openPanel('spacesDialog');
   if (!selectedSpace) $('spacePage').textContent = tr('加载中…');
   await loadSpaceList();
+}
+function stopSpaceDevices() {
+  for (const panel of spacePanels.values()) panel.stopDevices?.();
 }
 $('closeSpaces').onclick = returnToChat;
 $('spacesDialog').addEventListener('close', () => {
@@ -1934,7 +2843,7 @@ $('refreshSpaces').onclick = () => {
 };
 $('spaceFallback').onclick = () => {
   const active = spaceItems.find(s => s.id === selectedSpace);
-  if (active) void showSpace(active, 'preview');
+  if (active) void showSpace(active, spacePanels.get(active.id)?.preview ? 'reload' : 'preview');
 };
 document.addEventListener?.('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog:modal')) returnToChat();
@@ -2157,7 +3066,7 @@ function taskCard(item, options) {
   const title = item.title || item.text || tr('未命名任务');
   const repeat = item.repeatMinutes > 0 && tr('每 {0} 分钟', [item.repeatMinutes]);
   card.append(node('strong', '', title), node('small', '', [
-    tr(taskStatusLabel(item.status)), localTime(item.dueAt), repeat,
+    item.lastRunStatus === 'retrying' && item.status === 'pending' ? tr('正在重试') : tr(taskStatusLabel(item.status)), localTime(item.dueAt), repeat,
     ({ reminder: tr('提醒'), action: tr('执行任务'), codex_notify: tr('协作通知') })[item.kind],
     item.kind === 'reminder' && channel && tr('发到 {0}', [channel]),
     item.runs > 1 ? tr('已运行 {0} 次', [item.runs]) : item.attempts && tr('尝试 {0} 次', [item.attempts]),
@@ -2173,7 +3082,22 @@ function taskCard(item, options) {
     await api('task', { action, taskId: item.id, confirmed: true, ...fields });
     await loadTasks();
   }
-  if (item.kind === 'reminder' && item.status === 'pending' && options.some(o => o.id !== item.destination)) {
+  if (linuxHost && item.history?.length) {
+    const history = node('details','task-history');
+    history.append(node('summary','',tr('任务记录 · {0}',[item.history.length])));
+    for (const run of item.history) {
+      const status = run.status === 'retrying' ? tr('正在重试') : tr(taskStatusLabel(run.status));
+      history.append(node('small','',[localTime(run.at),status,run.error,
+        run.delivery === 'failed' && tr('没有确认送达'),
+        run.delivery === 'received' && tr('已接收')].filter(Boolean).join(' · ')));
+    }
+    card.append(history);
+  }
+  if (linuxHost && item.canTrigger) {
+    const label = item.status === 'failed' ? tr('重试') : tr('立即执行');
+    actions.append(actionButton(label, () => apply('trigger',label,{runs:item.runs || 0,dueAt:item.dueAt}),feedback));
+  }
+  if (item.kind === 'reminder' && item.status === 'pending' && item.deliveryStatus !== 'queued' && options.some(o => o.id !== item.destination)) {
     const select = node('select', '');
     select.setAttribute('aria-label', tr('提醒发到哪里'));
     for (const option of options) {
@@ -2252,7 +3176,24 @@ function initHubBack() {
 // The page loads the sprite; icon buttons write refs once it is ready.
 const iconsReady = loadIcons();
 // BROWSER_BOOTSTRAP
+  window.addEventListener('beforeunload', event => {
+    if (![...spacePanels.values()].some(panel => panel.unsaved?.())) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
+window.addEventListener('pagehide',stopSpaceDevices);
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) stopSpaceDevices(); });
+window.addEventListener('storage',e=>{
+  if (e.key === null || e.key === accessKey(selectedSpace)) stopSpaceDevices();
+});
+
 if (linuxHost) {
+  $('folderPath').placeholder = 'project-name';
+  $('folderForm').onsubmit = event => {
+    event.preventDefault();
+    const path = $('folderPath').value.trim();
+    if (path && confirm(tr('添加授权') + '？\n' + path + '\n' + tr('授权后，所有连接均可读写此目录。'))) void workspaceAccess('add', {path});
+  };
   $('folderForm').hidden = true;
   $('folderForm').nextElementSibling.hidden = true;
 }

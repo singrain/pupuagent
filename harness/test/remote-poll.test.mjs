@@ -573,3 +573,123 @@ test('dictation only inserts a final draft and ignores late results after editin
   assert.equal(field.value, 'edited');
   assert.deepEqual(calls, []);
 });
+
+test('space permissions bind to one pairing, space and declared task, and reject stale prompts', async () => {
+  const saved = new Map();
+  const storage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key,value) => saved.set(key,value),
+    removeItem: key => saved.delete(key),
+  };
+  const access = new Function('localStorage', `${slice}
+    const panel = {taskIds:['daily','news'],querySelector:()=>null};
+    return {
+      select(device,id) {
+        spaceDevice = device;
+        selectedSpace = id;
+        spacePanels.set(id,panel);
+      },
+      request: key => spaceAccess(panel,{id:selectedSpace,title:'Demo'},key),
+      read: () => accessChoices(selectedSpace),
+    };
+  `)(storage);
+  element('linuxManage').hidden = false;
+  element('spacesDialog').open = true;
+  const answer = id => element('spaceAccessButtons').children.find(button=>button.id === id).onclick();
+  access.select('phone','one');
+  assert.equal(access.request('copy'),true);
+  assert.equal(access.request('task:undeclared'),false);
+  for (const name of ['camera','microphone','pickFiles','embed:api.example.org']) {
+    const prompt = access.request(name);
+    answer('onceAccess');
+    assert.equal(await prompt,true);
+    assert.deepEqual(access.read(),{});
+  }
+  const location = access.request('location');
+  answer('onceAccess');
+  assert.equal(await location,true);
+  assert.deepEqual(access.read(),{});
+  const network = access.request('network:api.example.org');
+  answer('allowAccess');
+  assert.equal(await network,true);
+  assert.equal(access.request('network:api.example.org'),true);
+  const sibling = access.request('network:cdn.example.org');
+  answer('blockAccess');
+  assert.equal(await sibling,false);
+  access.select('tablet','one');
+  assert.deepEqual(access.read(),{});
+  access.select('phone','one');
+  assert.deepEqual(access.read(),{'network:api.example.org':'allow','network:cdn.example.org':'block'});
+  saved.clear();
+  const once = access.request('task:daily');
+  answer('onceAccess');
+  assert.equal(await once,true);
+  assert.deepEqual(access.read(),{});
+  const grant = access.request('task:daily');
+  answer('allowAccess');
+  assert.equal(await grant,true);
+  assert.equal(access.request('task:daily'),true);
+  const deny = access.request('task:news');
+  answer('blockAccess');
+  assert.equal(await deny,false);
+  assert.deepEqual(access.read(),{'task:daily':'allow','task:news':'block'});
+  access.select('tablet','one');
+  assert.deepEqual(access.read(),{});
+  const stale = access.request('task:daily');
+  access.select('phone','two');
+  answer('allowAccess');
+  element('spaceAccess').onclose();
+  assert.equal(await stale,false);
+  assert.deepEqual(access.read(),{});
+  access.select('phone','one');
+  element('linuxManage').hidden = true;
+  assert.equal(access.request('task:daily'),false);
+  element('spacesDialog').close();
+});
+
+test('a stale browser media grant stops the physical device, including during startup',async()=>{
+  let release, stops = 0, visible = true;
+  const tracks = [{kind:'audio',stop(){ stops++; }}];
+  const navigator = {mediaDevices:{getUserMedia:()=>new Promise(resolve=>{ release=resolve; })}};
+  const open = new Function('navigator','window',`${slice}
+    spaceAccess=async()=>true;
+    return installSpaceDevices;
+  `)(navigator,{isSecureContext:true});
+  const panel = {}, replies = [];
+  const device = open(panel,{id:'one'},{postMessage:msg=>replies.push(msg)},()=>visible);
+  const pending = device({type:'media',id:1,microphone:true});
+  await tick();
+  visible = false;
+  panel.stopDevices();
+  release({getTracks:()=>tracks});
+  await pending;
+  assert.equal(stops,1);
+  assert.deepEqual(replies,[{type:'readResult',id:1,result:{error:1}}]);
+});
+
+test('a failed save can replay its original revision before sending newer edits', async()=>{
+  const writes = [], port = {}, panel = new Node(), bundle = {storageRevision:7};
+  const start = new Function('save',`${slice}
+    api = save;
+    return (panel,bundle,port) => {
+      spacePanels.set('demo', panel);
+      spaceBridge(panel, {id:'demo'},bundle,port);
+    };
+  `)(async (_,body)=>{
+    writes.push(body);
+    if (writes.length === 1) throw Error('connection closed');
+    return {storageRevision:body.storageRevision+1};
+  });
+  start(panel,bundle,port);
+  const change = value => port.onmessage({data:{type:'storage',storage:[['note',value]]}});
+  change('first');
+  change('latest');
+  await tick();
+  assert.equal(panel.unsaved(),true);
+  panel.children[0].children.at(-1).onclick();
+  assert.equal(await panel.flush(),true);
+  assert.equal(panel.unsaved(),false);
+  assert.deepEqual(writes.map(w=>[w.storageRevision,w.retry,w.storage[0][1]]),
+    [[7,false,'first'],[7,true,'first'],[8,false,'latest']]);
+  assert.equal(bundle.storageRevision,9);
+});

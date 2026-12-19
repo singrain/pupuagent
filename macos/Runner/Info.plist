@@ -2,8 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationUsageDescription</key>
+	<string>Pupu shares your current location with a space only when you allow it, for features such as local weather.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Pupu shares your current location with a space only when you allow it, for features such as local weather.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Pupu uses the camera for video in spaces you allow.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Pupu uses the microphone only when you start voice input. Recording ends when you release or stop.</string>
+	<string>Pupu uses the microphone for voice input and audio in spaces you allow.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Use Apple speech recognition to turn your speech into text in the input box.</string>
 	<key>CFBundleDevelopmentRegion</key>

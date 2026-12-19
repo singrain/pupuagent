@@ -1,2 +1,5 @@
-"NSMicrophoneUsageDescription" = "Pupu usa el micrófono solo cuando inicias la voz. La grabación termina al soltar o parar.";
+"NSCameraUsageDescription" = "Pupu usa la cámara para el vídeo en los espacios que autorices.";
+"NSMicrophoneUsageDescription" = "Pupu usa el micrófono para la entrada de voz y el audio en los espacios que autorices.";
 "NSSpeechRecognitionUsageDescription" = "Usa el reconocimiento de Apple para convertir tu voz en texto en el cuadro.";
+"NSLocationUsageDescription" = "Pupu comparte tu ubicación actual con un espacio solo si lo permites, por ejemplo para el tiempo local.";
+"NSLocationWhenInUseUsageDescription" = "Pupu comparte tu ubicación actual con un espacio solo si lo permites, por ejemplo para el tiempo local.";

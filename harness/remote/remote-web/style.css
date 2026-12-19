@@ -544,9 +544,21 @@ body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; pa
 .space-panel { height:100%; display:flex; flex-direction:column; min-height:0 }
 .space-panel[hidden] { display:none }
 .space-panel.read-only { display:block; padding:16px; overflow:auto }
+.space-page-back, .space-outbound { flex:none; align-self:flex-start; margin:4px 10px; padding:5px 9px; border:0; border-radius:8px; background:transparent; color:inherit; font:inherit; font-size:13px; cursor:pointer }
+.space-page-back:hover, .space-outbound:hover { background:rgba(128,128,128,.12) }
+.space-outbound { max-width:95%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.space-changed, .space-retry { padding:6px 12px; color:var(--text); background:var(--selected); font:inherit; font-size:13px; border-radius:8px; cursor:pointer }
+.space-changed { flex:none; align-self:center; margin:4px 10px }
+.space-warning .space-retry { margin-left:8px }
 .space-frame { display:block; width:100%; flex:1; min-height:0; border:0; background:white; color-scheme:normal }
 .space-warning { padding:4px 12px; text-align:center }
 .space-top button { padding:6px 8px; color:var(--secondary); font-size:13px; background:transparent; white-space:nowrap; min-height:32px }
+#stopSpaceMedia { background:var(--selected); color:var(--error); font-weight:600 }
+#stopSpaceMedia::before { content:'●'; margin-right:5px }
+@media (max-width:600px) {
+  #stopSpaceMedia:not([hidden]) ~ #spaceFallback { display:none }
+  #stopSpaceMedia { margin-right:auto; max-width:38vw; text-overflow:ellipsis; overflow:hidden }
+}
 #spaceTabs { flex:1; gap:4px; min-width:0; overflow:auto; scrollbar-width:none }
 .space-tab { display:flex; align-items:center; flex:none; border-radius:8px }
 .space-tab:has([aria-pressed=true]) { background:var(--selected) }
@@ -605,3 +617,72 @@ body.hub-page { display:block; height:auto; min-height:100dvh; overflow:auto; pa
 #weixinQr { margin-top:12px; border-radius:12px }
 #channelError { color:var(--error) }
 #channelError:empty { display:none }
+
+#extensions { border:1px solid var(--border); border-radius:14px; padding:14px; background:var(--card) }
+#extensions summary { font-weight:600; cursor:pointer }
+#extensions form, #extensionResults article { display:flex; align-items:center; gap:8px; margin-top:10px }
+#extensions input, #extensionResults span { flex:1; min-width:0; overflow-wrap:anywhere }
+#extensionDirect input:first-child { flex:0 1 98px }
+#extensionResults { max-height:32vh; overflow:auto; font-size:13px }
+#extensionStatus:not(:empty) { margin-top:10px; font-size:13px; color:var(--secondary); overflow-wrap:anywhere }
+#abilities[aria-busy] :is(#extensions,#abilityList) { opacity:.6; pointer-events:none }
+.extension-confirm pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:35vh; overflow:auto }
+.extension-confirm form { display:flex; flex-direction:column; gap:10px }
+
+.workspace-row { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border) }
+.workspace-row span, .workspace-history article, #folderList small { overflow-wrap:anywhere; font-size:13px }
+.workspace-row button { flex:none }
+#workspaceAccess h3 { margin-top:20px; font-size:14px }
+.workspace-history { margin:18px 0 }
+.workspace-history summary { font-weight:600; cursor:pointer }
+.workspace-history small { color:var(--secondary) }
+
+#spaceEditor { color:var(--text); max-width:440px }
+#spaceEditor h2 { margin:0 0 14px; font-size:18px }
+#spaceFields { min-width:0; padding:0; border:none; margin:0 }
+#spaceEditor :is(.space-modes,.space-actions,footer) { display:flex; gap:6px; flex-wrap:wrap; align-items:center }
+#spaceEditor footer { justify-content:flex-end; margin-top:16px }
+#spaceEditor button:not(#spaceSave) { background:transparent; color:var(--secondary); font-size:14px; padding:7px 10px; min-height:34px }
+#spaceEditor button[aria-pressed=true] { background:var(--selected); color:var(--text) }
+#spaceEditor :is(#spaceName,#spaceHtml,#spacePath) { width:100%; margin-top:12px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--panel); color:inherit; font-size:16px }
+#spaceHtml { font-family:ui-monospace,monospace; resize:vertical }
+#spaceIcons { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; margin:14px 0 }
+#spaceEditor label { font-size:14px }
+#spaceEditor .space-actions { border-top:1px solid var(--border); margin-top:14px; padding:10px 0 }
+#spaceEditor #spaceRemove, #spaceProblem { color:var(--danger,#c64640) }
+#spaceEditor [hidden], #manageSpace[hidden], #addSpace[hidden], .space-warning[hidden] { display:none }
+.task-history { margin:10px 0; font-size:13px; color:var(--secondary) }
+.task-history summary { cursor:pointer }
+.task-history small { display:block; margin-top:6px; font-variant-numeric:tabular-nums }
+
+#linuxDialog .model-actions, #linuxHealth header, .stat-line { display:flex; align-items:center; gap:8px }
+#linuxDialog .model-actions { flex-wrap:wrap; margin-top:8px }
+#linuxDialog #linuxSave { width:auto; flex:1; margin:0; min-height:38px }
+#linuxDialog #linuxNew { width:100%; margin:8px 0 }
+#linuxProfiles .profile-row { border-top:1px solid var(--border) }
+#linuxProfiles .current-model { margin-inline-start:8px; font-weight:500 }
+#linuxHealth { max-width:460px; color:var(--text); font-size:14px }
+#linuxHealth header { padding:0 0 10px; margin-bottom:6px; min-height:0 }
+#linuxHealth header, #linuxDialog > .linux-heading { position:sticky; top:0; background:var(--card); z-index:1 }
+#linuxDialog #linuxTitle { font-size:18px; margin:0 }
+#linuxDialog .model-actions button { min-height:38px }
+#linuxDialog #linuxProfiles .model-actions button.danger { color:var(--error) }
+#linuxHealth h2 { flex:1; margin:0; font-size:18px }
+#linuxHealth h3 { font-size:15px; margin:22px 0 6px }
+#linuxHealth button { padding:6px 10px; background:var(--panel); color:var(--secondary); min-height:34px; font-size:14px }
+#linuxHealth #healthClose { font-size:21px; line-height:1 }
+.stat-line { justify-content:space-between; padding:9px 0; border-bottom:1px solid var(--border); color:var(--secondary) }
+.stat-line strong { color:var(--text); font-weight:500; text-align:end; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#linuxHealth small { color:var(--secondary); line-height:1.5 }
+html[data-host=linux] .settings-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+html[data-host=linux] .settings-list button { white-space:normal; overflow-wrap:anywhere }
+html[data-host=linux] .settings-list button[hidden] { display:none }
+
+#spaceAccess { width:min(420px,94vw); overflow-wrap:anywhere }
+#spaceAccessName { color:var(--secondary); margin:6px 0 16px }
+#spaceAccessRows label { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid var(--border) }
+#spaceAccessRows select { max-width:55%; padding:6px 8px; min-height:36px; font-size:14px }
+#spaceAccessButtons { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:16px }
+#spaceAccessButtons button { padding:8px 12px; background:var(--selected); color:inherit }
+#spaceAccessButtons button.primary { background:var(--text); color:var(--card) }
+#spaceAccessError:empty { display:none }

@@ -116,6 +116,7 @@ export class WecomBot {
         if (this.socket !== socket) return;
         const frame = parseFrame(raw);
         if (!frame) return;
+        this.silentBeats = 0;
         this._handle(frame, finish);
       });
       socket.on?.('error', error => {
@@ -166,6 +167,14 @@ export class WecomBot {
     this._stopHeartbeat();
     this.heartbeat = setInterval(() => {
       if (!this.socket || this.status !== 'online') return;
+      // A half-open socket may never emit close. Only the active owner may redial.
+      if (this.current?.() && this.silentBeats >= 3) {
+        this.close();
+        this.closedByUser = false;
+        this._scheduleReconnect();
+        return;
+      }
+      this.silentBeats = (this.silentBeats || 0) + 1;
       this._send(pingFrame(newReqId('ping')));
     }, this.heartbeatMs);
     this.heartbeat.unref?.();

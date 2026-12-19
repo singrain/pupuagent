@@ -1,0 +1,75 @@
+name: Linux release checks
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'linux/**'
+      - 'harness/**'
+      - '.github/workflows/linux.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - name: Exercise Linux and hub contracts
+        run: |
+          npm ci --prefix harness --ignore-scripts --omit=optional --no-audit --no-fund
+          node --test --test-concurrency=1 harness/test/linux*.test.mjs harness/test/remote-hub*.test.mjs
+          python3 -B linux/test_installer.py
+      - name: Verify fresh systemd installation and migration
+        run: |
+          set -eu
+          python3 linux/release.py "$RUNNER_TEMP/dist"
+          mkdir "$RUNNER_TEMP/release"
+          tar xzf "$RUNNER_TEMP/dist/release.tar.gz" -C "$RUNNER_TEMP/release"
+          sudo "$RUNNER_TEMP/release/linux/pupu" install
+          sudo pupu status
+          sudo pupu pair | grep -Eq '^[0-9]{12}$'
+          sudo pupu backup "$RUNNER_TEMP/migrate.tar.gz"
+          sudo pupu update "$PWD"
+          sudo pupu rollback
+          sudo pupu restore "$RUNNER_TEMP/migrate.tar.gz" --confirm
+          sudo pupu restart
+          sudo pupu uninstall
+          sudo test -f /var/lib/pupu/data/instance.sqlite
+      - name: Check Compose startup
+        working-directory: linux
+        run: |
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 120
+          docker compose exec -T pupu node linux.mjs status
+          docker compose down
+
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Linux asset for the shared release
+        run: |
+          python3 linux/release.py dist
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test -f "dist/Pupu-${GITHUB_REF_NAME#v}-linux.tar.gz"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pupu-Linux
+          path: dist/Pupu-*-linux.tar.gz
+          if-no-files-found: error

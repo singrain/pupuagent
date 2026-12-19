@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NetworkAccess, publicIPv4, readPublicUrl } from '../tool/network.mjs';
+import { NetworkAccess, publicIPv4, readPublicUrl, readSpaceResource } from '../tool/network.mjs';
 
 test('public web reader rejects local, private and credential-bearing destinations', async () => {
   for (const address of ['127.0.0.1','10.2.3.4','172.16.0.2','192.168.0.1','169.254.169.254','100.64.0.1','0.0.0.0','224.0.0.1']) assert.equal(publicIPv4(address),false);
@@ -32,9 +32,14 @@ test('web text honors charset headers and HTML meta for Chinese legacy encodings
 });
 
 test('space images require public HTTPS without credentials or custom ports', async () => {
-  const { readPublicImage } = await import('../tool/network.mjs');
   for (const url of ['https://127.0.0.1/a.jpg', 'https://10.0.0.1/a.jpg', 'http://example.org/a.jpg',
     'https://user@example.org/a.jpg', 'https://example.org:444/a.jpg', 'file:///tmp/photo.jpg']) {
-    await assert.rejects(readPublicImage(url, AbortSignal.timeout(1000)));
+    await assert.rejects(readSpaceResource(url, new URL(url).hostname, true));
+  }
+});
+
+test('space grants cannot be reused for siblings, lookalike domains or IP literals', async () => {
+  for (const host of ['cdn.example.org','api.example.org.evil.test','127.0.0.1']) {
+    await assert.rejects(readSpaceResource('https://' + host, 'api.example.org'), /SPACE_NETWORK_DENIED/);
   }
 });

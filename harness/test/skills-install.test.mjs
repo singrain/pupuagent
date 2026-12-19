@@ -223,3 +223,13 @@ test('装进来的 Skill 仍然显示在列表里', async () => {
   assert.ok(item);
   assert.equal(item.source, 'Skill');
 });
+
+test('top-level skill folders and standalone root manifests are discoverable', async () => {
+  assert.equal(locateSkillDir([{type:'blob',path:'aihot/SKILL.md'}], 'aihot'), 'aihot');
+  const fetchImpl = async url => url.includes('/git/trees/')
+    ? Response.json({tree:['SKILL.md','references/info.md','.github/workflows/ci.yml','other/SKILL.md'].map(path=>({type:'blob', path}))})
+    : new Response('example');
+  const result = await fetchSkillBundle('org/news','news',{fetchImpl});
+  assert.deepEqual(result.files.map(f => f.path), ['SKILL.md','references/info.md']);
+  await assert.rejects(fetchSkillBundle('org/news','missing',{fetchImpl}), /SKILL_NOT_FOUND/);
+});

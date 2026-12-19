@@ -1,4 +1,756 @@
 {
+  "重新加载页面": {
+    "en": "Reload page",
+    "es": "Recargar página",
+    "pt": "Recarregar página",
+    "ja": "ページを再読み込み",
+    "ko": "페이지 새로고침",
+    "zh-Hant": "重新載入頁面"
+  },
+  "这个空间没能打开": {
+    "en": "Couldn’t open this space",
+    "es": "No se pudo abrir este espacio",
+    "pt": "Não foi possível abrir este espaço",
+    "ja": "スペースを開けませんでした",
+    "ko": "공간을 열 수 없습니다",
+    "zh-Hant": "無法開啟這個空間"
+  },
+  "返回交互页面": {
+    "en": "Back to interactive view",
+    "es": "Volver a la vista interactiva",
+    "pt": "Voltar à visualização interativa",
+    "ja": "操作画面に戻る",
+    "ko": "대화형 화면으로 돌아가기",
+    "zh-Hant": "返回互動頁面"
+  },
+  "空间已更新，点击重新加载": {
+    "en": "Space updated. Reload page",
+    "es": "Espacio actualizado. Recargar página",
+    "pt": "Espaço atualizado. Recarregar página",
+    "ja": "スペースが更新されました。再読み込み",
+    "ko": "공간이 업데이트되었습니다. 새로고침",
+    "zh-Hant": "空間已更新，點擊重新載入"
+  },
+  "交互页面暂时无法加载，已切换到只读预览。": {
+    "en": "The interactive page couldn’t load. Showing a read-only preview.",
+    "es": "No se pudo cargar la página interactiva. Se muestra una vista previa de solo lectura.",
+    "pt": "A página interativa não carregou. Exibindo uma prévia somente para leitura.",
+    "ja": "操作画面を読み込めないため、読み取り専用のプレビューを表示しています。",
+    "ko": "대화형 페이지를 불러올 수 없어 읽기 전용 미리보기를 표시합니다.",
+    "zh-Hant": "互動頁面暫時無法載入，已切換到唯讀預覽。"
+  },
+  "使用摄像头": {
+    "en": "Use camera",
+    "es": "Usar cámara",
+    "pt": "Usar câmera",
+    "ja": "カメラを使用",
+    "ko": "카메라 사용",
+    "zh-Hant": "使用攝影機"
+  },
+  "使用麦克风": {
+    "en": "Use microphone",
+    "es": "Usar micrófono",
+    "pt": "Usar microfone",
+    "ja": "マイクを使用",
+    "ko": "마이크 사용",
+    "zh-Hant": "使用麥克風"
+  },
+  "读取所选文件": {
+    "en": "Read selected files",
+    "es": "Leer archivos seleccionados",
+    "pt": "Ler arquivos selecionados",
+    "ja": "選んだファイルを読み取る",
+    "ko": "선택한 파일 읽기",
+    "zh-Hant": "讀取所選檔案"
+  },
+  "嵌入 {0}": {
+    "en": "Embed {0}",
+    "es": "Insertar {0}",
+    "pt": "Incorporar {0}",
+    "ja": "{0} を埋め込む",
+    "ko": "{0} 삽입",
+    "zh-Hant": "嵌入 {0}"
+  },
+  "每次都由你选择文件。": {
+    "en": "You choose the files each time.",
+    "es": "Eliges los archivos cada vez.",
+    "pt": "Você escolhe os arquivos a cada vez.",
+    "ja": "毎回自分でファイルを選択します。",
+    "ko": "매번 직접 파일을 선택합니다.",
+    "zh-Hant": "每次都由你選擇檔案。"
+  },
+  "仅在当前空间使用，离开时停止。": {
+    "en": "Only in this space. Capture stops when you leave.",
+    "es": "Solo en este espacio. La captura se detiene al salir.",
+    "pt": "Somente neste espaço. A captura para ao sair.",
+    "ja": "このスペースでのみ使用し、離れると停止します。",
+    "ko": "이 공간에서만 사용하며 나가면 중지됩니다.",
+    "zh-Hant": "僅在目前空間使用，離開時停止。"
+  },
+  "摄像头和麦克风需要 HTTPS 及浏览器支持": {
+    "en": "Camera and microphone require HTTPS and browser support",
+    "es": "La cámara y el micrófono necesitan HTTPS y un navegador compatible",
+    "pt": "Câmera e microfone exigem HTTPS e um navegador compatível",
+    "ja": "カメラとマイクには HTTPS と対応ブラウザが必要です",
+    "ko": "카메라와 마이크는 HTTPS와 지원 브라우저가 필요합니다",
+    "zh-Hant": "攝影機和麥克風需要 HTTPS 及瀏覽器支援"
+  },
+  "停止采集": {
+    "en": "Stop capture",
+    "es": "Detener captura",
+    "pt": "Parar captura",
+    "ja": "キャプチャを停止",
+    "ko": "캡처 중지",
+    "zh-Hant": "停止擷取"
+  },
+  "获取此设备的位置": {
+    "en": "Get this device’s location",
+    "es": "Obtener la ubicación de este dispositivo",
+    "pt": "Obter a localização deste dispositivo",
+    "ja": "このデバイスの位置情報を取得",
+    "ko": "이 기기의 위치 가져오기",
+    "zh-Hant": "取得此裝置的位置"
+  },
+  "访问 {0}": {
+    "en": "Access {0}",
+    "es": "Acceder a {0}",
+    "pt": "Acessar {0}",
+    "ja": "{0} にアクセス",
+    "ko": "{0}에 접근",
+    "zh-Hant": "存取 {0}"
+  },
+  "使用当前设备的位置，需要系统授权。": {
+    "en": "Using this device’s location requires system permission.",
+    "es": "Se requiere permiso del sistema para usar la ubicación de este dispositivo.",
+    "pt": "É necessária permissão do sistema para usar a localização deste dispositivo.",
+    "ja": "このデバイスの位置情報を使用するにはシステムの許可が必要です。",
+    "ko": "이 기기의 위치를 사용하려면 시스템 권한이 필요합니다.",
+    "zh-Hant": "使用目前裝置的位置，需要系統授權。"
+  },
+  "由 Pupu 所在设备向此域名发送只读请求。": {
+    "en": "The device running Pupu will send read-only requests to this domain.",
+    "es": "El dispositivo que ejecuta Pupu enviará solicitudes de solo lectura a este dominio.",
+    "pt": "O dispositivo que executa o Pupu enviará solicitações de leitura a este domínio.",
+    "ja": "Pupu が動作するデバイスからこのドメインに読み取り専用のリクエストを送信します。",
+    "ko": "Pupu가 실행되는 기기에서 이 도메인으로 읽기 전용 요청을 보냅니다.",
+    "zh-Hant": "由 Pupu 所在裝置向此網域傳送唯讀請求。"
+  },
+  "定位需要 HTTPS 或本机浏览器支持": {
+    "en": "Location requires HTTPS or a supported local browser",
+    "es": "La ubicación requiere HTTPS o un navegador local compatible",
+    "pt": "A localização requer HTTPS ou um navegador local compatível",
+    "ja": "位置情報には HTTPS または対応するローカルブラウザが必要です",
+    "ko": "위치 정보에는 HTTPS 또는 지원되는 로컬 브라우저가 필요합니다",
+    "zh-Hant": "定位需要 HTTPS 或本機瀏覽器支援"
+  },
+  "允许此空间执行以下操作吗？": {
+    "en": "Allow this space to perform this action?",
+    "es": "¿Permitir que este espacio realice esta acción?",
+    "pt": "Permitir que este espaço execute esta ação?",
+    "ja": "このスペースに次の操作を許可しますか？",
+    "ko": "이 공간에서 다음 작업을 허용할까요?",
+    "zh-Hant": "允許此空間執行以下操作嗎？"
+  },
+  "空间权限": {
+    "en": "Space permissions",
+    "es": "Permisos del espacio",
+    "pt": "Permissões do espaço",
+    "ja": "スペースの権限",
+    "ko": "공간 권한",
+    "zh-Hant": "空間權限"
+  },
+  "打开外部链接": {
+    "en": "Open external links",
+    "es": "Abrir enlaces externos",
+    "pt": "Abrir links externos",
+    "ja": "外部リンクを開く",
+    "ko": "외부 링크 열기",
+    "zh-Hant": "開啟外部連結"
+  },
+  "运行任务 {0}": {
+    "en": "Run task {0}",
+    "es": "Ejecutar tarea {0}",
+    "pt": "Executar tarefa {0}",
+    "ja": "タスク {0} を実行",
+    "ko": "작업 {0} 실행",
+    "zh-Hant": "執行任務 {0}"
+  },
+  "始终允许": {
+    "en": "Always allow",
+    "es": "Permitir siempre",
+    "pt": "Sempre permitir",
+    "ja": "常に許可",
+    "ko": "항상 허용",
+    "zh-Hant": "一律允許"
+  },
+  "恢复默认权限": {
+    "en": "Reset permissions",
+    "es": "Restablecer permisos",
+    "pt": "Redefinir permissões",
+    "ja": "権限をリセット",
+    "ko": "권한 초기화",
+    "zh-Hant": "還原預設權限"
+  },
+  "仅允许这一次": {
+    "en": "Allow once",
+    "es": "Permitir una vez",
+    "pt": "Permitir uma vez",
+    "ja": "今回のみ許可",
+    "ko": "이번만 허용",
+    "zh-Hant": "僅允許這一次"
+  },
+  "已在空间权限中拒绝": {
+    "en": "Blocked in space permissions",
+    "es": "Bloqueado en los permisos del espacio",
+    "pt": "Bloqueado nas permissões do espaço",
+    "ja": "スペースの権限で拒否されています",
+    "ko": "공간 권한에서 차단됨",
+    "zh-Hant": "已在空間權限中拒絕"
+  },
+  "无法保存权限": {
+    "en": "Could not save permissions",
+    "es": "No se pudieron guardar los permisos",
+    "pt": "Não foi possível salvar as permissões",
+    "ja": "権限を保存できませんでした",
+    "ko": "권한을 저장할 수 없습니다",
+    "zh-Hant": "無法儲存權限"
+  },
+  "当前没有临时连接。固定地址不受影响。": {
+    "en": "No temporary connection is active. Fixed addresses are unaffected.",
+    "es": "No hay conexión temporal. La dirección fija no cambia.",
+    "pt": "Nenhuma conexão temporária ativa. O endereço fixo não muda.",
+    "ja": "一時接続はありません。固定アドレスに影響はありません。",
+    "ko": "임시 연결이 없습니다. 고정 주소는 변경되지 않습니다.",
+    "zh-Hant": "目前沒有臨時連線。固定位址不受影響。"
+  },
+  "已关闭临时连接。已配对的设备仍保留。": {
+    "en": "Temporary connection closed. Devices remain paired.",
+    "es": "Conexión temporal cerrada. Los dispositivos siguen vinculados.",
+    "pt": "Conexão temporária encerrada. Os dispositivos continuam pareados.",
+    "ja": "一時接続を閉じました。ペアリングは維持されます。",
+    "ko": "임시 연결을 닫았습니다. 기기 페어링은 유지됩니다.",
+    "zh-Hant": "已關閉臨時連線。已配對的裝置仍保留。"
+  },
+  "普通配对码 {0}，5 分钟内有效，仅可使用一次。请勿转发。": {
+    "en": "Standard pairing code {0}. Valid once for 5 minutes. Do not share.",
+    "es": "Código estándar {0}. Un solo uso durante 5 minutos. No lo compartas.",
+    "pt": "Código padrão {0}. Uso único em 5 minutos. Não compartilhe.",
+    "ja": "一般用ペアリングコード {0}。5 分以内に一度だけ使用できます。転送しないでください。",
+    "ko": "일반 페어링 코드 {0}. 5분 내 한 번만 사용 가능하며 공유하지 마세요.",
+    "zh-Hant": "普通配對碼 {0}，5 分鐘內有效，僅可使用一次。請勿轉發。"
+  },
+  "这是临时公网地址。发送「关闭临时连接」可关闭。": {
+    "en": "Temporary public address. Send /remote off to close it.",
+    "es": "Dirección pública temporal. Envía /remote off para cerrarla.",
+    "pt": "Endereço público temporário. Envie /remote off para fechar.",
+    "ja": "一時公開アドレスです。/remote off で閉じます。",
+    "ko": "임시 공개 주소입니다. /remote off 를 보내 닫으세요.",
+    "zh-Hant": "這是臨時公開位址。傳送 /remote off 可關閉。"
+  },
+  "远程连接暂时不可用，请稍后重试或检查 cloudflared。": {
+    "en": "Remote access unavailable. Retry later or check cloudflared.",
+    "es": "Acceso remoto no disponible. Reintenta más tarde o revisa cloudflared.",
+    "pt": "Acesso remoto indisponível. Tente novamente ou verifique o cloudflared.",
+    "ja": "リモート接続を利用できません。後で再試行するか cloudflared を確認してください。",
+    "ko": "원격 연결을 사용할 수 없습니다. 나중에 다시 시도하거나 cloudflared를 확인하세요.",
+    "zh-Hant": "遠端連線暫時無法使用，請稍後重試或檢查 cloudflared。"
+  },
+  "模型列表已更新，请重新打开设置。": {
+    "en": "The model list changed. Reopen settings.",
+    "es": "La lista de modelos cambió. Vuelve a abrir los ajustes.",
+    "pt": "A lista de modelos mudou. Reabra as configurações.",
+    "ja": "モデル一覧が更新されました。設定を開き直してください。",
+    "ko": "모델 목록이 변경되었습니다. 설정을 다시 여세요.",
+    "zh-Hant": "模型清單已更新，請重新開啟設定。"
+  },
+  "请先切换到其他模型。": {
+    "en": "Switch to another model first.",
+    "es": "Cambia primero a otro modelo.",
+    "pt": "Mude primeiro para outro modelo.",
+    "ja": "先に別のモデルに切り替えてください。",
+    "ko": "먼저 다른 모델로 전환하세요.",
+    "zh-Hant": "請先切換到其他模型。"
+  },
+  "最多保存 20 个模型。": {
+    "en": "Save up to 20 models.",
+    "es": "Puedes guardar hasta 20 modelos.",
+    "pt": "Salve até 20 modelos.",
+    "ja": "保存できるモデルは 20 個までです。",
+    "ko": "모델은 최대 20개까지 저장할 수 있습니다.",
+    "zh-Hant": "最多儲存 20 個模型。"
+  },
+  "切换到 {0}？": {
+    "en": "Switch to {0}?",
+    "es": "¿Cambiar a {0}?",
+    "pt": "Mudar para {0}?",
+    "ja": "{0} に切り替えますか？",
+    "ko": "{0}(으)로 전환할까요?",
+    "zh-Hant": "切換到 {0}？"
+  },
+  "测试通过，当前模型未改变。": {
+    "en": "Test passed. The current model is unchanged.",
+    "es": "Prueba superada. El modelo actual no ha cambiado.",
+    "pt": "Teste concluído. O modelo atual não mudou.",
+    "ja": "テストに成功しました。現在のモデルは変更されていません。",
+    "ko": "테스트 성공. 현재 모델은 변경되지 않았습니다.",
+    "zh-Hant": "測試通過，目前模型未變更。"
+  },
+  "运行时长": {
+    "en": "Uptime",
+    "es": "Tiempo en funcionamiento",
+    "pt": "Tempo de atividade",
+    "ja": "稼働時間",
+    "ko": "가동 시간",
+    "zh-Hant": "運行時間"
+  },
+  "时区": {
+    "en": "Time zone",
+    "es": "Zona horaria",
+    "pt": "Fuso horário",
+    "ja": "タイムゾーン",
+    "ko": "시간대",
+    "zh-Hant": "時區"
+  },
+  "资源占用": {
+    "en": "Resource usage",
+    "es": "Uso de recursos",
+    "pt": "Uso de recursos",
+    "ja": "リソース使用量",
+    "ko": "리소스 사용량",
+    "zh-Hant": "資源用量"
+  },
+  "进程内存": {
+    "en": "Process memory",
+    "es": "Memoria del proceso",
+    "pt": "Memória do processo",
+    "ja": "プロセスメモリ",
+    "ko": "프로세스 메모리",
+    "zh-Hant": "程序記憶體"
+  },
+  "应用数据": {
+    "en": "App data",
+    "es": "Datos de la app",
+    "pt": "Dados do app",
+    "ja": "アプリのデータ",
+    "ko": "앱 데이터",
+    "zh-Hant": "應用程式資料"
+  },
+  "内置工作目录": {
+    "en": "Built-in workspaces",
+    "es": "Carpetas de trabajo internas",
+    "pt": "Pastas de trabalho internas",
+    "ja": "内蔵作業フォルダ",
+    "ko": "내장 작업 폴더",
+    "zh-Hant": "內建工作目錄"
+  },
+  "日志": {
+    "en": "Logs",
+    "es": "Registros",
+    "pt": "Registros",
+    "ja": "ログ",
+    "ko": "로그",
+    "zh-Hant": "記錄"
+  },
+  "磁盘可用": {
+    "en": "Free disk space",
+    "es": "Espacio libre en disco",
+    "pt": "Espaço livre em disco",
+    "ja": "ディスクの空き容量",
+    "ko": "디스크 여유 공간",
+    "zh-Hant": "磁碟可用空間"
+  },
+  "仅统计了部分文件。": {
+    "en": "Only some files were counted.",
+    "es": "Solo se contabilizaron algunos archivos.",
+    "pt": "Apenas alguns arquivos foram contabilizados.",
+    "ja": "一部のファイルのみ集計しました。",
+    "ko": "일부 파일만 집계했습니다.",
+    "zh-Hant": "僅統計了部分檔案。"
+  },
+  "最近 7 天的错误": {
+    "en": "Errors in the last 7 days",
+    "es": "Errores de los últimos 7 días",
+    "pt": "Erros dos últimos 7 dias",
+    "ja": "過去 7 日間のエラー",
+    "ko": "최근 7일간 오류",
+    "zh-Hant": "最近 7 天的錯誤"
+  },
+  "做梦": {
+    "en": "Dreams",
+    "es": "Sueños",
+    "pt": "Sonhos",
+    "ja": "夢",
+    "ko": "꿈",
+    "zh-Hant": "做夢"
+  },
+  "未发现错误记录。": {
+    "en": "No errors found.",
+    "es": "No se encontraron errores.",
+    "pt": "Nenhum erro encontrado.",
+    "ja": "エラーの記録はありません。",
+    "ko": "오류 기록이 없습니다.",
+    "zh-Hant": "未發現錯誤記錄。"
+  },
+  "系统状态": {
+    "en": "System status",
+    "es": "Estado del sistema",
+    "pt": "Estado do sistema",
+    "ja": "システム状態",
+    "ko": "시스템 상태",
+    "zh-Hant": "系統狀態"
+  },
+  "验证并切换": {
+    "en": "Verify and switch",
+    "es": "Verificar y cambiar",
+    "pt": "Verificar e trocar",
+    "ja": "確認して切り替える",
+    "ko": "확인 후 전환",
+    "zh-Hant": "驗證並切換"
+  },
+  "立即执行": {
+    "en": "Run now",
+    "es": "Ejecutar ahora",
+    "pt": "Executar agora",
+    "ja": "今すぐ実行",
+    "ko": "지금 실행",
+    "zh-Hant": "立即執行"
+  },
+  "HTML 可选，留空后可让 Pupu 编辑": {
+    "en": "Optional HTML. Leave blank to edit with Pupu later.",
+    "es": "HTML opcional. Déjalo vacío para editar con Pupu después.",
+    "pt": "HTML opcional. Deixe em branco para editar depois com o Pupu.",
+    "ja": "HTML は任意です。空欄のまま後で Pupu に編集を依頼できます。",
+    "ko": "HTML은 선택 사항입니다. 비워 두면 나중에 Pupu로 편집할 수 있습니다.",
+    "zh-Hant": "HTML 可選，留空後可讓 Pupu 編輯"
+  },
+  "另一台设备已修改此空间，请刷新后重试。": {
+    "en": "This space changed on another device. Refresh and try again.",
+    "es": "Otro dispositivo modificó este espacio. Actualiza y vuelve a intentarlo.",
+    "pt": "Outro dispositivo alterou este espaço. Atualize e tente novamente.",
+    "ja": "別の端末で変更されました。再読み込みしてやり直してください。",
+    "ko": "다른 기기에서 변경되었습니다. 새로고침한 후 다시 시도하세요.",
+    "zh-Hant": "另一台裝置已修改此空間，請重新整理後再試。"
+  },
+  "该任务未在空间中声明或暂时无法运行。": {
+    "en": "This task is not listed in this space or cannot run now.",
+    "es": "Esta tarea no figura en el espacio o no puede ejecutarse ahora.",
+    "pt": "A tarefa não está listada no espaço ou não pode ser executada agora.",
+    "ja": "このタスクは空間に未登録か、現在実行できません。",
+    "ko": "공간에 등록되지 않은 작업이거나 지금 실행할 수 없습니다.",
+    "zh-Hant": "此任務未在空間中宣告或暫時無法執行。"
+  },
+  "空间数据超出限制。": {
+    "en": "Space storage limit exceeded.",
+    "es": "Se superó el límite de almacenamiento del espacio.",
+    "pt": "Limite de armazenamento do espaço excedido.",
+    "ja": "保存容量の上限を超えました。",
+    "ko": "공간 저장 한도를 초과했습니다.",
+    "zh-Hant": "空間資料超出限制。"
+  },
+  "这个目录已经在空间里了": {
+    "en": "Folder already imported",
+    "es": "Carpeta ya importada",
+    "pt": "Pasta já importada",
+    "ja": "インポート済みのフォルダです",
+    "ko": "이미 가져온 폴더입니다",
+    "zh-Hant": "此目錄已匯入"
+  },
+  "目录里没有 index.html": {
+    "en": "Missing index.html in folder",
+    "es": "Falta index.html en la carpeta",
+    "pt": "Falta index.html na pasta",
+    "ja": "フォルダに index.html がありません",
+    "ko": "폴더에 index.html이 없습니다",
+    "zh-Hant": "目錄裡沒有 index.html"
+  },
+  "未保存": {
+    "en": "Not saved",
+    "es": "Sin guardar",
+    "pt": "Não salvo",
+    "ja": "未保存",
+    "ko": "저장 안 됨",
+    "zh-Hant": "未儲存"
+  },
+  "未保存的修改将丢失，继续吗？": {
+    "en": "Discard unsaved changes?",
+    "es": "¿Descartar los cambios sin guardar?",
+    "pt": "Descartar alterações não salvas?",
+    "ja": "未保存の変更を破棄しますか？",
+    "ko": "저장하지 않은 변경 사항을 버릴까요?",
+    "zh-Hant": "未儲存的修改將遺失，繼續嗎？"
+  },
+  "保存中…": {
+    "en": "Saving…",
+    "es": "Guardando…",
+    "pt": "Salvando…",
+    "ja": "保存中…",
+    "ko": "저장 중…",
+    "zh-Hant": "儲存中…"
+  },
+  "允许此空间运行任务 {0} 吗？": {
+    "en": "Allow this space to run task {0}?",
+    "es": "¿Permitir que este espacio ejecute la tarea {0}?",
+    "pt": "Permitir que este espaço execute a tarefa {0}?",
+    "ja": "この空間でタスク {0} の実行を許可しますか？",
+    "ko": "이 공간에서 작업 {0} 실행을 허용할까요?",
+    "zh-Hant": "允許此空間執行任務 {0} 嗎？"
+  },
+  "已触发": {
+    "en": "Task triggered",
+    "es": "Tarea activada",
+    "pt": "Tarefa acionada",
+    "ja": "タスクを起動しました",
+    "ko": "작업이 시작되었습니다",
+    "zh-Hant": "已觸發"
+  },
+  "请填写 HTML，最多 160 KB。": {
+    "en": "Enter HTML up to 160 KB.",
+    "es": "Introduce HTML de hasta 160 KB.",
+    "pt": "Insira HTML de até 160 KB.",
+    "ja": "HTML を 160 KB 以内で入力してください。",
+    "ko": "HTML을 160KB 이내로 입력하세요.",
+    "zh-Hant": "請填寫 HTML，最多 160 KB。"
+  },
+  "管理空间": {
+    "en": "Manage spaces",
+    "es": "Gestionar espacios",
+    "pt": "Gerenciar espaços",
+    "ja": "空間を管理",
+    "ko": "공간 관리",
+    "zh-Hant": "管理空間"
+  },
+  "让 Pupu 修改": {
+    "en": "Edit with Pupu",
+    "es": "Editar con Pupu",
+    "pt": "Editar com Pupu",
+    "ja": "Pupu に編集を依頼",
+    "ko": "Pupu로 편집",
+    "zh-Hant": "讓 Pupu 修改"
+  },
+  "更新数据": {
+    "en": "Update data",
+    "es": "Actualizar datos",
+    "pt": "Atualizar dados",
+    "ja": "データを更新",
+    "ko": "데이터 업데이트",
+    "zh-Hant": "更新資料"
+  },
+  "请修改空间「{0}」": {
+    "en": "Please edit the space “{0}”",
+    "es": "Modifica el espacio «{0}»",
+    "pt": "Edite o espaço “{0}”",
+    "ja": "空間「{0}」を編集してください",
+    "ko": "공간 ‘{0}’을 수정해 주세요",
+    "zh-Hant": "請修改空間「{0}」"
+  },
+  "请按空间「{0}」的刷新配置更新数据。": {
+    "en": "Update the data using the refresh settings for “{0}”.",
+    "es": "Actualiza los datos según la configuración de «{0}».",
+    "pt": "Atualize os dados conforme as configurações de “{0}”.",
+    "ja": "空間「{0}」の更新設定に従ってデータを更新してください。",
+    "ko": "공간 ‘{0}’의 새로고침 설정에 따라 데이터를 업데이트해 주세요.",
+    "zh-Hant": "請按空間「{0}」的重新整理設定更新資料。"
+  },
+  "只读": {
+    "en": "Read only",
+    "es": "Solo lectura",
+    "pt": "Somente leitura",
+    "ja": "読み取り専用",
+    "ko": "읽기 전용",
+    "zh-Hant": "唯讀"
+  },
+  "读写": {
+    "en": "Read and write",
+    "es": "Lectura y escritura",
+    "pt": "Leitura e gravação",
+    "ja": "読み書き",
+    "ko": "읽기 및 쓰기",
+    "zh-Hant": "讀寫"
+  },
+  "操作记录": {
+    "en": "Activity log",
+    "es": "Historial de actividad",
+    "pt": "Histórico de atividades",
+    "ja": "操作履歴",
+    "ko": "작업 기록",
+    "zh-Hant": "操作記錄"
+  },
+  "可授权的父目录": {
+    "en": "Allowed parent directories",
+    "es": "Directorios superiores permitidos",
+    "pt": "Diretórios pai permitidos",
+    "ja": "許可可能な親ディレクトリ",
+    "ko": "허용 가능한 상위 폴더",
+    "zh-Hant": "可授權的父目錄"
+  },
+  "仅支持内置只读检查": {
+    "en": "Built-in read-only checks only",
+    "es": "Solo comprobaciones de lectura integradas",
+    "pt": "Apenas verificações internas de leitura",
+    "ja": "内蔵の読み取り専用チェックのみ",
+    "ko": "기본 읽기 전용 검사만 가능",
+    "zh-Hant": "僅支援內建唯讀檢查"
+  },
+  "新目录名称或已挂载的绝对路径": {
+    "en": "New folder name or absolute path on a mounted volume",
+    "es": "Nombre de carpeta nueva o ruta absoluta montada",
+    "pt": "Nome da nova pasta ou caminho absoluto montado",
+    "ja": "新規フォルダ名またはマウント先の絶対パス",
+    "ko": "새 폴더 이름 또는 마운트된 절대 경로",
+    "zh-Hant": "新目錄名稱或已掛載的絕對路徑"
+  },
+  "授权后，所有连接均可读写此目录。": {
+    "en": "All connections will have read and write access to this folder.",
+    "es": "Todas las conexiones podrán leer y escribir en esta carpeta.",
+    "pt": "Todas as conexões poderão ler e gravar nesta pasta.",
+    "ja": "すべての接続でこのフォルダを読み書きできます。",
+    "ko": "모든 연결에서 이 폴더를 읽고 쓸 수 있습니다.",
+    "zh-Hant": "授權後，所有連線均可讀寫此目錄。"
+  },
+  "管理员可创建目录或授权已挂载的项目。移除授权会同时撤销命令权限，不会删除文件。": {
+    "en": "Admins can create folders or grant access to mounted projects. Removing access also revokes command permissions and keeps the files.",
+    "es": "Los administradores pueden crear carpetas o autorizar proyectos montados. Retirar el acceso revoca los permisos de comandos y conserva los archivos.",
+    "pt": "Administradores podem criar pastas ou autorizar projetos montados. Revogar o acesso também revoga permissões de comandos e mantém os arquivos.",
+    "ja": "管理者はフォルダを作成したり、マウントしたプロジェクトを許可できます。解除するとコマンド権限も取り消され、ファイルは残ります。",
+    "ko": "관리자는 폴더를 만들거나 마운트된 프로젝트를 허용할 수 있습니다. 권한을 취소하면 명령 권한도 취소되며 파일은 보존됩니다.",
+    "zh-Hant": "管理員可建立目錄或授權已掛載的專案。移除授權會同時撤銷命令權限，不會刪除檔案。"
+  },
+  "仅本次联网下载依赖，不执行安装脚本。": {
+    "en": "Download dependencies online once. Installation scripts will not run.",
+    "es": "Descargar dependencias una vez sin ejecutar scripts de instalación.",
+    "pt": "Baixar dependências uma vez sem executar scripts de instalação.",
+    "ja": "今回のみ依存関係をダウンロードします。インストールスクリプトは実行しません。",
+    "ko": "이번에만 의존성을 다운로드하며 설치 스크립트를 실행하지 않습니다.",
+    "zh-Hant": "僅本次連網下載依賴，不執行安裝指令碼。"
+  },
+  "允许在整个目录内读写和执行命令，不联网。": {
+    "en": "Allow offline commands to read and write throughout this folder.",
+    "es": "Permitir comandos sin red con lectura y escritura en toda la carpeta.",
+    "pt": "Permitir comandos offline com leitura e gravação em toda a pasta.",
+    "ja": "フォルダ全体でオフラインの読み書きとコマンド実行を許可します。",
+    "ko": "전체 폴더에서 오프라인 명령과 읽기 및 쓰기를 허용합니다.",
+    "zh-Hant": "允許在整個目錄內讀寫和執行命令，不連網。"
+  },
+  "允许在整个目录内只读执行命令，不联网。": {
+    "en": "Allow offline read-only commands throughout this folder.",
+    "es": "Permitir comandos de solo lectura sin red en toda la carpeta.",
+    "pt": "Permitir comandos de leitura offline em toda a pasta.",
+    "ja": "フォルダ全体でオフラインの読み取り専用コマンドを許可します。",
+    "ko": "전체 폴더에서 오프라인 읽기 전용 명령을 허용합니다.",
+    "zh-Hant": "允許在整個目錄內唯讀執行命令，不連網。"
+  },
+  "始终允许此扩展": {
+    "en": "Always allow this extension",
+    "es": "Permitir siempre esta extensión",
+    "pt": "Sempre permitir esta extensão",
+    "ja": "この拡張機能を常に許可",
+    "ko": "이 확장 항상 허용",
+    "zh-Hant": "始終允許此擴充功能"
+  },
+  "仅限当前连接和此扩展来源，后续测试和开关免确认。定时任务也可使用，外部服务会收到调用参数。": {
+    "en": "Only this connection and extension source. Future tests and toggles need no confirmation. Scheduled tasks can use it and external services receive tool arguments.",
+    "es": "Solo para esta conexión y origen. Las pruebas y los cambios de activación no pedirán confirmación. Las tareas programadas podrán usarla y los servicios externos recibirán los parámetros.",
+    "pt": "Somente para esta conexão e origem. Testes e ativações ou desativações dispensam confirmação. Tarefas agendadas podem usar a extensão e serviços externos recebem os parâmetros.",
+    "ja": "この接続と提供元に限り、今後のテストと有効・無効の切り替えは確認不要です。定期タスクでも利用でき、外部サービスに引数が送信されます。",
+    "ko": "이 연결과 확장 출처에 한해 테스트와 켜기 및 끄기에 확인이 필요 없습니다. 예약 작업에도 사용되며 외부 서비스에 인수가 전달됩니다.",
+    "zh-Hant": "僅限目前連線和此擴充功能來源，後續測試和開關免確認。排程任務也可使用，外部服務會收到呼叫參數。"
+  },
+  "仓库不存在或无法公开访问。": {
+    "en": "Repository unavailable or private.",
+    "es": "Repositorio no disponible o privado.",
+    "pt": "Repositório indisponível ou privado.",
+    "ja": "リポジトリが存在しないか非公開です。",
+    "ko": "저장소가 없거나 비공개입니다.",
+    "zh-Hant": "儲存庫不存在或無法公開存取。"
+  },
+  "仓库中找不到对应的 Skill。": {
+    "en": "Skill not found in this repository.",
+    "es": "No se encontró la habilidad en el repositorio.",
+    "pt": "Habilidade não encontrada no repositório.",
+    "ja": "このリポジトリにスキルが見つかりません。",
+    "ko": "저장소에 해당 스킬이 없습니다.",
+    "zh-Hant": "儲存庫中找不到對應的 Skill。"
+  },
+  "至少输入 3 个字符。": {
+    "en": "Enter at least 3 characters.",
+    "es": "Escribe al menos 3 caracteres.",
+    "pt": "Digite pelo menos 3 caracteres.",
+    "ja": "3文字以上入力してください。",
+    "ko": "3자 이상 입력하세요.",
+    "zh-Hant": "請至少輸入 3 個字元。"
+  },
+  "添加扩展": {
+    "en": "Add extension",
+    "es": "Añadir extensión",
+    "pt": "Adicionar extensão",
+    "ja": "拡張機能を追加",
+    "ko": "확장 추가",
+    "zh-Hant": "新增擴充功能"
+  },
+  "安装": {
+    "en": "Install",
+    "es": "Instalar",
+    "pt": "Instalar",
+    "ja": "インストール",
+    "ko": "설치",
+    "zh-Hant": "安裝"
+  },
+  "更新": {
+    "en": "Update",
+    "es": "Actualizar",
+    "pt": "Atualizar",
+    "ja": "更新",
+    "ko": "업데이트",
+    "zh-Hant": "更新"
+  },
+  "测试连接": {
+    "en": "Test connection",
+    "es": "Probar conexión",
+    "pt": "Testar conexão",
+    "ja": "接続テスト",
+    "ko": "연결 테스트",
+    "zh-Hant": "測試連線"
+  },
+  "扩展已安装。": {
+    "en": "Already installed.",
+    "es": "Ya está instalada.",
+    "pt": "Já está instalada.",
+    "ja": "インストール済みです。",
+    "ko": "이미 설치했습니다.",
+    "zh-Hant": "擴充功能已安裝。"
+  },
+  "请检查扩展名称和来源。": {
+    "en": "Check the extension name and source.",
+    "es": "Comprueba el nombre y el origen de la extensión.",
+    "pt": "Confira o nome e a origem da extensão.",
+    "ja": "拡張機能の名前と提供元を確認してください。",
+    "ko": "확장 이름과 출처를 확인하세요.",
+    "zh-Hant": "請檢查擴充功能名稱和來源。"
+  },
+  "安装或更新后默认关闭。": {
+    "en": "Disabled after installation or update.",
+    "es": "Se desactiva al instalar o actualizar.",
+    "pt": "Fica desativada após instalar ou atualizar.",
+    "ja": "インストールや更新後は無効になります。",
+    "ko": "설치 또는 업데이트 후에는 비활성화됩니다.",
+    "zh-Hant": "安裝或更新後預設關閉。"
+  },
+  "定时任务也可使用。外部服务会收到调用参数。": {
+    "en": "Scheduled tasks can also use this. External services receive tool arguments.",
+    "es": "Las tareas programadas también pueden usarla. Los servicios externos reciben los parámetros.",
+    "pt": "Tarefas agendadas também podem usar a extensão. Serviços externos recebem os parâmetros.",
+    "ja": "定期タスクも利用できます。外部サービスに引数が送信されます。",
+    "ko": "예약 작업에도 사용됩니다. 외부 서비스로 호출 인수가 전송됩니다.",
+    "zh-Hant": "排程任務也可使用。外部服務會收到呼叫參數。"
+  },
+  "没有找到扩展。": {
+    "en": "No extensions found.",
+    "es": "No se encontraron extensiones.",
+    "pt": "Nenhuma extensão encontrada.",
+    "ja": "拡張機能が見つかりません。",
+    "ko": "확장을 찾지 못했습니다.",
+    "zh-Hant": "找不到擴充功能。"
+  },
   "请先在这台 Mac 上连接模型。": {
     "en": "Connect a model on this Mac first.",
     "es": "Primero conecta un modelo en esta Mac.",

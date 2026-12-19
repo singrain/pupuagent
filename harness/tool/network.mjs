@@ -36,21 +36,26 @@ async function publicEndpoint(value) {
   return { url, address: records[0] };
 }
 
-// The browser never supplies a URL. Only fetch raster images named in a local
-// space's data, without cookies, credentials, redirects or shared connections.
-export async function readPublicImage(value, signal) {
+// No ambient credentials, redirects or connection reuse across space grants.
+export async function readSpaceResource(value, domain, imageOnly = false, embed = false) {
+  if (typeof value !== 'string' || value.length > 4096 ||
+      typeof domain !== 'string' || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(domain) ||
+      new URL(value).hostname !== domain) throw Error('SPACE_NETWORK_DENIED');
+  const signal = AbortSignal.timeout(12000);
   const { url, address } = await publicEndpoint(value);
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const req = request(url, {
-      signal, agent: false, family: 4,
-      headers: { Accept: 'image/jpeg,image/png,image/webp,image/gif,image/avif' },
+      signal, agent:false, family:4,
+      headers:{Accept:embed ? 'text/html' : imageOnly ? 'image/jpeg,image/png,image/webp,image/gif,image/avif' : 'application/json,text/plain,text/csv,image/*'},
       lookup: (_host, _options, done) => done(null, address.address, 4),
     }, res => {
       const mime = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-      if (res.statusCode !== 200 || !/^image\/(jpeg|png|webp|gif|avif)$/.test(mime)) {
+      const image = /^image\/(jpeg|png|webp|gif|avif)$/.test(mime);
+      if (res.statusCode !== 200 || (embed ? mime !== 'text/html' : !image && (imageOnly ||
+          !/^(?:text\/(?:plain|csv|xml)|application\/(?:json|xml|[a-z0-9.+-]+\+json))$/.test(mime)))) {
         res.destroy();
-        reject(Error('SPACE_IMAGE_UNAVAILABLE'));
+        reject(Error('SPACE_RESOURCE_UNAVAILABLE'));
         return;
       }
       const chunks = [];
@@ -58,10 +63,10 @@ export async function readPublicImage(value, signal) {
       res.on('error', reject);
       res.on('data', chunk => {
         size += chunk.length;
-        if (size > 2 * 1024 * 1024) res.destroy(Error('SPACE_IMAGE_TOO_LARGE'));
+        if (size > 2 * 1024 * 1024) res.destroy(Error('SPACE_RESOURCE_TOO_LARGE'));
         else chunks.push(chunk);
       });
-      res.on('end', () => size ? resolve({ mime, bytes: Buffer.concat(chunks) }) : reject(Error('SPACE_IMAGE_EMPTY')));
+      res.on('end', () => resolve({mime, base64:Buffer.concat(chunks).toString('base64')}));
     });
     req.on('error', reject);
     req.end();

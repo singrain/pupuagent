@@ -73,6 +73,7 @@ export class OwnerChannels {
     const onMessage = message => {
       if (!current() || !live.ready || message.chatType !== 'single' || message.userId !== profile.owner) return;
       live.lastMessageAt = new Date().toISOString();
+      if (id === 'weixin' && this.remoteCommand?.(message, live.bot, current)) return;
       this.gateway.handleMessage(id, {...message, chatKey:profile.chatKey}, live.bot)
         .catch(() => { live.bot.failed = true; });
     };

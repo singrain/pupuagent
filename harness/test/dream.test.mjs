@@ -443,3 +443,20 @@ test('backfill 以真实消息为准，纠正被任务提示污染的作息', as
   await dreamer.backfill();
   assert.equal(dreamer.state.activity['2026-12-14'], '09:36');
 });
+
+test('channel activity delays delivery without changing the personal routine or scanning old chats', async () => {
+  const history = fakeHistory({items:[{id:'old',updatedAt:'2026-10-01T12:00:00'}, {id:'private',source:'weixin'}]});
+  let opened = 0;
+  history.open = async () => { opened++; return {messages:[]}; };
+  const {dreamer,clock,root} = await makeDreamer({history});
+  await dreamer.recordChannelActivity();
+  const restored = new Dreamer(root,{history,now:clock.now});
+  await restored.init();
+  await restored.backfill();
+  await restored.tick();
+  assert.equal(opened,0);
+  assert.deepEqual(restored.state.activity,{});
+  assert.equal(restored._idleForDelivery(clock.now()),false);
+  clock.advance(300000);
+  assert.equal(restored._idleForDelivery(clock.now()),true);
+});

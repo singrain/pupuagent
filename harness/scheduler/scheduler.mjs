@@ -21,7 +21,8 @@ export const NOTICE_MAX_AGE_DAYS = 30;
 const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
 
 export class Scheduler {
-  constructor(root, { now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, sendToChat, bindings, findBinding, recordEvent, canRun = () => true } = {}) {
+  constructor(root, { headless = false, now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, sendToChat, bindings, findBinding, recordEvent, canRun = () => true } = {}) {
+    this.headless = headless;
     this.canRun = canRun; this.saving = Promise.resolve(); this.root = root; this.path = join(root, 'tasks.json'); this.now = now; this.execute = execute; this.notify = notify; this.onActivity = onActivity; this.prepareDelivery = prepareDelivery; this.deliver = deliver; this.deliveryStatus = deliveryStatus; this.sendToChat = sendToChat; this.bindings = bindings; this.findBinding = findBinding; this.recordEvent = recordEvent;
     this.tasks = []; this.events = []; this.running = false;
   }
@@ -30,8 +31,17 @@ export class Scheduler {
     this.tasks = saved.tasks; this.events = saved.events;
     // Never repeat a potentially side-effecting action interrupted by termination.
     for (const task of this.tasks.filter(t => t.status === 'running')) {
+      if (this.headless && task.outbound) {
+        // A crash after dispatch is ambiguous. Finish locally without another send.
+        task.status = 'pending';
+        task.nextAttemptAt = new Date(this.now()).toISOString();
+        continue;
+      }
       if (task.execution?.activeSince) {
-        task.execution.spentMs += Math.max(0, this.now() - task.execution.activeSince);
+        // Offline time after a crash is not work against the next slice's budget.
+        const through = this.headless ? task.execution.activeThrough ?? task.execution.activeSince : this.now();
+        task.execution.spentMs += Math.max(0, through - task.execution.activeSince);
+        delete task.execution.activeThrough;
         delete task.execution.activeSince;
       }
       if (task.execution?.pending?.status === 'pending' && !Object.values(task.execution.records).some(r => ['started', 'unknown'].includes(r.state))) {
@@ -43,6 +53,7 @@ export class Scheduler {
         task.status = 'pending'; task.nextAttemptAt = new Date(this.now() + 30000).toISOString(); task.lastRunStatus = 'retrying'; continue;
       }
       task.status = task.execution ? 'needs_verification' : 'failed'; if (task.execution) task.execution.stopped = true; task.result = tr("上次执行被中断，未自动重做。你可以重新安排。");
+      this.recordAttempt(task);
       this.events.push(this.event(task, task.result));
     }
     await this.save();
@@ -73,6 +84,10 @@ export class Scheduler {
           projected.resultTruncated = task.result.length > 2000;
         } else projected.resultTruncated = false;
         if (task.execution?.pending) projected.approval = { ...task.execution.pending };
+        if (this.headless && !attentionOnly) {
+          projected.history = task.history || [];
+          projected.canTrigger = this.canTrigger(task);
+        }
         return projected;
       }),
     };
@@ -109,6 +124,11 @@ export class Scheduler {
   save() {
     // Serialize the entire read/archive/write transaction, not just each JSON write.
     const saving = this.saving.catch(() => {}).then(async () => {
+      if (this.headless) {
+        for (const task of this.tasks) {
+          if (task.execution?.activeSince) task.execution.activeThrough = this.now();
+        }
+      }
       await this.prune();
       await writeJson(this.path, { schemaVersion: 1, tasks: this.tasks, events: this.events });
     });
@@ -145,6 +165,7 @@ export class Scheduler {
   async cancel(id) {
     const task = this.tasks.find(t => t.id === id);
     if (!task || !['pending', 'waiting_approval', 'waiting_environment', 'needs_verification', 'budget_exhausted'].includes(task.status)) throw new Error('没有找到待执行任务；正在执行的任务请用停止按钮中止。');
+    if (task.outbound) { delete task.outbound; task.deliveryStatus = 'failed'; }
     task.status = 'cancelled'; if (task.execution) task.execution.stopped = true; await this.save(); return task;
   }
   async decision(input, deviceId = null) { return decideTask(this, input, deviceId); }
@@ -159,6 +180,7 @@ export class Scheduler {
     if (!['local', 'wecom', 'weixin', 'feishu'].includes(channelId)) throw new Error('INVALID_CHANNEL');
     if (task.kind === 'codex_notify') throw new Error('TASK_KIND_FIXED');
     const checkTarget = () => {
+      if (task.outbound) throw new Error('TASK_CHANGED');
       if (pendingReminderOnly && (task.kind !== 'reminder' || task.status !== 'pending' || !this.tasks.includes(task))) {
         throw new Error('TASK_CHANGED');
       }
@@ -276,6 +298,65 @@ export class Scheduler {
   }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
 
+  recordAttempt(task) {
+    if (!this.headless) return;
+    const entry = { at:new Date(this.now()).toISOString(), dueAt:task.dueAt, run:task.runs || 0,
+      status:task.status === 'pending' ? task.lastRunStatus : task.status,
+      delivery:task.deliveryStatus, error:task.lastError?.code };
+    task.history = [entry, ...(task.history || []).slice(0, 11)];
+  }
+
+  canTrigger(task) {
+    if (!this.canRun(task) || task.kind === 'codex_notify' || task.outbound || task.manual) return false;
+    if (task.status === 'pending') return !task.execution?.stopped && !task.execution?.pending;
+    return task.status === 'failed' && task.kind === 'action' && task.safeRetry === true &&
+      !task.checkpoint?.sideEffectStarted && !task.execution?.stopped && !task.execution?.pending &&
+      !Object.keys(task.execution?.records || {}).length && !Object.keys(task.execution?.actionScopes || {}).length;
+  }
+
+  async manualRun(id, runs, dueAt) {
+    const task = this.tasks.find(t => t.id === id);
+    if (!this.headless || !task || !this.canTrigger(task) || runs !== (task.runs || 0) || dueAt !== task.dueAt)
+      return {ok:false};
+    if (task.status === 'failed') {
+      task.status = 'pending';
+      task.attempts = 0;
+      delete task.execution;
+      delete task.checkpoint;
+    }
+    return this.trigger(id);
+  }
+
+  // Only an explicitly offline channel guarantees that no bytes were sent.
+  // Keep the result and its original destination across restarts, never rerun the model.
+  async dispatchResult(task) {
+    const mail = task.outbound;
+    let result;
+    task.status = 'running';
+    if (!mail.sending) {
+      mail.sending = true;
+      await this.save();
+      try { result = await this.sendToChat({ ...mail.target, content:mail.text }); }
+      catch { result = {ok:false}; }
+    }
+    if (result?.reason === 'CHANNEL_OFFLINE' && mail.retries < 3) {
+      mail.sending = false;
+      task.deliveryStatus = 'queued';
+      task.status = 'pending';
+      task.lastRunStatus = 'retrying';
+      task.nextAttemptAt = new Date(this.now() + [30000,120000,600000][mail.retries++]).toISOString();
+      task.result = mail.text;
+      await this.save();
+      return false;
+    }
+    task.deliveryStatus = result?.ok ? 'received' : 'failed';
+    task.status = mail.status;
+    task.result = result?.ok ? tr("{0}\n\n（已发到{1}）", [mail.text,channelLabel(mail.target.channelId)])
+      : mail.text + '\n\n' + tr('没有确认送达');
+    delete task.outbound;
+    return true;
+  }
+
   /// Bring a pending task forward to now and run it through the normal path.
   ///
   /// dueAt is untouched (the user set it); a now-marker runs it and repeats keep their schedule.
@@ -284,12 +365,14 @@ export class Scheduler {
     if (!task) return { ok: false, error: 'NOT_FOUND' };
     if (task.status === 'running') return { ok: false, error: 'ALREADY_RUNNING' };
     if (!['pending', 'scheduled'].includes(task.status)) return { ok: false, error: 'NOT_TRIGGERABLE', status: task.status };
+    if (this.headless && !this.canTrigger(task)) return {ok:false,error:'NOT_TRIGGERABLE'};
     // Two clicks landing together: only one may say started. runDue's lock alone is not
     // enough — both calls would return ok and show two triggered notices.
     this._triggering ??= new Set();
     if (this._triggering.has(id)) return { ok: false, error: 'ALREADY_RUNNING' };
     this._triggering.add(id);
     try {
+      if (this.headless) task.manual = true;
       task.nextAttemptAt = new Date(this.now()).toISOString();
       await this.save();
       await this.runDue({ directOnly: true });
@@ -312,65 +395,87 @@ export class Scheduler {
     if (!task) return;
     return withLocale(task.locale || currentLocale(), async () => {
     const isAction = task.kind === 'action';
-    task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
-    if (isAction) {
-      // A previous read-only occurrence may have exhausted its budget or stopped
-      // on a network error. Retries and suspended actions retain their journal.
-      const prior = task.execution;
-      if (task.repeatMinutes && task.attempts === 1 && prior && !prior.pending &&
-          !prior.verification?.length && !Object.keys(prior.records).length && !Object.keys(prior.actionScopes || {}).length &&
-          !task.checkpoint?.sideEffectStarted && ['completed', 'failed'].includes(task.lastRunStatus)) {
-        delete task.execution;
-        delete task.checkpoint;
+    const resumingDelivery = this.headless && task.outbound;
+    if (!resumingDelivery) {
+      if (this.headless) { delete task.deliveryStatus; delete task.safeRetry; }
+      task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
+      if (isAction) {
+        // A previous read-only occurrence may have exhausted its budget or stopped
+        // on a network error. Retries and suspended actions retain their journal.
+        const prior = task.execution;
+        if (task.repeatMinutes && task.attempts === 1 && prior && !prior.pending &&
+            !prior.verification?.length && !Object.keys(prior.records).length && !Object.keys(prior.actionScopes || {}).length &&
+            !task.checkpoint?.sideEffectStarted && ['completed', 'failed'].includes(task.lastRunStatus)) {
+          delete task.execution;
+          delete task.checkpoint;
+        }
+        delete task.queryUnverified;
+        if (task.lastRunStatus) delete task.toolErrors;
+        if (this.headless && !task.execution && !task.checkpoint) task.checkpoint = {sideEffectStarted:false};
       }
-      delete task.queryUnverified;
-      if (task.lastRunStatus) delete task.toolErrors;
-      this.running = true; this.onActivity?.(true);
+    } else {
+      task.status = 'running';
+      delete task.nextAttemptAt;
     }
+    if (isAction) { this.running = true; this.onActivity?.(true); }
+    const external = this.headless && ['weixin','wecom'].includes(task.target?.channelId);
     try {
       await this.save();
-      try {
-        if (task.kind === 'codex_notify') {
-          const id = 'scheduled-' + createHash('sha256').update(`${task.id}:${task.dueAt}`).digest('hex').slice(0, 48);
-          const receipt = await this.deliver(task, id);
-          if (!receipt || !['queued', 'received'].includes(receipt.status) || receipt.id !== id) throw new Error('INVALID_DELIVERY_RECEIPT');
-          task.delivery = { requestId: id, status: receipt.status };
-          task.result = receipt.status === 'received' ? tr("Codex 已收到这条通知；收到不代表验收通过。") : tr("通知已进入持久队列，等待 Codex 接收；尚不代表已收到。");
-        } else if (task.kind === 'reminder') task.result = await this.deliverReminder(task);
-        else {
-          const produced = await this.execute(task);
-          const notes = (task.toolErrors || []).length
-            ? tr("\n\n（过程中 {0} 次工具报错，结果按可用信息给出：{1}）", [task.toolErrors.length, task.toolErrors.map(e => e.tool).join('、')])
-            : '';
-          const outcome = task.queryUnverified
-            ? tr('「{0}」查询结果（未通过最终核验）\n{1}{2}', [task.title, produced, notes])
-            : tr("「{0}」已完成：\n{1}{2}", [task.title, produced, notes]);
-          task.result = await this.deliverOutcome(task, outcome);
+      if (!resumingDelivery) {
+        try {
+          if (task.kind === 'codex_notify') {
+            const id = 'scheduled-' + createHash('sha256').update(`${task.id}:${task.dueAt}`).digest('hex').slice(0, 48);
+            const receipt = await this.deliver(task, id);
+            if (!receipt || !['queued', 'received'].includes(receipt.status) || receipt.id !== id) throw new Error('INVALID_DELIVERY_RECEIPT');
+            task.delivery = { requestId: id, status: receipt.status };
+            task.result = receipt.status === 'received' ? tr("Codex 已收到这条通知；收到不代表验收通过。") : tr("通知已进入持久队列，等待 Codex 接收；尚不代表已收到。");
+          } else if (task.kind === 'reminder') task.result = external ? tr('到时间啦：{0}',[task.text]) : await this.deliverReminder(task);
+          else {
+            const produced = await this.execute(task);
+            const notes = (task.toolErrors || []).length
+              ? tr("\n\n（过程中 {0} 次工具报错，结果按可用信息给出：{1}）", [task.toolErrors.length, task.toolErrors.map(e => e.tool).join('、')])
+              : '';
+            const outcome = task.queryUnverified
+              ? tr('「{0}」查询结果（未通过最终核验）\n{1}{2}', [task.title, produced, notes])
+              : tr("「{0}」已完成：\n{1}{2}", [task.title, produced, notes]);
+            task.result = external ? outcome : await this.deliverOutcome(task, outcome);
+          }
+          delete task.lastError;
+          task.status = 'completed';
+        } catch (error) {
+          const paused = taskSuspension(error);
+          if (paused) {
+            task.status = paused.taskSuspended.kind;
+            task.lastRunStatus = task.status;
+            // Waiting is durable and releases the engine; never manufacture completion.
+            this.recordAttempt(task);
+            await this.save(); return;
+          }
+          task.lastError = taskFailure(error);
+          if (this.headless) task.safeRetry = error.retrySafe === true && !task.checkpoint?.sideEffectStarted &&
+            !task.execution?.stopped && !task.execution?.pending &&
+            !Object.keys(task.execution?.records || {}).length && !Object.keys(task.execution?.actionScopes || {}).length;
+          const retryable = task.kind === 'codex_notify'
+            ? !/ROUTE|INVALID_|CONFLICT|NOT_BOUND|ENOENT|EACCES|EPERM|ABORT|STOP|AUTH/.test(String(error.code || error.message))
+            : this.headless ? task.safeRetry && ['CONNECTION','QUERY'].includes(task.lastError.code)
+            : error.retrySafe === true && task.lastError.code === 'CONNECTION';
+          if (retryable && task.attempts < 4) {
+            if (this.headless) delete task.manual;
+            task.status = 'pending'; task.lastRunStatus = 'retrying';
+            task.nextAttemptAt = new Date(this.now() + [30000, 120000, 600000][task.attempts - 1]).toISOString();
+            task.result = tr("这次连接未完成，将在 {0} 重试（第{1}/4次）；不会重复已执行的任务动作。", [task.nextAttemptAt, task.attempts + 1]);
+            this.recordAttempt(task);
+            await this.save(); return;
+          }
+          task.status = 'failed';
+          task.result = await this.failureResult(task);
+          if (isAction && !external) task.result = await this.deliverOutcome(task, task.result);
         }
-        delete task.lastError;
-        task.status = 'completed';
-      } catch (error) {
-        const paused = taskSuspension(error);
-        if (paused) {
-          task.status = paused.taskSuspended.kind;
-          task.lastRunStatus = task.status;
-          // Waiting is durable and releases the engine; never manufacture completion.
-          await this.save(); return;
-        }
-        task.lastError = taskFailure(error);
-        const retryable = task.kind === 'codex_notify'
-          ? !/ROUTE|INVALID_|CONFLICT|NOT_BOUND|ENOENT|EACCES|EPERM|ABORT|STOP|AUTH/.test(String(error.code || error.message))
-          : error.retrySafe === true && task.lastError.code === 'CONNECTION';
-        if (retryable && task.attempts < 4) {
-          task.status = 'pending'; task.lastRunStatus = 'retrying';
-          task.nextAttemptAt = new Date(this.now() + [30000, 120000, 600000][task.attempts - 1]).toISOString();
-          task.result = tr("这次连接未完成，将在 {0} 重试（第{1}/4次）；不会重复已执行的任务动作。", [task.nextAttemptAt, task.attempts + 1]);
-          await this.save(); return;
-        }
-        task.status = 'failed';
-        task.result = await this.failureResult(task);
-        if (isAction) task.result = await this.deliverOutcome(task, task.result);
+        if (external) task.outbound = { status:task.status, text:task.result, target:{...task.target}, retries:0 };
       }
+      if (task.outbound && !await this.dispatchResult(task)) return;
+      this.recordAttempt(task);
+      delete task.manual;
       const event = this.event(task, task.result);
       // Record the outcome into conversation history before saving/notifying, so the notice
       // carries the message id and a restart does not lose the link between card and chat.
@@ -381,9 +486,16 @@ export class Scheduler {
       }
       this.events.push(event);
       task.lastRunStatus = task.status;
-      if (task.repeatMinutes) {
+      if (this.headless && task.repeatMinutes && task.status === 'failed' && task.checkpoint?.sideEffectStarted) {
+        task.status = 'needs_verification';
+      } else if (task.repeatMinutes) {
         const step = task.repeatMinutes * 60000, previous = Date.parse(task.dueAt);
-        task.dueAt = new Date(previous + (Math.floor((this.now() - previous) / step) + 1) * step).toISOString();
+        task.dueAt = new Date(previous + Math.max(0, Math.floor((this.now() - previous) / step) + 1) * step).toISOString();
+        // A new occurrence cannot share an MCP response, action journal or budget with the last one.
+        if (this.headless && task.status === 'completed' && !task.execution?.verification?.length) {
+          delete task.execution;
+          delete task.checkpoint;
+        }
         task.status = 'pending'; task.attempts = 0; delete task.nextAttemptAt;
       }
       await this.save();

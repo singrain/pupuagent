@@ -9,7 +9,7 @@ export const digest = value => createHash('sha256').update(JSON.stringify(ordere
 export const taskVersion = task => digest([task.id, task.kind, task.text, task.dueAt, task.repeatMinutes, task.revision || 1, task.ownerSessionId || null]);
 const setup = new Set(['desktopAuthorize', 'desktopSelectWindow', 'desktopApplications']);
 export const isNetworkQuery = name => ['weather_query', 'web_read', 'web_search'].includes(name);
-const readTools = new Set(['file_read', 'file_ls', 'file_search', 'current_time', 'report_task_state', 'capability_help', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
+const readTools = new Set(['file_read', 'file_ls', 'file_search', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
 export function scheduledAuthority(options) { return options.taskRuntime instanceof ScheduledExecution && options.taskRuntime === scheduledContext.getStore() && options.taskId === options.taskRuntime.task.id && taskVersion(options.taskRuntime.task) === options.taskRuntime.version; }
 export function suspension(kind, pending) {
   const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending }; return error;

@@ -32,6 +32,8 @@ export const HELPER_TIMEOUT_MS = 5 * 60 * 1000;
 /// budget aborted healthy main turns while a helper was still reading, and the
 /// user saw a false "model response timed out" after every helper round.
 export function toolBudgetMs(toolName) {
+  // The channel can wait five minutes for consent after fetching a Skill preview.
+  if (toolName === 'extension_manage') return 390000;
   if (toolName === 'run_command') return 300000;
   if (toolName === 'spawn_helper') return HELPER_TIMEOUT_MS + 60000;
   return 90000;

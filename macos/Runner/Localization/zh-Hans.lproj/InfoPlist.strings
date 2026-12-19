@@ -1,2 +1,5 @@
-"NSMicrophoneUsageDescription" = "让 Pupu 在你主动使用语音输入时听到你的话，松开或停止后结束录音。";
+"NSCameraUsageDescription" = "Pupu 只在你授权的空间使用摄像头采集画面。";
+"NSMicrophoneUsageDescription" = "Pupu 在语音输入或你授权的空间中使用麦克风。";
 "NSSpeechRecognitionUsageDescription" = "使用 Apple 系统语音识别把你说的话转换为输入框里的文字。";
+"NSLocationUsageDescription" = "只有在你允许时，Pupu 才会将当前位置提供给空间，用于当地天气等功能。";
+"NSLocationWhenInUseUsageDescription" = "只有在你允许时，Pupu 才会将当前位置提供给空间，用于当地天气等功能。";

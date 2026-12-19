@@ -110,6 +110,11 @@ test('real shared server: mobile session, private native prompt round trip, cont
   await api('query', { method: 'space_bundle', spaceId: '../unknown' }, 404);
   const bundle = await api('query', { method: 'space_bundle', spaceId: spaces.items[0].id, path: '../model.json', keys: ['other'] });
   assert.deepEqual(bundle.storage, [['stats', '42']]);
+  for (const resource of [
+    {spaceId:'unknown',url:'https://example.org/data',domain:'example.org'},
+    {spaceId:spaces.items[0].id,url:'https://127.0.0.1/private',domain:'127.0.0.1'},
+    {spaceId:spaces.items[0].id,url:'https://other.example.org',domain:'example.org'},
+  ]) await api('query',{method:'space_resource',...resource},403);
   assert.deepEqual(bundle.files.map(f => f.path), ['index.html']);
   assert.match(Buffer.from(bundle.files[0].base64, 'base64').toString(), /Quarterly report/);
   assert.ok(!JSON.stringify(bundle).includes(project));
@@ -159,7 +164,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.deepEqual((await api('query', { method: 'open_session', sessionId: mobile.id })).messages, []);
   const catalog = await api('abilities', { action: 'list' });
   // Built-in ability count: adding a group requires updating this explicit number so new abilities get noticed.
-  assert.equal(catalog.items.length, 11);
+  assert.equal(catalog.items.length, 12);
+  assert.ok(catalog.items.some(item => item.id === 'live'));
   assert.ok(catalog.items.every(item => item.enabled));
   const closed = await api('abilities', { action: 'set', abilityId: 'network', enabled: false, revision: catalog.revision, confirmImpact: true });
   assert.equal(closed.items.find(item => item.id === 'network').enabled, false);

@@ -40,6 +40,7 @@
     </div>
     <div class="side-group">
       <button class="fold" id="sideSpaces" aria-expanded="true" aria-controls="sideSpaceList"><svg class="icon"><use href="/icons.svg#i-chevron-down"/></svg><span data-l10n="空间">空间</span></button>
+      <button id="addSpace" hidden data-l10n-label="导入空间">＋</button>
     </div>
     <nav id="sideSpaceList"></nav>
     <div class="side-foot">
@@ -111,13 +112,23 @@
   <div class="space-top">
     <button id="closeSpaces" data-l10n-label="返回聊天" aria-label="返回聊天"><svg class="icon"><use href="/icons.svg#i-back"/></svg></button>
     <nav id="spaceTabs"></nav>
-    <button id="spaceFallback" data-l10n="只读预览">只读预览</button>
+    <button id="stopSpaceMedia" hidden data-l10n="停止采集">停止采集</button>
+    <button id="spacePermissions" hidden data-l10n-label="空间权限" aria-label="空间权限"><svg class="icon"><use href="/icons.svg#i-settings"/></svg></button>
+    <button id="manageSpace" hidden data-l10n-label="管理空间">•••</button>
+    <button id="spaceFallback" hidden>只读预览</button>
     <button id="refreshSpaces" data-l10n="刷新">刷新</button>
   </div>
   <div class="space-content">
     <nav id="spaceList"></nav>
     <section id="spacePage"></section>
   </div>
+</dialog>
+<dialog id="spaceAccess" aria-labelledby="spaceAccessTitle">
+  <h2 id="spaceAccessTitle" data-l10n="空间权限">空间权限</h2>
+  <p id="spaceAccessName"></p>
+  <div id="spaceAccessRows"></div>
+  <p id="spaceAccessError" role="alert"></p>
+  <div id="spaceAccessButtons"></div>
 </dialog>
 <dialog id="settingsDialog">
   <h2><span data-l10n="设置">设置</span></h2>
@@ -129,6 +140,9 @@
     <button id="hubBack" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
     <button id="abilitiesButton" hidden><span data-l10n="我的能力">我的能力</span></button>
     <button id="foldersButton" hidden><span data-l10n="文件夹">文件夹</span></button>
+    <button id="settingsMemory" hidden data-l10n="查看记忆">查看记忆</button>
+    <button id="settingsTasks" hidden data-l10n="查看任务">查看任务</button>
+    <button id="linuxHealthOpen" hidden data-l10n="系统状态">系统状态</button>
     <button id="permissionsButton" hidden><span data-l10n="授权">授权</span></button>
   </div>
   <label for="uiLanguage" data-l10n="语言">语言</label>
@@ -177,12 +191,46 @@
   <button id="channelRefresh" data-l10n="刷新"></button>
 </dialog>
 
+<dialog id="spaceEditor" aria-labelledby="spaceHeading">
+  <form id="spaceForm"><fieldset id="spaceFields">
+    <h2 id="spaceHeading" data-l10n="管理空间">管理空间</h2>
+    <div class="space-modes">
+      <button type="button" data-mode="update" data-l10n="设置">设置</button>
+      <button type="button" data-mode="create" data-l10n="新建">新建</button>
+      <button type="button" data-mode="import" data-l10n="导入">导入</button>
+    </div>
+    <input id="spaceName" maxlength="80" data-l10n-label="显示名称" data-l10n-placeholder="显示名称">
+    <textarea id="spaceHtml" rows="8" spellcheck="false" aria-label="index.html" data-l10n-placeholder="HTML 可选，留空后可让 Pupu 编辑"></textarea>
+    <input id="spacePath" data-l10n-label="目录路径" data-l10n-placeholder="目录路径">
+    <div id="spaceOptions">
+      <div id="spaceIcons"></div>
+      <label><input type="checkbox" id="spacePinned"> <span data-l10n="置顶">置顶</span></label>
+      <div class="space-actions">
+        <button type="button" id="spaceAsk" data-l10n="让 Pupu 修改">让 Pupu 修改</button>
+        <button type="button" id="spaceUpdate" data-l10n="更新数据">更新数据</button>
+        <button type="button" id="spaceRemove" data-l10n="移除">移除</button>
+      </div>
+    </div>
+    <small id="spaceProblem" role="alert"></small>
+    <footer><button type="button" id="spaceCancel" data-l10n="取消">取消</button>
+      <button id="spaceSave" data-l10n="保存">保存</button></footer>
+  </fieldset></form>
+</dialog>
+<dialog id="linuxHealth" aria-labelledby="healthTitle">
+  <header><h2 id="healthTitle" data-l10n="系统状态">系统状态</h2>
+    <button id="healthRefresh" data-l10n="刷新">刷新</button>
+    <button id="healthClose" data-l10n-label="关闭" aria-label="关闭">×</button>
+  </header>
+  <section id="linuxStats" aria-live="polite"></section>
+</dialog>
 <dialog id="linuxDialog" aria-labelledby="linuxTitle">
   <div class="linux-heading">
     <h2 id="linuxTitle">Pupu · Linux</h2>
     <button type="button" id="linuxClose" data-l10n-label="关闭" aria-label="关闭">×</button>
   </div>
   <p id="linuxNotice" role="status"></p>
+  <section id="linuxProfiles" hidden></section>
+  <button id="linuxNew" hidden data-l10n="连接新模型">连接新模型</button>
   <form id="linuxModel" hidden autocomplete="off">
     <label><span data-l10n="服务地址">服务地址</span>
       <input id="linuxUrl" type="url" required placeholder="https://api.openai.com/v1" autocapitalize="off" spellcheck="false">
@@ -194,7 +242,10 @@
       <input id="linuxKey" type="password" required autocomplete="new-password" maxlength="8192">
     </label>
     <small id="linuxHint" data-l10n="验证会发送一条测试请求。密钥仅保存在这台 Linux 设备上。"></small>
-    <button id="linuxSave" type="submit" data-l10n="验证并保存">验证并保存</button>
+    <div class="model-actions">
+      <button id="linuxSave" type="submit" data-l10n="验证并切换">验证并切换</button>
+      <button id="linuxTest" type="submit" data-l10n="测试连接">测试连接</button>
+    </div>
   </form>
   <p id="linuxError" role="alert"></p>
   <section id="linuxAccess" hidden>
@@ -240,6 +291,20 @@
 <dialog id="abilities">
   <h2><span data-l10n="能力中心">能力中心</span></h2>
   <p><span data-l10n="选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。">选择 Pupu 能帮你做的事。开启能力不等于授权，用到时再确认。</span></p>
+  <details hidden id="extensions">
+    <summary data-l10n="添加扩展">添加扩展</summary>
+    <form id="extensionSearch">
+      <input required minlength="3" type="search" placeholder="MCP / Skill" aria-label="MCP / Skill">
+      <button data-l10n="搜索">搜索</button>
+    </form>
+    <div id="extensionResults"></div>
+    <form id="extensionDirect">
+      <input required maxlength="32" pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="ID · aihot" aria-label="ID">
+      <input required type="url" placeholder="https://…/mcp" aria-label="MCP URL">
+      <button data-l10n="添加">添加</button>
+    </form>
+  </details>
+  <div id="extensionStatus" role="status"></div>
   <div id="abilityList"></div>
   <button id="refreshAbilities"><span data-l10n="刷新">刷新</span></button>
   <button id="closeAbilities"><span data-l10n="返回对话">返回对话</span></button>
@@ -247,12 +312,13 @@
 <dialog id="folders">
   <h2><span data-linux-l10n="已授权文件夹" data-l10n="这台 Mac 的授权文件夹">这台 Mac 的授权文件夹</span></h2>
   <div id="folderList"></div>
-  <p><span data-linux-l10n="Linux 仅允许访问服务器指定的工作目录。命令每次执行前都会请求确认。" data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
+  <p><span data-linux-l10n="管理员可创建目录或授权已挂载的项目。移除授权会同时撤销命令权限，不会删除文件。" data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
   <form id="folderForm">
-    <label><span data-l10n="Mac 文件夹路径">Mac 文件夹路径</span><input id="folderPath" placeholder="/Users/your-name/Projects" required></label>
+    <label><span data-linux-l10n="新目录名称或已挂载的绝对路径" data-l10n="Mac 文件夹路径">Mac 文件夹路径</span><input id="folderPath" placeholder="/Users/your-name/Projects" required></label>
     <button><span data-l10n="添加授权">添加授权</span></button>
   </form>
   <p><span data-l10n="macOS 的系统隐私权限首次仍需在 Mac 开启。">macOS 的系统隐私权限首次仍需在 Mac 开启。</span></p>
+  <section id="workspaceAccess" hidden></section>
   <button id="closeFolders"><span data-l10n="返回对话">返回对话</span></button>
 </dialog>
 <dialog id="permissions">
