@@ -721,6 +721,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (notice.completed) _completed();
       // Background finishes or items needing review: recount unread.
       unawaited(_refreshUnread());
+      // A scheduled task may have refreshed a space's files; re-read the list so
+      // its update dot appears without waiting for the user's next turn.
+      unawaited(_loadSpaces());
       // The outcome was written into its conversation as a real message; show it now
       // when that conversation is already on screen.
       if (notice.sessionId == _selectedSession && !_working) {
@@ -5108,6 +5111,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   if (space.updated && !renaming) ...[
                     const SizedBox(width: 6),
                     Container(
+                      key: ValueKey('space-updated-dot-${space.id}'),
                       width: 6,
                       height: 6,
                       decoration: BoxDecoration(
