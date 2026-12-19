@@ -46,7 +46,20 @@ def restrict_files(root, writable, node):
     site = f'/etc/python{sys.version_info.major}.{sys.version_info.minor}/sitecustomize.py'
     if os.path.isfile(site):
         allow(site, 4)
-    allow(node, 4 | EXEC)
+    node_real = os.path.realpath(node)
+    allow(node_real, 4 | EXEC)
+    node_prefix = os.path.dirname(os.path.dirname(node_real))
+    if node_prefix not in ('', '/', '/usr') and not node_prefix.startswith('/usr/') and os.path.isdir(node_prefix):
+        # Node installed outside /usr (setup-node, native installers) needs its
+        # sibling runtime libraries and directory traversal under Landlock.
+        allow(node_prefix, READ | EXEC)
+    for path in ['/etc/ld.so.cache', '/etc/localtime', '/dev/urandom']:
+        if os.path.exists(path):
+            try: allow(path, 4)
+            except OSError: pass
+    if os.path.exists('/proc/self'):
+        try: allow('/proc/self', READ)
+        except OSError: pass
     allow('/dev/null', 6)
     allow(root, READ | EXEC | (WRITE if writable else 0))
     check(libc.syscall(RESTRICT, rules, 0))

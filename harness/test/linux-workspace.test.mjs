@@ -82,7 +82,9 @@ test('Linux launcher permits offline code, separates writes and withholds host d
   assert.equal((await run('echo yes > a','write')).exitCode,0);
   assert.equal(await readFile(join(workspace,'a'),'utf8'),'yes\n');
   assert.notEqual((await run('cat '+secrets)).exitCode,0);
-  assert.equal((await run('node -e "console.log(42)"')).stdout.trim(),'42');
+  const nodeResult = await run('node -e "console.log(42)"');
+  assert.equal(nodeResult.exitCode,0,`node failed: ${nodeResult.stderr}`);
+  assert.equal(nodeResult.stdout.trim(),'42');
   if (commands.packages) {
     assert.equal((await run('python3 -c "print(1+1)"')).stdout.trim(),'2');
     assert.notEqual((await run('python3 -c "import socket;socket.socket()"')).exitCode,0);
