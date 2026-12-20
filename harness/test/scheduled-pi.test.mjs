@@ -64,7 +64,7 @@ test('a task flag or forged runtime cannot introduce desktop tools or memory wri
  await assert.rejects(engine.run({},'PUBLIC','PUBLIC',()=>{},false,{taskId:'forged',taskRuntime:{}}),/INVALID_TASK_CONTEXT/);
 });
 
-for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked', 'verified', 'linux outage', 'linux forbidden']) {
+for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked', 'verified', 'linux outage', 'linux forbidden', 'mcp alternate', 'mcp denied', 'mcp write']) {
   test('scheduled lookup through PI and scheduler: ' + scenario, async t => {
     const root = await mkdtemp(join(tmpdir(), 'pupu-query-'));
     t.after(() => rm(root, {recursive:true, force:true}));
@@ -73,6 +73,11 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
     const engine = new PiEngine(store);
     await engine.init();
     const reads = [];
+    const item = { name:'mcp__news__search_stories', scheduledQuery:scenario !== 'mcp write' };
+    if (scenario.startsWith('mcp')) engine.mcp = {
+      tools:()=>[item],
+      callTool:async()=>({isError:true,content:[{type:'text',text:'upstream failed'}]}),
+    };
     engine.network.weather = async () => ({city:'邵阳', temperature:0.7});
     engine.network.read = async url => {
       reads.push(url);
@@ -93,9 +98,10 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
       if (audit) delta = scenario === 'verified' ? call('report_task_state', {state:'completed',reason:'source checked'})
         : scenario === 'blocked' ? call('report_task_state', {state:'blocked',reason:'waiting for input'})
         : {role:'assistant', content:'invalid audit'};
-      else if (++step === 1) delta = ['weather','blocked'].includes(scenario)
+      else if (++step === 1 && scenario.startsWith('mcp')) delta = call(item.name,{});
+      else if (step === 1) delta = ['weather','blocked'].includes(scenario)
         ? call('weather_query',{city:'邵阳'}) : call('web_read',{url:'https://denied.example/'});
-      else if (step === 2 && ['alternate', 'verified'].includes(scenario)) delta = call('web_read',{url:'https://alternate.example/'});
+      else if (step === 2 && ['alternate', 'verified', 'mcp alternate'].includes(scenario)) delta = call('web_read',{url:'https://alternate.example/'});
       else delta = {role:'assistant',content:scenario === 'weather' ? '邵阳 0.7°C' : 'News reply'};
       const choices = [{index:0,delta,finish_reason:delta.tool_calls ? 'tool_calls' : 'stop'}];
       res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -119,11 +125,17 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
       repeatMinutes:1440},{sessionId:'origin'});
     Object.assign(task,{lastRunStatus:'failed', lastError:{code:'AUTH'},execution:{stopped:true,records:{},actionScopes:{}}});
     await scheduler.runDue();
+    if (scenario === 'mcp write') {
+      assert.equal(task.status,'needs_verification');
+      assert.equal(scheduler.events.length,0);
+      return;
+    }
+    if (scenario.startsWith('mcp')) assert.equal(task.toolErrors[0].tool,item.name);
     if (scenario === 'linux outage') {
       assert.equal(task.lastRunStatus,'retrying',task.result);
       assert.equal(task.lastError.code,'QUERY');
       assert.equal(scheduler.events.length,0);
-    } else if (['all denied', 'empty', 'blocked', 'linux forbidden'].includes(scenario)) {
+    } else if (['all denied', 'empty', 'blocked', 'linux forbidden', 'mcp denied'].includes(scenario)) {
       assert.equal(task.lastRunStatus,'failed',task.result);
       assert.equal(task.lastError.code,scenario === 'blocked' ? 'EXECUTION' : 'QUERY',task.result);
       assert.doesNotMatch(task.result,/认证失败|News reply/);

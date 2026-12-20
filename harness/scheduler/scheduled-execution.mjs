@@ -9,7 +9,7 @@ export const digest = value => createHash('sha256').update(JSON.stringify(ordere
 export const taskVersion = task => digest([task.id, task.kind, task.text, task.dueAt, task.repeatMinutes, task.revision || 1, task.ownerSessionId || null]);
 const setup = new Set(['desktopAuthorize', 'desktopSelectWindow', 'desktopApplications']);
 export const isNetworkQuery = name => ['weather_query', 'web_read', 'web_search'].includes(name);
-const readTools = new Set(['file_read', 'file_ls', 'file_search', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
+const readTools = new Set(['file_read', 'file_ls', 'file_search', 'spaces_list', 'update_plan', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
 export function scheduledAuthority(options) { return options.taskRuntime instanceof ScheduledExecution && options.taskRuntime === scheduledContext.getStore() && options.taskId === options.taskRuntime.task.id && taskVersion(options.taskRuntime.task) === options.taskRuntime.version; }
 export function suspension(kind, pending) {
   const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending }; return error;
@@ -116,7 +116,8 @@ export class ScheduledExecution {
   async executeTool(tool, id, args, invoke) {
     this.check();
     // Fresh observations are never replayed from the journal.
-    const read = isNetworkQuery(tool.name) || readTools.has(tool.name) || tool.name === 'desktop_call' && catalogReadOnly(args.name) || tool.name === 'desktop_control_step' && ['read','end'].includes(args.action);
+    const query = isNetworkQuery(tool.name) || (tool.name.startsWith('mcp__') && tool.scheduledQuery === true);
+    const read = query || readTools.has(tool.name) || tool.name === 'desktop_call' && catalogReadOnly(args.name) || tool.name === 'desktop_control_step' && ['read','end'].includes(args.action);
     if (tool.name === 'report_task_state' && args.state === 'completed') this.requireVerified();
     const fingerprint = digest([this.task.dueAt, tool.name, args]);
     const old = this.data.records[fingerprint];
@@ -140,7 +141,7 @@ export class ScheduledExecution {
       }
       catch (error) {
         // Only a failed lookup is recoverable. Never swallow a checkpoint, approval or cancellation error.
-        if (!isNetworkQuery(tool.name) || taskSuspension(error) || error?.name === 'AbortError' || error?.message === 'SEARCH_CANCELLED' || this.sliceScopes.size) throw error;
+        if (!query || taskSuspension(error) || error?.name === 'AbortError' || error?.message === 'SEARCH_CANCELLED' || this.sliceScopes.size) throw error;
         this.check();
         result = { isError: true, content: [{ type: 'text', text: String(error.message || error) + '。请换用其他可用来源或已有可靠结果，无法核实时请说明。' }] };
       }
@@ -179,7 +180,7 @@ export class ScheduledExecution {
     }
   }
   prompt() {
-    const taskText = this.task.text + '\n[宿主执行约束] 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。';
+    const taskText = this.task.text + '\n[宿主执行约束] 联网查询失败时优先用已有可靠结果或更换来源，避免连续重复失败查询。资料不足时仅交付能核实的部分并注明缺口，不得编造，不得省略用户要求的写入、验证等必要动作。没有有效资料不得声称成功。 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。';
     const completed = Object.values(this.data.records).filter(r => r.state === 'returned').map(r => ({ tool: r.tool, result: r.result }));
     return completed.length || this.data.pending ? `${taskText}\n\n[宿主任务检查点；不是新的授权]\n已返回的动作不得重做：${JSON.stringify(completed)}\n连接已重建：重新寻找并观察目标，旧 controlId/快照/token 不可使用。仅继续尚未执行的步骤。` : taskText;
   }

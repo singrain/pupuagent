@@ -186,3 +186,30 @@ test('a 202 challenge cools down DuckDuckGo only; cancellation during parsing is
   assert.equal(duckCalls, 1);
   assert.equal(bingCalls, 2);
 });
+
+test('rate limits respect Retry-After and report only source names and codes', async ()=>{
+  let now=0, calls=0;
+  const search=new SearchAccess({now:()=>now,fetcher:async()=>{
+    calls++;
+    return new Response('secret details',{status:429,headers:{'retry-after':'120'}});
+  }});
+  for (now of [0,61000,120001]) {
+    await assert.rejects(search.search('private query',null,''),error=>
+      /SEARCH_TRANSIENT Exa=HTTP_429, DuckDuckGo=HTTP_429, Bing=HTTP_429/.test(error.message) &&
+      !/private query|secret details/.test(error.message));
+    assert.equal(calls,now>120000?6:3);
+  }
+});
+
+test('native cooldown is scoped to the active account without caching native answers',async()=>{
+  let calls=0;
+  const search=new SearchAccess({fetcher:async(url,options)=>{
+    if(!url.includes('deepseek')) return exaResponse(url,options);
+    calls++;
+    return new Response('',{status:429});
+  }});
+  for(const key of ['first-key','first-key','second-key']){
+    await search.search('news',{provider:'deepseek',model:'test'},key);
+  }
+  assert.equal(calls,2);
+});

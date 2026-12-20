@@ -7261,6 +7261,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final title = (task.title ?? task.text ?? '').trim();
     final meta = <String>[
       if (task.dueAt != null) tr("时间 {0}", [companionTimeLabel(task.dueAt!)]),
+      if (task.repeatedFailure) tr('连续失败'),
       if (task.repeatMinutes != null) tr("每 {0} 分钟", [task.repeatMinutes]),
       if (task.nextAttemptAt != null && task.nextAttemptAt != task.dueAt)
         tr("下次 {0}", [companionTimeLabel(task.nextAttemptAt!)]),
@@ -7274,6 +7275,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
           switch (task.deliveryStatus) {
             'queued' => tr("已排队"),
             'received' => tr("已接收"),
+            'failed' => tr('没有确认送达'),
             _ => task.deliveryStatus,
           },
         ]),
@@ -7369,6 +7371,38 @@ class _CompanionDesktopState extends State<CompanionDesktop>
             TextButton(
               onPressed: () => unawaited(_changeTaskChannel(task)),
               child: Text(tr("改提醒渠道")),
+            ),
+          if (task.history.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(tr('任务记录 · {0}', [task.history.length])),
+              children: task.history.map((run) {
+                final at = DateTime.tryParse(run['at'] ?? '');
+                final status = switch (run['status']) {
+                  'completed' => tr('已完成'),
+                  'failed' => tr('失败'),
+                  'retrying' => tr('正在重试'),
+                  'needs_verification' => tr('需要核对结果'),
+                  'waiting_environment' => tr('等待环境恢复'),
+                  'waiting_approval' => tr('等待授权'),
+                  'budget_exhausted' => tr('任务额度已用完'),
+                  _ => tr('未知'),
+                };
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    [
+                      if (at != null) companionTimeLabel(at),
+                      status,
+                      if (run['reason'] is String) tr(run['reason']),
+                      if (run['delivery'] == 'failed') tr('没有确认送达'),
+                      ...?(run['issues'] as List?)?.whereType<String>(),
+                    ].join(' · '),
+                  ),
+                );
+              }).toList(),
             ),
           if (result != null && result.isNotEmpty)
             Padding(

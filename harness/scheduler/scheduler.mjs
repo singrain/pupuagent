@@ -54,7 +54,7 @@ export class Scheduler {
       }
       task.status = task.execution ? 'needs_verification' : 'failed'; if (task.execution) task.execution.stopped = true; task.result = tr("上次执行被中断，未自动重做。你可以重新安排。");
       this.recordAttempt(task);
-      this.events.push(this.event(task, task.result));
+      if (task.kind !== 'action') this.events.push(this.event(task, task.result));
     }
     await this.save();
   }
@@ -84,8 +84,8 @@ export class Scheduler {
           projected.resultTruncated = task.result.length > 2000;
         } else projected.resultTruncated = false;
         if (task.execution?.pending) projected.approval = { ...task.execution.pending };
+        if (!attentionOnly && task.history?.length) projected.history = task.history;
         if (this.headless && !attentionOnly) {
-          projected.history = task.history || [];
           projected.canTrigger = this.canTrigger(task);
         }
         return projected;
@@ -237,6 +237,7 @@ export class Scheduler {
   async deliverOutcome(task, text) {
     const target = task.target || { channelId: 'local' };
     if (!target.channelId || target.channelId === 'local') return text;
+    task.deliveryStatus = 'failed';
     if (!this.sendToChat) return tr("{0}\n\n（原定发到{1}，但该渠道未接入，结果留在本机任务里。）", [text, channelLabel(target.channelId)]);
     let outcome;
     try {
@@ -244,7 +245,10 @@ export class Scheduler {
     } catch (error) {
       outcome = { ok: false, reason: 'SEND_FAILED' };
     }
-    if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
+    if (outcome?.ok) {
+      task.deliveryStatus = 'received';
+      return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
+    }
     return tr("{0}\n\n（原定发到{1}，没发出去：{2}，结果留在本机任务里。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
   }
   /// Say what failed: which kind, which tool, which run. A bare see-the-task-session
@@ -281,7 +285,7 @@ export class Scheduler {
     }
     await this.save(); return { ok: true };
   }
-  list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, runs, nextAttemptAt, lastError, delivery }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, runs, nextAttemptAt, lastError, delivery })); }
+  list() { return this.tasks.map(({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, runs, nextAttemptAt, lastError, delivery, history }) => ({ id, kind, title, text, dueAt, repeatMinutes, status, result, attempts, runs, nextAttemptAt, lastError, delivery, history:history?.slice(0, 3) })); }
   // Browsing the archive: counts first, then the most recently archived tasks. The
   // archive is lossless, so there is nothing retired to report.
   async listForAgent({ includeArchived = false, limit = 50 } = {}) {
@@ -299,10 +303,15 @@ export class Scheduler {
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
 
   recordAttempt(task) {
-    if (!this.headless) return;
+    // Keep provider bodies, queries and credentials out of the shared history.
+    const issues = [...new Set((task.toolErrors || []).map(({tool, message}) => {
+      const codes = String(message).match(/(?:Exa|Bing|DuckDuckGo|DeepSeek|Anthropic)=(?:HTTP_\d{3}|CHALLENGE|NETWORK|TIMEOUT|NO_RESULT|RATE_LIMIT)|HTTP \d{3}/g);
+      return [tool, ...(codes || [])].join(' ');
+    }))].slice(0, 6);
     const entry = { at:new Date(this.now()).toISOString(), dueAt:task.dueAt, run:task.runs || 0,
       status:task.status === 'pending' ? task.lastRunStatus : task.status,
-      delivery:task.deliveryStatus, error:task.lastError?.code };
+      delivery:task.deliveryStatus, error:task.lastError?.code,
+      reason:task.lastError?.message, issues };
     task.history = [entry, ...(task.history || []).slice(0, 11)];
   }
 
@@ -397,7 +406,8 @@ export class Scheduler {
     const isAction = task.kind === 'action';
     const resumingDelivery = this.headless && task.outbound;
     if (!resumingDelivery) {
-      if (this.headless) { delete task.deliveryStatus; delete task.safeRetry; }
+      if (isAction || this.headless) delete task.deliveryStatus;
+      if (this.headless) delete task.safeRetry;
       task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
       if (isAction) {
         // A previous read-only occurrence may have exhausted its budget or stopped
@@ -410,7 +420,10 @@ export class Scheduler {
           delete task.checkpoint;
         }
         delete task.queryUnverified;
-        if (task.lastRunStatus) delete task.toolErrors;
+        if (task.lastRunStatus) {
+          delete task.toolErrors;
+          delete task.lastError;
+        }
         if (this.headless && !task.execution && !task.checkpoint) task.checkpoint = {sideEffectStarted:false};
       }
     } else {
@@ -432,12 +445,9 @@ export class Scheduler {
           } else if (task.kind === 'reminder') task.result = external ? tr('到时间啦：{0}',[task.text]) : await this.deliverReminder(task);
           else {
             const produced = await this.execute(task);
-            const notes = (task.toolErrors || []).length
-              ? tr("\n\n（过程中 {0} 次工具报错，结果按可用信息给出：{1}）", [task.toolErrors.length, task.toolErrors.map(e => e.tool).join('、')])
-              : '';
             const outcome = task.queryUnverified
-              ? tr('「{0}」查询结果（未通过最终核验）\n{1}{2}', [task.title, produced, notes])
-              : tr("「{0}」已完成：\n{1}{2}", [task.title, produced, notes]);
+              ? tr('「{0}」查询结果（未通过最终核验）\n{1}{2}', [task.title, produced, ''])
+              : tr("「{0}」已完成：\n{1}{2}", [task.title, produced, '']);
             task.result = external ? outcome : await this.deliverOutcome(task, outcome);
           }
           delete task.lastError;
@@ -458,7 +468,7 @@ export class Scheduler {
           const retryable = task.kind === 'codex_notify'
             ? !/ROUTE|INVALID_|CONFLICT|NOT_BOUND|ENOENT|EACCES|EPERM|ABORT|STOP|AUTH/.test(String(error.code || error.message))
             : this.headless ? task.safeRetry && ['CONNECTION','QUERY'].includes(task.lastError.code)
-            : error.retrySafe === true && task.lastError.code === 'CONNECTION';
+            : error.retrySafe === true && ['CONNECTION','QUERY'].includes(task.lastError.code);
           if (retryable && task.attempts < 4) {
             if (this.headless) delete task.manual;
             task.status = 'pending'; task.lastRunStatus = 'retrying';
@@ -469,24 +479,32 @@ export class Scheduler {
           }
           task.status = 'failed';
           task.result = await this.failureResult(task);
-          if (isAction && !external) task.result = await this.deliverOutcome(task, task.result);
         }
-        if (external) task.outbound = { status:task.status, text:task.result, target:{...task.target}, retries:0 };
+        if (external && task.status === 'completed') task.outbound = { status:task.status, text:task.result, target:{...task.target}, retries:0 };
+      }
+      if (isAction && task.outbound?.status === 'failed') {
+        task.status = 'failed';
+        task.result = task.outbound.text;
+        delete task.outbound;
+        delete task.deliveryStatus;
       }
       if (task.outbound && !await this.dispatchResult(task)) return;
       this.recordAttempt(task);
       delete task.manual;
-      const event = this.event(task, task.result);
-      // Record the outcome into conversation history before saving/notifying, so the notice
-      // carries the message id and a restart does not lose the link between card and chat.
-      let recorded = null;
-      try { recorded = await this.recordEvent?.(task, event); } catch { recorded = null; }
-      if (recorded?.sessionId && recorded?.messageId) {
-        event.sessionId = recorded.sessionId; event.messageId = recorded.messageId;
+      let event;
+      if (!isAction || task.status !== 'failed') {
+        event = this.event(task, task.result);
+        // Record the outcome into conversation history before saving/notifying, so the notice
+        // carries the message id and a restart does not lose the link between card and chat.
+        let recorded = null;
+        try { recorded = await this.recordEvent?.(task, event); } catch { recorded = null; }
+        if (recorded?.sessionId && recorded?.messageId) {
+          event.sessionId = recorded.sessionId; event.messageId = recorded.messageId;
+        }
+        this.events.push(event);
       }
-      this.events.push(event);
       task.lastRunStatus = task.status;
-      if (this.headless && task.repeatMinutes && task.status === 'failed' && task.checkpoint?.sideEffectStarted) {
+      if (task.repeatMinutes && task.status === 'failed' && task.checkpoint?.sideEffectStarted) {
         task.status = 'needs_verification';
       } else if (task.repeatMinutes) {
         const step = task.repeatMinutes * 60000, previous = Date.parse(task.dueAt);
@@ -499,7 +517,7 @@ export class Scheduler {
         task.status = 'pending'; task.attempts = 0; delete task.nextAttemptAt;
       }
       await this.save();
-      this.notify?.(event);
+      if (event) this.notify?.(event);
     } finally { if (isAction) { this.running = false; this.onActivity?.(false); } }
     });
   }
@@ -519,7 +537,7 @@ export class Scheduler {
     return [
       { name: 'current_time', label: '查询当前时间', description: '查询真实当前时间，创建定时任务或计算相对时间前先调用；返回 UTC 和用户时区的时间。',
         parameters: Type.Object({}), execute: async () => content({ now: new Date(this.now()).toISOString(), timeZone: this.timeZone || 'Asia/Shanghai', local: new Date(this.now()).toLocaleString('sv-SE', { timeZone: this.timeZone || 'Asia/Shanghai' }) }) },
-      { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；固定内容通知Codex必须用codex_notify：text直接保存通知正文，到点不调用模型，按创建时绑定路由持久投递并防重试重复；不要把Git核对等前置步骤写进通知。action用于需要模型执行的任务，沿用已授权目录、命令确认，连接故障仅在安全时重试。完成或最终失败弹结果。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
+      { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；固定内容通知Codex必须用codex_notify：text直接保存通知正文，到点不调用模型，按创建时绑定路由持久投递并防重试重复；不要把Git核对等前置步骤写进通知。action用于需要模型执行的任务，沿用已授权目录、命令确认，连接故障仅在安全时重试。成功时交付结果，执行失败仅在任务记录中保留原因。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
         usage: {
           "when": "用户要求未来提醒、执行任务或在固定时间发送已有Codex通知正文。",
           "workflow": [
@@ -558,7 +576,7 @@ export function failureText(reason) {
 // Store a stable, non-secret diagnostic rather than provider bodies or API credentials.
 export function taskFailure(error) {
   const value = String(error?.code || error?.message || '');
-  if (/TASK_QUERY_FAILED|网页返回 HTTP/i.test(value)) return { code: 'QUERY', message: '查询失败，未能从数据源获取可用结果' };
+  if (/TASK_QUERY_FAILED|SEARCH_UNAVAILABLE|网页返回 HTTP/i.test(value)) return { code: 'QUERY', message: '查询失败，未能从数据源获取可用结果' };
   if (/TASK_INCOMPLETE/.test(value)) return { code: 'EXECUTION', message: '任务未通过完成检查，请查看任务会话' };
   if (/401|403|AUTH|API.?KEY|MODEL_NOT_CONFIGURED/i.test(value)) return { code: 'AUTH', message: '模型未配置或认证失败，请检查模型设置' };
   if (/ROUTE|NOT_BOUND|REQUEST_ID_CONFLICT/.test(value)) return { code: 'ROUTE', message: '通知绑定已变化或回执冲突，请检查协作绑定' };

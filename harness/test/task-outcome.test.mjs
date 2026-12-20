@@ -36,8 +36,7 @@ test('an action task created on the Mac stays local and pushes nothing', async (
   assert.match(task.result, /done locally/);
 });
 
-// Failures also need telling: silence at 09:00 means another silent wait tomorrow.
-test('a failed action on the phone reports the failure to that chat', async () => {
+test('a failed action stays in history without notifying the phone', async () => {
   const sent = [];
   const scheduler = make({
     sendToChat: async args => { sent.push(args); return { ok: true }; },
@@ -46,8 +45,9 @@ test('a failed action on the phone reports the failure to that chat', async () =
   const task = await scheduler.create({ kind: 'action', title: '取数', text: '查一下', dueAt: due }, wecom);
   await scheduler.runDue();
   assert.equal(task.status, 'failed');
-  assert.equal(sent.length, 1);
-  assert.match(sent[0].content, /没能完成/);
+  assert.equal(sent.length, 0);
+  assert.equal(scheduler.events.length, 0);
+  assert.match(task.result, /没能完成/);
   assert.equal(task.lastError.code, 'EXECUTION');
 });
 
@@ -84,8 +84,7 @@ test('a failure names the cause and the tool that errored', async () => {
   assert.match(task.result, /没有授权这个路径/);
 });
 
-// Success with tool errors: give the result but say so; data may be incomplete.
-test('a completed task that hit tool errors says so in its result', async () => {
+test('a completed task keeps diagnostics in history only', async () => {
   const scheduler = make({
     execute: async task => { task.toolErrors = [{ tool: 'web_search', message: 'rate limited' }, { tool: 'file_read', message: 'missing' }]; return '用了可得的部分数据'; },
   });
@@ -93,5 +92,6 @@ test('a completed task that hit tool errors says so in its result', async () => 
   await scheduler.runDue();
   assert.equal(task.status, 'completed');
   assert.match(task.result, /用了可得的部分数据/);
-  assert.match(task.result, /2 次工具报错.*web_search、file_read/);
+  assert.doesNotMatch(task.result, /web_search/);
+  assert.deepEqual(task.history[0].issues, ['web_search','file_read']);
 });

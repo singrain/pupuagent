@@ -1,4 +1,12 @@
 {
+  "连续失败": {
+    "en": "Repeated failures",
+    "es": "Fallos consecutivos",
+    "pt": "Falhas consecutivas",
+    "ja": "連続して失敗",
+    "ko": "연속 실패",
+    "zh-Hant": "連續失敗"
+  },
   "重新加载页面": {
     "en": "Reload page",
     "es": "Recargar página",

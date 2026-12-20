@@ -43,7 +43,7 @@ test('persisted reminder fires once after restart; unacknowledged notice is repl
   assert.equal(again.events.length, 1); await again.ack(again.events[0].id);
   const acknowledged = new Scheduler(app, { now: () => now }); await acknowledged.init(); assert.equal(acknowledged.events.length, 0);
 });
-test('action result and failure are notified; repeating jobs skip missed intervals', async t => {
+test('only successful actions notify; repeating jobs skip missed intervals', async t => {
   const { app } = await area(t); let now = Date.parse('2026-10-14T08:00:00Z'); let calls = 0; const notices = [];
   const scheduler = new Scheduler(app, { now: () => now, execute: async () => { calls++; return 'created note.txt'; }, notify: n => notices.push(n) });
   await scheduler.init(); await scheduler.create({ kind: 'action', title: 'Create note', text: 'create note', dueAt: new Date(now + 1000).toISOString(), repeatMinutes: 1 });
@@ -51,7 +51,7 @@ test('action result and failure are notified; repeating jobs skip missed interva
   assert.equal(calls, 1); assert.ok(notices[0].text.includes('created note.txt')); assert.ok(Date.parse(scheduler.tasks[0].dueAt) > now);
   scheduler.execute = async () => { throw new Error('failed'); };
   now = Date.parse(scheduler.tasks[0].dueAt) + 1; await scheduler.runDue();
-  assert.ok(notices[1].text.includes('没能完成')); assert.equal(scheduler.tasks[0].lastRunStatus, 'failed');
+  assert.equal(notices.length, 1); assert.equal(scheduler.tasks[0].history[0].status, 'failed'); assert.equal(scheduler.tasks[0].lastRunStatus, 'failed');
 });
 test('interrupted action is not duplicated and interrupted reminder can recover', async t => {
   const { app } = await area(t);
@@ -63,7 +63,7 @@ test('interrupted action is not duplicated and interrupted reminder can recover'
   let calls = 0;
   const scheduler = new Scheduler(app, { now: () => Date.parse(dueAt) + 1, execute: async () => calls++ });
   await scheduler.init(); await scheduler.runDue();
-  assert.equal(calls, 0); assert.equal(scheduler.tasks[0].status, 'failed'); assert.equal(scheduler.tasks[1].status, 'completed'); assert.equal(scheduler.events.length, 2);
+  assert.equal(calls, 0); assert.equal(scheduler.tasks[0].status, 'failed'); assert.equal(scheduler.tasks[1].status, 'completed'); assert.equal(scheduler.events.length, 1);
 });
 
 test('parallel scheduling and cancellation persist without colliding temporary files', async t => {

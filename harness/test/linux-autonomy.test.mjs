@@ -152,3 +152,31 @@ test('downtime does not exhaust a recoverable task and ambiguous repeats require
   assert.equal(repeated.status,'needs_verification');
   assert.equal(s.canTrigger(repeated),false);
 });
+
+test('two failed occurrences stay silent across restart and a recovered result is sent once', async t=>{
+  const sent=[];
+  let calls=0;
+  const {s,start,create,advance}=await fixture(t,{
+    execute:async task=>{
+      task.toolErrors=[{tool:'web_search',message:'SEARCH_TRANSIENT Exa=HTTP_429 private-query'}];
+      if (++calls<3) throw Error('TASK_QUERY_FAILED');
+      return 'Verified items only';
+    },
+    sendToChat:async mail=>{sent.push(mail.content);return {ok:true};},
+  });
+  await create({repeatMinutes:1440},chat);
+  await s.runDue();
+  advance(86400000);
+  const again=await start();
+  await again.runDue();
+  assert.deepEqual(sent,[]);
+  assert.equal(again.events.length,0);
+  const history=again.listTasks().tasks[0].history;
+  assert.deepEqual(history.map(r=>r.status),['failed','failed']);
+  assert.deepEqual(history[0].issues,['web_search Exa=HTTP_429']);
+  advance(86400000);
+  await again.runDue();
+  assert.equal(sent.length,1);
+  assert.match(sent[0],/Verified/);
+  assert.doesNotMatch(sent[0],/web_search|private-query/);
+});

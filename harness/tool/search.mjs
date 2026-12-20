@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { jsonToolResult as textResult } from '../tool-result.mjs';
 import { Type } from '@earendil-works/pi-ai';
 import { parseSearchPage, searchPageUrl } from './search-pages.mjs';
@@ -19,7 +20,10 @@ export function nativeSearchProvider(config) {
 async function checkResponse(response) {
   if (response.ok) return;
   await response.body?.cancel().catch(() => {});
-  throw new Error('SEARCH_HTTP_' + response.status);
+  const error = new Error('SEARCH_HTTP_' + response.status);
+  const after = response.headers.get('retry-after');
+  if (after) error.retryAfterMs = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now();
+  throw error;
 }
 async function payload(response, id) {
   await checkResponse(response);
@@ -141,7 +145,8 @@ export class SearchAccess {
     query = query.trim();
     if (!query) throw new Error('SEARCH_EMPTY_QUERY');
     if (key && key.length >= 8 && query.includes(key)) throw new Error('SEARCH_PRIVATE_QUERY');
-    const failures = [];
+    const failures = [], diagnostics = [];
+    let transient = false;
     const deadline = AbortSignal.timeout(this.timeouts.total);
     const sources = provider && key ? [provider.name, ...searchFallbacks] : searchFallbacks;
     for (const name of sources) {
@@ -149,15 +154,22 @@ export class SearchAccess {
       if (deadline.aborted) break;
       const native = name === provider?.name;
       // Native responses are account-specific. Never cache them across profiles.
-      const state = this.sources.get(name);
+      let state = this.sources.get(name);
+      if (native) {
+        const profile = createHash('sha256').update(JSON.stringify([name, provider.model, key])).digest('hex');
+        if (this.nativeLimit?.profile !== profile) this.nativeLimit = {profile, blockedUntil:0};
+        state = this.nativeLimit;
+      }
       const cacheKey = name === 'Bing' ? searchPageUrl(name, query) : query;
-      const cached = state?.cache.get(cacheKey);
+      const cached = state?.cache?.get(cacheKey);
       const reason = failures.length ? failures.join(' → ') + ' 此次不可用，已切换到 ' + name : undefined;
       if (cached && this.now() - cached.at < 60000) {
         return { ...cached.value, cached: true, fallbackReason: reason };
       }
       if (state && state.blockedUntil > this.now()) {
         failures.push(name);
+        diagnostics.push(name + '=' + state.reason);
+        transient ||= state.retryable;
         continue;
       }
       const timeout = AbortSignal.timeout(this.timeouts[native ? 'native' : name]);
@@ -167,8 +179,8 @@ export class SearchAccess {
           : name === 'Exa' ? await this.exa(query, attempt) : await this.page(name, query, attempt);
         cancelled();
         attempt.throwIfAborted();
-        if (state) {
-          state.blockedUntil = 0;
+        if (state) state.blockedUntil = 0;
+        if (state?.cache) {
           if (state.cache.size >= 30) state.cache.delete(state.cache.keys().next().value);
           state.cache.set(cacheKey, { value, at: this.now() });
         }
@@ -176,13 +188,20 @@ export class SearchAccess {
       } catch (error) {
         cancelled();
         failures.push(name);
-        if (!state) continue;
-        // An empty result is specific to this query, not a provider outage.
-        if (/RATE_LIMIT|HTTP_429|HTTP_403|CHALLENGE/.test(error.message)) state.blockedUntil = this.now() + 60000;
-        else if (timeout.aborted || error instanceof TypeError || /HTTP_5\d\d/.test(error.message)) state.blockedUntil = this.now() + 10000;
+        const reason = error.message?.match(/HTTP_\d{3}|RATE_LIMIT|CHALLENGE/)?.[0] ||
+          (attempt.aborted ? 'TIMEOUT' : error instanceof TypeError ? 'NETWORK' : 'NO_RESULT');
+        diagnostics.push(name + '=' + reason);
+        const retryable = /TIMEOUT|NETWORK|HTTP_5\d\d|HTTP_408|HTTP_429|RATE_LIMIT/.test(reason);
+        transient ||= retryable;
+        const delay = /RATE_LIMIT|HTTP_429|HTTP_403|CHALLENGE/.test(reason) ? 60000 : retryable ? 10000 : 0;
+        if (state && delay) {
+          state.reason = reason;
+          state.retryable = retryable;
+          state.blockedUntil = this.now() + Math.max(delay, Math.min(3600000, error.retryAfterMs || 0));
+        }
       }
     }
-    throw new Error('SEARCH_UNAVAILABLE: 联网搜索暂时不可用或没有有效结果，请稍后重试。不要编造来源。');
+    throw new Error('SEARCH_UNAVAILABLE: ' + (transient ? 'SEARCH_TRANSIENT ' : '') + diagnostics.join(', ') + ' 联网搜索暂时不可用或没有有效结果，请稍后重试。不要编造来源。');
   }
   tools(config, key) {
     return [{ name: 'web_search', label: '搜索互联网',

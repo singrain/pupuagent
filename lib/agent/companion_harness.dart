@@ -598,6 +598,7 @@ class CompanionTask {
     this.attempts,
     this.runs,
     this.lastRunStatus,
+    this.history = const [],
     this.nextAttemptAt,
     this.result,
     this.resultTruncated = false,
@@ -624,6 +625,13 @@ class CompanionTask {
   final DateTime? dueAt, nextAttemptAt;
   final int? repeatMinutes, attempts, runs;
   final bool resultTruncated;
+  final List<Map<String, dynamic>> history;
+
+  bool get repeatedFailure {
+    final runs = history.where((run) => run['status'] != 'retrying').take(2);
+    return runs.length == 2 && runs.every((run) => run['status'] == 'failed');
+  }
+
 
   /// The statuses this build knows how to label. Anything else is displayed as unknown together with
   /// the raw value, so a new backend enum shows up as itself instead of as a plausible-but-wrong
@@ -651,6 +659,11 @@ class CompanionTask {
     attempts: _taskInt(data['attempts']),
     runs: _taskInt(data['runs']),
     lastRunStatus: data['lastRunStatus'] as String?,
+    history:
+        (data['history'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .toList() ??
+        const [],
     nextAttemptAt: _taskTime(data['nextAttemptAt']),
     result: data['result'] as String?,
     resultTruncated: data['resultTruncated'] == true,

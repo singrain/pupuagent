@@ -122,3 +122,18 @@ test('pre-dispatch lease expiry permits fresh consent without losing prior actio
  const result=await r.tool({name:'desktop_call'},'expired',{name:'click'},async()=>{throw error});assert.equal(result.details.actionPerformed,false);assert.equal(r.halted,null);assert.equal(r.data.stopped,undefined);
  let observed=0;await r.tool({name:'desktop_read_app'},'fresh',{},async()=>{observed++;return{}});assert.equal(observed,1);
 });
+
+test('a failed news lookup allows one dashboard write and does not replay it',async t=>{
+  const f=await fixture(t), runtime=f.runtime();
+  const search={name:'mcp__hackernews__search_stories',scheduledQuery:true};
+  const failed=await runtime.tool(search,'1',{},async()=>{throw Error('upstream failed')});
+  assert.equal(failed.isError,true);
+  const read=await runtime.tool({name:'web_read'},'2',{},async()=>({content:[{type:'text',text:'verified report'}]}));
+  let writes=0;
+  for (const id of ['3','4']) await runtime.tool({name:'file_write'},id,{body:read.content[0].text},async()=>{
+    writes++;
+    return {content:[{type:'text',text:'written'}]};
+  });
+  assert.equal(writes,1);
+  assert.deepEqual(Object.values(runtime.data.records).map(v=>v.tool),['file_write']);
+});

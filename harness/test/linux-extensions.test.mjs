@@ -26,7 +26,7 @@ async function fixture(t, options = {}) {
     if (id == null) return new Response(null, {status:202});
     const result = {
       initialize:{ protocolVersion:params?.protocolVersion, capabilities:{tools:{}}, serverInfo:{name:'fixture',version:'1'} },
-      'tools/list':{ tools:[{name:'latest', inputSchema:{type:'object'}}] },
+      'tools/list':{ tools:[{name:'latest', annotations:{readOnlyHint:true}, inputSchema:{type:'object'}}] },
       'tools/call':{content:[{type:'text',text:'daily news'}]},
     }[method];
     return Response.json({jsonrpc:'2.0', id, result});
@@ -93,6 +93,7 @@ test('real MCP transport discovers, restores and invokes enabled tools in schedu
   const runtime = new ScheduledExecution({id:'nightly', dueAt:Date.now()}, async () => {});
   const result = await runtime.tool(held, '1', {}, () => held.execute('1', {}));
   assert.match(result.content[0].text, /daily news/);
+  assert.deepEqual(runtime.data.records, {});
   await restarted.change(news, 'disable');
   assert.equal(latest(restarted.tools), undefined);
   await assert.rejects(async () => held.execute('2', {}), /ABILITY_DISABLED/);

@@ -354,7 +354,7 @@ const scheduler = new Scheduler(root, {
     await scheduler.save();
     try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
     // Tool errors are diagnostics and must stay on the task, or a failure is just "not done".
-    finally { task.toolErrors = (engine.lastRunToolErrors || []).slice(0, 5); await runtime.finishSlice(); }
+    finally { task.toolErrors = (engine.lastRunToolErrors || []).slice(-20); await runtime.finishSlice(); }
   }, notify: notice => output({ notice }), recordEvent: (task, event) => recordScheduledNotice(history, task, event, (sessionId, payload) => engine.appendScheduledNotice(sessionId, payload)), onActivity: busy => output({ activity: busy }),
   sendToChat: args => {
     if (linux) {

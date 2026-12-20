@@ -51,7 +51,44 @@ class ApprovalHarness extends CompanionHarness {
   }
 }
 
+class HistoryHarness extends ApprovalHarness {
+  @override
+  Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
+      CompanionTaskPage(
+        total: 1,
+        tasks: [
+          CompanionTask.fromJson({
+            'id': 'daily',
+            'title': 'Daily report',
+            'status': 'pending',
+            'history': [
+              {
+                'status': 'failed',
+                'issues': ['web_search Exa=HTTP_429'],
+              },
+              {'status': 'retrying'},
+              {'status': 'failed'},
+            ],
+          }),
+        ],
+      );
+}
+
 void main() {
+  testWidgets('a recurring task shows past errors on demand', (tester) async {
+    await openChat(tester, HistoryHarness());
+    await tester.tap(find.text('查看任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('连续失败'), findsOneWidget);
+    expect(find.textContaining('HTTP_429'), findsNothing);
+    await tester.tap(find.text('任务记录 · 3'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('HTTP_429'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'scheduled approval does not guess among windows and sends frozen decision identity',
     (tester) async {

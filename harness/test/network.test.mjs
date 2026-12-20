@@ -43,3 +43,16 @@ test('space grants cannot be reused for siblings, lookalike domains or IP litera
     await assert.rejects(readSpaceResource('https://' + host, 'api.example.org'), /SPACE_NETWORK_DENIED/);
   }
 });
+
+test('web_read retries a temporary gateway failure once but never retries a denied page',async()=>{
+  let calls=0;
+  const tool=new NetworkAccess(async url=>{
+    calls++;
+    if(url.endsWith('denied')) throw Error('网页返回 HTTP 403');
+    if(calls===1) throw Error('网页返回 HTTP 503');
+    return {url,type:'text/plain',body:'verified'};
+  }).tools().find(t=>t.name==='web_read');
+  assert.match((await tool.execute('a',{url:'https://example.org/news'})).content[0].text,/verified/);
+  await assert.rejects(tool.execute('b',{url:'https://example.org/denied'}),/403/);
+  assert.equal(calls,3);
+});

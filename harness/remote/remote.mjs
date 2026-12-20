@@ -807,7 +807,7 @@ export class RemoteBridge {
           options: options.map(o => ({ id: destinationId(o), label: o.label })),
           items: page.tasks.map(({ id, title, text, kind, dueAt, status, repeatMinutes, target, result,
             resultTruncated, lastRunStatus, nextAttemptAt, attempts, runs, deliveryStatus, history, canTrigger }) => ({
-            ...(this.headless && {history, canTrigger:!!device.admin && canTrigger}),
+            history, ...(this.headless && {canTrigger:!!device.admin && canTrigger}),
             id, title, text, kind, dueAt, status, repeatMinutes, result, resultTruncated, lastRunStatus,
             nextAttemptAt, attempts, runs, deliveryStatus, destination: destinationId(target || {}), channel: target?.channelId || 'local',
           })) });

@@ -1333,14 +1333,15 @@ export class PiEngine {
       (!options.plan && !options.notification && !options.repairWorkspace && this.store.abilities?.abilityFor(item))).map(item => ({
       name: item.name,
       label: item.name,
+      scheduledQuery: item.scheduledQuery === true,
       // A third-party description may be one line or empty; add the source so the model
       // knows it is a user-connected service.
       description: `[外部 MCP] ${item.description || item.name}`,
       parameters: Type.Unsafe(item.inputSchema ?? { type: 'object', properties: {} }),
       execute: async (_id, args) => {
-        if (linux && !this.mcp.tools().includes(item)) throw Error('MCP_NOT_CONNECTED');
+        if ((linux || options.taskRuntime) && !this.mcp.tools().includes(item)) throw Error('MCP_NOT_CONNECTED');
         const result = await this.mcp.callTool(item.name, args ?? {});
-        if (linux && result?.isError) return { ...jsonToolResult(result), isError:true };
+        if ((linux || options.taskRuntime) && result?.isError) return { ...jsonToolResult(result), isError:true };
         return jsonToolResult(result);
       },
     })) : [];
@@ -1635,7 +1636,10 @@ ${options.background ? '这是一项由用户交给你的后台任务：在后�
     // A read-tool error is not a failed run: the model sees it and can try another path.
     // Treating every error as fatal broke long data tasks.
     const taskToolErrors = this.lastRunToolErrors;
-    const safeTaskReads = new Set(['file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory']);
+    const safeTaskReads = new Set(['spaces_list', 'update_plan', 'file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory']);
+    const mcpQueries = new Set(customTools.filter(t => t.scheduledQuery && t.name.startsWith('mcp__')).map(t => t.name));
+    const isQuery = name => isNetworkQuery(name) || mcpQueries.has(name);
+    for (const name of mcpQueries) safeTaskReads.add(name);
     if (options.taskId) for (const tool of customTools) {
       const execute = tool.execute;
       tool.execute = async (...args) => {
@@ -1988,16 +1992,16 @@ ${options.background ? '这是一项由用户交给你的后台任务：在后�
       // Only a fresh, settled answer backed by this run's public queries can
       // survive an inconclusive audit. Never use an earlier turn or certify a write.
       const taskLog = options.taskRuntime ? toolLog.slice(logStart) : [];
-      const queries = taskLog.filter(e => isNetworkQuery(e.tool));
+      const queries = taskLog.filter(e => isQuery(e.tool));
       const queryOnly = options.taskRuntime && !taskSideEffectStarted && !taskToolFailed &&
         !Object.keys(options.taskRuntime.data.records).length && !Object.keys(options.taskRuntime.data.actionScopes).length;
       if (queryOnly && queries.length && !queries.some(e => e.ok && e.output.trim()) &&
-          taskLog.every(e => isNetworkQuery(e.tool) || ['current_time', 'capability_help', 'extension_list', 'report_task_state'].includes(e.tool)) &&
+          taskLog.every(e => isQuery(e.tool) || ['current_time', 'capability_help', 'extension_list', 'update_plan', 'report_task_state'].includes(e.tool)) &&
           lastAttempt?.stopReason === 'stop' && !this._stopped) throw new Error('TASK_QUERY_FAILED');
-      const queryFallback = queryOnly && queries.length && continuation?.haltReason === 'unverified' &&
+      const queryFallback = queryOnly && queries.some(e => e.ok && e.output.trim()) && continuation?.haltReason === 'unverified' &&
         !this._stopped && !continuation.wasStopped && lastAttempt?.stopReason === 'stop' &&
         lastAttempt.content.some(b => b.type === 'text' && b.text.trim()) &&
-        taskLog.every(e => isNetworkQuery(e.tool) || ['current_time', 'capability_help', 'extension_list'].includes(e.tool));
+        taskLog.every(e => isQuery(e.tool) || ['current_time', 'capability_help', 'extension_list', 'update_plan'].includes(e.tool));
       if (continuation?.haltReason && !queryFallback) {
         // A bounded continuation is incomplete, never silently label it success.
         // Keep actual successful commands in history; do not replay the prompt.
@@ -2036,9 +2040,9 @@ ${options.background ? '这是一项由用户交给你的后台任务：在后�
       if (options.taskRuntime?.halted) throw options.taskRuntime.halted;
       if (error.message === 'TASK_QUERY_FAILED') {
         // This branch exits before the generic task retry marker. Retry only transient read failures.
-        const transient = /ECONN|EAI_AGAIN|ETIMEDOUT|fetch failed|network|timeout|超时|HTTP (408|429|50[0234])|没有可读取的正文/i;
+        const transient = /SEARCH_TRANSIENT|ECONN|EAI_AGAIN|ETIMEDOUT|fetch failed|network|timeout|超时|HTTP (408|429|50[0234])/i;
         error.retrySafe = !taskSideEffectStarted && !this._stopped &&
-          taskToolErrors.some(entry => isNetworkQuery(entry.tool) && transient.test(entry.message));
+          taskToolErrors.some(entry => isQuery(entry.tool) && transient.test(entry.message));
         throw error;
       }
       if (repetitionStopped) {

@@ -3082,12 +3082,14 @@ function taskCard(item, options) {
     await api('task', { action, taskId: item.id, confirmed: true, ...fields });
     await loadTasks();
   }
-  if (linuxHost && item.history?.length) {
+  if (item.history?.length) {
     const history = node('details','task-history');
-    history.append(node('summary','',tr('任务记录 · {0}',[item.history.length])));
+    const repeated = item.history.filter(r => r.status !== 'retrying').slice(0,2);
+    const warning = repeated.length === 2 && repeated.every(r => r.status === 'failed');
+    history.append(node('summary','',tr('任务记录 · {0}',[item.history.length]) + (warning ? ' · ' + tr('连续失败') : '')));
     for (const run of item.history) {
       const status = run.status === 'retrying' ? tr('正在重试') : tr(taskStatusLabel(run.status));
-      history.append(node('small','',[localTime(run.at),status,run.error,
+      history.append(node('small','',[localTime(run.at),status,run.reason ? tr(run.reason) : run.error, ...(run.issues || []),
         run.delivery === 'failed' && tr('没有确认送达'),
         run.delivery === 'received' && tr('已接收')].filter(Boolean).join(' · ')));
     }
