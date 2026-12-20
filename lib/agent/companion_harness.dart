@@ -768,20 +768,13 @@ class CompanionAttachmentDraft {
   final String mime;
   final String bytesBase64;
 
-  /// What the system PDF reader made of this file, when it is a PDF: either the text, or the reason
-  /// there is none. It travels with the draft so the engine carries that reading instead of
-  /// attempting one of its own — a local partial parse that still looks complete is exactly the bug
-  /// this replaced.
+  /// Keep the shared reader's text or refusal with the draft, including during steering.
   final String? pdfText;
   final String? pdfTextError;
 
-  /// What the system's Office reader made of a Word file, in the same shape as a PDF: either the
-  /// text, or the reason there is none. Carried, never re-derived here.
   final String? docxText;
   final String? docxTextError;
 
-  /// What was read out of an Excel workbook: the cells' text, or the reason there is none. Carried
-  /// like the other two, never re-derived downstream.
   final String? xlsxText;
   final String? xlsxTextError;
 

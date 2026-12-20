@@ -1,5 +1,6 @@
+import { taskPage, recordAttempt } from './task-records.mjs';
 import { taskSuspension } from '../computer/desktop-state.mjs';
-import { decideTask, taskVersion, suspension } from './scheduled-execution.mjs';
+import { ScheduledExecution, decideTask, taskVersion, suspension } from './scheduled-execution.mjs';
 import { tr, currentLocale, withLocale } from '../localization.mjs';
 import { jsonToolResult as content } from '../tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -36,6 +37,16 @@ export class Scheduler {
   async init() {
     const saved = await readJson(this.path, { tasks: [], events: [] });
     this.tasks = saved.tasks; this.events = saved.events;
+    const counters = await readJson(join(this.root, 'task-counters.json'), null);
+    if (counters?.slice) {
+      const task = this.tasks.find(t => t.id === counters.id && t.status === 'running');
+      const execution = task?.execution;
+      if (execution?.slice === counters.slice && taskVersion(task) === counters.version) {
+        for (const key of ['requests', 'calls', 'activeThrough']) {
+          if (Number.isSafeInteger(counters[key])) execution[key] = Math.max(execution[key] || 0, counters[key]);
+        }
+      }
+    }
     // Never repeat a potentially side-effecting action interrupted by termination.
     for (const task of this.tasks.filter(t => t.status === 'running')) {
       if (this.headless && task.outbound) {
@@ -60,44 +71,14 @@ export class Scheduler {
         task.status = 'pending'; task.nextAttemptAt = new Date(this.now() + 30000).toISOString(); task.lastRunStatus = 'retrying'; continue;
       }
       task.status = task.execution ? 'needs_verification' : 'failed'; if (task.execution) task.execution.stopped = true; task.result = tr("上次执行被中断，未自动重做。你可以重新安排。");
-      this.recordAttempt(task);
+      recordAttempt(task, this.now());
       if (task.kind !== 'action') this.events.push(this.event(task, task.result));
     }
     await this.save();
   }
   // In-memory projection only. Never save/prune/execute while answering a UI query.
-  listTasks({ offset = 0, limit = 50, attentionOnly = false } = {}) {
-    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('INVALID_TASK_PAGE');
-    const group = t => t.status === 'running' ? 0 : t.status === 'pending' ? 1 : 2;
-    const date = t => Number.isFinite(Date.parse(t.dueAt)) ? Date.parse(t.dueAt) : Infinity;
-    // Polling needs only actionable cards, including ones beyond the first history page.
-    const tasks = attentionOnly
-      ? this.tasks.filter(t => ['waiting_approval', 'waiting_environment', 'needs_verification', 'budget_exhausted'].includes(t.status))
-      : [...this.tasks];
-    tasks.sort((a, b) => group(a) - group(b) || (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) || String(a.id).localeCompare(String(b.id)));
-    const fields = ['approvalDeviceId', 'revision', 'id', 'kind', 'title', 'text', 'dueAt', 'repeatMinutes', 'status', 'attempts', 'runs', 'lastRunStatus', 'nextAttemptAt', 'deliveryStatus'];
-    return { now: new Date(this.now()).toISOString(), scope: 'current', total: tasks.length,
-      nextOffset: offset + limit < tasks.length ? offset + limit : null,
-      tasks: tasks.slice(offset, offset + limit).map(task => {
-        const projected = Object.fromEntries(fields.filter(key => task[key] !== undefined).map(key => [key, task[key]]));
-        // The reminder destination must be visible to the UI, or the user cannot see or change it.
-        // Channel and session id only, no credentials.
-        if (task.target) projected.target = { ...task.target };
-        if (task.origin) projected.origin = { ...task.origin };
-        const deliveryStatus = task.deliveryStatus ?? task.delivery?.status;
-        if (typeof deliveryStatus === 'string') projected.deliveryStatus = deliveryStatus;
-        if (typeof task.result === 'string') {
-          projected.result = task.result.slice(0, 2000);
-          projected.resultTruncated = task.result.length > 2000;
-        } else projected.resultTruncated = false;
-        if (task.execution?.pending) projected.approval = { ...task.execution.pending };
-        if (!attentionOnly && task.history?.length) projected.history = task.history;
-        if (this.headless && !attentionOnly) {
-          projected.canTrigger = this.canTrigger(task);
-        }
-        return projected;
-      }),
-    };
+  listTasks(options) {
+    return taskPage(this.tasks, this.now(), this.headless ? task => this.canTrigger(task) : null, options);
   }
   async prune() {
     const cutoff = this.now() - NOTICE_MAX_AGE_DAYS * 86400000;
@@ -127,6 +108,20 @@ export class Scheduler {
     this.tasks = this.tasks.filter(task => !taskIds.has(task.id));
     this.events = this.events.filter(event => !eventIds.has(event.id));
     return true;
+  }
+  // Only one action slice runs at a time. Give each slice its own identity so
+  // a stale counter snapshot cannot charge a retry or the next occurrence.
+  async beginExecution(task, deviceValid) {
+    const slice = randomUUID();
+    const runtime = new ScheduledExecution(task, () => this.save(), this.now, deviceValid, () => {
+      const { requests, calls } = runtime.data;
+      return writeJson(join(this.root, 'task-counters.json'), {
+        id: task.id, version: runtime.version, slice, requests, calls, activeThrough: this.now(),
+      });
+    });
+    runtime.data.slice = slice;
+    await this.save();
+    return runtime;
   }
   save() {
     // Serialize the entire read/archive/write transaction, not just each JSON write.
@@ -309,19 +304,6 @@ export class Scheduler {
   }
   async ack(id) { this.events = this.events.filter(e => e.id !== id); await this.save(); }
 
-  recordAttempt(task) {
-    // Keep provider bodies, queries and credentials out of the shared history.
-    const issues = [...new Set((task.toolErrors || []).map(({tool, message}) => {
-      const codes = String(message).match(/(?:Exa|Bing|DuckDuckGo|DeepSeek|Anthropic)=(?:HTTP_\d{3}|CHALLENGE|NETWORK|TIMEOUT|NO_RESULT|RATE_LIMIT)|HTTP \d{3}/g);
-      return [tool, ...(codes || [])].join(' ');
-    }))].slice(0, 6);
-    const entry = { at:new Date(this.now()).toISOString(), dueAt:task.dueAt, run:task.runs || 0,
-      status:task.status === 'pending' ? task.lastRunStatus : task.status,
-      delivery:task.deliveryStatus, error:task.lastError?.code,
-      reason:task.lastError?.message, issues };
-    task.history = [entry, ...(task.history || []).slice(0, 11)];
-  }
-
   canTrigger(task) {
     if (!this.canRun(task) || task.kind === 'codex_notify' || task.outbound || task.manual) return false;
     if (task.status === 'pending') return !task.execution?.stopped && !unresolved(task.execution);
@@ -467,7 +449,7 @@ export class Scheduler {
             task.status = paused.taskSuspended.kind;
             task.lastRunStatus = task.status;
             // Waiting is durable and releases the engine; never manufacture completion.
-            this.recordAttempt(task);
+            recordAttempt(task, this.now());
             await this.save(); return;
           }
           task.lastError = taskFailure(error);
@@ -483,7 +465,7 @@ export class Scheduler {
             task.status = 'pending'; task.lastRunStatus = 'retrying';
             task.nextAttemptAt = new Date(this.now() + [30000, 120000, 600000][task.attempts - 1]).toISOString();
             task.result = tr("这次连接未完成，将在 {0} 重试（第{1}/4次）；不会重复已执行的任务动作。", [task.nextAttemptAt, task.attempts + 1]);
-            this.recordAttempt(task);
+            recordAttempt(task, this.now());
             await this.save(); return;
           }
           task.status = 'failed';
@@ -498,7 +480,7 @@ export class Scheduler {
         delete task.deliveryStatus;
       }
       if (task.outbound && !await this.dispatchResult(task)) return;
-      this.recordAttempt(task);
+      recordAttempt(task, this.now());
       delete task.manual;
       let event;
       if (!isAction || task.status !== 'failed') {

@@ -693,3 +693,11 @@ test('a failed save can replay its original revision before sending newer edits'
     [[7,false,'first'],[7,true,'first'],[8,false,'latest']]);
   assert.equal(bundle.storageRevision,9);
 });
+
+test('idle and background refresh slow down while ongoing approvals keep the fast cadence', () => {
+  const delay = new Function(slice + ';return pollDelay;')();
+  assert.equal(delay(false, true), 1200);
+  assert.equal(delay(true, true), 1200);
+  assert.equal(delay(false, false), 4000);
+  assert.equal(delay(true, false), 15000);
+});

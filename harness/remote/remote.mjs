@@ -1,3 +1,4 @@
+import { absoluteHostPath } from '../store/host-path.mjs';
 import { inboundAttachments, MAX_SEND_BODY } from '../store/inbound-attachments.mjs';
 import { resolveLocale, withLocale } from '../localization.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
@@ -313,7 +314,7 @@ export class RemoteBridge {
     // A folder is only offered when the Mac says the prompt is folder-wide (commands). The
     // phone may then answer "always allow this folder"; the Mac stores that in the same list its
     // own always-allow uses, so it stays revocable from the Mac.
-    const folder = typeof payload.folder === 'string' && payload.folder.startsWith('/') ? payload.folder.slice(0, 4096) : '';
+    const folder = typeof payload.folder === 'string' && absoluteHostPath(payload.folder) ? payload.folder.slice(0, 4096) : '';
     const trustLabel = payload.canTrust === true && typeof payload.trustLabel === 'string' ? payload.trustLabel.slice(0, 100) : '';
     const trustScope = trustLabel && typeof payload.trustScope === 'string' ? payload.trustScope.slice(0, 2000) : '';
     const canTrust = payload.canTrust === true && (folder !== '' || trustLabel !== '');
@@ -877,7 +878,7 @@ export class RemoteBridge {
       if (this.operations.size >= 500) throw failure('REPAIR_DEVICE_SESSION', 429);
       const runId = `remote_${randomBytes(16).toString('hex')}`;
       // Images without text still count as a message.
-      if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !body.path.startsWith('/') || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
+      if (url.pathname === '/api/folder' && (typeof body.path !== 'string' || !absoluteHostPath(body.path) || body.path.length > 4096)) throw failure('ABSOLUTE_MAC_PATH_REQUIRED');
       const context = this.newContext(device, runId, resolveLocale(body.locale));
       this.operations.set(key, { deviceId: device.id, fingerprint, runId, context, startedAt: this.clock(), sessionId: url.pathname === '/api/send' ? body.sessionId : null, ended: false });
       const admission = this.persist(); this.admissions.set(key, admission);

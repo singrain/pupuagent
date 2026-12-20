@@ -1,6 +1,6 @@
 import { LinuxSpaces } from './store/linux-spaces.mjs';
 import { extractInboundDocuments } from './store/inbound-attachments.mjs';
-import { ScheduledExecution, scheduledContext } from './scheduler/scheduled-execution.mjs';
+import { scheduledContext } from './scheduler/scheduled-execution.mjs';
 import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
 import { AbilityCenter } from './channels/ability-center.mjs';
@@ -70,8 +70,6 @@ engine.spaces = spaces;
 // User-installed skills. No registry: the directory is the state.
 const skills = new Skills(root); await skills.init();
 engine.skills = skills;
-// Memory scope comes from the session index: project sessions name themselves, the main session has no project.
-engine.history = history;
 // Ledger for delegated runs. The worker is a separate engine instance in this process; the model key stays in memory.
 let projectRuns = null;
 projectRuns = new ProjectRuns(root, {
@@ -155,12 +153,7 @@ const channels = new ChannelGateway({ root, history,
       // for the number". WeChat has no room for mode switches — #plan / #triple-think work.
       if (attachments?.length) {
         const check = () => { if (!isCurrent()) throw Error('CHANNEL_CANCELLED'); };
-        // Channel uploads have no paired Web context. Parse their bytes in the
-        // same isolated worker on both hosts without requesting Mac file access.
-        await extractInboundDocuments(attachments, async (_, args) => {
-          const { extractDocument } = await import('./store/linux-documents.mjs');
-          return extractDocument(args);
-        }, check);
+        await extractInboundDocuments(attachments, check);
         check();
         const refusals = [...validateAttachments(attachments),
           ...undeliverableAttachments(attachments, engine.supportsImages(store.config))];
@@ -354,8 +347,7 @@ const scheduler = new Scheduler(root, {
   canRun: task => !abilityCenter.changing && abilityCenter.enabled('scheduler') && (task.kind !== 'codex_notify' || abilityCenter.enabled('codex')),
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
-    const runtime = new ScheduledExecution(task, () => scheduler.save(), Date.now, id => !!remote?.deviceById(id));
-    await scheduler.save();
+    const runtime = await scheduler.beginExecution(task, id => !!remote?.deviceById(id));
     try { return await scheduledContext.run(runtime, () => engine.run(store.config, companion.key, runtime.prompt(), () => {}, false, { taskId: task.id, taskRuntime: runtime, taskRetry: task.attempts > 1, onTaskCheckpoint: async checkpoint => { task.checkpoint = checkpoint; await scheduler.save(); } })); }
     // Tool errors are diagnostics and must stay on the task, or a failure is just "not done".
     finally { task.toolErrors = (engine.lastRunToolErrors || []).slice(-20); await runtime.finishSlice(); }
@@ -744,6 +736,15 @@ async function controlModelProfiles(request) {
   return withHelper({ ...store.modelProfiles, switched: true, account: profile.account });
 }
 function handleLocalizedRequest(request) {
+  if (macDesktop && request.method === 'document_text') {
+    const { name, mime, bytesBase64 } = request;
+    const file = { name, mime, bytesBase64 };
+    extractInboundDocuments([file]).then(() => {
+      delete file.bytesBase64;
+      output({ id: request.id, result: file });
+    }).catch(() => output({ id: request.id, error: 'ATTACHMENT_INVALID' }));
+    return;
+  }
   if (request.method === 'model_profiles') {
     controlModelProfiles(request).then(result => output({ id: request.id, result }))
       .catch(error => output({ id: request.id, error: error.message })); return;
@@ -1135,7 +1136,7 @@ function handleLocalizedRequest(request) {
           // not "did the executor say it finished".
           const toolLog = [];
           if (remoteSession) {
-            await extractInboundDocuments(request.attachments || [], requestHost, () => {
+            await extractInboundDocuments(request.attachments || [], () => {
               if (cancelled.has(request.id)) throw Error('CANCELLED');
             });
           }

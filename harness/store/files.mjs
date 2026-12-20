@@ -1,9 +1,9 @@
 import { jsonToolResult } from '../tool-result.mjs';
 import { access, lstat, mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition } from '@earendil-works/pi-coding-agent';
-const inside = (path, root) => path === root || path.startsWith(`${root}${sep}`);
+import { insideHostPath as inside } from './host-path.mjs';
 // The SDK hard-codes 2000 lines / 50KB per read; here 1500 lines means two or three
 // reads. Relax one step and include total lines so the model knows what remains.
 const READ_MAX_LINES = 3_000;

@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FileAccess } from './files.mjs';
 import { readJson, writeJson } from '../store.mjs';
 
-const inside = (path, root) => path === root || path.startsWith(root + sep);
+import { insideHostPath as inside } from './host-path.mjs';
 const overlaps = (a, b) => inside(a, b) || inside(b, a);
 const invalid = /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
 const identity = info => String(info.dev) + ':' + String(info.ino);

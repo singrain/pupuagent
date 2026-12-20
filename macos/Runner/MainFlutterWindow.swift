@@ -2,7 +2,6 @@ import Cocoa
 import SwiftUI
 import CryptoKit
 import FlutterMacOS
-import PDFKit
 import Security
 import Speech
 import AVFoundation
@@ -175,22 +174,15 @@ final class PupuFileAccess {
   deinit { for url in urls { url.stopAccessingSecurityScopedResource() } }
 }
 
-/// Attachment limits and the system PDF reader, in one place so the file picker and the pasteboard
-/// cannot drift apart — pasting must never be a way around a limit the panel enforces.
+/// Enforce the same limits before reading picker and pasteboard files.
 enum PupuAttachmentLimits {
   static let maxFiles = 5
   static let maxFileBytes = 10 * 1024 * 1024
   static let maxTotalBytes = 20 * 1024 * 1024
-  static let maxPdfTextBytes = 8 * 1024 * 1024
   static let tooMany = PupuNative.text("一次最多 5 个文件")
 
-  /// Word documents are carried the same way PDFs are: the system's own Office reader extracts the
-  /// text, and this code only passes the result (or the reason there is none) along.
   static let wordMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-  /// Excel workbooks. There is no system spreadsheet reader to call, so the cells are read from the
-  /// file's own definition: the shared string table plus each sheet's values. Same contract as Word
-  /// and PDF — the sheet's text or the reason there is none, never a fragment that looks complete.
   static let spreadsheetMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
   /// Everything that can be judged from the size alone, before a byte of the file is read.
@@ -213,200 +205,7 @@ enum PupuAttachmentLimits {
     }
   }
 
-  /// Word text from the system's Office reader — never a hand-written parser. Same contract as
-  /// `pdfExtraction`: the outcome is either the whole text or an explanation of why there is none.
-  static func wordExtraction(_ data: Data) -> [String: Any] {
-    let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
-      .documentType: NSAttributedString.DocumentType.officeOpenXML,
-    ]
-    guard let attributed = try? NSAttributedString(data: data, options: options, documentAttributes: nil) else {
-      return ["docxTextError": PupuNative.text("本机解析不了这个 Word 文件（可能已损坏或加密）")]
-    }
-    let text = attributed.string.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else {
-      return ["docxTextError": PupuNative.text("里面没有可提取的文字")]
-    }
-    guard text.utf8.count <= maxPdfTextBytes else {
-      return ["docxTextError": PupuNative.text("这个 Word 的文字太长（超过 8MB），没有内联")]
-    }
-    return ["docxText": text]
-  }
 
-  /// Excel text, assembled from the workbook's own XML. `unzip` only unpacks the archive; the
-  /// cells are read here with the same all-or-nothing rule as the other formats.
-  static func spreadsheetExtraction(_ data: Data) -> [String: Any] {
-    let fileManager = FileManager.default
-    let root = fileManager.temporaryDirectory.appendingPathComponent("pupu-xlsx-\(UUID().uuidString)", isDirectory: true)
-    defer { try? fileManager.removeItem(at: root) }
-    do {
-      try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-      let book = root.appendingPathComponent("book.xlsx")
-      try data.write(to: book)
-      let unpacked = root.appendingPathComponent("unpacked", isDirectory: true)
-      let unzip = Process()
-      unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-      unzip.arguments = ["-qq", "-o", book.path, "-d", unpacked.path]
-      unzip.standardOutput = FileHandle.nullDevice
-      unzip.standardError = FileHandle.nullDevice
-      try unzip.run()
-      unzip.waitUntilExit()
-      guard unzip.terminationStatus == 0 else {
-        return ["xlsxTextError": PupuNative.text("本机解析不了这个 Excel 文件（可能已损坏或加密）")]
-      }
-      let text = sheetText(in: unpacked, shared: sharedStrings(in: unpacked))
-      guard !text.isEmpty else {
-        return ["xlsxTextError": PupuNative.text("里面没有可提取的文字")]
-      }
-      guard text.utf8.count <= maxPdfTextBytes else {
-        return ["xlsxTextError": PupuNative.text("这个 Excel 的文字太长（超过 8MB），没有内联")]
-      }
-      return ["xlsxText": text]
-    } catch {
-      return ["xlsxTextError": PupuNative.text("本机解析不了这个 Excel 文件（可能已损坏或加密）")]
-    }
-  }
-
-  /// For uploads never unpack an archive tree. Only stream bounded worksheet XML
-  /// to paths we create ourselves, then use the same cell reader as local workbooks.
-  static func remoteWorkbook(_ data: Data) -> [String: Any] {
-    let failure = ["xlsxTextError": PupuNative.text("本机解析不了这个 Excel 文件（可能已损坏或加密）")]
-    let fm = FileManager.default
-    let root = fm.temporaryDirectory.appendingPathComponent("pupu-remote-\(UUID().uuidString)")
-    defer { try? fm.removeItem(at: root) }
-    do {
-      try fm.createDirectory(at: root.appendingPathComponent("xl/worksheets"), withIntermediateDirectories: true)
-      let file = root.appendingPathComponent("book.xlsx")
-      try data.write(to: file)
-      var remaining = 24 * 1024 * 1024
-      func read(_ args: [String]) throws -> Data {
-        let process = Process(), out = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = args
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.standardOutput = out
-        try process.run()
-        var bytes = Data()
-        while true {
-          let chunk = out.fileHandleForReading.readData(ofLength: 65536)
-          if chunk.isEmpty { break }
-          remaining -= chunk.count
-          if remaining < 0 {
-            process.terminate()
-            throw CocoaError(.fileReadTooLarge)
-          }
-          bytes.append(chunk)
-        }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
-        return bytes
-      }
-      let listing = try read(["-Z1", file.path])
-      let names = String(decoding: listing, as: UTF8.self).components(separatedBy: "\n").filter {
-        $0 == "xl/sharedStrings.xml" || $0.range(of: #"^xl/worksheets/sheet[0-9]+\.xml$"#, options: .regularExpression) != nil
-      }
-      guard names.count <= 64 else { return failure }
-      for name in names {
-        let xml = try read(["-p", file.path, name])
-        guard let text = String(data: xml, encoding: .utf8), !text.contains("<!DOCTYPE"), !text.contains("\0") else { return failure }
-        try xml.write(to: root.appendingPathComponent(name))
-      }
-      let text = sheetText(in: root, shared: sharedStrings(in: root))
-      guard !text.isEmpty, text.utf8.count <= maxPdfTextBytes else { return failure }
-      return ["xlsxText": text]
-    } catch { return failure }
-  }
-
-  private static func xmlDocument(_ url: URL) -> XMLDocument? {
-    return try? XMLDocument(contentsOf: url, options: [])
-  }
-
-  private static func firstString(_ element: XMLElement, _ path: String) -> String? {
-    guard let nodes = try? element.nodes(forXPath: path) else { return nil }
-    return nodes.first?.stringValue
-  }
-
-  private static func joinedText(_ nodes: [XMLNode]?) -> String {
-    return (nodes ?? []).compactMap { $0.stringValue }.joined()
-  }
-
-  // Excel producers can use a default namespace or a prefix such as x: on every element.
-  private static func sharedStrings(in root: URL) -> [String] {
-    guard let document = xmlDocument(root.appendingPathComponent("xl/sharedStrings.xml")),
-          let items = try? document.nodes(forXPath: "//*[local-name()='si']") else { return [] }
-    return items.map { item in
-      let runs = (try? item.nodes(forXPath: ".//*[local-name()='t']")) ?? []
-      return joinedText(runs)
-    }
-  }
-
-  private static func sheetText(in root: URL, shared: [String]) -> String {
-    let sheetsDirectory = root.appendingPathComponent("xl/worksheets")
-    guard let names = try? FileManager.default.contentsOfDirectory(atPath: sheetsDirectory.path) else { return "" }
-    let sheets = names.filter { $0.hasSuffix(".xml") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    var lines: [String] = []
-    for name in sheets {
-      guard let document = xmlDocument(sheetsDirectory.appendingPathComponent(name)),
-            let rows = try? document.nodes(forXPath: "//*[local-name()='sheetData']/*[local-name()='row']"), !rows.isEmpty else { continue }
-      var firstRow = true
-      for row in rows {
-        guard let cells = try? row.nodes(forXPath: "./*[local-name()='c']") else { continue }
-        var values: [String] = []
-        for cell in cells {
-          guard let element = cell as? XMLElement else { continue }
-          let type = element.attribute(forName: "t")?.stringValue ?? ""
-          let raw: String
-          if type == "s" {
-            let index = Int(firstString(element, "./*[local-name()='v']") ?? "") ?? -1
-            raw = shared.indices.contains(index) ? shared[index] : ""
-          } else if type == "inlineStr" {
-            raw = joinedText(try? element.nodes(forXPath: ".//*[local-name()='t']"))
-          } else {
-            raw = firstString(element, "./*[local-name()='v']") ?? ""
-          }
-          // Sparse rows omit empty cells. Keep values under their original column.
-          if let ref = element.attribute(forName: "r")?.stringValue {
-            let column = ref.utf8.prefix(3).prefix { (65...90).contains($0) }
-              .reduce(0) { $0 * 26 + Int($1) - 64 }
-            if column > values.count + 1 && column <= 16384 {
-              values.append(contentsOf: repeatElement("", count: column - values.count - 1))
-            }
-          }
-          values.append(raw.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        let line = values.joined(separator: "\t")
-        guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-        if firstRow {
-          if sheets.count > 1 { lines.append("=== \(name.replacingOccurrences(of: ".xml", with: "")) ===") }
-          firstRow = false
-        }
-        lines.append(line)
-        if lines.count >= 5000 {
-          lines.append("=== （表格太长，后面没有再读） ===")
-          return lines.joined(separator: "\n")
-        }
-      }
-    }
-    return lines.joined(separator: "\n")
-  }
-
-  /// PDF text from the system parser (PDFKit — the engine Preview itself uses). No reader is
-  /// written here on purpose: a hand-rolled one could only ever prove it had found *some* text, and
-  /// a fragment that still looks complete is worse than a refusal. So the outcome is either the
-  /// system's text or an explanation of why there is none — never a partial reading passed off as
-  /// the whole file. Scanned pages carry no text to extract; that stays out of scope.
-  static func pdfExtraction(_ data: Data) -> [String: Any] {
-    guard let document = PDFDocument(data: data) else {
-      return ["pdfTextError": PupuNative.text("本机解析不了这个 PDF（可能已损坏或受保护）")]
-    }
-    guard let text = document.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      return ["pdfTextError": PupuNative.text("里面没有可提取的文字（可能是扫描件）")]
-    }
-    guard text.utf8.count <= maxPdfTextBytes else {
-      return ["pdfTextError": PupuNative.text("这个 PDF 的文字太长（超过 8MB），没有内联")]
-    }
-    return ["pdfText": text]
-  }
 }
 
 enum PupuIslandGeometry {
@@ -1665,21 +1464,6 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
               let id = args["spaceId"] as? String else { result(nil); return }
         PupuSpaceView.snapshot(id: id, completion: result)
-      case "remoteDocumentText":
-        guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
-              let kind = args["kind"] as? String, ["pdf", "docx", "xlsx"].contains(kind),
-              let encoded = args["bytesBase64"] as? String,
-              let data = Data(base64Encoded: encoded), !data.isEmpty,
-              data.count <= PupuAttachmentLimits.maxFileBytes else { result(nil); return }
-        DispatchQueue.global(qos: .userInitiated).async {
-          let extracted: [String: Any]
-          switch kind {
-          case "pdf": extracted = PupuAttachmentLimits.pdfExtraction(data)
-          case "docx": extracted = PupuAttachmentLimits.wordExtraction(data)
-          default: extracted = PupuAttachmentLimits.remoteWorkbook(data)
-          }
-          DispatchQueue.main.async { result(extracted) }
-        }
       case "chooseAttachments":
         // Same native-panel pattern as folder selection. Binaries are read here and returned
         // as base64 so the Dart side never has to guess a path's format, and the size limit
@@ -1720,18 +1504,11 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
             continue
           }
           let mime = PupuAttachmentLimits.mime(forExtension: url.pathExtension)
-          var entry: [String: Any] = [
+          let entry: [String: Any] = [
             "name": name,
             "mime": mime,
             "bytesBase64": data.base64EncodedString(),
           ]
-          if mime == "application/pdf" {
-            entry.merge(PupuAttachmentLimits.pdfExtraction(data)) { _, new in new }
-          } else if mime == PupuAttachmentLimits.wordMime {
-            entry.merge(PupuAttachmentLimits.wordExtraction(data)) { _, new in new }
-          } else if mime == PupuAttachmentLimits.spreadsheetMime {
-            entry.merge(PupuAttachmentLimits.spreadsheetExtraction(data)) { _, new in new }
-          }
           total += data.count
           chosen.append(entry)
         }
@@ -1771,18 +1548,11 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
             continue
           }
           let mime = PupuAttachmentLimits.mime(forExtension: url.pathExtension)
-          var entry: [String: Any] = [
+          let entry: [String: Any] = [
             "name": name,
             "mime": mime,
             "bytesBase64": data.base64EncodedString(),
           ]
-          if mime == "application/pdf" {
-            entry.merge(PupuAttachmentLimits.pdfExtraction(data)) { _, new in new }
-          } else if mime == PupuAttachmentLimits.wordMime {
-            entry.merge(PupuAttachmentLimits.wordExtraction(data)) { _, new in new }
-          } else if mime == PupuAttachmentLimits.spreadsheetMime {
-            entry.merge(PupuAttachmentLimits.spreadsheetExtraction(data)) { _, new in new }
-          }
           total += data.count
           chosen.append(entry)
         }

@@ -112,10 +112,6 @@ export async function createLinuxHost() {
       } finally { await unlink(tmp).catch(() => {}); }
     },
     async host(method, args) {
-      if (method === 'remoteDocumentText') {
-        const { extractDocument } = await import('./store/linux-documents.mjs');
-        return extractDocument(args);
-      }
       if (method === 'remoteSpaceStorage' || method === 'remoteSpaceSnapshot') return null;
       throw Error('HOST_UNSUPPORTED');
     },

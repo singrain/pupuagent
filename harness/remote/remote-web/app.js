@@ -703,7 +703,27 @@ async function markVisible() {
   finally { reading = false; }
 }
 $('messages').addEventListener('scroll', markVisible);
-document.addEventListener?.('visibilitychange', () => { lastList = 0; void poll(); });
+let automaticPolling = false, pollTimer, pollAgain = false, interactive = false;
+
+function pollDelay(hidden, active) {
+  return active ? 1200 : hidden ? 15000 : 4000;
+}
+
+function schedulePoll(immediate = false) {
+  if (!automaticPolling) return;
+  clearTimeout(pollTimer);
+  if (polling) {
+    pollAgain ||= immediate;
+    return;
+  }
+  const active = interactive || sending || runId || streaming || refreshNeeded;
+  pollTimer = setTimeout(poll, immediate ? 0 : pollDelay(document.visibilityState === 'hidden', active));
+}
+
+document.addEventListener?.('visibilitychange', () => {
+  lastList = 0;
+  schedulePoll(document.visibilityState !== 'hidden');
+});
 function approvals(items) {
   const focus = document.activeElement;
   if (focus?.closest('#approvals') && $('approvals').dataset.ids === items.map(i => i.id).join()) return;
@@ -820,6 +840,8 @@ async function poll() {
     $('pairHeader').hidden = true;
     if ((wasPaired || Date.now() - lastSpaceList > 60000) &&
         ($('spacesDialog').open || (wideWindow?.matches && !$('sideSpaceList').hidden))) void loadSpaceList();
+    interactive = !!(state.active.length || state.approvals?.length ||
+      state.scheduledTasks?.some(task => task.approval) || (state.busySource && state.busySource !== 'setup'));
     connectionStatus(state.active.length || (state.busySource && state.busySource !== 'setup') ? 'busy' : 'online');
     if ($('sidebar')) $('sidebar').hidden = false; offline = false;
     if (current && state.session?.id === current) {
@@ -890,7 +912,12 @@ async function poll() {
     if (!offline && !$('chat').hidden) error(tr("暂时没连上 Mac。连接恢复后会同步进度，不会自动重发任务。"));
     offline = true;
   }
-  finally { polling = false; settleChoices(); }
+  finally {
+    polling = false;
+    schedulePoll(pollAgain);
+    pollAgain = false;
+    settleChoices();
+  }
 }
 $('pairForm').onsubmit = async e => { e.preventDefault(); try { csrf = (await api('pair', { code: $('code').value.replace(/\s/g, ''), lifetime: $('lifetime').value })).csrf; $('code').value = ''; await poll(); } catch(e) { error(e.message); } };
 $('sessions').onclick = () => {
@@ -1312,6 +1339,7 @@ function reconcileRequest(request, receipts) {
 async function deliver(job, targetRunId = null) {
   if (sending || creating || job.sessionId !== current || !queued.includes(job)) return;
   sending = true;
+  schedulePoll();
   $('composer').classList.toggle('sending', true);
   ++deliveryVersion;
   ++viewGeneration;
@@ -1362,6 +1390,7 @@ async function deliver(job, targetRunId = null) {
     error(e.message);
   } finally {
     sending = false;
+    schedulePoll(true);
     $('composer').classList.toggle('sending', false);
     ++deliveryVersion;
     settleChoices();
@@ -3201,5 +3230,5 @@ if (linuxHost) {
 }
 initHubBack();
 initQuoteSelection();
-void loadLanguage().then(() => { void poll(); setInterval(poll, 1200); }).catch(e => error(e.message));
+void loadLanguage().then(() => { automaticPolling = true; void poll(); }).catch(e => error(e.message));
 window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });

@@ -356,8 +356,8 @@ class PiHarness extends CompanionHarness {
       throw MissingPluginException();
     });
     try {
-      final paths = Map<String, dynamic>.from(
-        (await _data.invokeMapMethod<String, dynamic>('paths'))!,
+      final paths = DesktopPaths.decode(
+        await _data.invokeMapMethod<String, dynamic>('paths'),
       );
       String? key;
       try {
@@ -368,16 +368,16 @@ class PiHarness extends CompanionHarness {
         // The conversation can ask for the key again if Keychain is unavailable.
       }
       _process = await Process.start(
-        paths['node'] as String,
+        paths.node,
         [
           '--no-warnings',
-          paths['harness'] as String,
-          paths['data'] as String,
+          paths.harness,
+          paths.data,
           if (host == DesktopHost.windows) '--windows',
         ],
-        workingDirectory: paths['data'] as String,
+        workingDirectory: paths.data,
         environment: {
-          'PI_CODING_AGENT_DIR': '${paths['data']}/pi',
+          'PI_CODING_AGENT_DIR': '${paths.data}/pi',
           'PUPU_LOCALE': PupuL10n.locale,
         },
       );
@@ -599,8 +599,8 @@ class PiHarness extends CompanionHarness {
       }
       final result = await _request('init', {
         'apiKey': key,
-        'roots': paths['roots'],
-        'timeZone': paths['timeZone'],
+        'roots': paths.roots,
+        'timeZone': paths.timeZone,
       });
       _apply(result);
       // The backend owns the capability computation, so it travels with the init reply. Absent
@@ -652,7 +652,6 @@ class PiHarness extends CompanionHarness {
         'codexPresentThread',
         'fileOp',
         'remoteGrantFolder',
-        'remoteDocumentText',
         'remoteSpaceSnapshot',
         'remoteSpaceStorage',
         'requestFolder',
@@ -772,29 +771,25 @@ class PiHarness extends CompanionHarness {
       final mime = item['mime'];
       final bytes = item['bytesBase64'];
       if (mime is! String || bytes is! String) continue;
-      // A PDF arrives with the system parser's verdict attached (the text, or why there is none).
-      // Carrying it here is what lets the engine read a PDF honestly instead of guessing locally.
-      final pdfText = item['pdfText'];
-      final pdfTextError = item['pdfTextError'];
+      // Prepare before staging so queued turns and live guidance use the same text.
+      Map<String, dynamic> extracted = const {};
+      if (RegExp(r'\.(pdf|docx|xlsx)$', caseSensitive: false).hasMatch(name)) {
+        await initialize();
+        extracted = await _request('document_text', {
+          'name': name, 'mime': mime, 'bytesBase64': bytes,
+        });
+      }
       drafts.add(
         CompanionAttachmentDraft(
           name: name,
           mime: mime,
           bytesBase64: bytes,
-          pdfText: pdfText is String ? pdfText : null,
-          pdfTextError: pdfTextError is String ? pdfTextError : null,
-          docxText: item['docxText'] is String
-              ? item['docxText'] as String
-              : null,
-          docxTextError: item['docxTextError'] is String
-              ? item['docxTextError'] as String
-              : null,
-          xlsxText: item['xlsxText'] is String
-              ? item['xlsxText'] as String
-              : null,
-          xlsxTextError: item['xlsxTextError'] is String
-              ? item['xlsxTextError'] as String
-              : null,
+          pdfText: extracted['pdfText'] as String?,
+          pdfTextError: extracted['pdfTextError'] as String?,
+          docxText: extracted['docxText'] as String?,
+          docxTextError: extracted['docxTextError'] as String?,
+          xlsxText: extracted['xlsxText'] as String?,
+          xlsxTextError: extracted['xlsxTextError'] as String?,
         ),
       );
     }

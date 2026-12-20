@@ -1,3 +1,4 @@
+import { scheduledPolicy } from '../tool/scheduled-policy.mjs';
 import { catalogReadOnly } from '../computer/computer-catalog.mjs';
 import { tr } from '../localization.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -8,14 +9,13 @@ const ordered = value => Array.isArray(value) ? value.map(ordered) : value && ty
 export const digest = value => createHash('sha256').update(JSON.stringify(ordered(value))).digest('hex');
 export const taskVersion = task => digest([task.id, task.kind, task.text, task.dueAt, task.repeatMinutes, task.revision || 1, task.ownerSessionId || null]);
 const setup = new Set(['desktopAuthorize', 'desktopSelectWindow', 'desktopApplications']);
-export const isNetworkQuery = name => ['weather_query', 'web_read', 'web_search'].includes(name);
-const readTools = new Set(['file_read', 'file_ls', 'file_search', 'spaces_list', 'update_plan', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory', 'desktop_status', 'desktop_tools', 'desktop_list_apps', 'desktop_read_app', 'desktop_begin_control']);
 export function scheduledAuthority(options) { return options.taskRuntime instanceof ScheduledExecution && options.taskRuntime === scheduledContext.getStore() && options.taskId === options.taskRuntime.task.id && taskVersion(options.taskRuntime.task) === options.taskRuntime.version; }
 export function suspension(kind, pending) {
   const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending }; return error;
 }
 export class ScheduledExecution {
-  constructor(task, save, now = Date.now, deviceValid = () => false) {
+  constructor(task, save, now = Date.now, deviceValid = () => false, saveCounters = save) {
+    this.saveCounters = saveCounters;
     this.deviceValid = deviceValid; this.task = task; this.save = save; this.now = now;
     task.execution ||= { schema: 1, startedAt: now(), calls: 0, requests: 0, operations: 0, spentMs: 0, records: {}, setups: {}, actionScopes: {} };
     this.data = task.execution; this.data.actionScopes ||= {}; this.sliceScopes = new Set(); this.version = taskVersion(task); this.started = now(); this.data.activeSince = this.started;
@@ -59,7 +59,7 @@ export class ScheduledExecution {
   async request() {
     this.check();
     if ((this.data.requests || 0) >= 120) throw this.halted = suspension('budget_exhausted');
-    this.data.requests = (this.data.requests || 0) + 1; await this.save();
+    this.data.requests = (this.data.requests || 0) + 1; await this.saveCounters();
   }
   async defer(payload) {
     const kind = payload.kind === 'environment' ? 'waiting_environment' : 'waiting_approval';
@@ -116,8 +116,7 @@ export class ScheduledExecution {
   async executeTool(tool, id, args, invoke) {
     this.check();
     // Fresh observations are never replayed from the journal.
-    const query = isNetworkQuery(tool.name) || (tool.name.startsWith('mcp__') && tool.scheduledQuery === true);
-    const read = query || readTools.has(tool.name) || tool.name === 'desktop_call' && catalogReadOnly(args.name) || tool.name === 'desktop_control_step' && ['read','end'].includes(args.action);
+    const { query, read } = scheduledPolicy(tool, args);
     if (tool.name === 'report_task_state' && args.state === 'completed') this.requireVerified();
     const fingerprint = digest([this.task.dueAt, tool.name, args]);
     const old = this.data.records[fingerprint];
@@ -125,8 +124,12 @@ export class ScheduledExecution {
       if (old.state === 'returned') return { ...old.result, details: { ...old.result?.details, taskReplayPrevented: true } };
       if (old.state === 'unknown' || old.state === 'started') throw this.halted = suspension('needs_verification');
     }
-    this.data.calls++; await this.save();
-    if (!read) { this.data.records[fingerprint] = { callId: id, tool: tool.name, state: 'started' }; await this.save(); }
+    this.data.calls++;
+    if (read) await this.saveCounters();
+    else {
+      this.data.records[fingerprint] = { callId: id, tool: tool.name, state: 'started' };
+      await this.save();
+    }
     try {
       let result;
       try {
@@ -146,7 +149,10 @@ export class ScheduledExecution {
         result = { isError: true, content: [{ type: 'text', text: String(error.message || error) + '。请换用其他可用来源或已有可靠结果，无法核实时请说明。' }] };
       }
       for (const scope of this.sliceScopes) this.data.actionScopes[scope] = result?.isError ? 'unknown' : 'returned';
-      this.sliceScopes.clear(); await this.save();
+      if (this.sliceScopes.size) {
+        this.sliceScopes.clear();
+        await this.save();
+      }
       if (this.halted) throw this.halted;
       if (!read) {
         const savedResult = { ...result, content: result?.content?.filter(c => c.type === 'text').map(c => ({ ...c, text: c.text.slice(0, 65536) })), details: { hostDispatch: result?.details?.hostDispatch, effect: result?.details?.effect, historical: true } };

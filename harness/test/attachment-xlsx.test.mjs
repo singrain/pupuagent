@@ -2,10 +2,6 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {inlineTextAttachments, undeliverableAttachments} from '../agent/pi-engine.mjs';
 
-// Excel workbooks are carried the same way Word documents are: the desktop app reads the cells out
-// of the file and the engine only carries what it was given. These guard both halves — cells that
-// were read get inlined, and a workbook with nothing readable is explained per item.
-
 const SHEET_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 function sheetItem(extra = {}) {
@@ -48,8 +44,8 @@ test('the same workbook is never both delivered and refused', () => {
   assert.equal(inline.length + refused.length, 1);
 });
 
-test('Mac picker and paired web read prefixed, default and sparse worksheet XML alike',
-  {skip: process.platform !== 'darwin'}, async t => {
+test('Shared worker reads prefixed, default and sparse worksheet XML alike',
+  {skip: process.platform === 'win32'}, async t => {
     const {execFileSync} = await import('node:child_process');
     const {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} = await import('node:fs');
     const {tmpdir} = await import('node:os');
@@ -67,20 +63,7 @@ test('Mac picker and paired web read prefixed, default and sparse worksheet XML 
       `<worksheet xmlns="${ns}"><sheetData><row><c t="inlineStr"><is><t>备注</t></is></c></row></sheetData></worksheet>`);
     execFileSync('/usr/bin/zip', ['-qr', 'book.xlsx', 'xl'], {cwd: dir});
 
-    // Run the production readers without launching Flutter or requiring a signing identity.
-    const source = readFileSync(new URL('../../macos/Runner/MainFlutterWindow.swift', import.meta.url), 'utf8');
-    const readers = source.slice(source.indexOf('  static func spreadsheetExtraction('), source.indexOf('  /// PDF text'));
-    writeFileSync(join(dir, 'read.swift'), `import Foundation
-enum PupuNative { static func text(_ s: String) -> String { s } }
-enum Reader {
-  static let maxPdfTextBytes = 8388608
-  ${readers}
-}
-let data = try Data(contentsOf: URL(fileURLWithPath: "book.xlsx"))
-let results = [Reader.spreadsheetExtraction(data), Reader.remoteWorkbook(data)]
-FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: results))
-`);
-    const results = JSON.parse(execFileSync('/usr/bin/swift', ['read.swift'], {cwd: dir}));
-    const expected = {xlsxText: '=== sheet1 ===\n应用\t\t42\n=== sheet2 ===\n备注'};
-    assert.deepEqual(results, [expected, expected]);
+    const { extractDocument } = await import('../store/documents.mjs');
+    const parsed = await extractDocument({kind:'xlsx', bytesBase64:readFileSync(join(dir, 'book.xlsx'), 'base64')});
+    assert.equal(parsed.xlsxText, '[sheet1]\n应用\t\t42\n[sheet2]\n备注');
   });

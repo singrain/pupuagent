@@ -33,7 +33,8 @@ for extra in os.environ.get('PUPU_PRIVATE_PREFIXES', '').split(os.pathsep):
     if extra:
         private_prefixes.append(extra.encode())
 forbidden = {'.env', 'api-key.txt', 'active-session.json', 'remote-devices.json',
-             'remote-access.json', 'tasks.json', 'memory.json', 'session-history.json',
+             'remote-access.json', 'tasks.json', 'task-counters.json', 'tasks-archive.json',
+             'memory.json', 'session-history.json',
              'operation-trust.json', 'codex-collaboration.json'}
 files = []
 for path in sorted(app.rglob('*')):

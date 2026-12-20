@@ -24,6 +24,10 @@ The native host computes the scope from the real operation, arguments, current t
 
 A pending decision is bound to the task ID, task version, approval ID, expiry, and an offered window. Multiple windows require a selection. A phone must be explicitly bound to the task; its pairing and binding are checked again at dispatch. Revoked devices, stale decisions, duplicate decisions, changed task text/occurrence, changed targets, and changed grants cannot silently authorize work. Requests expire after 24 hours and require a fresh probe. Once-only consent is task-scoped; choosing Always Allow uses the existing native persistent-grant policy.
 
+## Counter recovery
+
+The scheduler runs one action slice at a time. During a slice, provider and read-only tool counters are checkpointed in `task-counters.json` without rewriting the complete task list. Recovery merges only increasing values for a running task whose ID, frozen version and slice ID all match. Keep both files together in backups. Side effects, approvals, delivery and final states still require full saves to `tasks.json`. An older installation reading only the full file may miss the latest read counters after an interrupted run.
+
 ## Effect and budget accounting
 
 - Journal writes precede side effects. Returned exact tool calls use historical results; observations are always fresh. Native action fingerprints additionally prevent changing a tool-call ID, control ID, or grant epoch from replaying the same operation.

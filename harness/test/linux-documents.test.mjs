@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {extractDocument} from '../store/linux-documents.mjs';
+import {extractDocument} from '../store/documents.mjs';
 
 test('Linux Office extraction follows workbook order, shared strings, sparse cells and Word paragraphs',async()=>{
   const extract = async name => extractDocument({kind:name.split('.').pop(),

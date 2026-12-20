@@ -15,6 +15,9 @@ const errors = {
 // follow external relationships, or evaluate workbook formulas.
 export async function extractDocument({kind, bytesBase64}) {
   if (!['pdf','docx','xlsx'].includes(kind)) throw Error('ATTACHMENT_INVALID');
+  if (typeof bytesBase64 !== 'string' || bytesBase64.length > 4 * Math.ceil(10 * 1024 * 1024 / 3)) {
+    return { [kind+'TextError']:errors.large };
+  }
   const worker = new Worker(new URL(import.meta.url), {
     workerData:{kind, bytes:Buffer.from(bytesBase64,'base64')}, execArgv:[],
     resourceLimits:{maxOldGenerationSizeMb:128}, stdout:true, stderr:true,
@@ -94,18 +97,28 @@ async function office(bytes, kind) {
         close(name) { if (name === 'si') shared.push(rich); },
       });
     }
-    xml(await read('xl/_rels/workbook.xml.rels'), {
-      open(name, attrs) {
-        if (name !== 'Relationship' || attrs.TargetMode === 'External' || !attrs.Target) return;
-        const path = posix.resolve('/xl', attrs.Target).slice(1);
-        if (/^xl\/worksheets\/[^/]+\.xml$/.test(path)) paths.set(attrs.Id,path);
-      },
-    });
-    xml(await read('xl/workbook.xml'), {
-      open(name, attrs) {
-        if (name === 'sheet') sheets.push({name:attrs.name, path:paths.get(attrs['r:id'])});
-      },
-    });
+    // Older exports can omit both workbook indexes. Never guess if only one
+    // index is missing, since that can silently reorder a damaged workbook.
+    if (!entries.has('xl/workbook.xml') && !entries.has('xl/_rels/workbook.xml.rels')) {
+      for (const path of [...entries.keys()].sort((a,b) => a.localeCompare(b, 'en', { numeric:true }))) {
+        const name = /^xl\/worksheets\/(sheet\d+)\.xml$/.exec(path)?.[1];
+        if (name) sheets.push({name, path});
+      }
+      if (!sheets.length) throw Error('invalid');
+    } else {
+      xml(await read('xl/_rels/workbook.xml.rels'), {
+        open(name, attrs) {
+          if (name !== 'Relationship' || attrs.TargetMode === 'External' || !attrs.Target) return;
+          const path = posix.resolve('/xl', attrs.Target).slice(1);
+          if (/^xl\/worksheets\/[^/]+\.xml$/.test(path)) paths.set(attrs.Id,path);
+        },
+      });
+      xml(await read('xl/workbook.xml'), {
+        open(name, attrs) {
+          if (name === 'sheet') sheets.push({name:attrs.name, path:paths.get(attrs['r:id'])});
+        },
+      });
+    }
     let populated = false;
     for (const sheet of sheets) {
       append('[' + sheet.name + ']\n');

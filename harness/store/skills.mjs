@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
+import { insideHostPath, portableRelativePath } from './host-path.mjs';
 
 /// User-installed skills.
 ///
@@ -103,7 +104,7 @@ export class Skills {
     for (const file of files) {
       const relative = String(file.path ?? '');
       // Refuse absolute paths and .., or a hostile skill could escape the directory.
-      if (!relative || relative.startsWith('/') || relative.split('/').includes('..')) {
+      if (!portableRelativePath(relative)) {
         throw new Error('SKILL_BAD_PATH');
       }
       const bytes = Buffer.byteLength(String(file.text ?? ''), 'utf8');
@@ -115,7 +116,7 @@ export class Skills {
     for (const file of files) {
       const target = join(dir, file.path);
       // Double-check: the joined path must stay inside this skill's directory.
-      if (!target.startsWith(`${dir}/`)) throw new Error('SKILL_BAD_PATH');
+      if (target === dir || !insideHostPath(resolve(target), resolve(dir))) throw new Error('SKILL_BAD_PATH');
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, String(file.text ?? ''), 'utf8');
     }

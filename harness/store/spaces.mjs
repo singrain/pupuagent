@@ -1,3 +1,4 @@
+import { portableRelativePath } from './host-path.mjs';
 import { constants, open, lstat, readFile, mkdir, stat, readdir } from 'node:fs/promises';
 import { writeJson } from '../store.mjs';
 import { join, basename, resolve } from 'node:path';
@@ -226,7 +227,7 @@ export class Spaces {
       const parsed = JSON.parse(raw);
       const refresh = typeof parsed?.refresh === 'string' ? parsed.refresh.trim() : '';
       // Same rule as setRefresh: relative paths inside the directory only.
-      if (refresh.startsWith('/') || refresh.includes('..')) return { refresh: '', tasks: [] };
+      if (refresh && (!portableRelativePath(refresh) || refresh.includes('..'))) return { refresh: '', tasks: [] };
       // A space may declare which scheduled tasks it can trigger; undeclared is empty —
       // the list and the authorization both live here.
       const tasks = Array.isArray(parsed?.tasks)
@@ -303,7 +304,7 @@ export class Spaces {
     const item = this.find(id);
     if (!item) return { ok: false, error: 'NOT_FOUND' };
     const value = String(script || '').trim();
-    if (value && (value.startsWith('/') || value.includes('..'))) {
+    if (value && (!portableRelativePath(value) || value.includes('..'))) {
       return { ok: false, error: 'BAD_PATH', detail: '只接受空间目录内的相对路径' };
     }
     item.refresh = value;

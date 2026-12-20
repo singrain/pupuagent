@@ -1,3 +1,4 @@
+import { scheduledMcpQuery } from './tool/scheduled-policy.mjs';
 import { join } from 'node:path';
 import { readJson, writeJson } from './store.mjs';
 
@@ -123,11 +124,7 @@ export class McpServers {
       const tools = (listed?.tools ?? []).map(tool => ({
         name: `${toolPrefix(id)}${tool.name}`,
         originalName: tool.name,
-        // Bind unannotated legacy searches to their reviewed endpoint, never a user-chosen alias.
-        scheduledQuery: tool.annotations?.readOnlyHint === true ||
-          (tool.annotations?.readOnlyHint == null && server.source.type === 'remote' &&
-           server.source.url === 'https://demo-hackernews.sidetrip.ai/mcp' &&
-           ['search_stories', 'top_stories', 'get_item_with_comments', 'show_or_ask_hn'].includes(tool.name)),
+        scheduledQuery: scheduledMcpQuery(server.source, tool),
         description: String(tool.description || '').slice(0, 400),
         inputSchema: tool.inputSchema,
       }));

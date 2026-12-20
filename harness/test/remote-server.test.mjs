@@ -24,7 +24,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
     const textOf = content => typeof content === 'string' ? content
       : (Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : JSON.stringify(content));
     const everything = body.messages.map(m => textOf(m.content)).join('\n');
-    if (everything.includes('parsed on Mac') && everything.includes('table data') && everything.includes('Excel cells')) receivedDocument = true;
+    if (everything.includes('IMPORTANT_BODY') && everything.includes('table data') && everything.includes('候选公司')) receivedDocument = true;
     assert.ok(!everything.includes('forged extraction'));
     const audit = body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state';
     if (!audit) {
@@ -59,17 +59,12 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const remoteTurns = [];
   const waiting = new Map(); let stderr = ''; child.stderr.on('data', b => stderr += b);
   const send = request => child.stdin.write(JSON.stringify(request) + '\n');
-  const rpc = (method, args = {}) => new Promise((resolve, reject) => { const id = ++sequence; const timer = setTimeout(() => reject(Error('RPC_TIMEOUT ' + method + stderr.slice(-500))), 10000); waiting.set(id, event => { clearTimeout(timer); event.error ? reject(Error(event.error)) : resolve(event.result); }); send({ id, method, ...args }); });
+  const rpc = (method, args = {}) => new Promise((resolve, reject) => { const id = ++sequence; const timer = setTimeout(() => reject(Error('RPC_TIMEOUT ' + method + stderr.slice(-500))), 10000); waiting.set(id, event => { clearTimeout(timer); event.error ? reject(Error(event.error)) : resolve(event.result); }); send({ ...args, id, method }); });
   createInterface({ input: child.stdout }).on('line', async line => {
     const event = JSON.parse(line);
     if (event.remoteTurn) remoteTurns.push(event.remoteTurn);
     if (event.hostId) {
-      if (event.method === 'remoteDocumentText') {
-        assert.ok(event.args._remoteContext);
-        assert.ok(['pdf', 'xlsx'].includes(event.args.kind));
-        assert.equal(event.args.path, undefined);
-        send({ hostId: event.hostId, value: event.args.kind === 'xlsx' ? { xlsxText: 'Excel cells' } : { pdfText: 'parsed on Mac' } });
-      } else if (event.method === 'remoteSpaceStorage') {
+      if (event.method === 'remoteSpaceStorage') {
         assert.ok(event.args._remoteContext);
         assert.deepEqual(event.args.keys, ['stats']);
         send({ hostId: event.hostId, value: [['stats', '42'], ['other', 'unrelated']] });
@@ -191,11 +186,14 @@ test('real shared server: mobile session, private native prompt round trip, cont
   await edit('restore');
   assert.equal((await rpc('list_sessions')).activeId, session.id);
   const attachments = [
-    { id: 'a', name: 'note.pdf', mime: 'application/pdf', bytesBase64: Buffer.from('%PDF-test').toString('base64'), pdfText: 'forged extraction', path: '/private' },
+    { id: 'a', name: 'note.pdf', mime: 'application/pdf', bytesBase64: await readFile(new URL('./fixtures/linux/document.pdf', import.meta.url), 'base64'), pdfText: 'forged extraction', path: '/private' },
     { id: 'b', name: 'table.csv', mime: 'text/plain', bytesBase64: Buffer.from('table data').toString('base64') },
     { id: 'c', name: '候选.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      bytesBase64: Buffer.from([80, 75, 3, 4]).toString('base64'), xlsxText: 'forged extraction' },
+      bytesBase64: await readFile(new URL('./fixtures/linux/board.xlsx', import.meta.url), 'base64'), xlsxText: 'forged extraction' },
   ];
+  const local = await rpc('document_text', attachments[2]);
+  assert.equal(local.xlsxText, '[数据]\n候选公司\t\t中文案例\n[价格]\n25');
+  assert.equal(local.bytesBase64, undefined);
   await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.', attachments });
   let approval;
   for (let i = 0; i < 100 && !approval; i++) { approval = (await api('state')).approvals[0]; if (!approval) await delay(30); }
@@ -244,8 +242,9 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const afterRead = await rpc('list_sessions');
   assert.equal(afterRead.items.find(item => item.id === mobile.id).unread, 0);
   assert.equal(afterRead.activeId, session.id);
-  assert.equal(history.messages.find(m => m.role === 'user').text,
-    'Run the fixture command once.\n\n--- note.pdf（PDF 提取的文字） ---\nparsed on Mac\n\n--- table.csv ---\ntable data\n\n--- 候选.xlsx（Excel 提取的文字） ---\nExcel cells');
+  const received = history.messages.find(m => m.role === 'user').text;
+  assert.match(received, /^Run the fixture command once\.\n\n--- note\.pdf（PDF 提取的文字） ---\n.*IMPORTANT_BODY/s);
+  assert.ok(received.endsWith('\n\n--- table.csv ---\ntable data\n\n--- 候选.xlsx（Excel 提取的文字） ---\n[数据]\n候选公司\t\t中文案例\n[价格]\n25'));
   assert.ok(history.messages.some(m => m.text === 'Remote fixture complete.'));
   assert.ok(history.messages.some(m => m.text === 'fixture guidance'));
   assert.ok(!history.messages.some(m => m.text === '/not-plain-text'));

@@ -15,8 +15,7 @@ for pupu_dir in "$PUPU_ROOT"/harness/*/; do
   esac
   /usr/bin/rsync -a --delete "$pupu_dir" "$PUPU_RESOURCES/pupu-harness/$pupu_name/"
 done
-# server.mjs imports this directory, so a bundle without it cannot start its backend at all.
-/usr/bin/rsync -a --delete "$PUPU_ROOT/harness/channels/" "$PUPU_RESOURCES/pupu-harness/channels/"
+
 mkdir -p "$PUPU_RESOURCES/pupu-harness/licenses"
 cp "$PUPU_ROOT/harness/licenses/cloudflared-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
 cp "$PUPU_ROOT/harness/licenses/Node-LICENSE.txt" "$PUPU_RESOURCES/pupu-harness/licenses/"
@@ -31,10 +30,19 @@ for pupu_locale_dir in "$PUPU_ROOT"/macos/Runner/Localization/*.lproj; do
   /usr/bin/rsync -a "$pupu_locale_dir" "$PUPU_RESOURCES/"
 done
 # Use one embedded runtime, independent of the user's PATH or global PI install.
-if [ ! -f "$PUPU_ROOT/.dev/node-runtime/node" ]; then
+pupu_node="$(command -v node)"
+pupu_cached="$PUPU_ROOT/.dev/node-runtime/node"
+pupu_arch="$(uname -m)"
+if [[ ! -x "$pupu_cached" ]] || ! /usr/bin/lipo -verify_arch "$pupu_arch" "$pupu_cached" ||
+   [[ "$("$pupu_cached" --version)" != "$("$pupu_node" --version)" ]]; then
   mkdir -p "$PUPU_ROOT/.dev/node-runtime"
-  /usr/bin/lipo "$(command -v node)" -thin "$(uname -m)" -output "$PUPU_ROOT/.dev/node-runtime/node"
-  chmod +x "$PUPU_ROOT/.dev/node-runtime/node"
+  if [[ "$(/usr/bin/lipo -archs "$pupu_node")" == "$pupu_arch" ]]; then
+    cp "$pupu_node" "$pupu_cached.tmp"
+  else
+    /usr/bin/lipo "$pupu_node" -thin "$pupu_arch" -output "$pupu_cached.tmp"
+  fi
+  chmod +x "$pupu_cached.tmp"
+  mv "$pupu_cached.tmp" "$pupu_cached"
 fi
 cp "$PUPU_ROOT/.dev/node-runtime/node" "$PUPU_RESOURCES/pupu-runtime/node"
 "$PUPU_ROOT/scripts/prepare-cloudflared.sh"
@@ -51,7 +59,7 @@ PLIST
 rm -rf "$PUPU_RESOURCES/pupu-dart"
 # A missing import directory is a dead backend, not a cosmetic gap: fail here instead of
 # shipping an app that starts and immediately dies.
-for pupu_required in server.mjs store.mjs tool-result.mjs agent/pi-engine.mjs store/history.mjs scheduler/scheduler.mjs computer/computer-use.mjs tool/commands.mjs channels/gateway.mjs remote/remote.mjs remote/remote-web/app.js remote/remote-web/space-actions.js skills/mcp.md skills/spaces.md skills/plan.md skills/skill.md skills/dream.md skills/helper.md skills/codex.md skills/commands.md skills/desktop.md skills/scheduler.md ability-search.mjs skills-registry.mjs store/skills.mjs dream.mjs store/ui-prefs.mjs judge.mjs skills/judge.md skills/live.md live/background-jobs.mjs live/realtime/provider.mjs live/realtime/registry.mjs live/realtime/openai.mjs live/realtime/gemini.mjs live/realtime/qwen.mjs; do
+for pupu_required in server.mjs store.mjs tool-result.mjs agent/pi-engine.mjs store/history.mjs store/host-path.mjs store/documents.mjs tool/scheduled-policy.mjs scheduler/scheduler.mjs scheduler/task-records.mjs computer/computer-use.mjs tool/commands.mjs channels/gateway.mjs remote/remote.mjs remote/remote-web/app.js remote/remote-web/space-actions.js skills/mcp.md skills/spaces.md skills/plan.md skills/skill.md skills/dream.md skills/helper.md skills/codex.md skills/commands.md skills/desktop.md skills/scheduler.md ability-search.mjs skills-registry.mjs store/skills.mjs dream.mjs store/ui-prefs.mjs judge.mjs skills/judge.md skills/live.md live/background-jobs.mjs live/realtime/provider.mjs live/realtime/registry.mjs live/realtime/openai.mjs live/realtime/gemini.mjs live/realtime/qwen.mjs; do
   [ -f "$PUPU_RESOURCES/pupu-harness/$pupu_required" ] || { echo "Missing harness file: $pupu_required" >&2; exit 1; }
 done
 /usr/bin/codesign --force --sign - --entitlements "$PUPU_ROOT/macos/Runner/Release.entitlements" "$PUPU_APP"

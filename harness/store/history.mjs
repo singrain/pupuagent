@@ -1,3 +1,4 @@
+import { absoluteHostPath } from './host-path.mjs';
 import { tr } from '../localization.mjs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -439,7 +440,7 @@ export class SessionHistory {
     if (item.kind === 'task') throw new Error('TASK_SESSION_READ_ONLY');
     const cleanRoot = String(root ?? '').trim();
     // A relative path resolves against the process cwd — not the folder the user picked.
-    if (cleanRoot && !cleanRoot.startsWith('/')) throw new Error('PROJECT_ROOT_INVALID');
+    if (cleanRoot && !absoluteHostPath(cleanRoot)) throw new Error('PROJECT_ROOT_INVALID');
     const entry = { root: cleanRoot ? resolve(cleanRoot) : '', brief: String(brief ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) };
     await withIndex(this.indexPath, index => {
       const projects = { ...(index.projects || {}) };

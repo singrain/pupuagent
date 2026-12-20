@@ -1,5 +1,7 @@
+import { scheduledPolicy } from '../tool/scheduled-policy.mjs';
+import { absoluteHostPath, insideHostPath } from '../store/host-path.mjs';
 import { planDigest } from './task-plan.mjs';
-import { scheduledAuthority, isNetworkQuery } from '../scheduler/scheduled-execution.mjs';
+import { scheduledAuthority } from '../scheduler/scheduled-execution.mjs';
 import { languageInstruction } from '../localization.mjs';
 import { jsonToolResult } from '../tool-result.mjs';
 import { CONTEXT_CLOSE, CONTEXT_OPEN } from './turn-context.mjs';
@@ -11,7 +13,7 @@ import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
 import { fetchModelList } from '../model-list.mjs';
 import { fetchSkillBundle } from '../skills-registry.mjs';
-import { join, basename, dirname, sep } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, readFile } from 'node:fs/promises';
@@ -215,15 +217,6 @@ function decodeTextBytes(bytes) {
 }
 
 /**
- * PDFs are deliberately not parsed here any more. A hand-rolled reader over the content streams
- * could only ever prove that it had found *some* text, never that it had found all of it: a body
- * stored as a hex string, or glyphs mapped through an embedded font, came back as a convincing
- * fragment — worse than an honest failure, because it was accepted as a complete reading. The
- * desktop app extracts PDF text with the system PDFKit and passes the result along as pdfText;
- * this side only carries it, and refuses the file when there is no extraction to carry.
- */
-
-/**
  * One decision point for "can this file be turned into text, and what is the text". Both the
  * inlining path and the refusal report call it, so the two can never disagree: a file is either
  * delivered or explained, never both.
@@ -235,8 +228,6 @@ export function inlinableText(item) {
   const bytes = Buffer.from(item.bytesBase64, 'base64');
   if (!bytes.length) return null;
   if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
-    // Only what the system PDF parser produced. There is no local fallback, on purpose: a partial
-    // reading that still looks complete is the exact failure this replaced.
     const text = typeof item.pdfText === 'string' ? item.pdfText : '';
     if (!text.trim()) return null;
     return { id: attachmentId(item), text: `--- ${name}（PDF 提取的文字） ---\n${text}` };
@@ -1082,7 +1073,7 @@ export class PiEngine {
         // the user to send the path.
         if (options.channelAsk) {
           const wanted = String(path ?? '').trim();
-          if (!wanted.startsWith('/')) {
+          if (!absoluteHostPath(wanted)) {
             return jsonToolResult({ granted: [], note: '聊天窗口里没有文件夹选择框。请让用户直接发一条消息，把要授权的文件夹的完整路径写出来；收到后再说。' });
           }
           const choice = await options.channelAsk({
@@ -1494,7 +1485,7 @@ export class PiEngine {
     const targeted = options.existingSession;
     if (targeted) {
       const { stat, realpath } = await import('node:fs/promises');
-      if (!String(await realpath(targeted.path)).startsWith(`${await realpath(sessions)}${sep}`) || !(await stat(targeted.path)).isFile()) throw new Error('SESSION_NOT_FOUND');
+      if (!insideHostPath(await realpath(targeted.path), await realpath(sessions)) || !(await stat(targeted.path)).isFile()) throw new Error('SESSION_NOT_FOUND');
     }
     const active = probe ? null : targeted ? { path: targeted.path } : await readJson(activePath, null);
     const manager = probe ? SessionManager.inMemory(root) :
@@ -1641,14 +1632,15 @@ ${options.background ? '这是一项由用户交给你的后台任务：在后�
     // A read-tool error is not a failed run: the model sees it and can try another path.
     // Treating every error as fatal broke long data tasks.
     const taskToolErrors = this.lastRunToolErrors;
-    const safeTaskReads = new Set(['spaces_list', 'update_plan', 'file_read', 'file_ls', 'file_search', 'weather_query', 'web_read', 'web_search', 'current_time', 'report_task_state', 'capability_help', 'extension_list', 'search_memory', 'read_memory']);
-    const mcpQueries = new Set(customTools.filter(t => t.scheduledQuery && t.name.startsWith('mcp__')).map(t => t.name));
-    const isQuery = name => isNetworkQuery(name) || mcpQueries.has(name);
-    for (const name of mcpQueries) safeTaskReads.add(name);
+    const policies = new Map(customTools.map(tool => [tool.name, scheduledPolicy(tool)]));
+    const isQuery = name => policies.get(name)?.query === true;
+    const readCalls = new Set();
     if (options.taskId) for (const tool of customTools) {
       const execute = tool.execute;
       tool.execute = async (...args) => {
-        if (!safeTaskReads.has(tool.name) && !taskSideEffectStarted) {
+        if (scheduledPolicy(tool, args[1]).read) {
+          readCalls.add(args[0]);
+        } else if (!taskSideEffectStarted) {
           taskSideEffectStarted = true;
           await options.onTaskCheckpoint?.({ sessionId: manager.getSessionId(), sideEffectStarted: true });
         }
@@ -1769,12 +1761,13 @@ ${options.background ? '这是一项由用户交给你的后台任务：在后�
       if (event.type === 'message_start' && event.message.role === 'assistant') {
         session.setAutoRetryEnabled(!probe && !this._stopped && !timedOut);
       }
+      const wasRead = event.type === 'tool_execution_end' && readCalls.delete(event.toolCallId);
       if (event.type === 'tool_execution_end' && event.isError) {
         const name = String(event.toolName || '');
         const message = (event.result?.content || []).filter(c => c.type === 'text').map(c => c.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 200);
         taskToolErrors.push({ tool: name, message });
         // Only tools that may have taken effect count as failed: that is uncertain, not done. Read failures are information.
-        if (!safeTaskReads.has(name)) taskToolFailed = true;
+        if (!wasRead && !policies.get(name)?.read) taskToolFailed = true;
       }
       if (event.type === 'compaction_start') { armTimeout(this.responseTimeoutMs); }
       if (event.type === 'compaction_end') { armTimeout(this.responseTimeoutMs); }

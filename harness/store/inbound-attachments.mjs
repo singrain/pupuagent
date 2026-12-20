@@ -1,3 +1,5 @@
+import { extractDocument } from './documents.mjs';
+
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
 
 export function documentMime(name) {
@@ -46,12 +48,15 @@ export function inboundAttachments(value) {
   return accepted;
 }
 
-export async function extractInboundDocuments(files, requestHost, check = () => {}) {
+export async function extractInboundDocuments(files, check = () => {}) {
   // Parse only uploaded bytes. Never accept a remote file path or browser-supplied extraction.
   for (const file of files) {
     const kind = file.name.match(/\.(pdf|docx|xlsx)$/i)?.[1].toLowerCase();
     if (!kind || file.mime.startsWith('image/')) continue;
-    const extracted = await requestHost('remoteDocumentText', { kind, bytesBase64: file.bytesBase64 });
+    check();
+    delete file[kind + 'Text'];
+    delete file[kind + 'TextError'];
+    const extracted = await extractDocument({ kind, bytesBase64: file.bytesBase64 });
     for (const key of [kind + 'Text', kind + 'TextError']) {
       if (typeof extracted?.[key] === 'string') file[key] = extracted[key];
     }

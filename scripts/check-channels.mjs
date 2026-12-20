@@ -58,12 +58,12 @@ function dartCalls(sources) {
 
   for (const { file, text } of sources) {
     // Variable call
-    for (const m of text.matchAll(/(\w+)\.invokeMethod<[^>]*>\(\s*'([^']+)'/g)) {
+    for (const m of text.matchAll(/(\w+)\.invoke(?:Map|List)?Method(?:<[^>]*>)?\(\s*'([^']+)'/g)) {
       const channel = varToChannel.get(m[1]);
       if (channel) add(channel, m[2], file);
     }
     // Inline: const MethodChannel('pupu/x').invokeMethod<...>('y')
-    for (const m of text.matchAll(/MethodChannel\(\s*'([^']+)'\s*\)\s*\.invokeMethod<[^>]*>\(\s*'([^']+)'/g)) {
+    for (const m of text.matchAll(/MethodChannel\(\s*'([^']+)'\s*\)\s*\.invoke(?:Map|List)?Method(?:<[^>]*>)?\(\s*'([^']+)'/g)) {
       add(m[1], m[2], file);
     }
     // _native('y') wrapper
@@ -111,7 +111,8 @@ const sources = await Promise.all(
   (await dartSources()).map(async file => ({ file: file.replace(root + '/', ''), text: await readFile(file, 'utf8') })),
 );
 const { calls, nativeChannel } = dartCalls(sources);
-const channels = swiftCases(await readFile(swiftFile, 'utf8'));
+const swift = await readFile(swiftFile, 'utf8');
+const channels = swiftCases(swift);
 const all = new Set();
 for (const set of channels.values()) for (const m of set) all.add(m);
 
@@ -127,6 +128,34 @@ for (const [key, files] of calls) {
   }
 }
 
+// The host-to-Dart direction has independent handlers on the three channels.
+const dart = name => sources.find(source => source.file.endsWith(name))?.text || '';
+const main = dart('main.dart');
+const pi = dart('pi_harness.dart');
+const handlers = {
+  channel: main.match(/_desktop\.setMethodCallHandler\(\(call\) async \{([\s\S]*?)\n    \}\);/)?.[1],
+  dataChannel: pi.match(/_data\.setMethodCallHandler\(\(call\) async \{([\s\S]*?)\n    \}\);/)?.[1],
+  events: main.match(/_onSpaceMessage\(MethodCall call\) async \{([\s\S]*?)\n  \}/)?.[1],
+};
+const space = await readFile(join(root, 'macos/Runner/PupuSpaceView.swift'), 'utf8');
+const callbacks = new Set();
+function callback(channel, method) {
+  callbacks.add(channel + '.' + method);
+  if (!handlers[channel]?.includes("'" + method + "'")) problems.push('Missing callback ' + channel + '.' + method);
+}
+for (const [, channel, method] of (swift + '\n' + space).matchAll(/\b(channel|dataChannel|events)\??\.invokeMethod\("([^"]+)"/g)) {
+  callback(channel, method);
+}
+for (const [, method] of swift.matchAll(/FlutterMethodChannel\(name: "pupu\/space-events",[^\n]*\)\s*\.invokeMethod\("([^"]+)"/g)) {
+  callback('events', method);
+}
+for (const [, method] of pi.matchAll(/_draftsFromNative\('([^']+)'\)/g)) {
+  if (!channels.get('pupu/data')?.has(method)) problems.push('Missing picker ' + method);
+}
+const windows = await readFile(join(root, 'windows/runner/desktop_host.cpp'), 'utf8');
+for (const method of ['paths', 'getKey', 'saveKey']) {
+  if (!windows.includes('"' + method + '"')) problems.push('Missing Windows method ' + method);
+}
 if (problems.length) {
   console.error('通道契约对不上：');
   for (const p of problems) console.error(`  - ${p}`);
@@ -135,4 +164,4 @@ if (problems.length) {
 }
 
 const summary = [...channels.entries()].map(([name, set]) => `${name} ${set.size} 个`).join('，');
-console.log(`通道契约一致：Dart 用了 ${calls.size} 处调用（_native 走 ${nativeChannel ?? '?'}），Swift 注册 ${summary}`);
+console.log(`通道契约一致：Dart 用了 ${calls.size} 处调用（_native 走 ${nativeChannel ?? '?'}），回调 ${callbacks.size} 个，Swift 注册 ${summary}`);
