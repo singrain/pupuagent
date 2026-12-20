@@ -1,0 +1,36 @@
+# Run from a Windows x64 checkout with Flutter, Visual Studio and Node installed.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$previousServer = $env:PUPU_TEST_SERVER
+Push-Location (Split-Path $PSScriptRoot -Parent)
+try {
+    $node = (Get-Command node.exe).Source
+    $version = & $node -p "process.platform + '/' + process.arch + '/' + process.version"
+    if ($version -ne 'win32/x64/v24.14.0') { throw "Expected Windows x64 Node 24.14.0, found $version" }
+    & flutter.bat pub get
+    if ($LASTEXITCODE) { throw 'Flutter dependencies failed' }
+    & flutter.bat build windows --release --no-pub
+    if ($LASTEXITCODE) { throw 'Flutter build failed' }
+
+    $bundle = (Resolve-Path 'build/windows/x64/runner/Release').Path
+    $runtime = Join-Path $bundle 'runtime'
+    $backend = Join-Path $runtime 'harness'
+    if (Test-Path $runtime) {
+        # Do not merge an old runtime tree into a new bundle.
+        Move-Item -LiteralPath $runtime -Destination (Join-Path 'build' ('old-runtime-' + [guid]::NewGuid()))
+    }
+    New-Item -ItemType Directory -Path $backend -Force | Out-Null
+    Copy-Item -LiteralPath $node -Destination $runtime
+    # Package only versioned sources, never the builder's installed modules or local settings.
+    & $node scripts/stage-windows.mjs $backend
+    if ($LASTEXITCODE) { throw 'Staging failed' }
+    & npm.cmd ci --prefix $backend --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+    if ($LASTEXITCODE) { throw 'Runtime dependencies failed' }
+    $env:PUPU_TEST_SERVER = Join-Path $backend 'server.mjs'
+    & (Join-Path $runtime 'node.exe') --test harness/test/windows-host.test.mjs
+    if ($LASTEXITCODE) { throw 'Bundled chat test failed' }
+    Write-Host "Ready: $bundle\pupu.exe"
+} finally {
+    $env:PUPU_TEST_SERVER = $previousServer
+    Pop-Location
+}

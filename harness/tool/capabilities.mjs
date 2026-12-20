@@ -17,6 +17,9 @@ export function interactionContext(options = {}, platform) {
   // A channel turn carries its own transport label so the model — and the audit trail — can tell
   // "typed at this Mac" from "arrived from WeCom".
   const channel = options.channel ? `${options.channel.channelId}-bot` : null;
+  if (platform === 'windows') return {
+    transport: 'windows-app', approvalSource: 'none', systemPermissions: 'windows-chat',
+  };
   if (platform === 'linux') return {
     transport: channel || (options.taskId ? 'scheduled-task' : options.remoteUser ? 'paired-web' : 'linux-server'),
     approvalSource: channel ? 'chat-channel' : options.remoteUser ? 'paired-web' : 'none', systemPermissions: 'linux-headless',

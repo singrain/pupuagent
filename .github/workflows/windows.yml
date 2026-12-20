@@ -1,0 +1,63 @@
+name: Windows desktop
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'windows/**'
+      - 'harness/**'
+      - 'lib/**'
+      - 'pubspec.*'
+      - 'scripts/*windows*'
+      - 'test/windows_*_test.dart'
+      - '.github/workflows/windows.yml'
+permissions:
+  contents: read
+jobs:
+  chat:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - run: ./scripts/build-windows.ps1
+      - run: flutter test --no-pub test/windows_chat_test.dart test/windows_bridge_test.dart
+      - name: Check window, single instance and backend shutdown
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'build/windows/x64/runner/Release/pupu.exe').Path
+          foreach ($launch in 1..2) {
+            $app = Start-Process $exe -PassThru
+            try {
+              for ($i = 0; $i -lt 40; $i++) {
+                Start-Sleep -Milliseconds 500
+                $app.Refresh()
+                if ($app.HasExited) { throw 'Early exit' }
+                $child = Get-CimInstance Win32_Process -Filter "Name='node.exe' AND ParentProcessId=$($app.Id)"
+                if ($app.MainWindowHandle -and $child) { break }
+              }
+              if (!$app.MainWindowHandle -or !$child) { throw 'Window or harness missing' }
+              $process = Get-Process -Id $child.ProcessId
+              $second = Start-Process $exe -PassThru
+              if (!$second.WaitForExit(5000) -or $second.ExitCode) { throw 'Duplicate instance' }
+              if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { throw 'Close failed' }
+              if (!$process.WaitForExit(10000)) { throw 'Harness survived exit' }
+            } finally {
+              if (!$app.HasExited) { $app.Kill($true) }
+            }
+          }
+      - name: Exercise the real credential store on the disposable runner
+        shell: pwsh
+        run: |
+          flutter build windows --release --no-pub --target scripts/windows_probe.dart
+          if ($LASTEXITCODE) { throw 'Probe build failed' }
+          $probe = Start-Process 'build/windows/x64/runner/Release/pupu.exe' -PassThru
+          if (!$probe.WaitForExit(90000)) { $probe.Kill($true); throw 'Probe timeout' }
+          if ($probe.ExitCode) { throw 'Native chat and credential test failed' }

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import 'companion_harness.dart';
 import 'connection_watchdog.dart';
+import 'desktop_host.dart';
 
 /// PI runs behind a line-based host boundary; app-owned data and Keychain stay
 /// separate from the model provider and from PI's global configuration.
@@ -34,6 +35,9 @@ StateError harnessFailure(Object? reason) {
 }
 
 class PiHarness extends CompanionHarness {
+  PiHarness({DesktopHost? host}) : host = host ?? DesktopHost.current;
+
+  final DesktopHost host;
   static const _data = MethodChannel('pupu/data');
   Process? _process;
   ConnectionWatchdog? _watchdog;
@@ -357,13 +361,20 @@ class PiHarness extends CompanionHarness {
       );
       String? key;
       try {
-        key = await _data.invokeMethod<String>('getKey');
+        if (!host.scopedCredentials) {
+          key = await _data.invokeMethod<String>('getKey');
+        }
       } on PlatformException {
         // The conversation can ask for the key again if Keychain is unavailable.
       }
       _process = await Process.start(
         paths['node'] as String,
-        ['--no-warnings', paths['harness'] as String, paths['data'] as String],
+        [
+          '--no-warnings',
+          paths['harness'] as String,
+          paths['data'] as String,
+          if (host == DesktopHost.windows) '--windows',
+        ],
         workingDirectory: paths['data'] as String,
         environment: {
           'PI_CODING_AGENT_DIR': '${paths['data']}/pi',
@@ -375,6 +386,7 @@ class PiHarness extends CompanionHarness {
         return;
       }
       final running = _process!;
+      running.stdin.encoding = utf8;
       _watchdog = ConnectionWatchdog(() => _probeForLife(running))..touch();
       running.stdout
           .transform(utf8.decoder)
@@ -580,6 +592,11 @@ class PiHarness extends CompanionHarness {
       // Drain diagnostics without persisting request contents or credentials.
       _process!.stderr.listen((_) {});
       unawaited(running.exitCode.then((_) => _connectionLost(running)));
+      if (host.scopedCredentials) {
+        final profile = await _request('credential_account', {});
+        final account = profile['account'] as String?;
+        if (account != null) key = await keyFor(account);
+      }
       final result = await _request('init', {
         'apiKey': key,
         'roots': paths['roots'],
@@ -685,7 +702,7 @@ class PiHarness extends CompanionHarness {
   /// failure to reach the host is never fatal to the run.
   Future<void> _holdActivity(bool active, Process? process) async {
     final pid = process?.pid;
-    if (pid == null) return;
+    if (pid == null || !host.nativeDesktop) return;
     try {
       await _data.invokeMethod<Object?>('runActivity', {
         'id': 'backend-$pid',
@@ -962,15 +979,24 @@ class PiHarness extends CompanionHarness {
 
   @override
   Future<CompanionReply> respond(String message) async {
+    // A replacement process may have lost the key prompt. Never replay a secret
+    // as a normal message, even when the previous profile still works.
+    final wasSecret = _sensitive;
     await initialize();
+    if (wasSecret && !_sensitive) {
+      return CompanionReply(initialReply, PupuMood.listen);
+    }
     _cancelled = false;
     try {
-      if (!_sensitive && message.trim() == '取消文件授权') {
+      if (host.nativeDesktop &&
+          !_sensitive &&
+          message.trim() == '取消文件授权') {
         await _data.invokeMethod<void>('clearFolders');
         await _request('set_roots', {'roots': <String>[]});
         return CompanionReply(tr("文件夹授权已取消，之后需要重新选择文件夹才能访问。"), PupuMood.listen);
       }
-      if (!_sensitive &&
+      if (host.nativeDesktop &&
+          !_sensitive &&
           RegExp(r'^(?:授权|选择|允许访问)文件夹[。！!]*$').hasMatch(message.trim())) {
         final roots = await _data.invokeListMethod<String>('chooseFolder');
         if (roots == null) {
@@ -1010,7 +1036,9 @@ class PiHarness extends CompanionHarness {
           // Two slots, deliberately: the active one is what the next launch reads before it knows
           // any config, and the named one is what a later switch back to this service reads.
           // Writing only the active slot is what made the previous service unreachable.
-          await _data.invokeMethod<void>('saveKey', {'key': key});
+          if (!host.scopedCredentials) {
+            await _data.invokeMethod<void>('saveKey', {'key': key});
+          }
           final account = result['keyAccount'] as String?;
           if (account != null && account.isNotEmpty) {
             await _data.invokeMethod<void>('saveKey', {
@@ -1020,7 +1048,9 @@ class PiHarness extends CompanionHarness {
           }
         } on PlatformException {
           return CompanionReply(
-            tr("已经连上啦，不过密钥没能保存到钥匙串。本次可以使用，下次打开需要重新提供。"),
+            host.scopedCredentials
+                ? tr("已连接，但密钥保存失败。下次启动需要重新输入。")
+                : tr("已经连上啦，不过密钥没能保存到钥匙串。本次可以使用，下次打开需要重新提供。"),
             PupuMood.listen,
           );
         }

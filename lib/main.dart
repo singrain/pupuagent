@@ -17,6 +17,8 @@ import 'agent/emoji_only.dart';
 import 'agent/react_fold.dart';
 import 'agent/session_order.dart';
 import 'agent/pi_harness.dart';
+import 'agent/desktop_host.dart';
+import 'widgets/windows_chat.dart';
 import 'agent/history_merge.dart';
 import 'agent/queued_attachments.dart';
 import 'pupu/pupu_character.dart';
@@ -125,7 +127,9 @@ class _PupuAppState extends State<PupuApp> with WidgetsBindingObserver {
       onMode: _applyThemeMode,
       locale: _localePreference,
       onLocale: _applyLocale,
-      child: CompanionDesktop(harness: widget.harness),
+      child: DesktopHost.current.nativeDesktop
+          ? CompanionDesktop(harness: widget.harness)
+          : WindowsChat(harness: widget.harness),
     ),
   );
 }

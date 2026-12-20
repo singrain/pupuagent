@@ -1,4 +1,36 @@
 {
+  "给 Pupu 发消息": {
+    "en": "Message Pupu",
+    "es": "Escribe a Pupu",
+    "pt": "Enviar mensagem ao Pupu",
+    "ja": "Pupu にメッセージを送信",
+    "ko": "Pupu에게 메시지 보내기",
+    "zh-Hant": "傳訊息給 Pupu"
+  },
+  "先选一个模型服务，连接后就可以聊天了。": {
+    "en": "Choose a model provider to connect and start chatting.",
+    "es": "Elige un proveedor de modelos para conectarte y empezar a chatear.",
+    "pt": "Escolha um provedor de modelos para se conectar e conversar.",
+    "ja": "モデルの提供元を選んで接続すると、チャットを始められます。",
+    "ko": "모델 제공업체를 선택하고 연결하면 대화를 시작할 수 있어요.",
+    "zh-Hant": "先選擇模型服務，連線後就可以聊天了。"
+  },
+  "请输入 API 密钥。验证通过后会保存到 Windows 凭据管理器，不会写入聊天记录。": {
+    "en": "Enter your API key. Once verified, it will be saved in Windows Credential Manager and kept out of chat history.",
+    "es": "Introduce tu clave API. Tras verificarla, se guardará en el Administrador de credenciales de Windows y no en el historial del chat.",
+    "pt": "Insira a chave de API. Após a verificação, ela será salva no Gerenciador de Credenciais do Windows e ficará fora do histórico da conversa.",
+    "ja": "API キーを入力してください。確認後は Windows 資格情報マネージャーに保存され、チャット履歴には残りません。",
+    "ko": "API 키를 입력하세요. 확인 후 Windows 자격 증명 관리자에 저장되며 채팅 기록에는 남지 않습니다.",
+    "zh-Hant": "請輸入 API 金鑰。驗證後會儲存到 Windows 認證管理員，不會寫入聊天記錄。"
+  },
+  "已连接，但密钥保存失败。下次启动需要重新输入。": {
+    "en": "Connected, but the key could not be saved. Enter it again on next launch.",
+    "es": "Conectado, pero no se pudo guardar la clave. Vuelve a introducirla al iniciar.",
+    "pt": "Conectado, mas não foi possível salvar a chave. Insira-a novamente ao reiniciar.",
+    "ja": "接続しましたが、キーを保存できませんでした。次回の起動時に再入力してください。",
+    "ko": "연결했지만 키를 저장하지 못했습니다. 다음 실행 시 다시 입력하세요.",
+    "zh-Hant": "已連線，但金鑰儲存失敗。下次啟動需要重新輸入。"
+  },
   "正在验证更新…": {
     "en": "Verifying update…",
     "es": "Verificando actualización…",

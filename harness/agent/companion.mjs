@@ -53,9 +53,11 @@ export function friendlyError(error) {
 export class Companion {
   constructor(store, engine) { this.store = store; this.engine = engine; this.stage = null; this.pending = null; this.key = ''; }
   get suggestions() {
-    return this.stage === 'key' || this.stage === 'url' ? ['取消设置'] :
-        this.stage === 'model' || this.stage === 'api' ? ['有哪些模型', '取消设置'] :
-        this.stage === 'provider' || !this.store.config ? ['DeepSeek', 'OpenAI', '自定义服务'] : ['计划', '三思', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'];
+    if (this.stage === 'key' || this.stage === 'url') return ['取消设置'];
+    if (this.stage === 'model' || this.stage === 'api') return ['有哪些模型', '取消设置'];
+    if (this.stage === 'provider' || !this.store.config) return ['DeepSeek', 'OpenAI', '自定义服务'];
+    if (this.store.hostPlatform === 'windows') return ['设置模型'];
+    return ['计划', '三思', '休息一下', '查看记忆', '授权文件夹', '查看任务', '设置模型', '我的能力', '取消文件授权'];
   }
   view(text, extra = {}) {
     if (this.store.memoryWarnings?.length) {
@@ -70,11 +72,17 @@ export class Companion {
       suggestions: this.suggestions,
       sensitive: this.stage === 'key', stage: this.stage, configured: !!(this.store.config && this.key), ...extra };
   }
-  startSetup() { this.stage = 'provider'; this.pending = {}; return this.view(tr("我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。\n\n不想一句句答？[用表单一次填完](pupu://model-setup)"), { stage: 'provider' }); }
+  startSetup() {
+    this.stage = 'provider';
+    this.pending = {};
+    if (this.store.hostPlatform === 'windows') return this.view(tr("先选一个模型服务，连接后就可以聊天了。"));
+    return this.view(tr("我们来连接一个大脑吧。你想用哪家服务？可以说 DeepSeek、OpenAI、Claude、Gemini、OpenRouter，或者「自定义服务」。\n\n不想一句句答？[用表单一次填完](pupu://model-setup)"), { stage: 'provider' });
+  }
   async init(key) {
     this.key = key || '';
     if (this.store.config && this.key) return this.view(tr("我回来啦。大脑已连接，你想先聊什么？"));
     if (this.store.config) { this.pending = { ...this.store.config }; this.stage = 'key'; return this.view(tr("我还记得你选的模型。把它的 API 密钥交给我，就可以继续啦。密钥会安全保存，不会留在聊天记录里。")); }
+    if (this.store.hostPlatform === 'windows') return this.view(tr("先选一个模型服务，连接后就可以聊天了。"), { stage: 'provider' });
     return this.view(tr("嗨，我是 Pupu，会一直住在这里陪你。先给我连接一个大脑吧——你想用哪家模型服务？例如 DeepSeek、OpenAI，或自定义服务。\n\n也可以直接[用表单一次填完](pupu://model-setup)。"), { stage: 'provider' });
   }
   async send(message, onDelta = () => {}, options = {}) {
@@ -199,7 +207,9 @@ export class Companion {
         // With a key, ask the server for the real list first; fall back to the built-in one
         // (third-party names only show up there).
         let remote = [];
-        if (this.key && this.engine.remoteModelNames) {
+        // A pending custom endpoint has not yet earned the active service's key.
+        if (this.key && this.store.config && this.engine.remoteModelNames &&
+            serviceAccount(this.pending) === serviceAccount(this.store.config)) {
           try { remote = await this.engine.remoteModelNames(this.pending, this.key); } catch { remote = []; }
         }
         const available = remote.length ? remote : models;
@@ -217,6 +227,7 @@ export class Companion {
         Object.assign(this.pending, tuningOf(previous));
       }
       this.stage = 'key';
+      if (this.store.hostPlatform === 'windows') return this.view(tr("请输入 API 密钥。验证通过后会保存到 Windows 凭据管理器，不会写入聊天记录。"));
       return this.view(tr("最后，把 API 密钥粘贴给我。我会用它做一次很小的连接测试，成功后存到 Mac 钥匙串；不会写入聊天记录或记忆。"));
     }
     if (/^(?:查看记忆|你记住了什么|我的记忆)[？?。]*$/.test(text)) {

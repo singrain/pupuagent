@@ -6,7 +6,7 @@ import { Companion } from '../agent/companion.mjs';
 // Only the two paths, no real network.
 
 const store = () => ({
-  config: null,
+  config: { provider: 'pupu-custom', baseUrl: 'https://relay.example/v1/' },
   memories: [],
   saveConfig: async () => {},
   forget: async () => { throw new Error('unused'); },
@@ -62,4 +62,16 @@ test('a failing service list falls back to the builtin list instead of blocking 
 
   const view = await companion.send('有哪些模型');
   assert.match(view.text, /a-model/, 'setup must keep going with the builtin list');
+});
+
+test('a different provider or endpoint never inherits the active credential', async () => {
+  for (const config of [null, {provider:'openai'}, {provider:'pupu-custom', baseUrl:'https://other.example/v1'}]) {
+    const engine = engineWith({ remote: ['unexpected'] });
+    const companion = new Companion({ ...store(), config }, engine);
+    await reachModelStage(companion);
+    companion.key = 'sk-test';
+    const view = await companion.send('有哪些模型');
+    assert.equal(engine.calls.length, 0);
+    assert.match(view.text, /a-model/);
+  }
 });

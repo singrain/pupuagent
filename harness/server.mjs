@@ -46,13 +46,17 @@ const linux = process.argv[2] === '--headless'
   ? await (await import('./linux.mjs')).createLinuxHost() : null;
 // Dream day boundaries and memory dates use the process clock, including on UTC hosts.
 if (linux) process.env.TZ = linux.timeZone;
+const windows = !linux && (process.platform === 'win32' || process.argv[3] === '--windows');
+const macDesktop = !linux && !windows;
 const root = linux?.root ?? process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
 const abilityCenter = new AbilityCenter(root, linux?.unsupported); await abilityCenter.init();
 store.abilities = abilityCenter;
+if (windows) store.hostPlatform = 'windows';
 if (linux) store.hostPlatform = 'linux';
-const mcp = new McpServers(root, linux ? (await import('./linux-mcp.mjs')).linuxMcpPolicy : undefined); await mcp.init();
+const mcp = new McpServers(root, linux ? (await import('./linux-mcp.mjs')).linuxMcpPolicy : undefined);
+if (!windows) await mcp.init();
 const engine = new PiEngine(store); await engine.init();
 engine.mcp = mcp;
 const companion = new Companion(store, engine);
@@ -129,7 +133,7 @@ const callbacks = new CallbackInbox(root, {
     } finally { output({ activity: false }); }
   },
 });
-await callbacks.recover();
+if (!windows) await callbacks.recover();
 let remote, agentBusy = false;
 const output = value => {
   if ('activity' in value) agentBusy = value.activity === true;
@@ -201,7 +205,7 @@ async function desktopChannelState() {
 }
 const currentBinding = b => (!linux && b.channelId !== 'weixin') ||
   ownerChannels.profiles.get(b.channelId)?.chatKey === b.chatKey;
-if (!linux) void channels.start();
+if (macDesktop) void channels.start();
 // Close long connections on exit: the platform allows one connection per bot, and a half-dead one gets the next start kicked.
 process.on('exit', () => { for (const live of channels.connections.values()) { try { live.bot.close(); } catch { /* best effort */ } } });
 const hosts = new Map(); let hostSequence = 0;
@@ -282,7 +286,7 @@ if (linux) {
   spaces.files = engine.files;
   engine.linuxAccess = await new LinuxAccess(engine.files, authority).init();
   engine.commands = new LinuxCommands(engine.files, engine.linuxAccess);
-} else {
+} else if (macDesktop) {
   engine.files = new FileAccess(root, requestHost);
   engine.commands = new CommandAccess(engine.files, requestHost);
   engine.desktop = new FullComputerUse(root, requestHost);
@@ -292,7 +296,7 @@ if (linux) {
 // the computer at a time: while Live runs, the agent's computer tools refuse.
 let liveModelChoice = null;
 let live = null;
-const backgroundJobs = linux ? null : new BackgroundJobs(root, {
+const backgroundJobs = !macDesktop ? null : new BackgroundJobs(root, {
   engine,
   getModel: () => store.config && companion.key ? { config: store.config, key: companion.key } : null,
   emit: event => {
@@ -309,7 +313,7 @@ const backgroundJobs = linux ? null : new BackgroundJobs(root, {
   },
   onFinish: job => live?.announceBackground(job),
 });
-if (!linux) live = new Live({
+if (macDesktop) live = new Live({
   screen: new LiveScreen(root),
   engine,
   background: backgroundJobs,
@@ -329,7 +333,7 @@ if (!linux) live = new Live({
     return store.config && companion.key ? { config: store.config, key: companion.key } : null;
   },
 });
-if (!linux) {
+if (macDesktop) {
   const computer = engine.desktop;
   const buildComputerTools = computer.tools.bind(computer);
   computer.tools = (...args) => {
@@ -341,9 +345,9 @@ if (!linux) {
   };
 }
 const codexTasks = new CodexTasks(root, { host: requestHost, files: engine.files, inbox: callbacks, resolveSession: id => history.target(id), onActivity: busy => output({ codexActivity: busy }) });
-if (!linux) engine.codexTasks = codexTasks;
+if (macDesktop) engine.codexTasks = codexTasks;
 codexTasks.enabled = () => !abilityCenter.changing && abilityCenter.enabled('codex');
-if (!linux) await codexTasks.recover();
+if (macDesktop) await codexTasks.recover();
 const scheduler = new Scheduler(root, {
   headless:!!linux,
   ...scheduledCodexDelivery(new CodexOutbox(root)),
@@ -372,7 +376,10 @@ const scheduler = new Scheduler(root, {
     return binding && currentBinding(binding) ? binding : null;
   },
 });
-await scheduler.init(); engine.scheduler = scheduler;
+if (!windows) {
+  await scheduler.init();
+  engine.scheduler = scheduler;
+}
 await backgroundJobs?.init();
 // The helper may use a cheaper model: splitting texts and finding files doesn't need the best.
 // It changes the model name only, never the provider — another provider needs its own key.
@@ -531,7 +538,7 @@ const dreamer = new Dreamer(root, {
     return { text: reply.text, model: reply.model };
   },
 });
-await dreamer.init();
+if (!windows) await dreamer.init();
 // Test hook: widen the "startup not finished yet" window so it can be observed.
 //
 // An empty data dir is ready in milliseconds, so the regression test for "an early
@@ -542,14 +549,14 @@ if (Number(process.env.PUPU_STARTUP_DELAY_MS) > 0) {
 // Existing users get routine data on day one.
 // **Not awaited**: scanning the session list can take seconds — it is only extra data.
 // Awaiting it once blocked server startup and timed out every init test.
-const dreamBackfill = dreamer.backfill().catch(() => {});
+const dreamBackfill = windows ? null : dreamer.backfill().catch(() => {});
 
 const uiPrefs = new UiPrefs(root);
 await uiPrefs.init();
 // Every minute: generate or deliver? Failure is silent — it retries next minute.
 const tickDream = () => dreamBackfill.then(() => dreamer.tick()).catch(() => {});
-const dreamTimer = setInterval(tickDream, 60 * 1000);
-dreamTimer.unref?.();
+const dreamTimer = windows ? null : setInterval(tickDream, 60 * 1000);
+dreamTimer?.unref?.();
 
 async function controlSkills(request) {
   const id = String(request.id || '').trim();
@@ -612,11 +619,11 @@ async function memoryRequest(request) {
 }
 async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiKey }) {
   setSystemLocale(locale || currentLocale());
-  if (!linux) await engine.files.setRoots(roots);
+  if (macDesktop) await engine.files.setRoots(roots);
   engine.timeZone = scheduler.timeZone = timeZone;
   const result = await companion.init(apiKey);
   ready = true;
-  if (!linux) {
+  if (macDesktop) {
     desktopChannelStart ??= ownerChannels.start().catch(() => {
       // A damaged Weixin profile must not prevent the rest of the Mac app starting.
       output({ channel: { channel:'weixin', status:'offline' } });
@@ -624,7 +631,7 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
     await desktopChannelStart;
   }
   if (linux) await remote.restore();
-  else await remote.restore().catch(() => {});
+  else if (macDesktop) await remote.restore().catch(() => {});
   return { ...result, imageInputSupported: engine.supportsImages(store.config || {}) };
 }
 
@@ -637,7 +644,16 @@ function liveErrorText(error) {
   if (code === 'DESKTOP_RUNTIME_CHANGED' || code === 'DESKTOP_RUNTIME_SIGNATURE' || code === 'DESKTOP_RUNTIME_PATH') return '桌面组件校验未通过，请重新安装或更新 Pupu。';
   return code && code.length < 80 ? code : 'Live 暂时没能启动，请重试。';
 }
+// Keep the chat-only runner closed to new RPCs until it has native permission UI.
+const chatMethods = new Set(['init', 'ping', 'abort', 'send', 'list_sessions', 'open_session']);
 function handleRequest(request) {
+  if (windows) {
+    if (request.method === 'credential_account') {
+      return output({ id: request.id, result: { account: store.config ? serviceAccount(store.config) : null } });
+    }
+    if (!chatMethods.has(request.method)) return output({ id: request.id, error: 'HOST_UNSUPPORTED' });
+    if (request.method === 'init') request.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
   return withLocale(request.locale, () => handleLocalizedRequest(request));
 }
 /**
@@ -1111,7 +1127,7 @@ function handleLocalizedRequest(request) {
           if (remoteSession) remoteTurn('start', askedMode.text);
           // Note the visit: dreams learn the routine from it and check whether today already spoke.
           // Not awaited — recording a time must not slow the turn.
-          if (steerable) dreamer.recordActivity().catch(() => {});
+          if (steerable && !windows) dreamer.recordActivity().catch(() => {});
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
@@ -1197,11 +1213,11 @@ function handleLocalizedRequest(request) {
         'delete_session', 'restore_session', 'mark_session_read'].includes(request.method) ||
           (request.method === 'open_session' && request.activate === true)) remote.catalogChanged();
       output({ id: request.id, result });
-      if (request.method === 'init') {
+      if (!windows && request.method === 'init') {
         for (const notice of scheduler.events) output({ notice });
         void tickDream();
       }
-      if (!companion.pending) void announce.flush();
+      if (!windows && !companion.pending) void announce.flush();
     } catch (error) { output({ id: request.id, error: error?.code === 'PROJECT_BUSY' ? error.message : 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
       // Released on every path — success, error, and the early return above — so a finished
       // or cancelled turn can never keep the app marked as busy.
@@ -1402,7 +1418,7 @@ function reportTickFailure(error) {
   lastTickFailure = Date.now();
   void recordFailure(root, {phase:'scheduler', error});
 }
-const timer = setInterval(() => {
+const timer = windows ? null : setInterval(() => {
   if (!ready || configuring || (linux && !linux.model)) return;
   if (abilityCenter.enabled('codex')) codexTasks.pump();
   // Pure reminders and fixed callback deliveries never wait behind a long model turn.
