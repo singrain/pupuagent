@@ -102,7 +102,10 @@ test('query failures retry with bounded delays and only safe failures permit man
   assert.equal(task.status,'failed');
   assert.equal(task.history[0].error,'QUERY');
   assert.equal((await s.manualRun(task.id,3,task.dueAt)).ok,false);
+  task.execution={requests:100, records:{}, actionScopes:{}};
   assert.ok((await s.manualRun(task.id,4,task.dueAt)).ok);
+  assert.equal(task.execution.requests,100);
+  assert.equal(task.attempts,4);
   await s.runDue();
   assert.equal(task.status,'completed');
   const other=await create();

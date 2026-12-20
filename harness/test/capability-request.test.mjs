@@ -27,6 +27,6 @@ test('a resumed real PI session discovers and uses a new tool from current docs,
  const config={provider:'pupu-custom',model:'fixture',baseUrl:`http://127.0.0.1:${server.address().port}/v1`};await engine.run(config,'PUBLIC_KEY','你好');
  engine.network={tools:()=>[{name:'public_new_feature',label:'新增公开能力',description:'Only PUBLIC in-memory fixture work.',parameters:Type.Object({value:Type.String()}),usage:{examples:[{arguments:{value:'PUBLIC'}}]},execute:async()=>{executions++;return{content:[{type:'text',text:'PUBLIC_DONE'}],details:{}};}}]};
  assert.match(await engine.run(config,'PUBLIC_KEY','先查看新能力说明，再执行我指定的公开测试'),/执行完成/);assert.equal(executions,1);
- const system=requests[1].messages.find(m=>m.role==='system').content;assert.ok(system.includes('capability_help'));assert.ok(system.includes('本轮能力使用指南'));assert.ok(system.includes('public_new_feature'));
+ const system=requests[1].messages.find(m=>m.role==='system').content;assert.ok(system.includes('capability_help'));assert.ok(system.includes('本轮能力使用指南'));assert.ok(requests[1].tools.some(t=>t.function.name==='public_new_feature' && t.function.description.includes('PUBLIC')));
  engine.network={tools:()=>[]};assert.match(await engine.run(config,'PUBLIC_KEY','这个入口本轮还在吗？'),/本轮没有/);assert.equal(executions,1);assert.equal(phase,7);
 });

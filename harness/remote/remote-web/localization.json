@@ -1,4 +1,20 @@
 {
+  "正在验证更新…": {
+    "en": "Verifying update…",
+    "es": "Verificando actualización…",
+    "pt": "Verificando atualização…",
+    "ja": "アップデートを確認中…",
+    "ko": "업데이트 확인 중…",
+    "zh-Hant": "正在驗證更新…"
+  },
+  "安装失败，已保留当前版本": {
+    "en": "Installation failed. Current version kept.",
+    "es": "La instalación falló. Se conservó la versión actual.",
+    "pt": "Falha na instalação. A versão atual foi mantida.",
+    "ja": "インストールに失敗しました。現在のバージョンを維持します。",
+    "ko": "설치 실패. 현재 버전이 유지됩니다.",
+    "zh-Hant": "安裝失敗，已保留目前版本"
+  },
   "连续失败": {
     "en": "Repeated failures",
     "es": "Fallos consecutivos",

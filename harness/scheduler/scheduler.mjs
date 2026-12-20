@@ -1,5 +1,5 @@
 import { taskSuspension } from '../computer/desktop-state.mjs';
-import { decideTask, taskVersion } from './scheduled-execution.mjs';
+import { decideTask, taskVersion, suspension } from './scheduled-execution.mjs';
 import { tr, currentLocale, withLocale } from '../localization.mjs';
 import { jsonToolResult as content } from '../tool-result.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -19,6 +19,13 @@ export const NOTICE_MAX_AGE_DAYS = 30;
 // Merging by id is what makes an interrupted save idempotent — an id that is already
 // stored is skipped, so a retry can neither duplicate nor drop a record.
 const mergeById = (existing, added) => [...new Map([...existing, ...added].map(item => [item.id, item])).values()];
+
+// An occurrence may end only after every dispatched action has a known outcome.
+function unresolved(execution) {
+  return !!(execution?.pending || execution?.verification?.length ||
+    Object.values(execution?.records || {}).some(r => r.state !== 'returned') ||
+    Object.values(execution?.actionScopes || {}).some(state => state !== 'returned'));
+}
 
 export class Scheduler {
   constructor(root, { headless = false, now = () => Date.now(), execute, notify, onActivity, prepareDelivery, deliver, deliveryStatus, sendToChat, bindings, findBinding, recordEvent, canRun = () => true } = {}) {
@@ -48,7 +55,7 @@ export class Scheduler {
         task.status = task.execution.pending.kind; continue;
       }
       if (['reminder', 'codex_notify'].includes(task.kind)) { task.status = 'pending'; continue; }
-      const uncertain = task.execution && (Object.values(task.execution.records || {}).some(r => ['started', 'unknown'].includes(r.state)) || Object.values(task.execution.actionScopes || {}).some(s => ['authorized', 'unknown'].includes(s)));
+      const uncertain = unresolved(task.execution);
       if (!uncertain && task.kind === 'action' && task.checkpoint?.sideEffectStarted === false && (task.attempts || 0) < 4) {
         task.status = 'pending'; task.nextAttemptAt = new Date(this.now() + 30000).toISOString(); task.lastRunStatus = 'retrying'; continue;
       }
@@ -317,9 +324,9 @@ export class Scheduler {
 
   canTrigger(task) {
     if (!this.canRun(task) || task.kind === 'codex_notify' || task.outbound || task.manual) return false;
-    if (task.status === 'pending') return !task.execution?.stopped && !task.execution?.pending;
+    if (task.status === 'pending') return !task.execution?.stopped && !unresolved(task.execution);
     return task.status === 'failed' && task.kind === 'action' && task.safeRetry === true &&
-      !task.checkpoint?.sideEffectStarted && !task.execution?.stopped && !task.execution?.pending &&
+      !task.checkpoint?.sideEffectStarted && !task.execution?.stopped && !unresolved(task.execution) &&
       !Object.keys(task.execution?.records || {}).length && !Object.keys(task.execution?.actionScopes || {}).length;
   }
 
@@ -327,12 +334,8 @@ export class Scheduler {
     const task = this.tasks.find(t => t.id === id);
     if (!this.headless || !task || !this.canTrigger(task) || runs !== (task.runs || 0) || dueAt !== task.dueAt)
       return {ok:false};
-    if (task.status === 'failed') {
-      task.status = 'pending';
-      task.attempts = 0;
-      delete task.execution;
-      delete task.checkpoint;
-    }
+    // A manual retry is still the same occurrence, even after automatic backoff ended.
+    if (task.status === 'failed') task.status = 'pending';
     return this.trigger(id);
   }
 
@@ -404,18 +407,23 @@ export class Scheduler {
     if (!task) return;
     return withLocale(task.locale || currentLocale(), async () => {
     const isAction = task.kind === 'action';
+    if (isAction && !task.outbound && !task.attempts && task.lastRunStatus === 'completed' && unresolved(task.execution)) {
+      task.status = 'needs_verification';
+      await this.save();
+      return;
+    }
     const resumingDelivery = this.headless && task.outbound;
     if (!resumingDelivery) {
       if (isAction || this.headless) delete task.deliveryStatus;
       if (this.headless) delete task.safeRetry;
       task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
       if (isAction) {
-        // A previous read-only occurrence may have exhausted its budget or stopped
-        // on a network error. Retries and suspended actions retain their journal.
+        // Migrate old repeating tasks whose completed journal survived into the next day.
         const prior = task.execution;
-        if (task.repeatMinutes && task.attempts === 1 && prior && !prior.pending &&
-            !prior.verification?.length && !Object.keys(prior.records).length && !Object.keys(prior.actionScopes || {}).length &&
-            !task.checkpoint?.sideEffectStarted && ['completed', 'failed'].includes(task.lastRunStatus)) {
+        if (task.repeatMinutes && task.attempts === 1 && prior && !unresolved(prior) &&
+            (task.lastRunStatus === 'completed' || (task.lastRunStatus === 'failed' &&
+             !task.checkpoint?.sideEffectStarted && !Object.keys(prior.records).length &&
+             !Object.keys(prior.actionScopes || {}).length))) {
           delete task.execution;
           delete task.checkpoint;
         }
@@ -445,6 +453,7 @@ export class Scheduler {
           } else if (task.kind === 'reminder') task.result = external ? tr('到时间啦：{0}',[task.text]) : await this.deliverReminder(task);
           else {
             const produced = await this.execute(task);
+            if (unresolved(task.execution)) throw suspension('needs_verification');
             const outcome = task.queryUnverified
               ? tr('「{0}」查询结果（未通过最终核验）\n{1}{2}', [task.title, produced, ''])
               : tr("「{0}」已完成：\n{1}{2}", [task.title, produced, '']);
@@ -504,13 +513,13 @@ export class Scheduler {
         this.events.push(event);
       }
       task.lastRunStatus = task.status;
-      if (task.repeatMinutes && task.status === 'failed' && task.checkpoint?.sideEffectStarted) {
+      if (task.repeatMinutes && (unresolved(task.execution) || (task.status === 'failed' && task.checkpoint?.sideEffectStarted))) {
         task.status = 'needs_verification';
       } else if (task.repeatMinutes) {
         const step = task.repeatMinutes * 60000, previous = Date.parse(task.dueAt);
         task.dueAt = new Date(previous + Math.max(0, Math.floor((this.now() - previous) / step) + 1) * step).toISOString();
         // A new occurrence cannot share an MCP response, action journal or budget with the last one.
-        if (this.headless && task.status === 'completed' && !task.execution?.verification?.length) {
+        if (isAction && task.status === 'completed') {
           delete task.execution;
           delete task.checkpoint;
         }

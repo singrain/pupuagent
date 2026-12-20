@@ -47,7 +47,9 @@ Future<TaskViewHarness> _openTaskWhileRunning(WidgetTester tester) async {
   await tester.tap(find.byTooltip('展开窗口'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 240));
-  await tester.tap(find.byTooltip('展开任务记录'));
+  await tester.tap(find.byTooltip('搜会话'));
+  await tester.pump();
+  await tester.enterText(find.byKey(const ValueKey('session-search')), '样本');
   await tester.pump();
   await tester.tap(find.text('任务记录样本'));
   await tester.pump();
@@ -67,14 +69,8 @@ void main() {
       findsOneWidget,
       reason: 'the preview must say the turn is still running, not only that it will finish',
     );
-    // Ownership matters: the running indication belongs to this view, not to the task rows. An old
-    // completed record must not be labelled from the global busy flag.
-    expect(
-      find.text('任务记录 · 只读'),
-      findsOneWidget,
-      reason:
-          'a task row says what it is, not whether some other turn is running',
-    );
+    expect(find.text('后台任务结果'), findsOneWidget);
+    expect(harness.replies.single.isCompleted, isFalse);
     expect(
       find.textContaining('仍在进行'),
       findsOneWidget,

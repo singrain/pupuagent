@@ -2,7 +2,6 @@ import { inboundAttachments, MAX_SEND_BODY } from '../store/inbound-attachments.
 import { resolveLocale, withLocale } from '../localization.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
@@ -98,10 +97,7 @@ export class RemoteBridge {
     } catch (error) {
       this.server = null;
       if (!this.headless && error.code === 'EADDRINUSE') {
-        // A killed or crashed run may leave a dead harness holding the port without
-        // answering, blocking the new one. Confirm it really doesn't answer before
-        // clearing it, so a live instance isn't killed by mistake.
-        if (attempt === 0 && await this.reapStaleListener()) return this.listen(1);
+        // A timeout cannot establish ownership of another process.
         // The kernel may hold a just-released port briefly; give it a moment.
         if (attempt < 6) {
           await new Promise(resolve => setTimeout(resolve, 800));
@@ -111,24 +107,6 @@ export class RemoteBridge {
       throw error;
     }
     this.port = this.server.address().port;
-  }
-  // When the port is taken, ask whether the holder is alive: any HTTP status (200 or
-  // 401) means something is listening and must not be touched.
-  async reapStaleListener() {
-    const pids = await new Promise(resolve => {
-      execFile('/usr/sbin/lsof', ['-ti', `tcp:${this.port}`, '-sTCP:LISTEN'], (error, stdout) => {
-        resolve(error ? [] : String(stdout).trim().split('\n').filter(Boolean).map(Number));
-      });
-    });
-    const others = pids.filter(pid => pid && pid !== process.pid);
-    if (!others.length) return false;
-    const responsive = await Promise.race([
-      fetch(`http://127.0.0.1:${this.port}/api/state`, { signal: AbortSignal.timeout(1500) }).then(() => true, error => error.name === 'TimeoutError' ? false : true),
-      new Promise(resolve => setTimeout(() => resolve(false), 2000)),
-    ]);
-    if (responsive) return false;
-    for (const pid of others) { try { process.kill(pid, 'SIGKILL'); } catch (_) {} }
-    return true;
   }
   async enable() {
     await this.listen();

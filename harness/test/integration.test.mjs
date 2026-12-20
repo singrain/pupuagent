@@ -124,6 +124,7 @@ test('real PI SDK: conversational setup, streamed reply, memory tool and restart
   assert.equal((await companion.init('')).configured, false);
   await companion.send('自定义服务');
   await companion.send(`http：//127.0.0.1：${server.address().port}/v1`);
+  assert.equal((await companion.send('OpenAI')).stage, 'model');
   assert.equal((await companion.send('pupu-test')).sensitive, true);
   const connected = await companion.send('pupu-test-secret');
   assert.equal(connected.acceptedKey, true);
@@ -147,7 +148,7 @@ test('real PI SDK: conversational setup, streamed reply, memory tool and restart
   assert.equal(lastRequest.messages.filter(m => m.role === 'system').length, 1, 'resumed history uses one authoritative host system prompt');
   assert.ok(lastRequest.tools.some(t => t.function.name === 'weather_query'), 'resumed old conversation receives newly available tools');
   assert.ok(lastRequest.messages.length > 3, 'PI persisted conversation survives restart');
-  assert.ok(lastRequest.messages.some(m => m.role === 'system' && m.content.includes('用户喜欢简短的回答')));
+  assert.ok(JSON.stringify(lastRequest.messages.filter(m => m.role === 'user').at(-1).content).includes('用户喜欢简短的回答'));
   assert.ok(!(await allText(root)).includes('pupu-test-secret'), 'credential never enters app data or PI sessions');
   await next.send('忘记简短');
   assert.equal(restored.memories.length, 0);
@@ -679,7 +680,7 @@ test('resumed collaboration can write immediately while directory guards remain 
   await engine.run(config,'test-secret','notification',()=>{},false,{notification:true,existingSession:await history.target(catalog.activeId)});
   assert.ok(requests.at(-1).tools.some(t=>t.function.name==='file_write'));
   assert.ok(requests.at(-1).tools.some(t=>t.function.name==='run_command'));
-  assert.ok(requests.at(-1).messages[0].content.includes('沿用已授权目录及命令确认'));
+  assert.match(requests.at(-1).messages[0].content, /授权目录[\s\S]*命令按逐次确认/);
   assert.equal(await readFile(join(workspace,'notice.txt'),'utf8'),'written in collaboration');
   await assert.rejects(readFile(join(root,'denied.txt')), {code:'ENOENT'});
   assert.deepEqual(commands, [{method:'runCommand',cwd:workspace}]);
@@ -905,14 +906,14 @@ test('real PI refreshes memory after update and forget within one run, retaining
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw); if (completionCheck(body, res)) return;
     calls++;
-    const system = body.messages.find(m => m.role === 'system').content;
-    assert.ok(!system.includes('无关的事件记录'));
+    const recalled = JSON.stringify(body.messages.filter(m => m.role === 'user').at(-1).content);
+    assert.ok(!recalled.includes('无关的事件记录'));
     let tool, args;
     if (calls === 1) {
-      assert.ok(system.includes('颜色偏好是蓝色'));
+      assert.ok(recalled.includes('颜色偏好是蓝色'));
       tool = 'edit_memory'; args = { action: 'update', match: old.id, text: '颜色偏好是绿色' };
     } else if (calls === 2) {
-      assert.ok(system.includes('颜色偏好是绿色')); assert.ok(!system.includes('颜色偏好是蓝色'));
+      assert.ok(recalled.includes('颜色偏好是绿色')); assert.ok(!recalled.includes('颜色偏好是蓝色'));
       replacement = JSON.parse(body.messages.at(-1).content).entry.id;
       tool = 'read_memory'; args = { id: replacement };
     } else if (calls === 3) {
@@ -920,7 +921,7 @@ test('real PI refreshes memory after update and forget within one run, retaining
       assert.equal(read.source.text, '请把颜色改成绿色，然后忘记颜色偏好');
       tool = 'edit_memory'; args = { action: 'forget', match: replacement };
     } else {
-      assert.ok(!system.includes('颜色偏好是绿色'));
+      assert.ok(!recalled.includes('颜色偏好是绿色'));
       stream(res, { role: 'assistant', content: 'Updated, verified and forgotten.' }); return;
     }
     stream(res, { role: 'assistant', tool_calls: [{ index: 0, id: `memory-v1-${calls}`, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } }] }, 'tool_calls');

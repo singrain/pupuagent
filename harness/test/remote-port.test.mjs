@@ -17,13 +17,15 @@ async function bridgeAt(port) {
 }
 
 test('a listener that answers is left alone', async t => {
-  const busy = createServer((req, res) => res.end('alive'));
+  let probes = 0;
+  const busy = createServer((req, res) => { probes++; res.end('alive'); });
   await new Promise(resolve => busy.listen(0, '127.0.0.1', resolve));
   const port = busy.address().port;
   const { bridge, root } = await bridgeAt(port);
 
   // Someone serving normally: retries still fail but never kill it.
   await assert.rejects(bridge.listen(), error => error.code === 'EADDRINUSE');
+  assert.equal(probes, 0, 'port ownership never depends on a probe to the other service');
   const still = await new Promise(resolve => {
     fetch(`http://127.0.0.1:${port}/`).then(() => resolve(true), () => resolve(false));
   });

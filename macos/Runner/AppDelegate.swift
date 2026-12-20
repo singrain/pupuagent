@@ -12,21 +12,12 @@ class AppDelegate: FlutterAppDelegate {
     return true
   }
 
-  /// Take the harness child process down on quit.
-  ///
-  /// Its stdout is wired to this process, but ⌘Q is a fast exit and Dart's dispose
-  /// may not run. A leftover holds port 39431 and the next launch reports setup
-  /// incomplete.
+  // Process exit closes this instance's stdin pipe. The harness owns its shutdown.
   override func applicationWillTerminate(_ notification: Notification) {
     // Record the real window form before quitting, so the next launch restores it.
     if let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }) as? MainFlutterWindow {
       window.persistExpandedState()
     }
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-    task.arguments = ["-f", "pupu-harness/server.mjs"]
-    try? task.run()
-    task.waitUntilExit()
     super.applicationWillTerminate(notification)
   }
 

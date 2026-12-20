@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../agent/mac_update.dart';
 import '../agent/update_checker.dart';
 import '../l10n/pupu_localizations.dart';
 import '../ui/pupu_ui.dart';
@@ -42,14 +43,10 @@ class _UpdateRowState extends State<UpdateRow> {
     }).catchError((_) => null);
   }
 
-  /// Recover the .app path from the executable: /x/pupu.app/Contents/MacOS/pupu.
-  String get _appPath {
-    final exe = Platform.resolvedExecutable;
-    final index = exe.indexOf('.app/');
-    return index > 0 ? exe.substring(0, index + 4) : exe;
-  }
+  bool _installing = false;
 
   Future<void> _check() async {
+    if (_installing) return;
     if (_stage == _Stage.found) return _download();
     if (_stage == _Stage.ready) return _install();
     setState(() {
@@ -104,12 +101,24 @@ class _UpdateRowState extends State<UpdateRow> {
   Future<void> _install() async {
     final file = _file;
     if (file == null) return;
-    // Arm the swap script then exit; the script waits for this pid to disappear.
-    await _checker.install(file, _appPath);
-    exit(0);
+    setState(() => _installing = true);
+    try {
+      final app = macBundlePath(Platform.resolvedExecutable);
+      if (app == null) throw UpdateFailure('INSTALL_FAILED');
+      await _checker.install(file, app);
+      exit(0);
+    } on UpdateFailure {
+      if (!mounted) return;
+      setState(() {
+        _installing = false;
+        _stage = _Stage.failed;
+        _error = tr('安装失败，已保留当前版本');
+      });
+    }
   }
 
   String get _trailing {
+    if (_installing) return tr('正在验证更新…');
     switch (_stage) {
       case _Stage.idle:
         return _current.isEmpty ? '' : _current;
@@ -143,7 +152,7 @@ class _UpdateRowState extends State<UpdateRow> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _stage == _Stage.checking || _stage == _Stage.downloading;
+    final busy = _installing || _stage == _Stage.checking || _stage == _Stage.downloading;
     return PupuNavigationTile(
       leading: const PupuIcon(PupuSymbol.refresh, size: 17),
       title: Text(_title, style: PupuType.label(context)),

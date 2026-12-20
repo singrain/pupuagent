@@ -591,6 +591,10 @@ class PiHarness extends CompanionHarness {
       // actually parse.
       _imageInputSupported = result['imageInputSupported'] == true;
       _greeting = result['text'] as String;
+      if (Platform.environment['PUPU_UPDATE_PROBE'] == '1') {
+        stdout.writeln('PUPU_READY:$pid');
+        await stdout.flush();
+      }
     } catch (_) {
       _process?.kill();
       _process = null;

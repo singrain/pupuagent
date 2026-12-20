@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'mac_update.dart';
+
 /// A new version from GitHub Releases.
 class PupuUpdate {
   const PupuUpdate({
@@ -110,7 +112,7 @@ class UpdateChecker {
       }
       if (update.sha256.isNotEmpty) {
         final actual = await sha256Of(target);
-        if (actual != null && actual != update.sha256) {
+        if (actual != update.sha256) {
           throw UpdateFailure('CHECKSUM_MISMATCH');
         }
       }
@@ -124,10 +126,10 @@ class UpdateChecker {
     }
   }
 
-  /// Use the system shasum (one less dependency); null = skip verification.
+  /// A missing verifier cannot satisfy an advertised digest.
   Future<String?> sha256Of(File file) async {
     try {
-      final result = await Process.run('shasum', ['-a', '256', file.path]);
+      final result = await Process.run('/usr/bin/shasum', ['-a', '256', file.path]);
       if (result.exitCode != 0) return null;
       final text = '${result.stdout}'.trim().split(RegExp(r'\s+')).first;
       return text.toLowerCase();
@@ -136,38 +138,13 @@ class UpdateChecker {
     }
   }
 
-  /// A separate script swaps the app after this process exits; a running bundle
-  /// cannot replace itself.
   Future<void> install(File dmg, String appPath) async {
-    final work = Directory.systemTemp.createTempSync('pupu-update-');
-    final script = File('${work.path}/install.sh');
-    script.writeAsStringSync(_installScript);
-    await Process.start(
-      '/bin/sh',
-      [script.path, '$pid', work.path, dmg.path, appPath],
-      mode: ProcessStartMode.detached,
-    );
+    try {
+      await stageMacUpdate(dmg, appPath);
+    } on Exception catch (error) {
+      throw UpdateFailure('INSTALL_FAILED', cause: error);
+    }
   }
-
-  static const _installScript = '''
-#!/bin/sh
-# Wait for the main process to exit, up to 30s; on timeout give up rather than delete the old version.
-pid=\$1
-i=0
-while kill -0 "\$pid" 2>/dev/null; do
-  i=\$((i+1))
-  [ "\$i" -gt 150 ] && exit 2
-  sleep 0.2
-done
-mnt="\$2/mnt"
-mkdir -p "\$mnt"
-hdiutil attach "\$3" -nobrowse -quiet -mountpoint "\$mnt" || exit 3
-rm -rf "\$4"
-cp -R "\$mnt/pupu.app" "\$4" || exit 4
-hdiutil detach "\$mnt" -quiet
-open "\$4"
-exit 0
-''';
 }
 
 class UpdateFailure implements Exception {

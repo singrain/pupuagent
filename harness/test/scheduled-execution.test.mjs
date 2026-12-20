@@ -49,7 +49,7 @@ test('explicit refusal stops every alternative tool path and cannot be reapprove
  const next=f.runtime();for(const name of ['run_command','codex_task','desktop_call'])await assert.rejects(next.tool({name},'bypass',{},async()=>{throw Error('executed')}),/CANCELLED/);
  await assert.rejects(f.scheduler.decision({taskId:f.task.id,approvalId:p.id,version:p.version,approved:true}),/EXPIRED/);
 });
-test('environment waits persist without permissions; cancellation and accumulated budgets are not reset by slices or periods',async t=>{
+test('environment waits persist without permissions; an unfinished budget survives slices and a changed due date',async t=>{
  const f=await fixture(t),r=f.runtime();await assert.rejects(r.host('desktopAuthorize',{},async()=>({taskDeferred:{kind:'environment',scopeKey:'screen_locked',reason:'screen_locked'}})),/WAITING_ENVIRONMENT/);
  f.task.status='waiting_environment';await f.scheduler.retryEnvironment(f.task.id);assert.equal(f.task.status,'pending');
  f.advance(800);await r.finishSlice();assert.equal(f.task.execution.spentMs,800);
@@ -100,7 +100,7 @@ test('completion requires verification of the exact target; trivial or unknown o
  await r.verify(42,7,[{element:{selector:{label_contains:'PUBLIC'},value_equals:'done'}}],{status:'satisfied',stable:true});assert.equal(r.data.verification.length,0);
  await r.effect(42,7);await assert.rejects(r.tool({name:'report_task_state'},'finish',{state:'completed'},async()=>({})),/NEEDS_VERIFICATION/);
 });
-test('operation quota survives slices and occurrences; opaque scripts reserve their complete allowance',async t=>{
+test('changing a due date alone never resets an active operation quota; opaque scripts reserve their complete allowance',async t=>{
  const f=await fixture(t),r=f.runtime();await r.dispatch(59);await r.finishSlice();
  const next=f.runtime();await next.dispatch();await assert.rejects(next.dispatch(),/BUDGET_EXHAUSTED/);assert.equal(next.data.operations,60);
  f.task.dueAt=new Date(Date.parse(f.task.dueAt)+60000).toISOString();await assert.rejects(f.runtime().dispatch(),/BUDGET_EXHAUSTED/);
@@ -136,4 +136,59 @@ test('a failed news lookup allows one dashboard write and does not replay it',as
   });
   assert.equal(writes,1);
   assert.deepEqual(Object.values(runtime.data.records).map(v=>v.tool),['file_write']);
+});
+
+for (const headless of [false,true]) {
+  test('daily writes get fresh budgets after settlement, including restart, headless='+headless, async t=>{
+    const f=await fixture(t);
+    f.task.status='pending';
+    f.task.repeatMinutes=1440;
+    f.task.attempts=0;
+    // A pre-upgrade Mac can still carry yesterday's confirmed tool result.
+    f.task.lastRunStatus='completed';
+    f.task.execution={requests:120,records:{old:{state:'returned',tool:'file_write'}}};
+    f.task.checkpoint={sideEffectStarted:true};
+    await f.save();
+    let writes=0;
+    for(let day=0;day<10;day++){
+      const s=new Scheduler(f.root,{headless,now:f.scheduler.now,execute:async task=>{
+        const run=new ScheduledExecution(task,()=>s.save(),s.now);
+        try {
+          assert.equal(run.data.requests,0);
+          assert.equal(run.data.spentMs,0);
+          assert.deepEqual(run.data.records,{});
+          await run.dispatch(60);
+          for(let i=0;i<15;i++) await run.request();
+          task.checkpoint={sideEffectStarted:true};
+          await run.tool({name:'file_write'},'id',{},async()=>{
+            writes++;
+            return {content:[{type:'text',text:'saved'}]};
+          });
+          return 'done';
+        } finally { await run.finishSlice(); }
+      }});
+      await s.init();
+      await s.runDue();
+      assert.equal(s.tasks[0].lastRunStatus,'completed');
+      assert.equal(s.tasks[0].status,'pending');
+      assert.equal(writes,day+1);
+      f.advance(86400000);
+    }
+  });
+}
+test('a pending effect cannot be reported as a completed occurrence',async t=>{
+  const f=await fixture(t);
+  f.task.status='pending';
+  f.task.repeatMinutes=1440;
+  const due=f.task.dueAt;
+  f.scheduler.execute=async task=>{
+    const r=f.runtime();
+    r.data.records.example={state:'unknown'};
+    await r.finishSlice();
+    return 'done';
+  };
+  await f.scheduler.runDue();
+  assert.equal(f.task.status,'needs_verification');
+  assert.equal(f.task.dueAt,due);
+  assert.equal(f.scheduler.events.length,0);
 });
