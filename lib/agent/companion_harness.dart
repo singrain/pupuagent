@@ -376,13 +376,15 @@ class CompanionHistoryPage {
   const CompanionHistoryPage({
     required this.messages,
     required this.total,
+    this.windowEnd,
     this.revision,
     this.plan,
   });
 
   final List<CompanionMessage> messages;
+  final int? windowEnd;
 
-  /// Total messages in the session, excluding the earlier chunk not loaded.
+  /// Total messages in the session, including messages outside this page.
   final int total;
   final String? revision;
 
@@ -1002,6 +1004,10 @@ abstract class CompanionHarness {
   Future<Map<String, Object?>> clearAttachments(String sessionId) async =>
       const {};
 
+  Future<List<CompanionAttachmentDraft>> droppedAttachments(
+    List<String> paths,
+  ) async => const [];
+
   /// Stages attachments chosen through the native panel. Returns drafts for the caller to
   /// show; whether they can actually be used is decided against the runtime's declared
   /// modality by the caller, never assumed here.
@@ -1106,7 +1112,12 @@ abstract class CompanionHarness {
   /// number lets the UI notice without waiting. null = unsupported.
   Future<String?> sessionRevision(String id) async => null;
 
-  /// Page the session on open: the default implementation reads everything, so implementations can ignore it.
+  Future<CompanionHistoryPage> openEarlierWindow(String id, int before) async =>
+      const CompanionHistoryPage(messages: [], total: 0);
+
+  Future<CompanionHistoryPage> openSearchHit(String id, String messageId) =>
+      openSessionWindow(id, activate: true, limit: 100);
+
   Future<CompanionHistoryPage> openSessionWindow(
     String id, {
     bool activate = false,

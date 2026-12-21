@@ -9814,5 +9814,21 @@
     "ja": "返信を読み上げる",
     "ko": "답변 읽기",
     "zh-Hant": "朗讀回覆"
+  },
+  "返回最新消息": {
+    "en": "Back to latest messages",
+    "es": "Volver a los últimos mensajes",
+    "pt": "Voltar às mensagens recentes",
+    "ja": "最新のメッセージへ",
+    "ko": "최신 메시지로 돌아가기",
+    "zh-Hant": "返回最新訊息"
+  },
+  "请帮我看看这些附件。": {
+    "en": "Please review these attachments.",
+    "es": "Revisa estos archivos adjuntos.",
+    "pt": "Confira estes anexos.",
+    "ja": "添付ファイルを確認してください。",
+    "ko": "첨부 파일을 확인해 주세요.",
+    "zh-Hant": "請幫我看看這些附件。"
   }
 }

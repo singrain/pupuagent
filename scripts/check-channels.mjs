@@ -114,7 +114,7 @@ const { calls, nativeChannel } = dartCalls(sources);
 const swift = await readFile(swiftFile, 'utf8');
 const channels = swiftCases(swift);
 const runner = await readFile(join(root, 'windows/runner/desktop_host.cpp'), 'utf8');
-if (runner.includes('"pupu/windows"') && runner.includes('shell.SetMethodCallHandler(ShellCall)')) {
+if (runner.includes('"pupu/windows"') && runner.includes('shellChannel->SetMethodCallHandler(ShellCall)')) {
   const shell = runner.slice(runner.indexOf('void ShellCall('),runner.indexOf('void Handle('));
   channels.set('pupu/windows', new Set([...shell.matchAll(/method == "(\w+)"/g)].map(match=>match[1])));
 }

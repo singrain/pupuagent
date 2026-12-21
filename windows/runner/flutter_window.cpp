@@ -27,6 +27,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  DragAcceptFiles(GetHandle(), TRUE);
   StartShell(GetHandle());
   RegisterDesktopHost(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -57,6 +58,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_DROPFILES) {
+    DropAttachments(reinterpret_cast<HDROP>(wparam));
+    return 0;
+  }
   if (ShellMessage(message,wparam,lparam)) return 0;
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {

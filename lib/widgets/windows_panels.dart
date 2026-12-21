@@ -7,7 +7,6 @@ import 'pupu_channel_binding.dart';
 import 'weixin_binding.dart';
 
 enum WindowsPanel {
-  sessions('一起聊过的', Icons.forum_outlined),
   tasks('查看任务', Icons.alarm_outlined),
   spaces('空间', Icons.dashboard_outlined),
   channels('随身连接', Icons.devices_outlined),
@@ -34,7 +33,6 @@ class WindowsPanelDialog extends StatefulWidget {
 
 class _PanelState extends State<WindowsPanelDialog> {
   CompanionHarness get h => widget.harness;
-  CompanionHistory? history;
   List<CompanionTask> tasks = [];
   List<CompanionSpace> spaces = [];
   Map<String, dynamic>? channels;
@@ -67,8 +65,6 @@ class _PanelState extends State<WindowsPanelDialog> {
       await before?.call();
       if (!mounted) return;
       switch (widget.panel) {
-        case WindowsPanel.sessions:
-          history = await h.listSessions();
         case WindowsPanel.tasks:
           final items = <CompanionTask>[];
           int offset = 0;
@@ -135,17 +131,6 @@ class _PanelState extends State<WindowsPanelDialog> {
 
   List<Widget> content() {
     switch (widget.panel) {
-      case WindowsPanel.sessions:
-        return [
-          for (final s in history?.sessions ?? const <CompanionSession>[])
-            ListTile(
-              selected: s.id == history?.activeId,
-              title: Text(s.title, overflow: TextOverflow.ellipsis),
-              subtitle: s.sourceLabel.isEmpty ? null : Text(s.sourceLabel),
-              trailing: s.unread > 0 ? Badge.count(count: s.unread) : null,
-              onTap: () => Navigator.pop(context, s.id),
-            ),
-        ];
       case WindowsPanel.tasks:
         return [
           if (!busy && tasks.isEmpty && error == null)

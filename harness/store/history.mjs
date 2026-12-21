@@ -394,7 +394,7 @@ export class SessionHistory {
     // absolute `before` position (the phone path). Both resolve to the same [start, end).
     const limit = Math.max(0, window.limit || total);
     const anchor = window.anchor ? messages.findIndex(m => m.id === window.anchor) : -1;
-    const end = anchor >= 0 ? Math.min(total, anchor + Math.ceil(limit / 2)) : window.before == null
+    const end = anchor >= 0 ? Math.min(total, anchor + (window.alignEnd ? 1 : Math.ceil(limit / 2))) : window.before == null
       ? Math.max(0, total - Math.max(0, window.offset || 0))
       : Math.min(Math.max(0, window.before), total);
     const start = Math.max(0, end - limit);

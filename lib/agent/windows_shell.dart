@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class WindowsShell {
@@ -14,6 +15,22 @@ class WindowsShell {
     await _shell.invokeMethod<void>('openURL', url.toString());
   }
 
+  static Future<List<String>> pickAttachments() async =>
+      await _shell.invokeListMethod<String>('pickAttachments') ?? [];
+  static Future<Object?> pasteAttachments() =>
+      _shell.invokeMethod<Object>('pasteAttachments');
+  static void onDrop(Future<void> Function(List<String>)? receive) {
+    _shell.setMethodCallHandler(
+      receive == null
+          ? null
+          : (call) async {
+              if (call.method == 'dropAttachments') {
+                await receive((call.arguments as List).cast<String>());
+              }
+            },
+    );
+  }
+
   static Future<String?> pickFile() => _shell.invokeMethod<String>('pickFile');
   static Future<void> dictate() => _shell.invokeMethod<void>('dictate');
   static Future<void> speak(String text) =>
@@ -24,6 +41,17 @@ class WindowsShell {
       _shell.invokeMethod<bool>('arrange', {'index': index, 'action': action});
   static Future<String?> pickSpace() =>
       _shell.invokeMethod<String>('pickSpace');
+  static Future<void> petBusy(bool busy) async {
+    if (defaultTargetPlatform != TargetPlatform.windows) return;
+    try {
+      await _shell.invokeMethod<void>('petBusy', busy);
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
   static Future<void> togglePet() => _shell.invokeMethod<void>('togglePet');
   static Future<void> showChat() => _shell.invokeMethod<void>('showChat');
 }

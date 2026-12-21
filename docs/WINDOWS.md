@@ -1,8 +1,12 @@
 # Windows desktop preview
 
-The x64 desktop preview supports local model setup, memory, chat, switching sessions with per-session drafts, scheduled reminders and network queries. Each session loads its latest 100 messages. The window menu opens tasks, spaces, WeChat and WeCom binding, web pairing and the multi-device hub. Each PC owns its data and credentials.
+The x64 desktop preview supports local model setup, memory, chat, switching sessions with per-session drafts, scheduled reminders and network queries. Each session opens on the latest 100 messages. Load older messages on demand or use Ctrl+F to search titles and message text. Select a result to jump to the matching message, then return to the latest conversation. Ctrl+N starts a chat. The window menu opens tasks, spaces, WeChat and WeCom binding, web pairing and the multi-device hub. Each PC owns its data and credentials.
 
 Import a folder containing index.html to use a space. The system browser runs the existing sandboxed renderer over loopback. A one-time launch link (60 seconds) opens just that space for up to 24 hours. Reopen it from the menu after a browser reload or an app restart. Changes to space storage are saved in the app profile. Paired browsers can view saved data. Local viewing works with remote access disabled.
+
+## Chat attachments
+
+Choose files, drop them onto the window or paste files and screenshots with Ctrl+V. Use local drive paths. Each draft accepts up to five items, 10 MiB each and 20 MiB combined. Plain text is limited to 256 KiB. PDF, DOCX and XLSX text extraction uses the shared backend. Image input requires a compatible model. Unconfirmed attachments stay in the draft for review and retry. Drafts are held in memory while switching chats and are lost on exit.
 
 ## Local assistance
 
@@ -39,7 +43,7 @@ The launcher retains the current and previous version IDs. Earlier and incomplet
 
 The current user's conversations and configuration live under `%LOCALAPPDATA%\Pupu\data`. Windows Credential Manager stores a generic credential under `Pupu/Model/svc-…` for each provider and endpoint pair. The app asks for the key again if it cannot read that credential. Do not copy the data directory into a distribution.
 
-A second launch in the same Windows session focuses the first window. Closing the window exits the app. The backend exits when its input pipe closes. Minimizing hides the window when the tray icon is available. Left-click the tray icon or click the pet to restore the window. Right-click the tray icon to toggle the pet. Drag the pet to move it. Tasks and messaging remain active while minimized. Exiting stops them.
+A second launch in the same Windows session focuses the first window. Closing the window exits the app. The backend exits when its input pipe closes. Minimizing hides the window when the tray icon is available. Left-click the tray icon or click the pet to restore the window. Right-click the tray icon to toggle the pet. Drag the pet close to either side of a display to snap it to the work area. The pet reacts to local chat activity and rests after three idle minutes. Hover to wake it. Tasks and messaging remain active while minimized. Exiting stops them.
 
 ## Validation
 

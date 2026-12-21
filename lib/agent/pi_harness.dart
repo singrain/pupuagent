@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'companion_harness.dart';
 import 'connection_watchdog.dart';
 import 'desktop_host.dart';
+import 'windows_shell.dart';
 
 /// PI runs behind a line-based host boundary; app-owned data and Keychain stay
 /// separate from the model provider and from PI's global configuration.
@@ -742,6 +743,9 @@ class PiHarness extends CompanionHarness {
   Future<List<CompanionAttachmentDraft>> chooseAttachments() async {
     // The native panel does the reading (and refuses oversized or special files); anything
     // it hands back is kept exactly as it came, so nothing is silently converted here.
+    if (host == DesktopHost.windows) {
+      return droppedAttachments(await WindowsShell.pickAttachments());
+    }
     return _draftsFromNative('chooseAttachments');
   }
 
@@ -750,13 +754,92 @@ class PiHarness extends CompanionHarness {
     // ⌘V on the composer: the pasteboard is read natively, because a file copied in Finder is not
     // plain text and Flutter's own clipboard can only offer text. Plain text pastes as usual — this
     // path deliberately never returns it, so ordinary copying is untouched.
+    if (host == DesktopHost.windows) {
+      final data = await WindowsShell.pasteAttachments();
+      if (data is Uint8List) return _windowsDrafts([data]);
+      return droppedAttachments((data as List?)?.cast<String>() ?? []);
+    }
     return _draftsFromNative('clipboardAttachments');
+  }
+
+  @override
+  Future<List<CompanionAttachmentDraft>> droppedAttachments(
+    List<String> paths,
+  ) => _windowsDrafts(paths);
+
+  Future<List<CompanionAttachmentDraft>> _windowsDrafts(
+    List<Object> sources,
+  ) async {
+    if (host != DesktopHost.windows || sensitiveInput || sources.isEmpty) {
+      return [];
+    }
+    final raw = <Map<String, dynamic>>[];
+    const mb = 1024 * 1024;
+    int total = 0;
+    final limit = tr('一次最多 5 个文件，单个 10 MB，合计 20 MB。');
+    if (sources.length > 5) throw FormatException(limit);
+    for (final source in sources) {
+      final name = source is String
+          ? source.split(RegExp(r'[/\\]')).last
+          : 'Clipboard.png';
+      try {
+        late Uint8List bytes;
+        if (source is String) {
+          if (!RegExp(r'^[A-Za-z]:[\\/]').hasMatch(source) ||
+              await FileSystemEntity.type(source, followLinks: false) !=
+                  FileSystemEntityType.file) {
+            throw const FormatException();
+          }
+          final f = await File(source).open();
+          try {
+            final n = await f.length();
+            if (n > 10 * mb || n + total > 20 * mb) {
+              throw FormatException(limit);
+            }
+            bytes = await f.read(n);
+            if (bytes.length != n) throw const FormatException();
+          } finally {
+            await f.close();
+          }
+        } else {
+          bytes = source as Uint8List;
+        }
+        if (bytes.length > 10 * mb || total + bytes.length > 20 * mb) {
+          throw FormatException(limit);
+        }
+        total += bytes.length;
+        final data = base64Encode(bytes);
+        final info = await _request('document_text', {
+          'name': name,
+          'bytesBase64': data,
+        });
+        if (info['mime'] == 'text/plain' && bytes.length > 256 * 1024) {
+          throw FormatException(tr('文本文件不能超过 256 KB'));
+        }
+        raw.add({...info, 'name': name, 'bytesBase64': data});
+      } catch (e) {
+        raw.add({
+          'name': name,
+          'reason': e is FormatException && e.message.isNotEmpty
+              ? e.message
+              : tr('读取失败或内容大小异常'),
+        });
+      }
+    }
+    return _decodeDrafts(raw, prepared: true);
   }
 
   Future<List<CompanionAttachmentDraft>> _draftsFromNative(
     String method,
   ) async {
     final raw = await _data.invokeListMethod<Object?>(method) ?? [];
+    return _decodeDrafts(raw);
+  }
+
+  Future<List<CompanionAttachmentDraft>> _decodeDrafts(
+    List<Object?> raw, {
+    bool prepared = false,
+  }) async {
     final drafts = <CompanionAttachmentDraft>[];
     for (final item in raw) {
       if (item is! Map) continue;
@@ -777,11 +860,16 @@ class PiHarness extends CompanionHarness {
       final bytes = item['bytesBase64'];
       if (mime is! String || bytes is! String) continue;
       // Prepare before staging so queued turns and live guidance use the same text.
-      Map<String, dynamic> extracted = const {};
-      if (RegExp(r'\.(pdf|docx|xlsx)$', caseSensitive: false).hasMatch(name)) {
+      Map<String, dynamic> extracted = prepared
+          ? Map<String, dynamic>.from(item)
+          : const {};
+      if (!prepared &&
+          RegExp(r'\.(pdf|docx|xlsx)$', caseSensitive: false).hasMatch(name)) {
         await initialize();
         extracted = await _request('document_text', {
-          'name': name, 'mime': mime, 'bytesBase64': bytes,
+          'name': name,
+          'mime': mime,
+          'bytesBase64': bytes,
         });
       }
       drafts.add(
@@ -1310,17 +1398,41 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<CompanionHistoryPage> openEarlierWindow(String id, int before) =>
+      openSessionWindow(id, limit: 100, before: before);
+
+  @override
+  Future<CompanionHistoryPage> openSearchHit(
+    String id,
+    String messageId,
+  ) async {
+    final result = await _request('open_session', {
+      'sessionId': id,
+      'activate': true,
+      'limit': 100,
+      'focus': messageId,
+    });
+    return CompanionHistoryPage(
+      messages: _parseMessages(result['messages'] as List),
+      total: result['total'] as int,
+      windowEnd: result['windowEnd'] as int?,
+    );
+  }
+
+  @override
   Future<CompanionHistoryPage> openSessionWindow(
     String id, {
     bool activate = false,
     int limit = 300,
     int offset = 0,
+    int? before,
   }) async {
     final result = await _request('open_session', {
       'sessionId': id,
       'activate': activate,
       'limit': limit,
       'offset': offset,
+      'before': ?before,
     });
     final messages = _parseMessages(result['messages'] as List);
     // Old backends lack total: treat as everything, don't pretend earlier pages exist.

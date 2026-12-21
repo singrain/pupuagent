@@ -19,6 +19,10 @@ HWND pet = nullptr;
 ULONG_PTR token = 0;
 bool installed = false;
 bool hover = false;
+bool busy = false;
+bool sleeping = false;
+bool positioned = false;
+ULONGLONG lastTouch = 0;
 POINT origin{}, anchor{}, down{};
 int sizePx = 128;
 
@@ -27,7 +31,8 @@ void PaintPet() {
   if (!GetModuleFileNameW(nullptr, path, _countof(path))) return;
   const auto image = std::filesystem::path(path).parent_path() /
       L"data/flutter_assets/assets/design/pupu-states" /
-      (hover ? L"happy.png" : L"idle.png");
+      (hover ? L"happy.png" : busy ? L"working.png" :
+       sleeping ? L"sleep.png" : L"idle.png");
   Gdiplus::Bitmap source(image.c_str());
   if (source.GetLastStatus() != Gdiplus::Ok) return;
   BITMAPINFO info{};
@@ -62,10 +67,38 @@ void PaintPet() {
   DeleteDC(dc);
 }
 
+// Monitor work areas may have negative coordinates or change after undocking.
+void PlacePet(bool snap) {
+  const POINT center{anchor.x+sizePx/2,anchor.y+sizePx/2};
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  if (!GetMonitorInfoW(MonitorFromPoint(center,MONITOR_DEFAULTTONEAREST), &monitor)) return;
+  const RECT r=monitor.rcWork;
+  const LONG edge=sizePx/6;
+  const LONG right=std::max(r.left,r.right-sizePx);
+  anchor.x=std::clamp(anchor.x,r.left,right);
+  anchor.y=std::clamp(anchor.y,r.top+5,std::max(r.top+5,r.bottom-sizePx-5));
+  if (snap && anchor.x-r.left<=edge) anchor.x=r.left;
+  if (snap && right-anchor.x<=edge) anchor.x=right;
+  PaintPet();
+}
+
 LRESULT CALLBACK PetProc(HWND window, UINT message, WPARAM w, LPARAM l) {
   POINT cursor{};
   switch (message) {
+    case WM_DPICHANGED:
+      if (pet && HIWORD(w)) {
+        sizePx=MulDiv(128,HIWORD(w),96);
+        if (GetCapture()!=window) PlacePet(false);
+        else PaintPet();
+      }
+      return 0;
+    case WM_DISPLAYCHANGE:
+    case WM_SETTINGCHANGE:
+      if (pet && IsWindowVisible(window)) PlacePet(false);
+      return 0;
     case WM_LBUTTONDOWN:
+      lastTouch=GetTickCount64();
       GetCursorPos(&down);
       origin = anchor;
       SetCapture(window);
@@ -74,6 +107,7 @@ LRESULT CALLBACK PetProc(HWND window, UINT message, WPARAM w, LPARAM l) {
       if (GetCapture() == window) {
         ReleaseCapture();
         if (abs(origin.x-anchor.x)<4 && abs(origin.y-anchor.y)<4) ShowChat();
+        else PlacePet(true);
       }
       return 0;
     case WM_MOUSEMOVE:
@@ -84,14 +118,25 @@ LRESULT CALLBACK PetProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         TRACKMOUSEEVENT event{sizeof(TRACKMOUSEEVENT),TME_LEAVE,window,0};
         TrackMouseEvent(&event);
         hover = true;
+        if (sleeping) SetTimer(window,1,40,nullptr);
+        sleeping=false;
+        lastTouch=GetTickCount64();
         PaintPet();
       }
       return 0;
     case WM_MOUSELEAVE:
       hover = false;
+      lastTouch=GetTickCount64();
       PaintPet();
       return 0;
     case WM_TIMER: {
+      const bool rest = !busy && !hover && GetCapture()!=window && GetTickCount64()-lastTouch>180000;
+      if (rest) {
+        sleeping=true;
+        KillTimer(window,1);
+        PaintPet();
+        return 0;
+      }
       const auto bob = hover || GetCapture() == window ? 0 :
           static_cast<int>(4 * sin(static_cast<double>(GetTickCount64()%3800) * 0.00165347));
       SetWindowPos(window,nullptr,anchor.x,anchor.y+bob,0,0,SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER);
@@ -110,6 +155,16 @@ void ShowChat() {
   SetForegroundWindow(tray.hWnd);
 }
 
+void SetPetBusy(bool value) {
+  busy=value;
+  sleeping=false;
+  lastTouch=GetTickCount64();
+  if (pet && IsWindowVisible(pet)) {
+    SetTimer(pet,1,40,nullptr);
+    PaintPet();
+  }
+}
+
 void TogglePet() {
   if (!pet) return;
   if (IsWindowVisible(pet)) {
@@ -118,8 +173,11 @@ void TogglePet() {
   } else {
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
-    anchor = {work.right-sizePx-40,work.bottom-sizePx-40};
-    PaintPet();
+    if (!positioned) anchor = {work.right-sizePx-40,work.bottom-sizePx-40};
+    positioned=true;
+    lastTouch=GetTickCount64();
+    hover=sleeping=false;
+    PlacePet(false);
     ShowWindow(pet,SW_SHOWNOACTIVATE);
     SetTimer(pet,1,40,nullptr);
   }

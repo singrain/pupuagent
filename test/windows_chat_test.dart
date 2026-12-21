@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/widgets/windows_chat.dart';
@@ -36,7 +37,6 @@ class _Chat extends CompanionHarness {
     bool activate = false,
   }) async {
     if (id == 'second') {
-      expect(activate, isTrue);
       return const [CompanionMessage('user', 'Another conversation')];
     }
     expect(id, 'active');
@@ -44,8 +44,62 @@ class _Chat extends CompanionHarness {
   }
 
   @override
+  Future<List<CompanionAttachmentDraft>> clipboardAttachments() async => [
+    attachment,
+  ];
+
+  final attachment = CompanionAttachmentDraft(
+    name: 'note.txt',
+    mime: 'text/plain',
+    bytesBase64: 'YQ==',
+  );
+  List<CompanionAttachmentDraft> staged = [];
+  bool delivered = false;
+  @override
+  Future<List<CompanionAttachmentDraft>> chooseAttachments() async => [
+    attachment,
+  ];
+  @override
+  void stageAttachments(List<CompanionAttachmentDraft> drafts) =>
+      staged = drafts;
+
+  @override
+  Future<CompanionSearchResult> searchSessions(String query) async =>
+      const CompanionSearchResult([
+        CompanionSearchHit(
+          sessionId: 'second',
+          title: 'Second',
+          kind: 'chat',
+          messageId: 'hit',
+          snippet: 'found snippet',
+        ),
+      ]);
+
+  @override
+  Future<CompanionHistoryPage> openSearchHit(
+    String id,
+    String messageId,
+  ) async {
+    expect((id, messageId), ('second', 'hit'));
+    return const CompanionHistoryPage(
+      messages: [CompanionMessage('user', 'target message', id: 'hit')],
+      total: 105,
+      windowEnd: 1,
+    );
+  }
+
+  @override
   Future<CompanionReply> respond(String message) async {
     sent.add(message);
+    if (staged.isNotEmpty) {
+      onAttachmentResult?.call([
+        {
+          'id': staged.single.id,
+          'status': delivered ? 'sent' : 'prepared',
+          'delivered': delivered,
+        },
+      ]);
+    }
     if (message == 'inspect') selected = await onWindowsAction?.call('lines');
     secret = false;
     return const CompanionReply('OK', PupuMood.idle);
@@ -56,6 +110,71 @@ class _Chat extends CompanionHarness {
 }
 
 void main() {
+  testWidgets('Ctrl+V pastes files into the composer', (tester) async {
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsOneWidget);
+    expect(chat.sent, isEmpty);
+  });
+  testWidgets('Search jumps to the matching message and can return to latest', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '搜索会话',
+      ),
+      'found',
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('found snippet'));
+    await tester.pumpAndSettle();
+    expect(find.text('target message'), findsOneWidget);
+    await tester.tap(find.text('返回最新消息'));
+    await tester.pumpAndSettle();
+    expect(find.text('Another conversation'), findsOneWidget);
+  });
+
+  testWidgets('Attachments stay in their session until delivery is confirmed', (
+    tester,
+  ) async {
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsOneWidget);
+    for (final title in ['Second', 'First']) {
+      await tester.tap(find.byIcon(Icons.forum_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(InputChip),
+        title == 'First' ? findsOneWidget : findsNothing,
+      );
+    }
+    for (final delivered in [false, true]) {
+      chat.delivered = delivered;
+      await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), delivered ? findsNothing : findsOneWidget);
+    }
+    expect(chat.sent, hasLength(2));
+  });
   testWidgets(
     'Windows file inspection requires an active local turn and a fresh decision',
     (tester) async {

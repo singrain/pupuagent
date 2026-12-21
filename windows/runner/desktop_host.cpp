@@ -1,7 +1,12 @@
 #include "desktop_host.h"
 #include "desktop_shell.h"
 #include "utils.h"
+#include <objidl.h>
 #include <shellapi.h>
+#include <algorithm>
+using std::min;
+using std::max;
+#include <gdiplus.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 #include <sapi.h>
@@ -77,6 +82,57 @@ BOOL CALLBACK ListWindow(HWND window, LPARAM) {
   return TRUE;
 }
 
+std::unique_ptr<flutter::MethodChannel<Value>> shellChannel;
+
+flutter::EncodableList FileNames(HDROP files) {
+  flutter::EncodableList paths;
+  // Return a sixth item so the composer can reject an oversized selection.
+  const UINT count = std::min(6u, DragQueryFileW(files, 0xffffffff, nullptr, 0));
+  for (UINT i = 0; i < count; ++i) {
+    std::vector<wchar_t> path(32768);
+    if (DragQueryFileW(files, i, path.data(), static_cast<UINT>(path.size())))
+      paths.emplace_back(Utf8FromUtf16(path.data()));
+  }
+  return paths;
+}
+
+Value ClipboardFiles() {
+  const auto files = static_cast<HDROP>(GetClipboardData(CF_HDROP));
+  if (files) return Value(FileNames(files));
+  const UINT png = RegisterClipboardFormatW(L"PNG");
+  constexpr SIZE_T limit = 10 * 1024 * 1024;
+  if (png && IsClipboardFormatAvailable(png)) {
+    const auto data = GetClipboardData(png);
+    const auto size = GlobalSize(data);
+    if (size && size <= limit) {
+      const auto* ptr = static_cast<const uint8_t*>(GlobalLock(data));
+      if (ptr) {
+        Value bytes(std::vector<uint8_t>(ptr,ptr+size));
+        GlobalUnlock(data);
+        return bytes;
+      }
+    }
+  }
+  const auto bitmap = static_cast<HBITMAP>(GetClipboardData(CF_BITMAP));
+  if (!bitmap) return Value();
+  BITMAP details{};
+  if (!GetObjectW(bitmap,sizeof(details),&details) || details.bmWidth<=0 || details.bmHeight<=0 ||
+      static_cast<int64_t>(details.bmWidth)*details.bmHeight>8192LL*8192) return Value(std::vector<uint8_t>{});
+  Gdiplus::Bitmap image(bitmap,nullptr);
+  Microsoft::WRL::ComPtr<IStream> stream;
+  const CLSID encoder = {0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
+  STATSTG info{};
+  if (FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream)) ||
+      image.Save(stream.Get(),&encoder,nullptr)!=Gdiplus::Ok ||
+      FAILED(stream->Stat(&info,STATFLAG_NONAME)) || info.cbSize.QuadPart>limit ||
+      FAILED(stream->Seek(LARGE_INTEGER{},STREAM_SEEK_SET,nullptr))) return Value(std::vector<uint8_t>{});
+  std::vector<uint8_t> bytes(info.cbSize.LowPart);
+  ULONG read = 0;
+  if (FAILED(stream->Read(bytes.data(),info.cbSize.LowPart,&read)) || read!=info.cbSize.LowPart)
+    return Value(std::vector<uint8_t>{});
+  return Value(bytes);
+}
+
 void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> result) {
   const auto& method = call.method_name();
   if (method == "togglePet" || method == "showChat") {
@@ -92,6 +148,12 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
     const auto address = fs::u8path(*url).wstring();
     if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",address.c_str(),nullptr,nullptr,SW_SHOW)) <= 32)
       return result->Error("OPEN_FAILED");
+    return result->Success();
+  }
+  if (method == "petBusy") {
+    const auto* busy = std::get_if<bool>(call.arguments());
+    if (!busy) return result->Error("INVALID_STATE");
+    SetPetBusy(*busy);
     return result->Success();
   }
   if (method == "dictate") {
@@ -149,13 +211,36 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
       return result->Error("TARGET_CHANGED");
     return result->Success(Value(true));
   }
-  if (method == "pickSpace" || method == "pickFile") {
+  if (method == "pasteAttachments") {
+    if (!OpenClipboard(nullptr)) return result->Error("CLIPBOARD_BUSY");
+    auto items = ClipboardFiles();
+    CloseClipboard();
+    return result->Success(items);
+  }
+  if (method == "pickSpace" || method == "pickFile" || method == "pickAttachments") {
     Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
+    const DWORD multi = method == "pickAttachments" ? static_cast<DWORD>(FOS_ALLOWMULTISELECT) : 0u;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&picker))) ||
-        FAILED(picker->SetOptions((method == "pickSpace" ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST)|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT)))
+        FAILED(picker->SetOptions(multi|(method == "pickSpace" ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST)|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT)))
       return result->Error("PICK_FAILED");
     const auto hr = picker->Show(GetActiveWindow());
     if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return result->Success();
+    if (method == "pickAttachments") {
+      Microsoft::WRL::ComPtr<IShellItemArray> items;
+      DWORD count = 0;
+      if (FAILED(hr) || FAILED(picker->GetResults(&items)) || FAILED(items->GetCount(&count)))
+        return result->Error("PICK_FAILED");
+      flutter::EncodableList paths;
+      for (DWORD i=0; i<count && i<6; ++i) {
+        Microsoft::WRL::ComPtr<IShellItem> item;
+        PWSTR selectedPath = nullptr;
+        if (FAILED(items->GetItemAt(i,&item)) ||
+            FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&selectedPath))) return result->Error("PICK_FAILED");
+        paths.emplace_back(Utf8FromUtf16(selectedPath));
+        CoTaskMemFree(selectedPath);
+      }
+      return result->Success(Value(paths));
+    }
     Microsoft::WRL::ComPtr<IShellItem> folder;
     PWSTR path = nullptr;
     if (FAILED(hr) || FAILED(picker->GetResult(&folder)) ||
@@ -214,7 +299,14 @@ void Handle(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> resu
 }
 }  // namespace
 
+void DropAttachments(HDROP drop) {
+  auto paths = FileNames(drop);
+  DragFinish(drop);
+  if (shellChannel) shellChannel->InvokeMethod("dropAttachments",std::make_unique<Value>(paths));
+}
+
 void DisposeDesktopHost() {
+  shellChannel.reset();
   narrator.Reset();
   targets.clear();
 }
@@ -223,7 +315,7 @@ void RegisterDesktopHost(flutter::BinaryMessenger* messenger) {
   flutter::MethodChannel<Value> channel(messenger, "pupu/data",
                                         &flutter::StandardMethodCodec::GetInstance());
   channel.SetMethodCallHandler(Handle);
-  flutter::MethodChannel<Value> shell(messenger, "pupu/windows",
+  shellChannel = std::make_unique<flutter::MethodChannel<Value>>(messenger, "pupu/windows",
                                       &flutter::StandardMethodCodec::GetInstance());
-  shell.SetMethodCallHandler(ShellCall);
+  shellChannel->SetMethodCallHandler(ShellCall);
 }

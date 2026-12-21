@@ -1,5 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+
+import 'companion_image.dart';
+import 'windows_sessions.dart';
 
 import 'package:flutter/material.dart';
 
@@ -38,12 +43,33 @@ class _WindowsChatState extends State<WindowsChat> {
   Uint8List? frame;
   bool speaking = false;
   bool picking = false;
+  final files = <CompanionAttachmentDraft>[];
+  final fileDrafts = <String?, List<CompanionAttachmentDraft>>{};
+  List<CompanionAttachmentDraft> sending = [];
+  int sessionVersion = 0, older = 0;
+  bool preparing = false, paging = false;
+  String? match;
   String partial = '';
 
   @override
   void initState() {
     super.initState();
     harness.onWindowsAction = approve;
+    CompanionImageLoader.register(
+      (session, id, index) => harness.messageImage(session, id, index: index),
+    );
+    WindowsShell.onDrop(
+      (paths) => attach(() => harness.droppedAttachments(paths)),
+    );
+    harness.onAttachmentResult = (results) {
+      for (final row in results) {
+        for (final draft in sending) {
+          if (draft.id != row['id'] || row['status'] == 'prepared') continue;
+          draft.status = row['delivered'] == true ? 'sent' : 'failed';
+          draft.reason = row['reason'] as String?;
+        }
+      }
+    };
     harness.onPartial = (delta) {
       if (mounted && busy && !harness.sensitiveInput) {
         setState(() => partial += delta);
@@ -77,6 +103,126 @@ class _WindowsChatState extends State<WindowsChat> {
       WindowsShell.showChat().catchError((_) {});
     };
     restore();
+  }
+
+  void notify(String value) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  Future<void> attach(
+    Future<List<CompanionAttachmentDraft>> Function() read, {
+    bool paste = false,
+  }) async {
+    if (!mounted ||
+        preparing ||
+        busy ||
+        loading ||
+        failed ||
+        harness.sensitiveInput ||
+        frame != null ||
+        live != null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final session = active;
+    final before = input.value;
+    setState(() => preparing = true);
+    try {
+      final added = await read();
+      if (!mounted || session != active || harness.sensitiveInput) return;
+      if (paste && added.isEmpty) {
+        final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+        if (!mounted ||
+            text == null ||
+            input.value != before ||
+            session != active ||
+            harness.sensitiveInput) {
+          return;
+        }
+        final selection = before.selection;
+        final start = selection.isValid ? selection.start : before.text.length;
+        final end = selection.isValid ? selection.end : start;
+        input.value = TextEditingValue(
+          text: before.text.replaceRange(start, end, text),
+          selection: TextSelection.collapsed(offset: start + text.length),
+        );
+        return;
+      }
+      final size = [...files, ...added].fold<int>(0, (sum, d) {
+        final s = d.bytesBase64;
+        return sum +
+            s.length ~/ 4 * 3 -
+            (s.endsWith('==')
+                ? 2
+                : s.endsWith('=')
+                ? 1
+                : 0);
+      });
+      if (files.length + added.length > 5 || size > 20 * 1024 * 1024) {
+        notify(tr('一次最多 5 个文件，单个 10 MB，合计 20 MB。'));
+        return;
+      }
+      files.addAll(added);
+    } catch (e) {
+      notify(e is FormatException ? e.message : tr('读取失败或内容大小异常'));
+    } finally {
+      if (mounted) {
+        setState(() => preparing = false);
+        focus.requestFocus();
+      }
+    }
+  }
+
+  Future<void> earlier() async {
+    final id = active;
+    if (id == null || paging || older <= 0 || busy || loading) return;
+    setState(() => paging = true);
+    try {
+      final page = await harness.openEarlierWindow(id, older);
+      if (!mounted || active != id) return;
+      messages.insertAll(
+        0,
+        page.messages.where((m) => m.role == 'user' || m.role == 'assistant'),
+      );
+      older = page.messages.isEmpty ? 0 : older - page.messages.length;
+    } catch (_) {
+      notify(tr('更早的消息暂时没读到，请重试。'));
+    } finally {
+      if (mounted) setState(() => paging = false);
+    }
+  }
+
+  Future<void> showSessions() async {
+    if (busy ||
+        loading ||
+        preparing ||
+        harness.sensitiveInput ||
+        frame != null ||
+        live != null) {
+      return;
+    }
+    final target = await showDialog<SessionTarget>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: SizedBox(
+          width: 460,
+          height: 560,
+          child: WindowsSessions(
+            harness: harness,
+            active: active,
+            version: sessionVersion,
+            dialog: true,
+            onOpen: (target) => Navigator.pop(ctx, target),
+          ),
+        ),
+      ),
+    );
+    if (target != null && mounted) {
+      await switchSession(target.id, messageId: target.message);
+    }
   }
 
   Future<Object?> approve(String operation) async {
@@ -208,6 +354,7 @@ class _WindowsChatState extends State<WindowsChat> {
       active = id;
       if (id != null) {
         final page = await harness.openSessionWindow(id, limit: 100);
+        older = page.total - page.messages.length;
         messages.addAll(
           page.messages.where((m) => m.role == 'user' || m.role == 'assistant'),
         );
@@ -224,6 +371,7 @@ class _WindowsChatState extends State<WindowsChat> {
   }
 
   void reload() {
+    if (mounted) setState(() => sessionVersion++);
     if (!mounted || active == null || harness.sensitiveInput) return;
     if (loading || busy) {
       dirty = true;
@@ -239,7 +387,12 @@ class _WindowsChatState extends State<WindowsChat> {
     }
   }
 
-  Future<void> switchSession(String? id, {bool refresh = false}) async {
+  Future<void> switchSession(
+    String? id, {
+    bool refresh = false,
+    String? messageId,
+  }) async {
+    if (paging || preparing) return;
     if (busy ||
         loading ||
         harness.sensitiveInput ||
@@ -250,17 +403,29 @@ class _WindowsChatState extends State<WindowsChat> {
     try {
       id ??= (await harness.newSession())?.id;
       if (id == null) throw StateError('session');
-      final page = await harness.openSessionWindow(
-        id,
-        activate: !refresh,
-        limit: 100,
-      );
+      final page = messageId != null
+          ? await harness.openSearchHit(id, messageId)
+          : await harness.openSessionWindow(id, activate: !refresh, limit: 100);
       if (!mounted) return;
+      if (scroll.hasClients &&
+          (active != id || messageId != null || match != null)) {
+        scroll.jumpTo(0);
+      }
       if (active != id) {
+        if (files.isNotEmpty) fileDrafts[active] = List.of(files);
+        files
+          ..clear()
+          ..addAll(fileDrafts.remove(id) ?? []);
         drafts[active] = input.text;
         input.text = drafts.remove(id) ?? '';
       }
       active = id;
+      final end = page.windowEnd ?? page.total;
+      older = end - page.messages.length;
+      match = messageId;
+      if (messageId != null && !page.messages.any((m) => m.id == messageId)) {
+        notify(tr('没有匹配的会话'));
+      }
       messages
         ..clear()
         ..addAll(
@@ -293,11 +458,10 @@ class _WindowsChatState extends State<WindowsChat> {
         case WindowsPanel.pet:
           await WindowsShell.togglePet();
         default:
-          final id = await showDialog<String>(
+          await showDialog<void>(
             context: context,
             builder: (_) => WindowsPanelDialog(panel: panel, harness: harness),
           );
-          if (id != null && mounted) await switchSession(id);
       }
     } catch (_) {
       reportFailure();
@@ -305,28 +469,77 @@ class _WindowsChatState extends State<WindowsChat> {
   }
 
   Future<void> send(String value) async {
-    final text = value.trim();
-    if (busy || loading || failed || text.isEmpty) return;
+    if (busy || loading || failed || preparing || paging) return;
+    if (match != null) {
+      await switchSession(active, refresh: true);
+      if (!mounted || match != null || busy) return;
+    }
+    final text =
+        value.trim().isEmpty &&
+            !harness.sensitiveInput &&
+            (files.isNotEmpty || frame != null)
+        ? tr('请帮我看看这些附件。')
+        : value.trim();
+    if (text.isEmpty) return;
+    if (!harness.sensitiveInput && files.any((d) => d.bytesBase64.isEmpty)) {
+      notify(
+        files.firstWhere((d) => d.bytesBase64.isEmpty).reason ??
+            tr('读取失败或内容大小异常'),
+      );
+      return;
+    }
     if (live != null) return;
     final secret = harness.sensitiveInput;
     final image = secret ? null : frame;
+    sending = secret
+        ? []
+        : [
+            ...files,
+            if (image != null)
+              CompanionAttachmentDraft(
+                name: 'Pupu Live.jpg',
+                mime: 'image/jpeg',
+                bytesBase64: base64Encode(image),
+              ),
+          ];
+    for (final d in sending) {
+      d.status = 'sending';
+      d.reason = null;
+    }
+    if (!secret) {
+      files.clear();
+      frame = null;
+    }
     turn++;
     input.clear();
+    WindowsShell.petBusy(true);
     if (scroll.hasClients) scroll.jumpTo(0);
     setState(() {
-      if (!secret) messages.add(CompanionMessage('user', text));
+      if (!secret) {
+        final names = sending
+            .where((d) => !d.mime.startsWith('image/'))
+            .map((d) => d.name);
+        final pictures = sending
+            .where((d) => d.mime.startsWith('image/'))
+            .toList();
+        messages.add(
+          CompanionMessage(
+            'user',
+            [...names, text].join('\n'),
+            images: [
+              for (int i = 0; i < pictures.length; i++)
+                CompanionImageRef(
+                  index: i,
+                  bytes: base64Decode(pictures[i].bytesBase64),
+                ),
+            ],
+          ),
+        );
+      }
       busy = true;
     });
     try {
-      if (image != null) {
-        harness.stageAttachments([
-          CompanionAttachmentDraft(
-            name: 'Pupu Live.jpg',
-            mime: 'image/jpeg',
-            bytesBase64: base64Encode(image),
-          ),
-        ]);
-      }
+      if (sending.isNotEmpty) harness.stageAttachments(sending);
       final reply = await harness.respond(text);
       frame = null;
       if (!mounted) return;
@@ -339,7 +552,17 @@ class _WindowsChatState extends State<WindowsChat> {
     } catch (_) {
       messages.add(CompanionMessage('assistant', tr('连接未就绪')));
     } finally {
-      if (image != null) harness.stageAttachments([]);
+      WindowsShell.petBusy(false);
+      if (sending.isNotEmpty) {
+        harness.stageAttachments([]);
+        for (final d in sending.where((d) => d.status != 'sent')) {
+          d.status = 'failed';
+          d.reason ??= tr('没有确认送达');
+          files.add(d);
+        }
+        sending = [];
+      }
+      sessionVersion++;
       if (mounted) {
         setState(() {
           partial = '';
@@ -358,6 +581,9 @@ class _WindowsChatState extends State<WindowsChat> {
   void dispose() {
     live?.close();
     if (speaking) WindowsShell.speak('').catchError((_) {});
+    WindowsShell.onDrop(null);
+    CompanionImageLoader.register(null);
+    harness.onAttachmentResult = null;
     harness.onWindowsAction = null;
     harness.onChannelSessions = null;
     harness.onCollaboration = null;
@@ -374,225 +600,444 @@ class _WindowsChatState extends State<WindowsChat> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final secret = harness.sensitiveInput;
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Image.asset(
-                      'assets/design/pupu-states/idle.png',
-                      width: 44,
-                      height: 44,
+    final wide = MediaQuery.sizeOf(context).width >= 940 && !secret && !failed;
+    final enabled =
+        !busy &&
+        !loading &&
+        !preparing &&
+        !paging &&
+        live == null &&
+        frame == null &&
+        !secret;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            showSessions,
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () {
+          if (enabled) switchSession(null);
+        },
+      },
+      child: Scaffold(
+        body: Row(
+          children: [
+            if (wide) ...[
+              SizedBox(
+                width: 242,
+                child: Material(
+                  color: colors.surfaceContainerLow,
+                  child: IgnorePointer(
+                    ignoring: !enabled,
+                    child: WindowsSessions(
+                      harness: harness,
+                      active: active,
+                      version: sessionVersion,
+                      onNew: () => switchSession(null),
+                      onOpen: (target) =>
+                          switchSession(target.id, messageId: target.message),
                     ),
-                    const SizedBox(width: 12),
-                    Text('Pupu', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        harness.label,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (!loading &&
-                        !failed &&
-                        !secret &&
-                        !busy &&
-                        frame == null &&
-                        live == null) ...[
-                      IconButton(
-                        tooltip: tr('新对话'),
-                        icon: const Icon(Icons.add_comment_outlined),
-                        onPressed: () => switchSession(null),
-                      ),
-                      IconButton(
-                        tooltip: tr('一起聊过的'),
-                        icon: const Icon(Icons.forum_outlined),
-                        onPressed: () => openPanel(WindowsPanel.sessions),
-                      ),
-                      PopupMenuButton<WindowsPanel>(
-                        icon: const Icon(Icons.more_horiz),
-                        onSelected: openPanel,
-                        itemBuilder: (_) => [
-                          for (final panel in WindowsPanel.values.skip(1))
-                            PopupMenuItem(
-                              value: panel,
-                              child: Row(
+                  ),
+                ),
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 840),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Image.asset(
+                              'assets/design/pupu-states/idle.png',
+                              width: 44,
+                              height: 44,
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              'Pupu',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                harness.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (!loading &&
+                                !failed &&
+                                !secret &&
+                                !busy &&
+                                frame == null &&
+                                live == null) ...[
+                              if (!wide)
+                                IconButton(
+                                  tooltip: tr('新对话'),
+                                  icon: const Icon(Icons.add_comment_outlined),
+                                  onPressed: () => switchSession(null),
+                                ),
+                              if (!wide)
+                                IconButton(
+                                  tooltip: tr('一起聊过的'),
+                                  icon: const Icon(Icons.forum_outlined),
+                                  onPressed: showSessions,
+                                ),
+                              PopupMenuButton<WindowsPanel>(
+                                icon: const Icon(Icons.more_horiz),
+                                onSelected: openPanel,
+                                itemBuilder: (_) => [
+                                  for (final panel in WindowsPanel.values)
+                                    PopupMenuItem(
+                                      value: panel,
+                                      child: Row(
+                                        children: [
+                                          Icon(panel.icon, size: 18),
+                                          const SizedBox(width: 12),
+                                          Text(tr(panel.label)),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                        const Divider(),
+                        if (loading)
+                          const Expanded(
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else if (failed)
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                tr('我的连接模块暂时没启动起来。请重新打开 Pupu，我会再试一次。'),
+                              ),
+                            ),
+                          )
+                        else ...[
+                          Expanded(
+                            child: ListView.builder(
+                              controller: scroll,
+                              reverse: true,
+                              itemCount:
+                                  messages.length +
+                                  (busy ? 1 : 0) +
+                                  (older > 0 ? 1 : 0),
+                              itemBuilder: (context, i) {
+                                if (i == messages.length + (busy ? 1 : 0)) {
+                                  return TextButton(
+                                    onPressed: busy || paging ? null : earlier,
+                                    child: Text(tr('加载更早的消息')),
+                                  );
+                                }
+                                if (busy && i == 0) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 16,
+                                    ),
+                                    child: partial.isEmpty
+                                        ? const LinearProgressIndicator()
+                                        : SelectableText(partial),
+                                  );
+                                }
+                                final m =
+                                    messages[messages.length -
+                                        1 -
+                                        i +
+                                        (busy ? 1 : 0)];
+                                return Container(
+                                  color: match != null && match == m.id
+                                      ? colors.primaryContainer.withValues(
+                                          alpha: .35,
+                                        )
+                                      : null,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: m.role == 'user'
+                                        ? CrossAxisAlignment.end
+                                        : CrossAxisAlignment.start,
+                                    children: [
+                                      for (final ref in m.images)
+                                        CompanionImage(
+                                          key: ValueKey((
+                                            active,
+                                            m.id,
+                                            ref.index,
+                                            ref.bytes,
+                                          )),
+                                          sessionId: active ?? '',
+                                          messageId: m.id ?? '',
+                                          index: ref.index,
+                                          initialBytes: ref.bytes,
+                                          onOpen: (bytes) => showDialog<void>(
+                                            context: context,
+                                            builder: (ctx) => Dialog(
+                                              child: InteractiveViewer(
+                                                child: Image.memory(bytes),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (m.text.isNotEmpty)
+                                        m.role == 'user'
+                                            ? Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: Container(
+                                                  decoration: BoxDecoration(
+                                                    color: colors
+                                                        .surfaceContainerHigh,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          18,
+                                                        ),
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 16,
+                                                        vertical: 10,
+                                                      ),
+                                                  child: SelectableText(m.text),
+                                                ),
+                                              )
+                                            : MessageMarkdown(
+                                                data: m.text,
+                                                onOpenLink: (url) async {
+                                                  try {
+                                                    await WindowsShell.open(
+                                                      url,
+                                                    );
+                                                  } catch (_) {
+                                                    notify(tr('无法打开这个链接'));
+                                                  }
+                                                },
+                                                onQuote: secret || busy
+                                                    ? null
+                                                    : (quote) {
+                                                        input.text =
+                                                            '> ${quote.replaceAll("\n", "\n> ")}\n\n${input.text}';
+                                                        focus.requestFocus();
+                                                      },
+                                              ),
+                                      if (m.role == 'assistant' &&
+                                          m.text.isNotEmpty)
+                                        IconButton(
+                                          tooltip: tr('复制这条消息'),
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.copy_outlined,
+                                            size: 15,
+                                          ),
+                                          onPressed: () async {
+                                            await Clipboard.setData(
+                                              ClipboardData(text: m.text),
+                                            );
+                                            if (mounted) notify(tr('已复制'));
+                                          },
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          if (!busy &&
+                              !secret &&
+                              (frame != null || live != null))
+                            Row(
+                              children: [
+                                if (frame != null)
+                                  Image.memory(
+                                    frame!,
+                                    height: 72,
+                                    width: 112,
+                                    fit: BoxFit.contain,
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    frame == null
+                                        ? tr('画面仅在本机预览。选取一帧后，回到聊天确认发送。')
+                                        : tr('本次发送将附上这张画面。'),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: tr('移除'),
+                                  onPressed: () {
+                                    live?.close();
+                                    setState(() => frame = null);
+                                  },
+                                  icon: const Icon(Icons.close),
+                                ),
+                              ],
+                            ),
+                          if (match != null)
+                            TextButton.icon(
+                              onPressed: () =>
+                                  switchSession(active, refresh: true),
+                              icon: const Icon(Icons.arrow_downward),
+                              label: Text(tr('返回最新消息')),
+                            ),
+                          if (preparing) const LinearProgressIndicator(),
+                          if (!secret && files.isNotEmpty)
+                            SizedBox(
+                              height: 52,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
                                 children: [
-                                  Icon(panel.icon, size: 18),
-                                  const SizedBox(width: 12),
-                                  Text(tr(panel.label)),
+                                  for (final d in files)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: InputChip(
+                                        backgroundColor: d.isFailed
+                                            ? colors.errorContainer
+                                            : null,
+                                        tooltip: d.reason ?? d.name,
+                                        label: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 240,
+                                          ),
+                                          child: Text(
+                                            [d.name, ?d.reason].join(' · '),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        onDeleted: () =>
+                                            setState(() => files.remove(d)),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-                const Divider(),
-                if (loading)
-                  const Expanded(
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (failed)
-                  Expanded(
-                    child: Center(
-                      child: Text(tr('我的连接模块暂时没启动起来。请重新打开 Pupu，我会再试一次。')),
-                    ),
-                  )
-                else ...[
-                  Expanded(
-                    child: ListView.builder(
-                      controller: scroll,
-                      reverse: true,
-                      itemCount: messages.length + (busy ? 1 : 0),
-                      itemBuilder: (context, i) {
-                        if (busy && i == 0) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            child: partial.isEmpty
-                                ? const LinearProgressIndicator()
-                                : SelectableText(partial),
-                          );
-                        }
-                        final m =
-                            messages[messages.length - 1 - i + (busy ? 1 : 0)];
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: m.role == 'user'
-                              ? Align(
-                                  alignment: Alignment.centerRight,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: colors.surfaceContainerHigh,
-                                      borderRadius: BorderRadius.circular(18),
+                          if (!busy && frame == null && live == null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Wrap(
+                                spacing: 8,
+                                children: [
+                                  if (!secret) ...[
+                                    IconButton(
+                                      tooltip: tr('语音输入'),
+                                      icon: const Icon(Icons.mic_none),
+                                      onPressed: dictate,
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 10,
-                                    ),
-                                    child: SelectableText(m.text),
-                                  ),
-                                )
-                              : MessageMarkdown(data: m.text),
-                        );
-                      },
-                    ),
-                  ),
-                  if (!busy && !secret && (frame != null || live != null))
-                    Row(
-                      children: [
-                        if (frame != null)
-                          Image.memory(
-                            frame!,
-                            height: 72,
-                            width: 112,
-                            fit: BoxFit.contain,
-                          ),
-                        Expanded(
-                          child: Text(
-                            frame == null
-                                ? tr('画面仅在本机预览。选取一帧后，回到聊天确认发送。')
-                                : tr('本次发送将附上这张画面。'),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: tr('移除'),
-                          onPressed: () {
-                            live?.close();
-                            setState(() => frame = null);
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
-                    ),
-                  if (!busy && frame == null && live == null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Wrap(
-                        spacing: 8,
-                        children: [
-                          if (!secret) ...[
-                            IconButton(
-                              tooltip: tr('语音输入'),
-                              icon: const Icon(Icons.mic_none),
-                              onPressed: dictate,
-                            ),
-                            if (harness.imageInputSupported)
-                              IconButton(
-                                tooltip: tr('实时协助（Live）'),
-                                icon: const Icon(Icons.screen_share_outlined),
-                                onPressed: capture,
+                                    if (harness.imageInputSupported &&
+                                        files.isEmpty &&
+                                        !preparing)
+                                      IconButton(
+                                        tooltip: tr('实时协助（Live）'),
+                                        icon: const Icon(
+                                          Icons.screen_share_outlined,
+                                        ),
+                                        onPressed: capture,
+                                      ),
+                                    if (messages.any(
+                                      (m) => m.role == 'assistant',
+                                    ))
+                                      IconButton(
+                                        tooltip: tr('朗读回复'),
+                                        icon: const Icon(
+                                          Icons.volume_up_outlined,
+                                        ),
+                                        onPressed: () => speak(
+                                          messages
+                                              .lastWhere(
+                                                (m) => m.role == 'assistant',
+                                              )
+                                              .text,
+                                        ),
+                                      ),
+                                    if (speaking)
+                                      IconButton(
+                                        tooltip: tr('停止'),
+                                        onPressed: () => speak(''),
+                                        icon: const Icon(
+                                          Icons.stop_circle_outlined,
+                                        ),
+                                      ),
+                                  ],
+                                  if (files.isEmpty)
+                                    for (final action in harness.suggestions)
+                                      ActionChip(
+                                        label: Text(tr(action)),
+                                        onPressed: () => send(action),
+                                      ),
+                                ],
                               ),
-                            if (messages.any((m) => m.role == 'assistant'))
-                              IconButton(
-                                tooltip: tr('朗读回复'),
-                                icon: const Icon(Icons.volume_up_outlined),
-                                onPressed: () => speak(
-                                  messages
-                                      .lastWhere((m) => m.role == 'assistant')
-                                      .text,
+                            ),
+                          const SizedBox(height: 10),
+                          CallbackShortcuts(
+                            bindings: {
+                              if (!secret)
+                                const SingleActivator(
+                                  LogicalKeyboardKey.keyV,
+                                  control: true,
+                                ): () => attach(
+                                  harness.clipboardAttachments,
+                                  paste: true,
+                                ),
+                            },
+                            child: TextField(
+                              key: ValueKey(secret),
+                              controller: input,
+                              focusNode: focus,
+                              readOnly: busy,
+                              obscureText: secret,
+                              enableSuggestions: !secret,
+                              autocorrect: !secret,
+                              enableIMEPersonalizedLearning: !secret,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: send,
+                              decoration: InputDecoration(
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                prefixIcon: secret
+                                    ? null
+                                    : IconButton(
+                                        tooltip: tr('添加图片或文件'),
+                                        icon: const Icon(Icons.attach_file),
+                                        onPressed: enabled
+                                            ? () => attach(
+                                                harness.chooseAttachments,
+                                              )
+                                            : null,
+                                      ),
+                                hintText: secret
+                                    ? tr('API 密钥')
+                                    : tr('给 Pupu 发消息'),
+                                suffixIcon: IconButton(
+                                  tooltip: busy ? tr('停止') : tr('发送'),
+                                  onPressed: live != null
+                                      ? null
+                                      : busy
+                                      ? () {
+                                          turn++;
+                                          harness.cancel();
+                                        }
+                                      : () => send(input.text),
+                                  icon: Icon(
+                                    busy
+                                        ? Icons.stop_rounded
+                                        : Icons.arrow_upward_rounded,
+                                  ),
                                 ),
                               ),
-                            if (speaking)
-                              IconButton(
-                                tooltip: tr('停止'),
-                                onPressed: () => speak(''),
-                                icon: const Icon(Icons.stop_circle_outlined),
-                              ),
-                          ],
-                          for (final action in harness.suggestions)
-                            ActionChip(
-                              label: Text(tr(action)),
-                              onPressed: () => send(action),
                             ),
+                          ),
                         ],
-                      ),
-                    ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    key: ValueKey(secret),
-                    controller: input,
-                    focusNode: focus,
-                    readOnly: busy,
-                    obscureText: secret,
-                    enableSuggestions: !secret,
-                    autocorrect: !secret,
-                    enableIMEPersonalizedLearning: !secret,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: send,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      hintText: secret ? tr('API 密钥') : tr('给 Pupu 发消息'),
-                      suffixIcon: IconButton(
-                        tooltip: busy ? tr('停止') : tr('发送'),
-                        onPressed: live != null
-                            ? null
-                            : busy
-                            ? () {
-                                turn++;
-                                harness.cancel();
-                              }
-                            : () => send(input.text),
-                        icon: Icon(
-                          busy
-                              ? Icons.stop_rounded
-                              : Icons.arrow_upward_rounded,
-                        ),
-                      ),
+                      ],
                     ),
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

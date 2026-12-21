@@ -1,5 +1,5 @@
 import { LinuxSpaces } from './store/linux-spaces.mjs';
-import { extractInboundDocuments } from './store/inbound-attachments.mjs';
+import { documentMime, extractInboundDocuments } from './store/inbound-attachments.mjs';
 import { scheduledContext } from './scheduler/scheduled-execution.mjs';
 import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
@@ -645,8 +645,19 @@ const windowsMethods = new Set([
   'mark_session_read', 'channel_state', 'channel_connect', 'channel_disconnect', 'channel_weixin',
   'remote_control', 'remote_send', 'list_tasks', 'task_approval', 'ack_notice', 'delivery_options',
   'set_task_channel', 'list_spaces', 'add_space', 'touch_space', 'remove_space', 'windows_space',
-  'message_image', 'document_text',
+  'message_image', 'document_text', 'search_sessions',
 ]);
+function historyWindow(request) {
+  if (!request.limit) return null;
+  const window = { limit: Number(request.limit), offset: Number(request.offset) || 0 };
+  if (windows && Number.isSafeInteger(request.before)) window.before = request.before;
+  if (windows && typeof request.focus === 'string') {
+    window.anchor = request.focus;
+    window.alignEnd = true;
+  }
+  return window;
+}
+
 function handleRequest(request) {
   if (windows) {
     if (request.method === 'credential_account') {
@@ -748,6 +759,14 @@ function handleLocalizedRequest(request) {
   if (!linux && request.method === 'document_text') {
     const { name, mime, bytesBase64 } = request;
     const file = { name, mime, bytesBase64 };
+    if (windows) {
+      const ext = typeof name === 'string' ? name.split('.').pop().toLowerCase() : '';
+      file.mime = ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'})[ext]
+        ?? (ext && documentMime(name));
+      if (typeof file.mime !== 'string' || !file.mime || validateAttachments([file]).length) {
+        return output({id:request.id,error:'ATTACHMENT_INVALID'});
+      }
+    }
     extractInboundDocuments([file]).then(() => {
       delete file.bytesBase64;
       output({ id: request.id, result: file });
@@ -938,7 +957,7 @@ function handleLocalizedRequest(request) {
   // open_session with activate must queue: it writes active-session / read state that a
   // running turn also touches. A preview without activate only reads and can take the fast path.
   if (ready && (request.method === 'list_sessions' || (request.method === 'open_session' && request.activate !== true))) {
-    const window = request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null;
+    const window = historyWindow(request);
     // Also tell the client whether a turn is running: open_session with activate queues,
     // and the client needs the real value to decide about marking read.
     Promise.resolve().then(() => request.method === 'list_sessions'
@@ -1063,12 +1082,12 @@ function handleLocalizedRequest(request) {
       // report partial if unfinished; it stays in the queue because it reads the same files
       // a running turn writes. scope=body scans bodies only — titles are already on the client.
       else if (request.method === 'search_sessions') result = await history.search(request.query, {
-        includeTitles: request.scope !== 'body' });
+        includeTitles: request.scope !== 'body', excludeTasks: windows });
       // The dock badge uses this one number: replies that arrived after the last read.
       else if (request.method === 'unread_total') result = { unread: await history.unreadTotal() };
       else if (request.method === 'mark_session_read') result = { readAt: await history.markRead(request.sessionId) };
       else if (request.method === 'open_session') result = await history.open(request.sessionId, request.activate === true,
-        request.limit ? { limit: Number(request.limit), offset: Number(request.offset) || 0 } : null);
+        historyWindow(request));
       // For polling: just a "did something change" signal. Work finished elsewhere writes a
       // turn into a session; clients notice from this number without switching around.
       else if (request.method === 'session_revision') result = { revision: await history.revision(request.sessionId) };
