@@ -1,4 +1,100 @@
 {
+  "共享已停止。": {
+    "en": "Sharing has stopped.",
+    "es": "Se ha dejado de compartir.",
+    "pt": "O compartilhamento foi interrompido.",
+    "ja": "共有を停止しました。",
+    "ko": "공유가 중지되었습니다.",
+    "zh-Hant": "共享已停止。"
+  },
+  "预览窗口中的文字和按钮": {
+    "en": "Preview window text and buttons",
+    "es": "Vista previa del texto y los botones de la ventana",
+    "pt": "Visualizar textos e botões da janela",
+    "ja": "ウィンドウのテキストとボタンを確認",
+    "ko": "창의 텍스트 및 버튼 미리보기",
+    "zh-Hant": "預覽視窗中的文字和按鈕"
+  },
+  "选择要操作的窗口": {
+    "en": "Choose a window to control",
+    "es": "Selecciona una ventana para controlar",
+    "pt": "Escolha uma janela para controlar",
+    "ja": "操作するウィンドウを選択",
+    "ko": "조작할 창 선택",
+    "zh-Hant": "選擇要操作的視窗"
+  },
+  "没有找到可用的控件": {
+    "en": "No available controls found",
+    "es": "No se encontraron controles disponibles",
+    "pt": "Nenhum controle disponível",
+    "ja": "利用可能なコントロールがありません",
+    "ko": "사용 가능한 컨트롤이 없습니다",
+    "zh-Hant": "找不到可用的控制項"
+  },
+  "将以下内容发送给模型？": {
+    "en": "Send this content to the model?",
+    "es": "¿Enviar este contenido al modelo?",
+    "pt": "Enviar este conteúdo ao modelo?",
+    "ja": "この内容をモデルに送信しますか？",
+    "ko": "이 내용을 모델로 보낼까요?",
+    "zh-Hant": "將以下內容傳送給模型？"
+  },
+  "选择按钮": {
+    "en": "Choose a button",
+    "es": "Selecciona un botón",
+    "pt": "Escolha um botão",
+    "ja": "ボタンを選択",
+    "ko": "버튼 선택",
+    "zh-Hant": "選擇按鈕"
+  },
+  "确认点击此按钮？": {
+    "en": "Click this button?",
+    "es": "¿Pulsar este botón?",
+    "pt": "Clicar neste botão?",
+    "ja": "このボタンをクリックしますか？",
+    "ko": "이 버튼을 클릭할까요?",
+    "zh-Hant": "確認點擊此按鈕？"
+  },
+  "持续预览": {
+    "en": "Keep previewing",
+    "es": "Mantener vista previa",
+    "pt": "Continuar visualização",
+    "ja": "プレビューを継続",
+    "ko": "미리보기 계속",
+    "zh-Hant": "持續預覽"
+  },
+  "正在本机预览。回到聊天，每次发送会附上当前画面。": {
+    "en": "Previewing locally. Return to chat. Each message you send will include the current frame.",
+    "es": "Vista previa local. Vuelve al chat. Cada mensaje que envíes incluirá la imagen actual.",
+    "pt": "Prévia local. Volte ao chat. Cada mensagem enviada incluirá a imagem atual.",
+    "ja": "ローカルでプレビュー中です。チャットに戻ってください。送信するたびに現在の画面が添付されます。",
+    "ko": "로컬 미리보기 중입니다. 채팅으로 돌아가세요. 보낼 때마다 현재 화면이 첨부됩니다.",
+    "zh-Hant": "正在本機預覽。回到對話，每次傳送會附上目前畫面。"
+  },
+  "发送时附上当前画面": {
+    "en": "Current frame included when you send",
+    "es": "Se adjunta la imagen actual al enviar",
+    "pt": "A imagem atual será anexada ao enviar",
+    "ja": "送信時に現在の画面を添付",
+    "ko": "전송 시 현재 화면 첨부",
+    "zh-Hant": "傳送時附上目前畫面"
+  },
+  "请先选择窗口并开启持续预览": {
+    "en": "Choose a window and start continuous preview first",
+    "es": "Selecciona una ventana e inicia la vista previa continua",
+    "pt": "Escolha uma janela e inicie a prévia contínua",
+    "ja": "ウィンドウを選択して継続プレビューを開始してください",
+    "ko": "창을 선택하고 연속 미리보기를 시작하세요",
+    "zh-Hant": "請先選擇視窗並開啟持續預覽"
+  },
+  "自动朗读回复": {
+    "en": "Read replies aloud automatically",
+    "es": "Leer respuestas automáticamente",
+    "pt": "Ler respostas em voz alta automaticamente",
+    "ja": "返信を自動で読み上げる",
+    "ko": "답변 자동 읽기",
+    "zh-Hant": "自動朗讀回覆"
+  },
   "选择": {
     "en": "Select",
     "es": "Seleccionar",

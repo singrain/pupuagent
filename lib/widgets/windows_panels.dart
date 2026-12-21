@@ -174,7 +174,7 @@ class _PanelState extends State<WindowsPanelDialog> {
               title: Text(s.title),
               subtitle: Text(s.path, overflow: TextOverflow.ellipsis),
               onTap: () => refresh(
-                () async => WindowsShell.open(await h.localSpaceUrl(s.id)),
+                () async => WindowsShell.openSpace(await h.localSpaceUrl(s.id)),
               ),
               trailing: IconButton(
                 tooltip: tr('移除'),

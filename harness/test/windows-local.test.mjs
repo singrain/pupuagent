@@ -191,3 +191,17 @@ test('Windows Codex returns the final answer over the local app-server protocol'
   const result = await tool.execute('',{message:'review'});
   assert.match(result.content[0].text,/PUBLIC_CHILD_RESULT/);
 });
+
+test('Windows control actions accept no model targets and distinguish an unconfirmed click', async ()=>{
+  let decision = null;
+  const tool = windowsLocalTools({windowsAction:async ()=>decision}).find(t=>t.name==='windows_window');
+  const run = operation=>tool.execute('call',{operation});
+  await assert.rejects(tool.execute('call',{operation:'pressButton',id:'model choice'}),/INVALID_OPERATION/);
+  assert.match((await run('readControls')).content[0].text,/USER_DECLINED/);
+  decision = ['Approved label',42];
+  assert.deepEqual(JSON.parse((await run('readControls')).content[0].text),{labels:['Approved label']});
+  decision = false;
+  assert.match((await run('pressButton')).content[0].text,/ACTION_UNCONFIRMED/);
+  decision = true;
+  assert.deepEqual(JSON.parse((await run('pressButton')).content[0].text),{accepted:true});
+});

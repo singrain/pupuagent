@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
+import 'package:pupu/agent/windows_shell.dart';
 import 'package:pupu/widgets/windows_chat.dart';
 
 class _Chat extends CompanionHarness {
@@ -100,6 +101,9 @@ class _Chat extends CompanionHarness {
         },
       ]);
     }
+    if (message == 'readControls' || message == 'pressButton') {
+      selected = await onWindowsAction?.call(message);
+    }
     if (message == 'extension') {
       selected = await onWindowsAction?.call('extension', {
         'title': 'enable news',
@@ -135,6 +139,84 @@ class _Chat extends CompanionHarness {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Control names and button invocation require separate review', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pupu/windows');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    int clicks = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'windows') return ['Fixture app'];
+      if (call.method == 'controls') {
+        return [
+          {'name': 'Next', 'id': '/1/2'},
+        ];
+      }
+      if (call.method == 'pressControl') {
+        expect(call.arguments['id'], '/1/2');
+        clicks++;
+        return true;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    for (final operation in ['readControls', 'pressButton', 'pressButton']) {
+      await tester.enterText(find.byType(TextField), operation);
+      await tap(find.byIcon(Icons.arrow_upward_rounded));
+      await tap(find.text('Fixture app'));
+      if (operation == 'pressButton') await tap(find.text('Next'));
+      expect(clicks, 0);
+      final refuse = chat.sent.length == 2;
+      await tap(find.text(refuse ? '拒绝' : '确认这次操作'));
+      await tester.pumpAndSettle();
+      if (operation == 'readControls') expect(chat.selected, ['Next']);
+      if (refuse) expect(chat.selected, isNull);
+    }
+    expect(clicks, 1);
+  });
+  test(
+    'Space tickets use WebView2 first, falling back only before navigation',
+    () async {
+      const channel = MethodChannel('pupu/windows');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      bool supported = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return call.method == 'openSpace' ? supported : null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final url = 'http://127.0.0.1:8010/local-space#${'a' * 43}';
+      await WindowsShell.openSpace(url);
+      expect(calls, ['openSpace']);
+      supported = false;
+      await WindowsShell.openSpace(url);
+      expect(calls, ['openSpace', 'openSpace', 'openURL']);
+      for (final invalid in [
+        url.replaceFirst('127.0.0.1', 'example.org'),
+        url.replaceFirst('local-space', 'hub'),
+        url.substring(0, url.length - 1),
+      ]) {
+        await expectLater(
+          WindowsShell.openSpace(invalid),
+          throwsFormatException,
+        );
+      }
+      expect(calls, hasLength(3));
+    },
+  );
   testWidgets(
     'Trust belongs to an extension only, Codex requires a fresh decision',
     (tester) async {

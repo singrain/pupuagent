@@ -4,6 +4,17 @@ import 'package:flutter/services.dart';
 class WindowsShell {
   static const _shell = MethodChannel('pupu/windows');
 
+  static Future<void> openSpace(String address) async {
+    if (!RegExp(
+      r'^http://127\.0\.0\.1:[0-9]{1,5}/local-space#[a-zA-Z0-9_-]{43}$',
+    ).hasMatch(address)) {
+      throw const FormatException('Invalid space ticket');
+    }
+    if (await _shell.invokeMethod<bool>('openSpace', address) != true) {
+      await open(address);
+    }
+  }
+
   static Future<void> open(String address) async {
     final url = Uri.parse(address);
     if (url.host.isEmpty ||
@@ -37,6 +48,27 @@ class WindowsShell {
       _shell.invokeMethod<void>('speak', text);
   static Future<List<String>?> windows() =>
       _shell.invokeListMethod<String>('windows');
+  static Future<List<Map<String, String>>> controls(
+    int index,
+    String action,
+  ) async {
+    final rows = await _shell.invokeListMethod<Object?>('controls', {
+      'index': index,
+      'action': action,
+    });
+    return [
+      for (final row in rows ?? const []) Map<String, String>.from(row as Map),
+    ];
+  }
+
+  static Future<bool?> pressControl(int index, Map<String, String> control) =>
+      _shell.invokeMethod<bool>('pressControl', {
+        'index': index,
+        'action': 'pressButton',
+        'id': control['id'],
+        'name': control['name'],
+      });
+
   static Future<bool?> arrange(int index, String action) =>
       _shell.invokeMethod<bool>('arrange', {'index': index, 'action': action});
   static Future<String?> pickSpace() =>

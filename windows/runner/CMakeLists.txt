@@ -10,6 +10,8 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
   "desktop_host.cpp"
+  "space_window.cpp"
+  "window_controls.cpp"
   "desktop_shell.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -35,8 +37,17 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" advapi32 shell32 ole32 uuid gdiplus sapi)
+target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" advapi32 shell32 ole32 uuid gdiplus sapi oleaut32 uiautomationcore)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# The packaging script restores the SDK. Offline Flutter-only builds still
+# support spaces through the default browser.
+set(WEBVIEW2_DIR "${CMAKE_SOURCE_DIR}/../build/windows-packages/Microsoft.Web.WebView2/build/native")
+if(EXISTS "${WEBVIEW2_DIR}/include/WebView2.h")
+  target_compile_definitions(${BINARY_NAME} PRIVATE PUPU_WEBVIEW2)
+  target_include_directories(${BINARY_NAME} SYSTEM PRIVATE "${WEBVIEW2_DIR}/include")
+  target_link_libraries(${BINARY_NAME} PRIVATE "${WEBVIEW2_DIR}/x64/WebView2LoaderStatic.lib" version shlwapi)
+endif()

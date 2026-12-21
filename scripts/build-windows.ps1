@@ -7,6 +7,8 @@ try {
     $node = (Get-Command node.exe).Source
     $version = & $node -p "process.platform + '/' + process.arch + '/' + process.version"
     if ($version -ne 'win32/x64/v24.14.0') { throw "Expected Windows x64 Node 24.14.0, found $version" }
+    & nuget.exe install Microsoft.Web.WebView2 -Version 1.0.2903.40 -NonInteractive -ExcludeVersion -OutputDirectory build/windows-packages -Source https://api.nuget.org/v3/index.json
+    if ($LASTEXITCODE) { throw 'WebView2 SDK restore failed' }
     & flutter.bat pub get
     if ($LASTEXITCODE) { throw 'Flutter dependencies failed' }
     & flutter.bat build windows --release --no-pub

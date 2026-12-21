@@ -1,4 +1,6 @@
 #include "desktop_host.h"
+#include "space_window.h"
+#include "window_controls.h"
 #include "desktop_shell.h"
 #include "utils.h"
 #include <objidl.h>
@@ -140,6 +142,12 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
     else ShowChat();
     return result->Success();
   }
+  if (method == "openSpace") {
+    const auto* url = std::get_if<std::string>(call.arguments());
+    if (!url || url->rfind("http://127.0.0.1:", 0) != 0 ||
+        url->find("/local-space#") == std::string::npos) return result->Error("INVALID_URL");
+    return result->Success(Value(OpenSpaceWindow(std::wstring(url->begin(),url->end()))));
+  }
   if (method == "openURL") {
     const auto* url = std::get_if<std::string>(call.arguments());
     if (!url || (url->compare(0, 8, "https://") && url->compare(0, 17, "http://127.0.0.1:")) ||
@@ -192,7 +200,7 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
     for (const auto& target : targets) titles.emplace_back(Utf8FromUtf16(target.title.c_str()));
     return result->Success(Value(titles));
   }
-  if (method == "arrange") {
+  if (method == "arrange" || method == "controls" || method == "pressControl") {
     const auto* args = std::get_if<Map>(call.arguments());
     if (!args) return result->Error("INVALID_ARGUMENTS");
     const auto* action = Field(*args,"action");
@@ -201,6 +209,18 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
     if (!action || !i || *i < 0 || static_cast<size_t>(*i) >= targets.size())
       return result->Error("INVALID_TARGET");
     const auto target = targets[static_cast<size_t>(*i)];
+    if (method != "arrange") {
+      const bool press = method == "pressControl";
+      const auto* id = Field(*args, "id");
+      const auto* label = Field(*args, "name");
+      if ((*action != "readControls" && *action != "pressButton") ||
+          (press && (*action != "pressButton" || !id || id->empty() || !label || label->empty())))
+        return result->Error("INVALID_ACTION");
+      if (press || *action == "readControls") targets.clear();
+      WindowControls(target.window, target.pid, target.title, *action == "pressButton",
+                     press ? *id : "", press ? *label : "", std::move(result));
+      return;
+    }
     targets.clear();
     DWORD pid = 0;
     GetWindowThreadProcessId(target.window,&pid);
@@ -306,6 +326,7 @@ void DropAttachments(HDROP drop) {
 }
 
 void DisposeDesktopHost() {
+  CloseSpaceWindows();
   shellChannel.reset();
   narrator.Reset();
   targets.clear();
