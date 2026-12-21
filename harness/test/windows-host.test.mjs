@@ -63,6 +63,11 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
           assert.equal(event.method,'windowsAction');
           approvals.push(event.args.operation);
           const {operation,detail} = event.args;
+          if (operation === 'extension') {
+            assert.match(detail.detail,/https:\/\/example.org\/mcp/);
+            child.stdin.write(JSON.stringify({hostId:event.hostId,value:true})+'\n');
+            continue;
+          }
           if (operation === 'saveText') {
             assert.deepEqual(detail,{path:join(workspace,'report.md'),content:'done',previous:null});
           }
@@ -126,8 +131,8 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const turn = requests.find(body => body.tools?.some(tool => tool.function.name === 'remember_fact'));
   assert.ok(turn);
   const names = turn.tools.map(tool => tool.function.name);
-  for (const name of ['web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text']) assert.ok(names.includes(name), names);
-  assert.ok(!names.some(name => /^(file_(?!workspace$|save_text$)|run_command|codex|spaces_import|desktop|mcp__)/.test(name)));
+  for (const name of ['web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text','extension_list','extension_manage','extension_search','capability_help','codex_consult']) assert.ok(names.includes(name), names);
+  assert.ok(!names.some(name => /^(file_(?!workspace$|save_text$)|run_command|codex(?!_consult$)|spaces_import|desktop|mcp__)/.test(name)));
   assert.match(JSON.stringify(turn.messages), /Windows/);
   await writeFile(join(root,'picked.txt'),'private content\nsecond line\n');
   pending.push(['windows_inspect',{operation:'lines'}]);
@@ -146,11 +151,22 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const evidence = JSON.stringify(requests.at(-1).messages);
   assert.match(evidence,/fixture note/);
   assert.ok(!evidence.includes(JSON.stringify(workspace).slice(1,-1)));
+  pending.push(['extension_manage',{action:'install',kind:'mcp',id:'sample',url:'https://example.org/mcp'}]);
+  await send('安装这个 MCP，但暂不开启');
+  assert.equal(approvals.at(-1),'extension');
+  assert.match(JSON.stringify(requests.at(-1).messages),/mcp:sample/);
   await close();
   rpc = launch();
   assert.equal((await rpc('credential_account')).account, connected.keyAccount);
   assert.equal((await rpc('init', {apiKey:'pupu-test-secret'})).configured, true);
   assert.equal((await rpc('list_tasks')).tasks.length,1);
+  pending.push(['extension_list',{}]);
+  const beforeListing = requests.length;
+  const answer = await send('帮我检查刚刚安装的 sample 是否已开启');
+  const listing = requests.slice(beforeListing).flatMap(item=>item.messages).findLast(item=>item.role==='tool');
+  assert.ok(listing,JSON.stringify([answer.text,pending,requests.slice(beforeListing).map(r=>r.messages.map(m=>m.role))]));
+  assert.match(JSON.stringify(listing.content),/mcp:sample/);
+  assert.match(JSON.stringify(listing.content),/enabled.*false/);
   const restored = await rpc('remote_control');
   assert.equal(restored.enabled, true);
   assert.equal((await fetch(restored.localURL + '/api/state', {headers:{cookie}})).status, 200);
@@ -186,7 +202,7 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.ok(ended);
   const phone = requests.find(body => body.tools && JSON.stringify(body.messages).includes(request.message));
   assert.ok(phone);
-  assert.ok(!phone.tools.some(tool => /^(windows_|file_)/.test(tool.function.name)));
+  assert.ok(!phone.tools.some(tool => /^(windows_|file_|codex_|extension_manage|extension_search)/.test(tool.function.name)));
   const thread = await rpc('open_session',{sessionId:activeId});
   assert.ok(thread.messages.some(message=>message.text===request.message));
   assert.equal(thread.messages.at(-1).text,'Hello Pupu');

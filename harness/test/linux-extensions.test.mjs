@@ -185,3 +185,43 @@ test('MCP HTTP failures keep status without returning upstream bodies', async t 
   await change(news, 'install');
   await assert.rejects(change(news, 'enable'), {message:'EXT_HTTP_522'});
 });
+
+test('Windows reloads enabled MCP tools and Skill guides and respects live disable', async t=>{
+  const {change,tools,engine,root} = await fixture(t);
+  engine.store.hostPlatform = 'windows';
+  await change(skill,'install');
+  assert.equal(await engine.skillFor(skill.id),null);
+  await change(skill,'enable');
+  const help = tools({}).find(tool=>tool.name==='capability_help');
+  assert.match(JSON.stringify(await help.execute('read',{skill:skill.id})),/guide 1/);
+  await change(news,'install');
+  await change(news,'enable');
+  const restored = await fixture(t,{root});
+  restored.engine.store.hostPlatform = 'windows';
+  const live = restored.tools({}).find(tool=>tool.name==='mcp__news__latest');
+  assert.match(JSON.stringify(await live.execute('1',{})),/daily news/);
+  assert.ok(!restored.tools({plan:true}).some(tool=>tool.name.startsWith('mcp__')));
+  await restored.change(news,'disable');
+  await assert.rejects(async ()=>live.execute('2',{}),/ABILITY_DISABLED|MCP_NOT_CONNECTED/);
+  await change(skill,'disable');
+  assert.equal(await engine.skillFor(skill.id),null);
+});
+
+test('Windows startup publishes extensions before slow MCP connections finish', {timeout:3000}, async t=>{
+  const {root,change} = await fixture(t);
+  await change(news,'install');
+  await change(news,'enable');
+  let release;
+  const pending = new Promise(resolve=>{release=resolve;});
+  const ext = new LinuxExtensions({
+    skills:{root}, center:{enabled:()=>true,registerExternal:rows=>{published=rows;}},
+    external:async()=>[news],
+    mcp:{list:()=>[news],connect:()=>pending,closeAll:async()=>{}},
+  });
+  let published;
+  t.after(()=>ext.close());
+  await ext.start({background:true});
+  assert.deepEqual(published,[news]);
+  release();
+  await ext.queue;
+});

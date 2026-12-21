@@ -127,3 +127,67 @@ test('A different directory at the selected path cannot inherit Windows access',
   assert.ok((await save('note.txt','changed')).error);
   assert.equal(await readFile(join(root,'note.txt'),'utf8'),'different folder');
 });
+
+test('Windows Codex reviews the exact project, executable and task before launching', async t=>{
+  const {windowsCodex} = await import('../tool/windows-codex.mjs');
+  const {base,root} = await fixture(t);
+  const binary = join(base,'codex.exe');
+  await writeFile(binary,'fixture only');
+  const project = join(base,'project');
+  await mkdir(project);
+  let approved = false, closed = 0;
+  const starts = [];
+  const ask = async (operation,detail) => {
+    if (operation==='codexProject') return project;
+    assert.equal(operation,'codexTask');
+    assert.equal(detail.binary,binary);
+    assert.equal(detail.cwd,project);
+    assert.equal(detail.message,'review');
+    return approved;
+  };
+  const tool = windowsCodex(ask,root,{find:async()=>binary, client:()=>({
+    connect:async()=>{},
+    request:async (method,params)=>{
+      if(method==='thread/start'){
+        starts.push(params.sandbox);
+        return {thread:{id:'thread'}};
+      }
+      assert.equal(method,'turn/start');
+      assert.equal(params.input[0].text,'review');
+      return {turn:{id:'turn'}};
+    },
+    waitTurn:async()=>({status:'completed',items:[{type:'agentMessage',text:'fixture reply'}]}),
+    close:async()=>{closed++;},
+  })});
+  assert.match((await tool.execute('',{message:'review'})).content[0].text,/USER_DECLINED/);
+  assert.deepEqual(starts,[]);
+  approved = true;
+  for (const edit of [false,true]) {
+    const reply = await tool.execute('',{message:'review',edit});
+    assert.deepEqual(JSON.parse(reply.content[0].text),{output:'fixture reply',truncated:false});
+  }
+  assert.deepEqual(starts,['read-only','workspace-write']);
+  assert.equal(closed,2);
+});
+
+test('Windows Codex returns the final answer over the local app-server protocol',async t=>{
+  const {windowsCodex} = await import('../tool/windows-codex.mjs');
+  const {CodexClient} = await import('../channels/codex-client.mjs');
+  const {spawn} = await import('node:child_process');
+  const {fileURLToPath} = await import('node:url');
+  const server = fileURLToPath(new URL('./fixtures/codex-app-server.mjs',import.meta.url));
+  const {base,root} = await fixture(t);
+  const binary = join(base,'codex.exe'), project = join(base,'project');
+  await writeFile(binary,'fixture only');
+  await mkdir(project);
+  const ask = async operation=>operation==='codexProject' ? project : operation==='codexTask';
+  const tool = windowsCodex(ask,root,{
+    find:async()=>binary,
+    client:(path,cwd)=>new CodexClient(path,cwd,{spawnProcess:(_exe,args,opts)=>{
+      assert.deepEqual(args,['app-server','--listen','stdio://']);
+      return spawn(process.execPath,[server],opts);
+    }}),
+  });
+  const result = await tool.execute('',{message:'review'});
+  assert.match(result.content[0].text,/PUBLIC_CHILD_RESULT/);
+});

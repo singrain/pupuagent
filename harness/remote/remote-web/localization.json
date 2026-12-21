@@ -1,4 +1,60 @@
 {
+  "选择": {
+    "en": "Select",
+    "es": "Seleccionar",
+    "pt": "Selecionar",
+    "ja": "選択",
+    "ko": "선택",
+    "zh-Hant": "選擇"
+  },
+  "选择已安装的 codex.exe": {
+    "en": "Select the installed codex.exe",
+    "es": "Selecciona el codex.exe instalado",
+    "pt": "Selecione o codex.exe instalado",
+    "ja": "インストール済みの codex.exe を選択",
+    "ko": "설치된 codex.exe 선택",
+    "zh-Hant": "選擇已安裝的 codex.exe"
+  },
+  "选择交给 Codex 的项目文件夹": {
+    "en": "Select the project folder for Codex",
+    "es": "Selecciona la carpeta del proyecto para Codex",
+    "pt": "Selecione a pasta do projeto para o Codex",
+    "ja": "Codex に渡すプロジェクトフォルダーを選択",
+    "ko": "Codex에 전달할 프로젝트 폴더 선택",
+    "zh-Hant": "選擇交給 Codex 的專案資料夾"
+  },
+  "允许 Codex 修改项目？": {
+    "en": "Allow Codex to edit the project?",
+    "es": "¿Permitir que Codex modifique el proyecto?",
+    "pt": "Permitir que o Codex edite o projeto?",
+    "ja": "Codex にプロジェクトの編集を許可しますか？",
+    "ko": "Codex가 프로젝트를 수정하도록 허용할까요?",
+    "zh-Hant": "允許 Codex 修改專案？"
+  },
+  "请 Codex 只读检查项目？": {
+    "en": "Ask Codex to review the project in read-only mode?",
+    "es": "¿Pedir a Codex que revise el proyecto en modo de solo lectura?",
+    "pt": "Pedir ao Codex que revise o projeto no modo somente leitura?",
+    "ja": "Codex に読み取り専用でプロジェクトの確認を依頼しますか？",
+    "ko": "Codex에 읽기 전용으로 프로젝트 검토를 요청할까요?",
+    "zh-Hant": "請 Codex 以唯讀模式檢查專案？"
+  },
+  "未找到 Codex CLI。请只选择你信任的 codex.exe。": {
+    "en": "Codex CLI was not found. Only select a codex.exe you trust.",
+    "es": "No se encontró Codex CLI. Selecciona solo un codex.exe de confianza.",
+    "pt": "Codex CLI não encontrado. Selecione apenas um codex.exe confiável.",
+    "ja": "Codex CLI が見つかりません。信頼できる codex.exe だけを選択してください。",
+    "ko": "Codex CLI를 찾지 못했습니다. 신뢰할 수 있는 codex.exe만 선택하세요.",
+    "zh-Hant": "找不到 Codex CLI。請只選擇你信任的 codex.exe。"
+  },
+  "任务将交给本机已登录的 Codex，结果会返回当前聊天并发送给 Pupu 的模型。": {
+    "en": "The task goes to Codex signed in on this PC. Its result returns to this chat and is sent to the model used by Pupu.",
+    "es": "La tarea se enviará a Codex con la sesión de este equipo. El resultado volverá al chat y se enviará al modelo de Pupu.",
+    "pt": "A tarefa será enviada ao Codex conectado neste PC. O resultado voltará a esta conversa e será enviado ao modelo do Pupu.",
+    "ja": "この PC でログイン中の Codex にタスクを渡します。結果はこのチャットに戻り、Pupu のモデルに送信されます。",
+    "ko": "이 PC에 로그인한 Codex에 작업을 전달합니다. 결과는 이 채팅으로 돌아오며 Pupu 모델로 전송됩니다.",
+    "zh-Hant": "任務將交給本機已登入的 Codex，結果會回到目前的對話並傳送給 Pupu 的模型。"
+  },
   "本轮允许读取所选文件夹？": {
     "en": "Allow reading the selected folder for this turn?",
     "es": "¿Permitir leer la carpeta seleccionada durante este turno?",

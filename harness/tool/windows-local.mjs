@@ -1,3 +1,4 @@
+import { windowsCodex } from './windows-codex.mjs';
 import { workspaceTools } from './windows-workspace.mjs';
 import { open, opendir, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -69,5 +70,6 @@ export function windowsLocalTools(options) {
       }
     },
   }));
+  if (options.protectedRoot) tools.push(windowsCodex(options.windowsAction,options.protectedRoot));
   return [...tools, ...workspaceTools(options.windowsAction,options.protectedRoot,inspectSelection)];
 }

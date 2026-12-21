@@ -232,6 +232,11 @@ class _WindowsChatState extends State<WindowsChat> {
     bool valid() =>
         mounted && busy && current == turn && watch.elapsed.inMinutes < 4;
     final title = switch (operation) {
+      'extension' => detail?['title'] as String?,
+      'codexBinary' => tr('选择已安装的 codex.exe'),
+      'codexProject' => tr('选择交给 Codex 的项目文件夹'),
+      'codexTask' =>
+        detail?['edit'] == true ? tr('允许 Codex 修改项目？') : tr('请 Codex 只读检查项目？'),
       'workspace' => tr('本轮允许读取所选文件夹？'),
       'saveText' => detail?['previous'] == null ? tr('新建文本文件？') : tr('替换文件内容？'),
       'list' => tr('列出所选文件夹的前 100 项'),
@@ -245,6 +250,56 @@ class _WindowsChatState extends State<WindowsChat> {
     if (title == null) return null;
     picking = true;
     try {
+      if (operation == 'extension' || operation.startsWith('codex')) {
+        final extension = operation == 'extension';
+        final chooseBinary = operation == 'codexBinary';
+        final chooseProject = operation == 'codexProject';
+        final review = extension
+            ? (detail?['detail'])
+            : chooseBinary
+            ? tr('未找到 Codex CLI。请只选择你信任的 codex.exe。')
+            : [
+                detail?['binary'],
+                if (!chooseProject) detail?['cwd'],
+                detail?['message'],
+                if (!chooseProject)
+                  tr('任务将交给本机已登录的 Codex，结果会返回当前聊天并发送给 Pupu 的模型。'),
+              ].join('\n\n');
+        if (review is! String || review.isEmpty) return false;
+        final decision = await showDialog<Object>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(title),
+            scrollable: true,
+            content: SizedBox(width: 520, child: SelectableText(review)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('拒绝')),
+              ),
+              if (extension && detail?['canTrust'] == true)
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, 'always'),
+                  child: Text(tr('始终允许此扩展')),
+                ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(
+                  chooseBinary || chooseProject ? tr('选择') : tr('确认这次操作'),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (!valid()) return null;
+        if (extension) return decision;
+        if (decision != true) return null;
+        if (!chooseProject && !chooseBinary) return true;
+        final selected = await (chooseProject
+            ? WindowsShell.pickSpace()
+            : WindowsShell.pickFile());
+        return valid() ? selected : null;
+      }
       if (operation == 'saveText') {
         final path = detail?['path'];
         final content = detail?['content'];

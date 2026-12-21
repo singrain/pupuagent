@@ -18,7 +18,15 @@ For a multi-step file task, approve folder access and select a local folder. The
 
 Each save shows the local path and the proposed text. Replacements also show the old text. Review both before approving. Saves require an existing parent directory and support TXT, Markdown, CSV, TSV, JSON and JSONL up to 128 KiB. New files require hard-link support on the selected volume. Changes during review invalidate the preview. With concurrent editors, check the resulting file before relying on it.
 
-For a one-off inspection or window action, choose the target each time. Folder listing returns at most 100 immediate names and directory flags. File operations return the byte count and either a SHA-256 digest or the number of LF characters for a regular file up to 64 MiB. Window actions request minimize, maximize or restore after checking the selected window and process. Window titles and absolute paths stay local. Paired browsers, messaging channels, delegated turns and scheduled tasks do not receive these tools. There is no arbitrary shell, keyboard automation, Codex bridge or WebView2 host.
+For a one-off inspection or window action, choose the target each time. Folder listing returns at most 100 immediate names and directory flags. File operations return the byte count and either a SHA-256 digest or the number of LF characters for a regular file up to 64 MiB. Window actions request minimize, maximize or restore after checking the selected window and process. Window titles and absolute paths stay local. Paired browsers, messaging channels, delegated turns and scheduled tasks do not receive these tools. There is no arbitrary shell, keyboard automation or WebView2 host.
+
+## Extensions and Codex
+
+Ask in local chat to search for an extension, add a public HTTPS MCP endpoint or install a Skill from a repository. Review the source and file list before approving. Installations and Skill updates start disabled. Ask to test or enable the extension, then start another turn to use it. Enabled services receive tool arguments and are available to scheduled work and paired chats. Local MCP commands and custom headers are unsupported. Enabled Skills provide instructions, without executing bundled scripts.
+
+Always allow applies to connection tests and switches for that extension and source on this PC. Ask to revoke it in local chat. Updates, removal and installation require separate confirmation. Remote chats cannot administer extensions.
+
+For Codex collaboration, install and sign in to the native Codex CLI separately. Ask in the Windows chat to have Codex review a project. Pupu looks for codex.exe on PATH and otherwise opens a picker. Review the executable, project folder, task and read-only or workspace-write mode each time. The CLI starts a new thread using its own account. The final answer returns to the current chat and the configured Pupu model. Additional approvals are not granted. If the five-minute wait expires, Pupu requests an interruption. Check the project before retrying a task whose result is unknown. Existing Codex Desktop conversations and background callbacks are outside this preview.
 
 ## Build
 

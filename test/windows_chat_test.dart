@@ -100,6 +100,21 @@ class _Chat extends CompanionHarness {
         },
       ]);
     }
+    if (message == 'extension') {
+      selected = await onWindowsAction?.call('extension', {
+        'title': 'enable news',
+        'detail': 'https://example.org/mcp',
+        'canTrust': true,
+      });
+    }
+    if (message == 'review' || message == 'edit') {
+      selected = await onWindowsAction?.call('codexTask', {
+        'binary': r'C:\tools\codex.exe',
+        'cwd': r'C:\pupu project',
+        'message': 'review this project',
+        'edit': message == 'edit',
+      });
+    }
     if (message == 'workspace') {
       selected = await onWindowsAction?.call('workspace');
     }
@@ -120,6 +135,45 @@ class _Chat extends CompanionHarness {
 }
 
 void main() {
+  testWidgets(
+    'Trust belongs to an extension only, Codex requires a fresh decision',
+    (tester) async {
+      final chat = _Chat()..secret = false;
+      await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+      await tester.pumpAndSettle();
+      for (final input in ['extension', 'review', 'edit']) {
+        await tester.enterText(find.byType(TextField), input);
+        await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        if (input == 'extension') {
+          expect(find.text('https://example.org/mcp'), findsOneWidget);
+          await tester.tap(find.text('始终允许此扩展'));
+        } else {
+          expect(find.text('始终允许此扩展'), findsNothing);
+          expect(
+            find.text(input == 'edit' ? '允许 Codex 修改项目？' : '请 Codex 只读检查项目？'),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining(r'C:\pupu project', findRichText: true),
+            findsOneWidget,
+          );
+          await tester.tap(find.text(input == 'edit' ? '拒绝' : '确认这次操作'));
+        }
+        await tester.pumpAndSettle();
+        expect(
+          chat.selected,
+          input == 'extension'
+              ? 'always'
+              : input == 'edit'
+              ? null
+              : true,
+        );
+      }
+    },
+  );
+
   testWidgets('Review each save locally and keep folder access separate', (
     tester,
   ) async {

@@ -52,15 +52,15 @@ const root = linux?.root ?? process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
 const unsupported = windows
-  ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces','files'].includes(id)))
+  ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces','files','mcp','skills','codex'].includes(id)))
   : linux?.unsupported;
 const abilityCenter = new AbilityCenter(root, unsupported);
 await abilityCenter.init();
 store.abilities = abilityCenter;
 if (windows) store.hostPlatform = 'windows';
 if (linux) store.hostPlatform = 'linux';
-const mcp = new McpServers(root, linux ? (await import('./linux-mcp.mjs')).linuxMcpPolicy : undefined);
-if (!windows) await mcp.init();
+const mcp = new McpServers(root, linux || windows ? (await import('./linux-mcp.mjs')).linuxMcpPolicy : undefined);
+await mcp.init();
 const engine = new PiEngine(store); await engine.init();
 engine.mcp = mcp;
 const companion = new Companion(store, engine);
@@ -284,6 +284,19 @@ if (linux) {
   spaces.files = engine.files;
   engine.linuxAccess = await new LinuxAccess(engine.files, authority).init();
   engine.commands = new LinuxCommands(engine.files, engine.linuxAccess);
+} else if (windows) {
+  const { LinuxExtensions } = await import('./linux-extensions.mjs');
+  engine.extensions = new LinuxExtensions({
+    center:abilityCenter, mcp, skills, external:externalAbilities,
+    authority: options => {
+      if (!options.windowsAction || options.remoteUser || options.channel) return null;
+      return {
+        owner:'windows:local',
+        authorized:() => !abilityCenter.changing,
+        confirm:(title,detail,canTrust) => options.windowsAction('extension',{title,detail,canTrust}),
+      };
+    },
+  });
 } else if (macDesktop) {
   engine.files = new FileAccess(root, requestHost);
   engine.commands = new CommandAccess(engine.files, requestHost);
@@ -422,7 +435,7 @@ const working = () => configuring || agentBusy || !!activeRun || !!engine.sessio
 async function abilityState() {
   return abilityCenter.list({ pendingTasks: scheduler.tasks.filter(task => task.status === 'pending').length,
     modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files?.roots.length ?? 0, desktopAvailable: !!engine.desktop,
-    external: windows ? [] : await externalAbilities() });
+    external: await externalAbilities() });
 }
 /// External ability list: MCP and skills in one list. Users need not know the
 /// difference — the UI just labels each. A failed MCP still appears, so "installed
@@ -1458,6 +1471,7 @@ if (linux) {
   closeControl = await linux.serve(remote, ownerChannels, () => working() || !!companion.pending);
   void tickDream();
 }
+if (windows) await engine.extensions.start({background:true});
 const input = linux ? null : createInterface({ input: process.stdin, crlfDelay: Infinity });
 input?.on('line', line => { let request; try { request = JSON.parse(line); } catch { return; } handleRequest(request); });
 let lastTickFailure = 0;
@@ -1481,7 +1495,7 @@ async function shutdown() {
   clearInterval(timer); clearInterval(dreamTimer); clearInterval(heartbeat); remote.close();
   const force = setTimeout(() => process.exit(0), 5000); force.unref();
   await ownerChannels.close();
-  await codexTasks.close(); await engine.abort(); closeControl?.(); if (linux) await engine.extensions.close(); process.exit(0);
+  await codexTasks.close(); await engine.abort(); closeControl?.(); if (engine.extensions) await engine.extensions.close(); process.exit(0);
 }
 input?.on('close', shutdown);
 process.once('SIGTERM', shutdown);

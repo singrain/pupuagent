@@ -55,10 +55,16 @@ export class LinuxExtensions {
 
   async refresh() { this.center.registerExternal(await this.external()); }
 
-  async start() {
+  async start({ background = false } = {}) {
     const saved = await readJson(this.trustPath, []).catch(() => []);
     this.grants = Array.isArray(saved) ? saved.filter(g => typeof g?.digest === 'string') : [];
-    await this.restore();
+    if (background) {
+      // Desktop chat must not wait for an unreachable MCP during startup.
+      await this.refresh();
+      void this.restore().catch(() => {});
+    } else {
+      await this.restore();
+    }
     this.retry = setInterval(() => {
       if (this.mcp.list().some(s => s.status === 'error' && this.center.enabled('mcp:' + s.id))) {
         void this.restore().catch(() => {});
@@ -220,7 +226,7 @@ export class LinuxExtensions {
     const tools = [{ name:'extension_list', label:'查看扩展', description:'查看 MCP、Skill 开关、连接和工具。已开启的 Skill 用 capability_help 的 skill 参数读取，去掉 skill: 前缀。',
       parameters:Type.Object({}), execute:async () => jsonToolResult(this.list()) }];
     if (options.taskId || options.delegated || options.background || options.plan) return tools;
-    const access = this.authority();
+    const access = this.authority(options);
     if (!access?.authorized()) return tools;
     const execute = async (input, signal) => {
       try { return jsonToolResult(await this.request(input, access.owner, () => !signal?.aborted && access.authorized(), access.confirm)); }
