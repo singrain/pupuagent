@@ -100,6 +100,16 @@ class _Chat extends CompanionHarness {
         },
       ]);
     }
+    if (message == 'workspace') {
+      selected = await onWindowsAction?.call('workspace');
+    }
+    if (message == 'save') {
+      selected = await onWindowsAction?.call('saveText', {
+        'path': r'C:\My Project\report.md',
+        'previous': 'Earlier text',
+        'content': 'New text',
+      });
+    }
     if (message == 'inspect') selected = await onWindowsAction?.call('lines');
     secret = false;
     return const CompanionReply('OK', PupuMood.idle);
@@ -110,6 +120,33 @@ class _Chat extends CompanionHarness {
 }
 
 void main() {
+  testWidgets('Review each save locally and keep folder access separate', (
+    tester,
+  ) async {
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    expect(await chat.onWindowsAction!('workspace'), isNull);
+    for (final input in ['workspace', 'save', 'save']) {
+      await tester.enterText(find.byType(TextField), input);
+      await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      if (input == 'workspace') {
+        expect(find.text('本轮允许读取所选文件夹？'), findsOneWidget);
+      } else {
+        expect(find.text('替换文件内容？'), findsOneWidget);
+        expect(find.text(r'C:\My Project\report.md'), findsOneWidget);
+        expect(find.text('Earlier text'), findsOneWidget);
+        expect(find.text('New text'), findsOneWidget);
+      }
+      final allow = chat.sent.length == 3;
+      await tester.tap(find.text(allow ? '确认这次操作' : '拒绝'));
+      await tester.pumpAndSettle();
+      expect(chat.selected, input == 'workspace' ? null : allow);
+    }
+  });
+
   testWidgets('Ctrl+V pastes files into the composer', (tester) async {
     final chat = _Chat()..secret = false;
     await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));

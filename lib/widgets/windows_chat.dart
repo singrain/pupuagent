@@ -225,13 +225,15 @@ class _WindowsChatState extends State<WindowsChat> {
     }
   }
 
-  Future<Object?> approve(String operation) async {
+  Future<Object?> approve(String operation, [Map? detail]) async {
     if (!busy || picking || harness.sensitiveInput || !mounted) return null;
     final current = turn;
     final watch = Stopwatch()..start();
     bool valid() =>
         mounted && busy && current == turn && watch.elapsed.inMinutes < 4;
     final title = switch (operation) {
+      'workspace' => tr('本轮允许读取所选文件夹？'),
+      'saveText' => detail?['previous'] == null ? tr('新建文本文件？') : tr('替换文件内容？'),
       'list' => tr('列出所选文件夹的前 100 项'),
       'lines' => tr('统计所选文件的换行符'),
       'sha256' => tr('计算所选文件的 SHA-256'),
@@ -243,12 +245,61 @@ class _WindowsChatState extends State<WindowsChat> {
     if (title == null) return null;
     picking = true;
     try {
-      if (['list', 'lines', 'sha256'].contains(operation)) {
+      if (operation == 'saveText') {
+        final path = detail?['path'];
+        final content = detail?['content'];
+        final previous = detail?['previous'];
+        if (path is! String ||
+            content is! String ||
+            previous != null && previous is! String) {
+          return false;
+        }
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(title),
+            scrollable: true,
+            content: SizedBox(
+              width: 560,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(path, textDirection: TextDirection.ltr),
+                  if (previous is String) ...[
+                    const Divider(),
+                    Text(tr('原内容'), style: Theme.of(ctx).textTheme.titleSmall),
+                    SelectableText(previous),
+                  ],
+                  const Divider(),
+                  Text(tr('将写入的内容'), style: Theme.of(ctx).textTheme.titleSmall),
+                  SelectableText(content.isEmpty ? tr('（空文件）') : content),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('拒绝')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tr('确认这次操作')),
+              ),
+            ],
+          ),
+        );
+        return valid() && approved == true;
+      }
+      if (['workspace', 'list', 'lines', 'sha256'].contains(operation)) {
         final allowed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(title),
-            content: Text(tr('仅将本次结果交给模型，不授权其他文件操作。')),
+            content: Text(
+              operation == 'workspace'
+                  ? tr('本轮回复结束前，Pupu 可读取所选文件夹及子目录中的文本并发送给模型。每次写入都会另行确认。')
+                  : tr('仅将本次结果交给模型，不授权其他文件操作。'),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -262,7 +313,7 @@ class _WindowsChatState extends State<WindowsChat> {
           ),
         );
         if (allowed != true || !valid()) return null;
-        final selected = await (operation == 'list'
+        final selected = await (operation == 'list' || operation == 'workspace'
             ? WindowsShell.pickSpace()
             : WindowsShell.pickFile());
         return valid() ? selected : null;

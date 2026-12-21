@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,10 @@ import { test } from 'node:test';
 test('Windows chat host scopes credentials and restores conversation after EOF', {timeout: 60000}, async t => {
   const root = await mkdtemp(join(tmpdir(), 'Pupu 测试 '));
   const requests = [], approvals = [];
-  let inspect = false;
+  const workspace = await realpath(await mkdtemp(join(tmpdir(),'Pupu documents ')));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const pending = [];
+  let sequence = 0;
   const server = createServer(async (req, res) => {
     let raw = '';
     req.setEncoding('utf8');
@@ -21,10 +24,9 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
     assert.equal(req.headers.authorization, 'Bearer pupu-test-secret');
     requests.push(body);
     res.writeHead(200, {'Content-Type':'text/event-stream'});
-    const call = inspect;
-    inspect = false;
-    const reply = call ? {role:'assistant',tool_calls:[{index:0,id:'call_read1',type:'function',
-      function:{name:'windows_inspect',arguments:'{"operation":"lines"}'}}]} : {role:'assistant',content:'Hello Pupu'};
+    const call = pending.shift();
+    const reply = call ? {role:'assistant',tool_calls:[{index:0,id:'call_local'+(++sequence),type:'function',
+      function:{name:call[0],arguments:JSON.stringify(call[1])}}]} : {role:'assistant',content:'Hello Pupu'};
     for (const delta of [reply, {}]) {
       res.write('data: ' + JSON.stringify({id:'fixture', object:'chat.completion.chunk', created:1,
         model:'pupu-test', choices:[{index:0, delta, finish_reason:delta === reply ? null : call ? 'tool_calls' : 'stop'}]}) + '\n\n');
@@ -60,7 +62,12 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
         if (event.hostId) {
           assert.equal(event.method,'windowsAction');
           approvals.push(event.args.operation);
-          child.stdin.write(JSON.stringify({hostId:event.hostId,value:join(root,'picked.txt')})+'\n');
+          const {operation,detail} = event.args;
+          if (operation === 'saveText') {
+            assert.deepEqual(detail,{path:join(workspace,'report.md'),content:'done',previous:null});
+          }
+          const value = operation === 'workspace' ? workspace : operation === 'saveText' ? true : join(root,'picked.txt');
+          child.stdin.write(JSON.stringify({hostId:event.hostId,value})+'\n');
           continue;
         }
         if (event.id !== id) continue;
@@ -119,17 +126,26 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const turn = requests.find(body => body.tools?.some(tool => tool.function.name === 'remember_fact'));
   assert.ok(turn);
   const names = turn.tools.map(tool => tool.function.name);
-  for (const name of ['web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window']) assert.ok(names.includes(name), names);
-  assert.ok(!names.some(name => /^(file_|run_command|codex|spaces_import|desktop|mcp__)/.test(name)));
+  for (const name of ['web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text']) assert.ok(names.includes(name), names);
+  assert.ok(!names.some(name => /^(file_(?!workspace$|save_text$)|run_command|codex|spaces_import|desktop|mcp__)/.test(name)));
   assert.match(JSON.stringify(turn.messages), /Windows/);
   await writeFile(join(root,'picked.txt'),'private content\nsecond line\n');
-  inspect = true;
+  pending.push(['windows_inspect',{operation:'lines'}]);
   assert.equal((await send('统计我选择的文件的换行符')).text,'Hello Pupu');
   assert.deepEqual(approvals,['lines']);
   const result = requests.flatMap(r=>r.messages).findLast(m=>m.role==='tool');
   assert.ok(result, requests.map(r=>r.messages.map(m=>m.role).join('/')).join(','));
   assert.match(JSON.stringify(result.content),/lines.*2/);
   assert.doesNotMatch(JSON.stringify(result.content),/private content|picked\.txt/);
+  await writeFile(join(workspace,'note.txt'),'fixture note');
+  pending.push(['file_workspace',{operation:'read',path:'note.txt'}],
+    ['file_save_text',{path:'report.md',content:'done'}]);
+  assert.equal((await send('读取笔记并保存报告')).text,'Hello Pupu');
+  assert.deepEqual(approvals,['lines','workspace','saveText']);
+  assert.equal(await readFile(join(workspace,'report.md'),'utf8'),'done');
+  const evidence = JSON.stringify(requests.at(-1).messages);
+  assert.match(evidence,/fixture note/);
+  assert.ok(!evidence.includes(JSON.stringify(workspace).slice(1,-1)));
   await close();
   rpc = launch();
   assert.equal((await rpc('credential_account')).account, connected.keyAccount);
@@ -170,7 +186,7 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.ok(ended);
   const phone = requests.find(body => body.tools && JSON.stringify(body.messages).includes(request.message));
   assert.ok(phone);
-  assert.ok(!phone.tools.some(tool => tool.function.name.startsWith('windows_')));
+  assert.ok(!phone.tools.some(tool => /^(windows_|file_)/.test(tool.function.name)));
   const thread = await rpc('open_session',{sessionId:activeId});
   assert.ok(thread.messages.some(message=>message.text===request.message));
   assert.equal(thread.messages.at(-1).text,'Hello Pupu');

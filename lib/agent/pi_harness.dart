@@ -649,7 +649,10 @@ class PiHarness extends CompanionHarness {
     try {
       if (host == DesktopHost.windows) {
         if (event['method'] != 'windowsAction') throw UnsupportedError('host');
-        response['value'] = await onWindowsAction?.call(args!['operation'] as String);
+        response['value'] = await onWindowsAction?.call(
+          args!['operation'] as String,
+          args['detail'] as Map?,
+        );
       } else {
         if (![
           'codexAuthorize',

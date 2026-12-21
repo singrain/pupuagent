@@ -1,4 +1,60 @@
 {
+  "本轮允许读取所选文件夹？": {
+    "en": "Allow reading the selected folder for this turn?",
+    "es": "¿Permitir leer la carpeta seleccionada durante este turno?",
+    "pt": "Permitir a leitura da pasta selecionada nesta interação?",
+    "ja": "今回の応答中に選択したフォルダーの読み取りを許可しますか？",
+    "ko": "이번 응답 동안 선택한 폴더를 읽도록 허용할까요?",
+    "zh-Hant": "本輪允許讀取所選資料夾？"
+  },
+  "新建文本文件？": {
+    "en": "Create a text file?",
+    "es": "¿Crear un archivo de texto?",
+    "pt": "Criar um arquivo de texto?",
+    "ja": "テキストファイルを作成しますか？",
+    "ko": "텍스트 파일을 만들까요?",
+    "zh-Hant": "新增文字檔？"
+  },
+  "替换文件内容？": {
+    "en": "Replace file contents?",
+    "es": "¿Reemplazar el contenido del archivo?",
+    "pt": "Substituir o conteúdo do arquivo?",
+    "ja": "ファイルの内容を置き換えますか？",
+    "ko": "파일 내용을 바꿀까요?",
+    "zh-Hant": "取代檔案內容？"
+  },
+  "原内容": {
+    "en": "Original contents",
+    "es": "Contenido original",
+    "pt": "Conteúdo original",
+    "ja": "元の内容",
+    "ko": "기존 내용",
+    "zh-Hant": "原始內容"
+  },
+  "将写入的内容": {
+    "en": "New contents",
+    "es": "Contenido nuevo",
+    "pt": "Novo conteúdo",
+    "ja": "書き込む内容",
+    "ko": "저장할 내용",
+    "zh-Hant": "即將寫入的內容"
+  },
+  "（空文件）": {
+    "en": "(Empty file)",
+    "es": "(Archivo vacío)",
+    "pt": "(Arquivo vazio)",
+    "ja": "（空のファイル）",
+    "ko": "(빈 파일)",
+    "zh-Hant": "（空白檔案）"
+  },
+  "本轮回复结束前，Pupu 可读取所选文件夹及子目录中的文本并发送给模型。每次写入都会另行确认。": {
+    "en": "Until this reply ends, Pupu can read text in the selected folder and its subfolders and send it to the model. Each write requires separate approval.",
+    "es": "Hasta que termine esta respuesta, Pupu podrá leer texto de la carpeta seleccionada y sus subcarpetas y enviarlo al modelo. Cada escritura requiere confirmación.",
+    "pt": "Até o fim desta resposta, o Pupu pode ler textos da pasta selecionada e das subpastas e enviá-los ao modelo. Cada gravação exige confirmação.",
+    "ja": "この応答が終わるまで、Pupu は選択したフォルダーとサブフォルダー内のテキストを読み取り、モデルに送信できます。書き込みは毎回確認します。",
+    "ko": "이번 응답이 끝날 때까지 Pupu가 선택한 폴더와 하위 폴더의 텍스트를 읽어 모델에 보낼 수 있습니다. 쓰기 작업은 매번 확인합니다.",
+    "zh-Hant": "本輪回覆結束前，Pupu 可讀取所選資料夾及子目錄中的文字並傳送給模型。每次寫入都會另行確認。"
+  },
   "给 Pupu 发消息": {
     "en": "Message Pupu",
     "es": "Escribe a Pupu",

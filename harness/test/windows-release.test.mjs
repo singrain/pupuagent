@@ -72,7 +72,7 @@ test('Windows ZIP carries the tracked backend through extraction, update and rol
   run(tar,['-xf',archive,'-C',extracted]);
   const first = await activate(install,extracted);
   const deployed = join(install,'versions',first.id,backend);
-  for (const name of ['server.mjs','tool/windows-local.mjs','remote/remote-web/hub.html']) {
+  for (const name of ['server.mjs','tool/windows-local.mjs','tool/windows-workspace.mjs','remote/remote-web/hub.html']) {
     assert.deepEqual(await readFile(join(deployed,name)),await readFile(join(repo,'harness',name)));
   }
   await assert.rejects(readFile(join(deployed,'test/windows-host.test.mjs')), {code:'ENOENT'});

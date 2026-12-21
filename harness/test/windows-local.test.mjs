@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {link, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {inspectSelection,windowsLocalTools} from '../tool/windows-local.mjs';
@@ -25,4 +25,105 @@ test('Windows local tools ask per operation and never accept scripts or model pa
   await assert.rejects(window.execute('',{operation:'close'}),/INVALID_OPERATION/);
   for(const operation of ['list','list']) assert.ok((await inspect.execute('',{operation})).isError);
   assert.deepEqual(calls,['list','list']);
+});
+
+async function fixture(t) {
+  const base = await realpath(await mkdtemp(join(tmpdir(),'Pupu 工作 ')));
+  t.after(()=>rm(base,{recursive:true,force:true}));
+  const root = join(base,'work');
+  const protectedRoot = join(root,'private');
+  await mkdir(protectedRoot,{recursive:true});
+  await writeFile(join(protectedRoot,'secret.txt'),'private');
+  await writeFile(join(root,'note.txt'),'a\n你好\nb\n');
+  const calls = [];
+  const options = {protectedRoot, windowsAction:async (operation,detail)=>{
+    calls.push({operation,detail});
+    return operation === 'workspace' ? root : true;
+  }};
+  const tools = windowsLocalTools(options);
+  const use = (name,args,signal) => tools.find(tool=>tool.name===name).execute('',args,signal)
+    .then(result=>JSON.parse(result.content[0].text));
+  const query = (operation,path,query) => use('file_workspace',{operation,path,query});
+  const save = (path,content,signal) => use('file_save_text',{path,content},signal);
+  return {base,root,calls,options,query,save};
+}
+
+test('Windows grants last one foreground turn and saves require a distinct preview',async t=>{
+  const {root,calls,options,query,save} = await fixture(t);
+  assert.deepEqual((await query('list','.')).entries,[{name:'note.txt',directory:false}]);
+  assert.equal((await query('read','note.txt')).text,'a\n你好\nb\n');
+  assert.deepEqual((await query('find','note.txt','你好')).matches,[{line:2,text:'你好'}]);
+  assert.equal((await query('lines','note.txt')).lines,3);
+  assert.equal((await query('sha256','note.txt')).sha256.length,64);
+  assert.equal((await save('结果.md','new')).saved,true);
+  assert.equal((await save('结果.md','changed')).saved,true);
+  assert.equal(await readFile(join(root,'结果.md'),'utf8'),'changed');
+  assert.deepEqual(calls.map(c=>c.operation),['workspace','saveText','saveText']);
+  assert.deepEqual(calls[2].detail,{path:join(root,'结果.md'),previous:'new',content:'changed'});
+  await windowsLocalTools(options).find(t=>t.name==='file_workspace').execute('',{operation:'list',path:'.'});
+  assert.equal(calls.length,4);
+  for (const flag of ['remoteUser','taskId','channel','delegated','background','plan','probe','notification']) {
+    assert.deepEqual(windowsLocalTools({...options,[flag]:true}),[]);
+  }
+});
+
+test('Windows workspace rejects aliases, private data, invalid paths, binary data and executable writes',async t=>{
+  const {root,base,query,save,calls} = await fixture(t);
+  await writeFile(join(base,'outside.txt'),'outside');
+  await link(join(base,'outside.txt'),join(root,'alias.txt'));
+  await symlink(base,join(root,'redirect'),process.platform==='win32'?'junction':'dir');
+  await writeFile(join(root,'bad.txt'),Buffer.from([255]));
+  await writeFile(join(root,'big.txt'),Buffer.alloc(131073,65));
+  for (const path of ['alias.txt','redirect/outside.txt','private/secret.txt','../outside.txt','C:/x.txt',
+      'x:stream.txt','\\\\server\\share','/x.txt','NUL.txt','x./note.txt','.env','bad.txt','big.txt','a~1.txt']) {
+    const result = await query('read',path);
+    assert.ok(result.error,path);
+    assert.ok(!JSON.stringify(result).includes(base));
+    assert.ok((await save(path,'blocked')).error,path);
+  }
+  assert.ok((await save('a.cmd','blocked')).error);
+  assert.ok((await save('a.txt','x'.repeat(131073))).error);
+  assert.equal(calls.length,1);
+  assert.equal(await readFile(join(base,'outside.txt'),'utf8'),'outside');
+});
+
+test('Windows save declines, cancellation and edits during approval never overwrite data',async t=>{
+  const {root,options} = await fixture(t);
+  const path = join(root,'note.txt');
+  const controller = new AbortController();
+  const tool = windowsLocalTools({...options,windowsAction:async (operation,detail)=>{
+    if (operation==='workspace') return root;
+    if (detail.content==='deny') return false;
+    if (detail.content==='stop') controller.abort();
+    else await writeFile(path,'other editor');
+    return true;
+  }}).find(t=>t.name==='file_save_text');
+  const run = content=>tool.execute('',{path:'note.txt',content},controller.signal);
+  assert.match((await run('deny')).content[0].text,/USER_DECLINED/);
+  assert.match((await run('change')).content[0].text,/FILE_CHANGED/);
+  await assert.rejects(run('stop'),{name:'AbortError'});
+  assert.equal(await readFile(path,'utf8'),'other editor');
+});
+
+test('A refused Windows folder is not requested again during the same reply', async t=>{
+  const {options} = await fixture(t);
+  let prompts = 0;
+  const tools = windowsLocalTools({...options,windowsAction:async ()=>{ prompts++; return null; }});
+  for (const tool of tools.filter(item=>item.name.startsWith('file_'))) {
+    const result = await tool.execute('',tool.name === 'file_workspace'
+      ? {operation:'list',path:'.'} : {path:'report.md',content:'text'});
+    assert.match(result.content[0].text,/USER_DECLINED/);
+  }
+  assert.equal(prompts,1);
+});
+
+test('A different directory at the selected path cannot inherit Windows access', async t=>{
+  const {base,root,query,save} = await fixture(t);
+  assert.equal((await query('lines','note.txt')).lines,3);
+  await rename(root,join(base,'moved'));
+  await mkdir(root);
+  await writeFile(join(root,'note.txt'),'different folder');
+  assert.ok((await query('read','note.txt')).error);
+  assert.ok((await save('note.txt','changed')).error);
+  assert.equal(await readFile(join(root,'note.txt'),'utf8'),'different folder');
 });

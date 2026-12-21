@@ -52,7 +52,7 @@ const root = linux?.root ?? process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
 const unsupported = windows
-  ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces'].includes(id)))
+  ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces','files'].includes(id)))
   : linux?.unsupported;
 const abilityCenter = new AbilityCenter(root, unsupported);
 await abilityCenter.init();
@@ -1172,7 +1172,7 @@ function handleLocalizedRequest(request) {
           result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
             toolLog,
             ...(windows && request.method === 'send' && !remoteSession && steerable && {
-              windowsAction: operation => requestHostDirect('windowsAction', {operation}),
+              windowsAction: (operation, detail) => requestHostDirect('windowsAction', {operation, detail}),
             }),
             // Reasoning gets its own channel. The client only shows it when enabled,
             // so the server does not check the switch — display is the client's business.

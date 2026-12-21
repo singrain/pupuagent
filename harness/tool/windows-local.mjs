@@ -1,3 +1,4 @@
+import { workspaceTools } from './windows-workspace.mjs';
 import { open, opendir, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { Type } from '@earendil-works/pi-ai';
@@ -47,7 +48,7 @@ export async function inspectSelection(operation, path, signal) {
 export function windowsLocalTools(options) {
   if (!options.windowsAction || options.remoteUser || options.channel || options.taskId ||
       options.notification || options.background || options.delegated || options.plan || options.probe) return [];
-  return [
+  const tools = [
     ['windows_inspect',commands,'本机只读命令。用户每次自行选择文件夹列出前100项，或选择不超过64 MiB的文件计算 SHA-256 或换行符数量。不接受路径或脚本。'],
     ['windows_window',actions,'用户每次选择一个本机窗口，最小化、最大化或还原。不可操作窗口内容。'],
   ].map(([name,choices,description])=>({
@@ -68,4 +69,5 @@ export function windowsLocalTools(options) {
       }
     },
   }));
+  return [...tools, ...workspaceTools(options.windowsAction,options.protectedRoot,inspectSelection)];
 }
