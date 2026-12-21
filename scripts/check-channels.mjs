@@ -113,6 +113,11 @@ const sources = await Promise.all(
 const { calls, nativeChannel } = dartCalls(sources);
 const swift = await readFile(swiftFile, 'utf8');
 const channels = swiftCases(swift);
+const runner = await readFile(join(root, 'windows/runner/desktop_host.cpp'), 'utf8');
+if (runner.includes('"pupu/windows"') && runner.includes('shell.SetMethodCallHandler(ShellCall)')) {
+  const shell = runner.slice(runner.indexOf('void ShellCall('),runner.indexOf('void Handle('));
+  channels.set('pupu/windows', new Set([...shell.matchAll(/method == "(\w+)"/g)].map(match=>match[1])));
+}
 const all = new Set();
 for (const set of channels.values()) for (const m of set) all.add(m);
 
@@ -164,4 +169,4 @@ if (problems.length) {
 }
 
 const summary = [...channels.entries()].map(([name, set]) => `${name} ${set.size} 个`).join('，');
-console.log(`通道契约一致：Dart 用了 ${calls.size} 处调用（_native 走 ${nativeChannel ?? '?'}），回调 ${callbacks.size} 个，Swift 注册 ${summary}`);
+console.log(`通道契约一致：Dart 用了 ${calls.size} 处调用（_native 走 ${nativeChannel ?? '?'}），回调 ${callbacks.size} 个，原生注册 ${summary}`);

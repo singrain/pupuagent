@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -131,8 +132,8 @@ class _WeixinBindingState extends State<WeixinBinding> {
           expired
               ? tr('登录已过期，请忘记后重新扫码。')
               : !ready
-              ? tr('请先在这台 Mac 上连接模型。')
-              : tr('用微信扫码后，可以私聊这台 Mac 上的 Pupu，发送语音、图片和文件，接收任务提醒。'),
+              ? Platform.isWindows ? tr('请先在这台电脑上连接模型。') : tr('请先在这台 Mac 上连接模型。')
+              : Platform.isWindows ? tr('用微信扫码，发送语音、图片和文件，接收任务提醒。') : tr('用微信扫码后，可以私聊这台 Mac 上的 Pupu，发送语音、图片和文件，接收任务提醒。'),
           style: PupuType.hint(context),
         ),
         if (error != null || channel?['failed'] == true)

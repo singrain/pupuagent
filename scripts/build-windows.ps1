@@ -21,6 +21,12 @@ try {
     }
     New-Item -ItemType Directory -Path $backend -Force | Out-Null
     Copy-Item -LiteralPath $node -Destination $runtime
+    $release = Invoke-RestMethod 'https://api.github.com/repos/cloudflare/cloudflared/releases/latest'
+    $asset = $release.assets | Where-Object name -eq 'cloudflared-windows-amd64.exe'
+    if (!$asset -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Missing tunnel digest' }
+    $tunnel = Join-Path $runtime 'cloudflared.exe'
+    Invoke-WebRequest $asset.browser_download_url -OutFile $tunnel
+    if ("sha256:$((Get-FileHash $tunnel -Algorithm SHA256).Hash)" -ne $asset.digest) { throw 'Tunnel digest mismatch' }
     # Package only versioned sources, never the builder's installed modules or local settings.
     & $node scripts/stage-windows.mjs $backend
     if ($LASTEXITCODE) { throw 'Staging failed' }

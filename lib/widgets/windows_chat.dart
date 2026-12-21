@@ -5,6 +5,9 @@ import '../agent/desktop_host.dart';
 import '../agent/pi_harness.dart';
 import '../l10n/pupu_localizations.dart';
 import 'message_markdown.dart';
+import '../agent/windows_shell.dart';
+import 'windows_panels.dart';
+import 'remote_settings.dart';
 
 class WindowsChat extends StatefulWidget {
   const WindowsChat({super.key, this.harness});
@@ -22,6 +25,9 @@ class _WindowsChatState extends State<WindowsChat> {
   final scroll = ScrollController();
   final messages = <CompanionMessage>[];
   bool loading = true, busy = false, failed = false;
+  String? active;
+  final drafts = <String?, String>{};
+  bool dirty = false;
   String partial = '';
 
   @override
@@ -32,6 +38,33 @@ class _WindowsChatState extends State<WindowsChat> {
         setState(() => partial += delta);
       }
     };
+    harness.onChannelSessions = reload;
+    harness.onCollaboration = (turn) {
+      if (turn.sessionId == active &&
+          (turn.phase == 'done' || turn.phase == 'failed')) {
+        reload();
+      }
+    };
+    harness.onNotice = (notice) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              [
+                notice.title,
+                notice.text,
+              ].where((part) => part.isNotEmpty).join('\n'),
+            ),
+            duration: const Duration(seconds: 10),
+          ),
+        );
+        await harness.acknowledgeNotice(notice.id);
+        if (notice.sessionId == active) reload();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+      WindowsShell.showChat().catchError((_) {});
+    };
     restore();
   }
 
@@ -41,6 +74,7 @@ class _WindowsChatState extends State<WindowsChat> {
       if (!mounted) return;
       final id = (await harness.listSessions()).activeId;
       if (!mounted) return;
+      active = id;
       if (id != null) {
         final page = await harness.openSessionWindow(id, limit: 100);
         messages.addAll(
@@ -58,6 +92,82 @@ class _WindowsChatState extends State<WindowsChat> {
     focus.requestFocus();
   }
 
+  void reload() {
+    if (!mounted || active == null || harness.sensitiveInput) return;
+    if (loading || busy) {
+      dirty = true;
+      return;
+    }
+    switchSession(active, refresh: true);
+  }
+
+  void reportFailure() {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(tr('连接未就绪'))));
+    }
+  }
+
+  Future<void> switchSession(String? id, {bool refresh = false}) async {
+    if (busy || loading || harness.sensitiveInput) return;
+    setState(() => loading = true);
+    try {
+      id ??= (await harness.newSession())?.id;
+      if (id == null) throw StateError('session');
+      final page = await harness.openSessionWindow(
+        id,
+        activate: !refresh,
+        limit: 100,
+      );
+      if (!mounted) return;
+      if (active != id) {
+        drafts[active] = input.text;
+        input.text = drafts.remove(id) ?? '';
+      }
+      active = id;
+      messages
+        ..clear()
+        ..addAll(
+          page.messages.where((m) => m.role == 'user' || m.role == 'assistant'),
+        );
+    } catch (_) {
+      reportFailure();
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+        if (dirty) {
+          dirty = false;
+          reload();
+        }
+      }
+    }
+  }
+
+  Future<void> openPanel(WindowsPanel panel) async {
+    try {
+      switch (panel) {
+        case WindowsPanel.hub:
+          final status = await harness.remoteControl('status');
+          await WindowsShell.open('${status['localURL']}/hub');
+        case WindowsPanel.remote:
+          await showDialog<void>(
+            context: context,
+            builder: (_) => RemoteSettings.dialog(harness: harness),
+          );
+        case WindowsPanel.pet:
+          await WindowsShell.togglePet();
+        default:
+          final id = await showDialog<String>(
+            context: context,
+            builder: (_) => WindowsPanelDialog(panel: panel, harness: harness),
+          );
+          if (id != null && mounted) await switchSession(id);
+      }
+    } catch (_) {
+      reportFailure();
+    }
+  }
+
   Future<void> send(String value) async {
     final text = value.trim();
     if (busy || loading || failed || text.isEmpty) return;
@@ -72,6 +182,11 @@ class _WindowsChatState extends State<WindowsChat> {
       final reply = await harness.respond(text);
       if (!mounted) return;
       messages.add(CompanionMessage('assistant', reply.text));
+      if (active == null && !harness.sensitiveInput) {
+        try {
+          active = (await harness.listSessions()).activeId;
+        } catch (_) {}
+      }
     } catch (_) {
       messages.add(CompanionMessage('assistant', tr('连接未就绪')));
     } finally {
@@ -81,12 +196,19 @@ class _WindowsChatState extends State<WindowsChat> {
           busy = false;
         });
         focus.requestFocus();
+        if (dirty) {
+          dirty = false;
+          reload();
+        }
       }
     }
   }
 
   @override
   void dispose() {
+    harness.onChannelSessions = null;
+    harness.onCollaboration = null;
+    harness.onNotice = null;
     harness.onPartial = null;
     harness.dispose();
     scroll.dispose();
@@ -123,6 +245,35 @@ class _WindowsChatState extends State<WindowsChat> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (!loading && !failed && !secret && !busy) ...[
+                      IconButton(
+                        tooltip: tr('新对话'),
+                        icon: const Icon(Icons.add_comment_outlined),
+                        onPressed: () => switchSession(null),
+                      ),
+                      IconButton(
+                        tooltip: tr('一起聊过的'),
+                        icon: const Icon(Icons.forum_outlined),
+                        onPressed: () => openPanel(WindowsPanel.sessions),
+                      ),
+                      PopupMenuButton<WindowsPanel>(
+                        icon: const Icon(Icons.more_horiz),
+                        onSelected: openPanel,
+                        itemBuilder: (_) => [
+                          for (final panel in WindowsPanel.values.skip(1))
+                            PopupMenuItem(
+                              value: panel,
+                              child: Row(
+                                children: [
+                                  Icon(panel.icon, size: 18),
+                                  const SizedBox(width: 12),
+                                  Text(tr(panel.label)),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
                 const Divider(),

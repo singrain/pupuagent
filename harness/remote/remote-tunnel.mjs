@@ -1,13 +1,14 @@
+import { platform } from 'node:process';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export class TemporaryTunnel {
-  constructor(onURL, { binary = fileURLToPath(new URL('../../pupu-runtime/cloudflared', import.meta.url)), spawnProcess = spawn } = {}) { Object.assign(this, { onURL, binary, spawnProcess }); }
+  constructor(onURL, { binary = fileURLToPath(new URL(platform === 'win32' ? '../../cloudflared.exe' : '../../pupu-runtime/cloudflared', import.meta.url)), spawnProcess = spawn } = {}) { Object.assign(this, { onURL, binary, spawnProcess }); }
   start(port, { renew = false } = {}) {
     // Share in-flight starts, but an explicit renewal must replace a live tunnel.
     if (this.pending && (!renew || !this.ready)) return this.pending;
     if (renew) this.stop();
-    const process = this.spawnProcess(this.binary, ['tunnel', '--config', '/dev/null', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`, '--protocol', 'http2'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const process = this.spawnProcess(this.binary, ['tunnel', '--config', platform === 'win32' ? 'NUL' : '/dev/null', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`, '--protocol', 'http2'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     this.process = process;
     this.pending = new Promise((resolve, reject) => {
       let buffer = '', settled = false;

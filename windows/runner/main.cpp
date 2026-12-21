@@ -13,7 +13,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = FindWindowW(L"PUPU_RUNNER_WINDOW", nullptr);
     if (existing) {
-      if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
+      if (!IsWindowVisible(existing) || IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
       SetForegroundWindow(existing);
     }
     CloseHandle(instance_lock);

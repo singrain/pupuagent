@@ -1033,6 +1033,7 @@ abstract class CompanionHarness {
     String? title,
   }) async => {'ok': false, 'error': 'UNSUPPORTED'};
 
+  Future<String> localSpaceUrl(String id) async => throw UnsupportedError(id);
   Future<bool> renameSpace(String id, String title) async => false;
   Future<bool> removeSpace(String id) async => false;
   Future<Map<String, dynamic>?> spaceResource(

@@ -54,8 +54,8 @@ export class RemoteBridge {
   admissions = new Map();
   steering = new WeakMap();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
-    Object.assign(this, { linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
+  constructor({ localSpaces, linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
+    Object.assign(this, { localSpaces, linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
     this.tunnel = new TemporaryTunnel(url => {
       // TemporaryTunnel.stop() also notifies on an idle tunnel. It must never
       // erase a fixed reverse-proxy origin, including during a failed switch.
@@ -264,7 +264,11 @@ export class RemoteBridge {
   }
   async disable() {
     this.enabled = false; this.code = null; this.tunnel.stop(); this.temporary = false;
-    // Turning remote off really stops the service: no listening port. The hub needs it on too.
+    // Keep the loopback renderer and hub available while remote routes are off.
+    if (this.localSpaces) {
+      await this.revoke();
+      return this.status();
+    }
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();
   }
@@ -384,6 +388,45 @@ export class RemoteBridge {
     } while (true);
     return cards;
   }
+  // A native launch grants one registered space, never a paired session.
+  localTickets = new Map();
+  async openLocalSpace(id) {
+    await this.localSpaces.target(id, () => true);
+    await this.listen();
+    const ticket = randomBytes(32).toString('base64url');
+    for (const [key, grant] of this.localTickets) {
+      if (grant.expires <= this.clock()) this.localTickets.delete(key);
+    }
+    if (this.localTickets.size >= 32) this.localTickets.delete(this.localTickets.keys().next().value);
+    this.localTickets.set(ticket, {id, expires:this.clock() + 60000});
+    return {url:`http://127.0.0.1:${this.port}/local-space#${ticket}`};
+  }
+  async localQuery(req, res) {
+    const body = await this.body(req);
+    const grant = this.localTickets.get(body.ticket);
+    if (!grant || grant.expires <= this.clock()) throw failure('SPACE_UNAVAILABLE',403);
+    const authorized = () => this.localTickets.get(body.ticket) === grant && grant.expires > this.clock();
+    const spaceId = grant.id;
+    if (body.method === 'open' && !grant.active) {
+      this.localTickets.delete(body.ticket);
+      const ticket = randomBytes(32).toString('base64url');
+      this.localTickets.set(ticket, {active:true,id:spaceId,expires:this.clock()+86400000});
+      const item = await this.localSpaces.target(spaceId, () => true);
+      return this.json(res,200,{ticket, item:{id:spaceId,title:item.title}});
+    }
+    if (!grant.active || body.spaceId !== spaceId) throw failure('SPACE_UNAVAILABLE',403);
+    try {
+      await this.localSpaces.target(spaceId, authorized);
+      if (body.method === 'save') return this.json(res,200,await this.localSpaces.request({...body, action:'save'}, authorized));
+      if (['space_bundle','preview_space','touch_space','space_resource'].includes(body.method)) {
+        const result = await this.dispatch(body,true);
+        if (authorized()) return this.json(res,200,result);
+      }
+    } catch (error) {
+      if (['SPACE_QUOTA','SPACE_CONFLICT'].includes(error.message)) throw failure(error.message,409);
+    }
+    throw failure('SPACE_UNAVAILABLE',403);
+  }
   async handle(req, res) {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
@@ -400,12 +443,15 @@ export class RemoteBridge {
       || url.pathname === '/style.css' || url.pathname === '/toast.js'
       || url.pathname === '/pupu-idle.png' || url.pathname === '/pupu-working.png'
       || url.pathname.startsWith('/api/hub');
-    if (!this.enabled && !(onLoopback && hubRoute)) throw failure('REMOTE_DISABLED', 503);
+    const localSpace = this.localSpaces && onLoopback && ['/local-space','/api/local-space','/app.js','/icons.svg','/space-frame','/localization.json','/pupu.png','/pupu-ink.png','/favicon-32.png','/manifest.webmanifest'].includes(url.pathname);
+    if (!this.enabled && !localSpace && !(onLoopback && hubRoute)) throw failure('REMOTE_DISABLED', 503);
     const origins = [local, this.publicURL].filter(Boolean);
     // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
     const expected = origins.find(origin => new URL(origin).host === req.headers.host);
     if (!expected) throw failure('INVALID_HOST', 403);
     if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
+    if (localSpace && url.pathname === '/api/local-space' && req.method === 'POST') return this.localQuery(req,res);
+    if (localSpace && url.pathname === '/local-space') url.pathname = '/';
     // Contains only the renderer. Space data is delivered separately via a
     // paired POST, never interpolated into the control page or a navigable URL.
     if (req.method === 'GET' && url.pathname === '/space-frame') {
@@ -684,7 +730,7 @@ export class RemoteBridge {
         catch { throw failure('SPACE_UNAVAILABLE', 404); }
         const { storageKeys, taskIds, ...page } = bundle;
         if (this.linuxSettings && device.admin && taskIds) page.taskIds = taskIds;
-        if (!this.headless && storageKeys?.length) {
+        if (!this.headless && !this.localSpaces && storageKeys?.length) {
           const context = this.newContext(device, null, resolveLocale(body.locale));
           try {
             const pairs = await this.context.run(context, async () => this.host('remoteSpaceStorage',
@@ -828,7 +874,7 @@ export class RemoteBridge {
     if (url.pathname === '/api/send' || url.pathname === '/api/folder') {
       if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) throw failure('INVALID_REQUEST_ID');
       const pictures = url.pathname === '/api/send' ? inboundAttachments(body.attachments) : [];
-      if (this.headless && url.pathname === '/api/folder') throw failure('HOST_UNSUPPORTED', 400);
+      if ((this.headless || this.localSpaces) && url.pathname === '/api/folder') throw failure('HOST_UNSUPPORTED', 400);
       const text = typeof body.message === 'string' ? body.message : '';
       if (url.pathname === '/api/send' && (text.length > 30000 || typeof body.sessionId !== 'string' || (!text.trim() && !pictures.length))) throw failure('INVALID_MESSAGE');
       const contextData = this.linuxSettings && body.spaceContext;

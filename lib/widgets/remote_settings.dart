@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../agent/companion_harness.dart';
+import '../agent/windows_shell.dart';
 import '../l10n/pupu_localizations.dart';
 import '../ui/pupu_ui.dart';
 import 'pupu_icon.dart';
@@ -214,6 +215,10 @@ class _RemoteSettingsState extends State<RemoteSettings> {
 
   Future<void> _open(String address) async {
     try {
+      if (Platform.isWindows) {
+        await WindowsShell.open(address);
+        return;
+      }
       final result = await Process.run('open', [address]);
       if (result.exitCode != 0) throw StateError('open');
     } catch (_) {
@@ -374,7 +379,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
             const SizedBox(height: 4),
             Text(
               _fixed
-                  ? tr("已保存。请打开网页检查域名是否已转发到这台 Mac。")
+                  ? Platform.isWindows ? tr("已保存，请打开网页检查转发。") : tr("已保存。请打开网页检查域名是否已转发到这台 Mac。")
                   : tr("临时链接可能在重启后变化。用浏览器打开链接，再输入配对码。"),
               style: hint,
             ),
@@ -523,7 +528,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ),
         if (!_enabled) ...[
           Text(
-            tr("用手机或电脑的浏览器打开这台 Mac 上的 Pupu。"),
+            Platform.isWindows ? tr("用手机或电脑的浏览器打开 Pupu。") : tr("用手机或电脑的浏览器打开这台 Mac 上的 Pupu。"),
             style: PupuType.body(context),
           ),
           const SizedBox(height: 8),
@@ -569,7 +574,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           const SizedBox(height: 8),
         ],
         Text(
-          tr("Mac 需要保持联网、运行 Pupu 且不进入睡眠。首次系统隐私权限仍需在 Mac 开启。"),
+          Platform.isWindows ? tr("请保持电脑联网并运行 Pupu，避免进入睡眠。") : tr("Mac 需要保持联网、运行 Pupu 且不进入睡眠。首次系统隐私权限仍需在 Mac 开启。"),
           style: PupuType.hint(context),
         ),
       ],

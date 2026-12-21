@@ -98,7 +98,13 @@ const errors = {
   PUPU_BUSY_TURN: tr("这一轮还没结束。按回车排队，或等它收尾再插话。"),
   PUPU_BUSY_ATTACHMENT: tr("带图的消息不能插话，只能排队或等这一轮结束。"),
   PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("读不了这个文件"), ATTACHMENT_TOO_LARGE: tr("一次最多 5 个文件，单个 10 MB，合计 20 MB。") };
+let localTicket;
 async function api(path, body, timeout) {
+  if (localTicket) {
+    if (path !== 'query' && !(path === 'linux/spaces' && body.action === 'save')) throw Error('SPACE_UNAVAILABLE');
+    body = {...body, ticket:localTicket, method:body.method || 'save'};
+    path = 'local-space';
+  }
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
@@ -2668,7 +2674,7 @@ function mountSpace(panel, space, bundle, pages, session = []) {
     frame.referrerPolicy = 'no-referrer';
     const channel = new MessageChannel();
     panel.taskIds = Array.isArray(bundle.taskIds) ? bundle.taskIds : [];
-    const persistent = linuxHost && Number.isSafeInteger(bundle.storageRevision);
+    const persistent = (linuxHost || !!localTicket) && Number.isSafeInteger(bundle.storageRevision);
     panel.pages = pages;
     const finish = ok => {
       clearTimeout(timer);
@@ -2772,6 +2778,7 @@ function mountSpace(panel, space, bundle, pages, session = []) {
 // Seen counts as seen: record the fingerprint like the Mac, clearing the badge.
 // A failure doesn't disturb the view; retried next time.
 async function markSpaceSeen(space) {
+  if (localTicket) return api('query',{method:'touch_space',spaceId:space.id}).catch(()=>{});
   try {
     const result = await api('query', { method: 'touch_space', spaceId: space.id });
     if (!result?.ok) return;
@@ -3228,7 +3235,21 @@ if (linuxHost) {
   $('folderForm').hidden = true;
   $('folderForm').nextElementSibling.hidden = true;
 }
-initHubBack();
-initQuoteSelection();
-void loadLanguage().then(() => { automaticPolling = true; void poll(); }).catch(e => error(e.message));
-window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });
+if (location.pathname === '/local-space') {
+  const ticket = location.hash.slice(1);
+  location.replace('#');
+  $('closeSpaces').hidden = true;
+  $('pairHeader').hidden = $('pair').hidden = true;
+  void loadLanguage().then(async () => {
+    const opened = await api('local-space', {method:'open',ticket});
+    localTicket = opened.ticket;
+    spaceItems = [opened.item];
+    document.title = opened.item.title;
+    await showSpace(opened.item);
+  }).catch(() => error(tr('空间暂时无法预览')));
+} else {
+  initHubBack();
+  initQuoteSelection();
+  void loadLanguage().then(() => { automaticPolling = true; void poll(); }).catch(e => error(e.message));
+  window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });
+}

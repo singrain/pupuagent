@@ -28,11 +28,26 @@ jobs:
           flutter-version: 3.47.5
           channel: stable
       - run: ./scripts/build-windows.ps1
+      - run: npm ci --prefix harness --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
       - run: flutter test --no-pub test/windows_chat_test.dart test/windows_bridge_test.dart
+        env:
+          PUPU_REMOTE_PORT: '0'
       - name: Check window, single instance and backend shutdown
         shell: pwsh
         run: |
           $exe = (Resolve-Path 'build/windows/x64/runner/Release/pupu.exe').Path
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class PupuWindows {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")]
+            public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+            [DllImport("user32.dll")]
+            public static extern bool IsWindowVisible(IntPtr hwnd);
+          }
+          '@
           foreach ($launch in 1..2) {
             $app = Start-Process $exe -PassThru
             try {
@@ -45,8 +60,16 @@ jobs:
               }
               if (!$app.MainWindowHandle -or !$child) { throw 'Window or harness missing' }
               $process = Get-Process -Id $child.ProcessId
+              $pet = [PupuWindows]::FindWindow('PupuPet', 'Pupu')
+              if (!$pet -or ![PupuWindows]::IsWindowVisible($pet)) { throw 'Pet missing' }
+              $window = $app.MainWindowHandle
+              [void][PupuWindows]::ShowWindowAsync($window, 6)
+              Start-Sleep -Milliseconds 750
+              if ([PupuWindows]::IsWindowVisible($window)) { throw 'Tray minimize failed' }
               $second = Start-Process $exe -PassThru
               if (!$second.WaitForExit(5000) -or $second.ExitCode) { throw 'Duplicate instance' }
+              if (![PupuWindows]::IsWindowVisible($window)) { throw 'Window restore failed' }
+              $app.Refresh()
               if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { throw 'Close failed' }
               if (!$process.WaitForExit(10000)) { throw 'Harness survived exit' }
             } finally {

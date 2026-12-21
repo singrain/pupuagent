@@ -9662,5 +9662,53 @@
     "ko": "Live 전용",
     "pt": "Só para o Live",
     "zh-Hant": "Live 專用"
+  },
+  "取消任务": {
+    "en": "Cancel task",
+    "es": "Cancelar tarea",
+    "pt": "Cancelar tarefa",
+    "ja": "タスクをキャンセル",
+    "ko": "작업 취소",
+    "zh-Hant": "取消任務"
+  },
+  "请先在这台电脑上连接模型。": {
+    "en": "Connect a model on this computer first.",
+    "es": "Conecta un modelo en este equipo primero.",
+    "pt": "Conecte um modelo neste computador primeiro.",
+    "ja": "先にこのパソコンでモデルに接続してください。",
+    "ko": "먼저 이 컴퓨터에서 모델을 연결하세요.",
+    "zh-Hant": "請先在這台電腦上連接模型。"
+  },
+  "用微信扫码，发送语音、图片和文件，接收任务提醒。": {
+    "en": "Scan with WeChat to send voice messages, images and files and receive reminders.",
+    "es": "Escanea con WeChat para enviar audios, imágenes y archivos y recibir recordatorios.",
+    "pt": "Escaneie com o WeChat para enviar áudios, imagens e arquivos e receber lembretes.",
+    "ja": "WeChat でスキャンして音声、画像、ファイルを送信し、リマインダーを受け取れます。",
+    "ko": "WeChat으로 스캔하여 음성, 사진, 파일을 보내고 알림을 받으세요.",
+    "zh-Hant": "用微信掃碼，傳送語音、圖片和檔案，接收任務提醒。"
+  },
+  "请保持电脑联网并运行 Pupu，避免进入睡眠。": {
+    "en": "Keep this computer awake, online and running Pupu.",
+    "es": "Mantén el equipo activo, conectado y con Pupu abierto.",
+    "pt": "Mantenha o computador ativo, conectado e com o Pupu aberto.",
+    "ja": "パソコンをオンラインに保ち、スリープを避けて Pupu を起動しておいてください。",
+    "ko": "컴퓨터를 온라인 상태로 유지하고 절전 모드 없이 Pupu를 실행하세요.",
+    "zh-Hant": "請保持電腦連網並執行 Pupu，避免進入睡眠。"
+  },
+  "用手机或电脑的浏览器打开 Pupu。": {
+    "en": "Open Pupu in a phone or computer browser.",
+    "es": "Abre Pupu en el navegador de tu móvil o computadora.",
+    "pt": "Abra o Pupu no navegador do celular ou computador.",
+    "ja": "スマホやパソコンのブラウザで Pupu を開きます。",
+    "ko": "휴대폰이나 컴퓨터 브라우저에서 Pupu를 여세요.",
+    "zh-Hant": "用手機或電腦的瀏覽器開啟 Pupu。"
+  },
+  "已保存，请打开网页检查转发。": {
+    "en": "Saved. Open the page to check forwarding.",
+    "es": "Guardado. Abre la página para verificar la redirección.",
+    "pt": "Salvo. Abra a página para verificar o encaminhamento.",
+    "ja": "保存しました。ページを開き、転送を確認してください。",
+    "ko": "저장했습니다. 페이지를 열어 전달을 확인하세요.",
+    "zh-Hant": "已儲存，請開啟網頁檢查轉發。"
   }
 }

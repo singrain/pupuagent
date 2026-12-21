@@ -3,7 +3,7 @@ import { extractInboundDocuments } from './store/inbound-attachments.mjs';
 import { scheduledContext } from './scheduler/scheduled-execution.mjs';
 import { currentLocale, withLocale, setSystemLocale, tr } from './localization.mjs';
 import { createInterface } from 'node:readline';
-import { AbilityCenter } from './channels/ability-center.mjs';
+import { AbilityCenter, builtinIds } from './channels/ability-center.mjs';
 import { McpServers } from './mcp-servers.mjs';
 import { searchRegistry, fetchRegistryEntry } from './mcp-registry.mjs';
 import { searchAbilities } from './ability-search.mjs';
@@ -51,7 +51,11 @@ const macDesktop = !linux && !windows;
 const root = linux?.root ?? process.argv[2];
 if (!root) process.exit(1);
 const store = new AppStore(root); await store.init();
-const abilityCenter = new AbilityCenter(root, linux?.unsupported); await abilityCenter.init();
+const unsupported = windows
+  ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces'].includes(id)))
+  : linux?.unsupported;
+const abilityCenter = new AbilityCenter(root, unsupported);
+await abilityCenter.init();
 store.abilities = abilityCenter;
 if (windows) store.hostPlatform = 'windows';
 if (linux) store.hostPlatform = 'linux';
@@ -198,7 +202,7 @@ async function desktopChannelState() {
 }
 const currentBinding = b => (!linux && b.channelId !== 'weixin') ||
   ownerChannels.profiles.get(b.channelId)?.chatKey === b.chatKey;
-if (macDesktop) void channels.start();
+if (!linux) void channels.start();
 // Close long connections on exit: the platform allows one connection per bot, and a half-dead one gets the next start kicked.
 process.on('exit', () => { for (const live of channels.connections.values()) { try { live.bot.close(); } catch { /* best effort */ } } });
 const hosts = new Map(); let hostSequence = 0;
@@ -221,6 +225,7 @@ async function commandTrusted(args) {
   catch { return false; }
 }
 function requestHostDirect(method, args) {
+  if (windows) return Promise.reject(Error('HOST_UNSUPPORTED'));
   if (linux) return linux.host(method, args);
   args = remote?.hostArgs(args) ?? args;
   args = { ...args, _locale: remote?.context.getStore() ? args?._locale : undefined, _operation: method };
@@ -339,12 +344,12 @@ if (macDesktop) {
 }
 const codexTasks = new CodexTasks(root, { host: requestHost, files: engine.files, inbox: callbacks, resolveSession: id => history.target(id), onActivity: busy => output({ codexActivity: busy }) });
 if (macDesktop) engine.codexTasks = codexTasks;
-codexTasks.enabled = () => !abilityCenter.changing && abilityCenter.enabled('codex');
+codexTasks.enabled = () => !windows && !abilityCenter.changing && abilityCenter.enabled('codex');
 if (macDesktop) await codexTasks.recover();
 const scheduler = new Scheduler(root, {
   headless:!!linux,
-  ...scheduledCodexDelivery(new CodexOutbox(root)),
-  canRun: task => !abilityCenter.changing && abilityCenter.enabled('scheduler') && (task.kind !== 'codex_notify' || abilityCenter.enabled('codex')),
+  ...(!windows && scheduledCodexDelivery(new CodexOutbox(root))),
+  canRun: task => !abilityCenter.changing && abilityCenter.enabled('scheduler') && (task.kind !== 'codex_notify' || codexTasks.enabled()),
   execute: async task => {
     if (!store.config || !companion.key) throw new Error('MODEL_NOT_CONFIGURED');
     const runtime = await scheduler.beginExecution(task, id => !!remote?.deviceById(id));
@@ -368,10 +373,8 @@ const scheduler = new Scheduler(root, {
     return binding && currentBinding(binding) ? binding : null;
   },
 });
-if (!windows) {
-  await scheduler.init();
-  engine.scheduler = scheduler;
-}
+await scheduler.init();
+engine.scheduler = scheduler;
 await backgroundJobs?.init();
 // The helper may use a cheaper model: splitting texts and finding files doesn't need the best.
 // It changes the model name only, never the provider — another provider needs its own key.
@@ -418,8 +421,8 @@ let configuring = false;
 const working = () => configuring || agentBusy || !!activeRun || !!engine.session || scheduler.running || scheduler.directTick || codexTasks.active.size > 0;
 async function abilityState() {
   return abilityCenter.list({ pendingTasks: scheduler.tasks.filter(task => task.status === 'pending').length,
-    modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files.roots.length, desktopAvailable: !!engine.desktop,
-    external: await externalAbilities() });
+    modelConfigured: !!(store.config && companion.key), authorizedFolders: engine.files?.roots.length ?? 0, desktopAvailable: !!engine.desktop,
+    external: windows ? [] : await externalAbilities() });
 }
 /// External ability list: MCP and skills in one list. Users need not know the
 /// difference — the UI just labels each. A failed MCP still appears, so "installed
@@ -615,15 +618,15 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
   engine.timeZone = scheduler.timeZone = timeZone;
   const result = await companion.init(apiKey);
   ready = true;
-  if (macDesktop) {
+  if (!linux) {
     desktopChannelStart ??= ownerChannels.start().catch(() => {
-      // A damaged Weixin profile must not prevent the rest of the Mac app starting.
+      // A damaged Weixin profile must not prevent the rest of the desktop app starting.
       output({ channel: { channel:'weixin', status:'offline' } });
     });
     await desktopChannelStart;
   }
   if (linux) await remote.restore();
-  else if (macDesktop) await remote.restore().catch(() => {});
+  else await remote.restore().catch(() => {});
   return { ...result, imageInputSupported: engine.supportsImages(store.config || {}) };
 }
 
@@ -637,13 +640,19 @@ function liveErrorText(error) {
   return code && code.length < 80 ? code : 'Live 暂时没能启动，请重试。';
 }
 // Keep the chat-only runner closed to new RPCs until it has native permission UI.
-const chatMethods = new Set(['init', 'ping', 'abort', 'send', 'list_sessions', 'open_session']);
+const windowsMethods = new Set([
+  'init', 'ping', 'abort', 'send', 'list_sessions', 'open_session', 'new_session', 'rename_session',
+  'mark_session_read', 'channel_state', 'channel_connect', 'channel_disconnect', 'channel_weixin',
+  'remote_control', 'remote_send', 'list_tasks', 'task_approval', 'ack_notice', 'delivery_options',
+  'set_task_channel', 'list_spaces', 'add_space', 'touch_space', 'remove_space', 'windows_space',
+  'message_image', 'document_text',
+]);
 function handleRequest(request) {
   if (windows) {
     if (request.method === 'credential_account') {
       return output({ id: request.id, result: { account: store.config ? serviceAccount(store.config) : null } });
     }
-    if (!chatMethods.has(request.method)) return output({ id: request.id, error: 'HOST_UNSUPPORTED' });
+    if (!windowsMethods.has(request.method)) return output({ id: request.id, error: 'HOST_UNSUPPORTED' });
     if (request.method === 'init') request.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
   return withLocale(request.locale, () => handleLocalizedRequest(request));
@@ -736,7 +745,7 @@ async function controlModelProfiles(request) {
   return withHelper({ ...store.modelProfiles, switched: true, account: profile.account });
 }
 function handleLocalizedRequest(request) {
-  if (macDesktop && request.method === 'document_text') {
+  if (!linux && request.method === 'document_text') {
     const { name, mime, bytesBase64 } = request;
     const file = { name, mime, bytesBase64 };
     extractInboundDocuments([file]).then(() => {
@@ -1039,6 +1048,7 @@ function handleLocalizedRequest(request) {
       } else if (request.method === 'ack_notice') { await scheduler.ack(request.noticeId); result = {}; }
       else if (request.method === 'list_sessions') result = await history.list();
       // Spaces: read-only list and metadata. Import/rename/remove are local, outside model context.
+      else if (windows && request.method === 'windows_space') result = await remote.openLocalSpace(request.spaceId);
       else if (request.method === 'list_spaces') result = { items: await spaces.list() };
       else if (request.method === 'add_space') result = await spaces.add({ path: request.path, title: request.title });
       // Space requests use spaceId, not id: the envelope's id is the request sequence
@@ -1214,9 +1224,9 @@ function handleLocalizedRequest(request) {
         'delete_session', 'restore_session', 'mark_session_read'].includes(request.method) ||
           (request.method === 'open_session' && request.activate === true)) remote.catalogChanged();
       output({ id: request.id, result });
-      if (!windows && request.method === 'init') {
+      if (request.method === 'init') {
         for (const notice of scheduler.events) output({ notice });
-        void tickDream();
+        if (!windows) void tickDream();
       }
       if (!windows && !companion.pending) void announce.flush();
     } catch (error) { output({ id: request.id, error: error?.code === 'PROJECT_BUSY' ? error.message : 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
@@ -1255,6 +1265,20 @@ async function editRemoteSession(request) {
   return { ok: true };
 }
 
+// Windows imports only through the native picker. The registry is the grant.
+class RegisteredSpaces extends LinuxSpaces {
+  check(authorized) {
+    if (!authorized() || abilityCenter.changing || !abilityCenter.enabled('spaces')) throw Error('SPACE_UNAVAILABLE');
+  }
+
+  async target(id, authorized) {
+    this.check(authorized);
+    const item = this.spaces.find(id);
+    if (!item) throw Error('SPACE_UNAVAILABLE');
+    return item;
+  }
+}
+const localSpaces = windows ? new RegisteredSpaces(spaces, abilityCenter, scheduler) : null;
 const linuxSpaces = linux && new LinuxSpaces(spaces, abilityCenter, scheduler);
 let loadingResources = 0;
 async function spaceResource({spaceId, url, domain, imageOnly, embed}) {
@@ -1267,6 +1291,7 @@ async function spaceResource({spaceId, url, domain, imageOnly, embed}) {
   } finally { loadingResources--; }
 }
 remote = new RemoteBridge({
+  localSpaces,
   tasks: scheduler,
   headless: !!linux, bind: linux?.bind,
   linuxSettings: linux && {
@@ -1308,7 +1333,7 @@ remote = new RemoteBridge({
     },
   },
   root, port: Number.isInteger(remotePort) && remotePort >= 0 && remotePort <= 65535 ? remotePort : 39431,
-  folders: () => engine.files.roots,
+  folders: () => engine.files?.roots ?? [],
   available: () => ready && !configuring && !agentBusy && !activeRun && !companion.pending && !!store.config && !!companion.key,
   // The phone needs a durable "this conversation changed" marker, not a transient busy flag: a
   // turn that starts and finishes between two polls must still be visible on the next poll.
@@ -1336,7 +1361,7 @@ remote = new RemoteBridge({
       switch (request.method) {
         case 'list_spaces': return spaces.remoteList().then(items => ({ items }));
         case 'space_resource': return spaceResource(request);
-        case 'space_bundle': return (linuxSpaces || spaces).bundle(request.spaceId);
+        case 'space_bundle': return (linuxSpaces || localSpaces || spaces).bundle(request.spaceId);
         case 'preview_space': return (linuxSpaces || spaces).preview(request.spaceId);
         // Seen remotely counts as seen: record the fingerprint like the Mac, clearing the badge.
         // Reply ok only — an item would carry local paths.
@@ -1419,14 +1444,14 @@ function reportTickFailure(error) {
   lastTickFailure = Date.now();
   void recordFailure(root, {phase:'scheduler', error});
 }
-const timer = windows ? null : setInterval(() => {
+const timer = setInterval(() => {
   if (!ready || configuring || (linux && !linux.model)) return;
-  if (abilityCenter.enabled('codex')) codexTasks.pump();
+  if (codexTasks.enabled()) codexTasks.pump();
   // Pure reminders and fixed callback deliveries never wait behind a long model turn.
   void scheduler.runDue({ directOnly: true }).catch(reportTickFailure);
   if (tickQueued) return;
   tickQueued = true;
-  queue = queue.then(async () => { await abilityCenter.queue.catch(() => {}); await scheduler.runDue({ actionOnly: true }); if (!abilityCenter.changing && abilityCenter.enabled('codex')) await callbacks.runNext(); }).catch(reportTickFailure).finally(() => { tickQueued = false; });
+  queue = queue.then(async () => { await abilityCenter.queue.catch(() => {}); await scheduler.runDue({ actionOnly: true }); if (codexTasks.enabled()) await callbacks.runNext(); }).catch(reportTickFailure).finally(() => { tickQueued = false; });
 }, 1000);
 let shuttingDown = false;
 async function shutdown() {

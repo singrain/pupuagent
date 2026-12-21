@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +42,7 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   function launch() {
     const entry = process.env.PUPU_TEST_SERVER || fileURLToPath(new URL('../server.mjs', import.meta.url));
     child = spawn(process.execPath, [entry, root, '--windows'], {
-      cwd:root, stdio:['pipe','pipe','inherit'], env:{...process.env, PI_CODING_AGENT_DIR:join(root,'pi')},
+      cwd:root, stdio:['pipe','pipe','inherit'], env:{...process.env, PUPU_REMOTE_PORT:'0', PI_CODING_AGENT_DIR:join(root,'pi')},
     });
     const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
     let id = 0;
@@ -67,8 +67,35 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.equal((await rpc('credential_account')).account, null);
   const initial = await rpc('init');
   assert.equal(initial.configured, false);
-  assert.equal(initial.imageInputSupported, false);
-  await assert.rejects(rpc('remote_control'), /HOST_UNSUPPORTED/);
+  assert.equal(initial.imageInputSupported, true);
+  const {localURL, enabled} = await rpc('remote_control');
+  assert.equal(enabled, false);
+  assert.equal((await fetch(localURL + '/hub')).status, 200);
+  assert.equal((await fetch(localURL + '/api/state')).status, 503);
+  const path = join(root,'dashboard');
+  await mkdir(path);
+  await writeFile(join(path,'index.html'),'<title>Dashboard</title>');
+  const {item} = await rpc('add_space',{path});
+  const {url} = await rpc('windows_space',{spaceId:item.id});
+  const ticket = new URL(url).hash.slice(1);
+  const query = body => fetch(localURL+'/api/local-space',{method:'POST',headers:{origin:localURL,'content-type':'application/json'},body:JSON.stringify(body)});
+  const grant = await (await query({ticket,method:'open'})).json();
+  assert.equal(grant.item.id,item.id);
+  assert.equal((await query({ticket,method:'open'})).status,403);
+  const auth = {ticket:grant.ticket,spaceId:item.id};
+  assert.equal((await query({...auth,method:'list_sessions'})).status,403);
+  assert.equal((await query({...auth,method:'space_bundle',spaceId:'other'})).status,403);
+  assert.equal((await query({...auth,method:'save',storageRevision:0,storage:[['a','b']]})).status,200);
+  assert.deepEqual((await (await query({...auth,method:'space_bundle'})).json()).storage,[['a','b']]);
+  const {code} = await rpc('remote_control', {action:'enable'});
+  const pair = await fetch(localURL + '/api/pair', {method:'POST', headers:{origin:localURL, 'content-type':'application/json'}, body:JSON.stringify({code})});
+  assert.equal(pair.status, 200);
+  const cookie = pair.headers.get('set-cookie').split(';')[0];
+  const {channels} = await rpc('channel_state');
+  for (const id of ['weixin','wecom']) assert.ok(channels.some(channel=>channel.channelId === id));
+  await assert.rejects(rpc('channel_weixin',{action:'qr'}), /MODEL_NOT_CONFIGURED/);
+  await rpc('list_tasks');
+  await assert.rejects(rpc('run_command'), /HOST_UNSUPPORTED/);
   await assert.rejects(rpc('set_roots'), /HOST_UNSUPPORTED/);
   const send = message => rpc('send', {message});
   for (const value of ['自定义服务', 'http://127.0.0.1:' + server.address().port + '/v1', 'OpenAI']) await send(value);
@@ -77,20 +104,43 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.equal(connected.acceptedKey, true, connected.text);
   assert.match(connected.keyAccount, /^svc-[a-f0-9]{24}$/);
   assert.equal((await send('你好')).text, 'Hello Pupu');
-  assert.equal((await send('1分钟后提醒我喝水')).text, 'Hello Pupu');
+  assert.match((await send('1分钟后提醒我喝水')).text, /安排好/);
   const turn = requests.find(body => body.tools?.some(tool => tool.function.name === 'remember_fact'));
   assert.ok(turn);
-  assert.ok(turn.tools.every(tool => ['remember_fact','edit_memory','search_memory','read_memory'].includes(tool.function.name)));
+  const names = turn.tools.map(tool => tool.function.name);
+  for (const name of ['web_search','web_read','schedule_task','spaces_list']) assert.ok(names.includes(name), names);
+  assert.ok(!names.some(name => /^(file_|run_command|codex|spaces_import|desktop|mcp__)/.test(name)));
   assert.match(JSON.stringify(turn.messages), /Windows/);
   await close();
   rpc = launch();
   assert.equal((await rpc('credential_account')).account, connected.keyAccount);
   assert.equal((await rpc('init', {apiKey:'pupu-test-secret'})).configured, true);
+  assert.equal((await rpc('list_tasks')).tasks.length,1);
+  const restored = await rpc('remote_control');
+  assert.equal(restored.enabled, true);
+  assert.equal((await fetch(restored.localURL + '/api/state', {headers:{cookie}})).status, 200);
   const {activeId} = await rpc('list_sessions');
   assert.ok(activeId);
   const {messages} = await rpc('open_session', {sessionId:activeId});
   assert.ok(messages.some(m => m.text === 'Hello Pupu'));
   assert.doesNotMatch(JSON.stringify(messages), /pupu-test-secret/);
+  const state = async () => (await fetch(restored.localURL+'/api/state',{headers:{cookie}})).json();
+  const headers = {origin:restored.localURL,cookie,'content-type':'application/json','x-pupu-csrf':(await state()).csrf};
+  const request = {requestId:'windows_remote_turn_1', sessionId:activeId, message:'A message from the phone'};
+  const response = await fetch(restored.localURL+'/api/send',{method:'POST',headers,body:JSON.stringify(request)});
+  assert.equal(response.status,202);
+  let ended = false;
+  for(let attempt=0;attempt<100 && !ended;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,50));
+    ended = (await state()).receipts.some(item=>item.requestId===request.requestId && item.ended);
+  }
+  assert.ok(ended);
+  const thread = await rpc('open_session',{sessionId:activeId});
+  assert.ok(thread.messages.some(message=>message.text===request.message));
+  assert.equal(thread.messages.at(-1).text,'Hello Pupu');
+  await rpc('remote_control',{action:'disable'});
+  assert.equal((await fetch(restored.localURL+'/api/state',{headers:{cookie}})).status,503);
+  assert.equal((await fetch(restored.localURL+'/hub')).status,200);
   assert.equal((await send('继续')).text, 'Hello Pupu');
   await close();
 });

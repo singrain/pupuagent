@@ -1142,6 +1142,10 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
+  Future<String> localSpaceUrl(String id) async =>
+      (await _request('windows_space', {'spaceId': id}))['url'] as String;
+
+  @override
   Future<bool> renameSpace(String id, String title) async {
     await initialize();
     final result = await _request('rename_space', {'spaceId': id, 'title': title});
