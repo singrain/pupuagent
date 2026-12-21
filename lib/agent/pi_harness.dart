@@ -646,37 +646,42 @@ class PiHarness extends CompanionHarness {
     if (desktopId != null) _desktopIds.add(desktopId);
     final response = <String, dynamic>{'hostId': event['hostId']};
     try {
-      if (![
-        'codexAuthorize',
-        'codexLocate',
-        'codexPresentThread',
-        'fileOp',
-        'remoteGrantFolder',
-        'remoteSpaceSnapshot',
-        'remoteSpaceStorage',
-        'requestFolder',
-        'operationTrust',
-        'commandTrust',
-        'runCommand',
-        'cancelCommand',
-        'desktopApplications',
-        'desktopAuthorize',
-        'desktopOpenApplication',
-        'desktopSelectWindow',
-        'desktopConfirmAction',
-        'desktopConfirmTool',
-        'desktopCancel',
-        'desktopValidateTarget',
-        'desktopValidateTool',
-        'desktopReleaseTarget',
-        'desktopPermissionHelp',
-      ].contains(event['method'])) {
-        throw StateError('unsupported host operation');
+      if (host == DesktopHost.windows) {
+        if (event['method'] != 'windowsAction') throw UnsupportedError('host');
+        response['value'] = await onWindowsAction?.call(args!['operation'] as String);
+      } else {
+        if (![
+          'codexAuthorize',
+          'codexLocate',
+          'codexPresentThread',
+          'fileOp',
+          'remoteGrantFolder',
+          'remoteSpaceSnapshot',
+          'remoteSpaceStorage',
+          'requestFolder',
+          'operationTrust',
+          'commandTrust',
+          'runCommand',
+          'cancelCommand',
+          'desktopApplications',
+          'desktopAuthorize',
+          'desktopOpenApplication',
+          'desktopSelectWindow',
+          'desktopConfirmAction',
+          'desktopConfirmTool',
+          'desktopCancel',
+          'desktopValidateTarget',
+          'desktopValidateTool',
+          'desktopReleaseTarget',
+          'desktopPermissionHelp',
+        ].contains(event['method'])) {
+          throw StateError('unsupported host operation');
+        }
+        response['value'] = await _data.invokeMethod<Object?>(
+          event['method'] as String,
+          event['args'],
+        );
       }
-      response['value'] = await _data.invokeMethod<Object?>(
-        event['method'] as String,
-        event['args'],
-      );
     } on PlatformException catch (error) {
       response['error'] = error.message ?? tr("文件操作失败。");
       response['errorCode'] = error.code;
@@ -1486,6 +1491,7 @@ class PiHarness extends CompanionHarness {
     _watchdog?.dispose();
     _healthProbe?.cancel();
     onAssistantMessage = null;
+    onWindowsAction = null;
     onPartial = null;
     onNotice = null;
     onDream = null;

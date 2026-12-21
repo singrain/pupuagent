@@ -11,7 +11,8 @@ import { test } from 'node:test';
 
 test('Windows chat host scopes credentials and restores conversation after EOF', {timeout: 60000}, async t => {
   const root = await mkdtemp(join(tmpdir(), 'Pupu 测试 '));
-  const requests = [];
+  const requests = [], approvals = [];
+  let inspect = false;
   const server = createServer(async (req, res) => {
     let raw = '';
     req.setEncoding('utf8');
@@ -20,9 +21,13 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
     assert.equal(req.headers.authorization, 'Bearer pupu-test-secret');
     requests.push(body);
     res.writeHead(200, {'Content-Type':'text/event-stream'});
-    for (const delta of [{role:'assistant', content:'Hello Pupu'}, {}]) {
+    const call = inspect;
+    inspect = false;
+    const reply = call ? {role:'assistant',tool_calls:[{index:0,id:'call_read1',type:'function',
+      function:{name:'windows_inspect',arguments:'{"operation":"lines"}'}}]} : {role:'assistant',content:'Hello Pupu'};
+    for (const delta of [reply, {}]) {
       res.write('data: ' + JSON.stringify({id:'fixture', object:'chat.completion.chunk', created:1,
-        model:'pupu-test', choices:[{index:0, delta, finish_reason:delta.content ? null : 'stop'}]}) + '\n\n');
+        model:'pupu-test', choices:[{index:0, delta, finish_reason:delta === reply ? null : call ? 'tool_calls' : 'stop'}]}) + '\n\n');
     }
     res.end('data: [DONE]\n\n');
   });
@@ -52,6 +57,12 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
         const line = await lines.next();
         assert.ok(!line.done, 'unexpected EOF');
         const event = JSON.parse(line.value);
+        if (event.hostId) {
+          assert.equal(event.method,'windowsAction');
+          approvals.push(event.args.operation);
+          child.stdin.write(JSON.stringify({hostId:event.hostId,value:join(root,'picked.txt')})+'\n');
+          continue;
+        }
         if (event.id !== id) continue;
         if (event.error) throw Error(event.error);
         if (event.result) return event.result;
@@ -108,9 +119,17 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const turn = requests.find(body => body.tools?.some(tool => tool.function.name === 'remember_fact'));
   assert.ok(turn);
   const names = turn.tools.map(tool => tool.function.name);
-  for (const name of ['web_search','web_read','schedule_task','spaces_list']) assert.ok(names.includes(name), names);
+  for (const name of ['web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window']) assert.ok(names.includes(name), names);
   assert.ok(!names.some(name => /^(file_|run_command|codex|spaces_import|desktop|mcp__)/.test(name)));
   assert.match(JSON.stringify(turn.messages), /Windows/);
+  await writeFile(join(root,'picked.txt'),'private content\nsecond line\n');
+  inspect = true;
+  assert.equal((await send('统计我选择的文件的换行符')).text,'Hello Pupu');
+  assert.deepEqual(approvals,['lines']);
+  const result = requests.flatMap(r=>r.messages).findLast(m=>m.role==='tool');
+  assert.ok(result, requests.map(r=>r.messages.map(m=>m.role).join('/')).join(','));
+  assert.match(JSON.stringify(result.content),/lines.*2/);
+  assert.doesNotMatch(JSON.stringify(result.content),/private content|picked\.txt/);
   await close();
   rpc = launch();
   assert.equal((await rpc('credential_account')).account, connected.keyAccount);
@@ -135,6 +154,9 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
     ended = (await state()).receipts.some(item=>item.requestId===request.requestId && item.ended);
   }
   assert.ok(ended);
+  const phone = requests.find(body => body.tools && JSON.stringify(body.messages).includes(request.message));
+  assert.ok(phone);
+  assert.ok(!phone.tools.some(tool => tool.function.name.startsWith('windows_')));
   const thread = await rpc('open_session',{sessionId:activeId});
   assert.ok(thread.messages.some(message=>message.text===request.message));
   assert.equal(thread.messages.at(-1).text,'Hello Pupu');

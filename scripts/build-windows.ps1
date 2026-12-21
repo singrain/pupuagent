@@ -35,6 +35,25 @@ try {
     $env:PUPU_TEST_SERVER = Join-Path $backend 'server.mjs'
     & (Join-Path $runtime 'node.exe') --test harness/test/windows-host.test.mjs
     if ($LASTEXITCODE) { throw 'Bundled chat test failed' }
+    $versionLine = Select-String -Path pubspec.yaml -Pattern '^version:\s+(\S+)'
+    $appVersion = $versionLine.Matches[0].Groups[1].Value
+    Copy-Item scripts/windows-release.mjs $bundle
+    foreach ($action in 'install','rollback') {
+        @(
+            '@echo off'
+            'setlocal DisableDelayedExpansion'
+            'cd /d "%~dp0" || exit /b 1'
+            ('".\runtime\node.exe" ".\windows-release.mjs" ' + $action)
+            'if errorlevel 1 (pause & exit /b 1)'
+            'start "" explorer.exe "%LOCALAPPDATA%\Programs\Pupu"'
+        ) | Set-Content -Encoding ascii (Join-Path $bundle "$action.cmd")
+    }
+    & $node (Join-Path $bundle 'windows-release.mjs') seal $appVersion
+    if ($LASTEXITCODE) { throw 'Release manifest failed' }
+    $archive = Join-Path (Resolve-Path build).Path "Pupu-Windows-x64-$appVersion.zip"
+    & tar.exe -a -cf $archive -C $bundle .
+    if ($LASTEXITCODE) { throw 'Release archive failed' }
+    (Get-FileHash $archive -Algorithm SHA256).Hash | Set-Content -Encoding ascii "$archive.sha256"
     Write-Host "Ready: $bundle\pupu.exe"
 } finally {
     $env:PUPU_TEST_SERVER = $previousServer

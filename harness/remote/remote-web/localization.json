@@ -9710,5 +9710,109 @@
     "ja": "保存しました。ページを開き、転送を確認してください。",
     "ko": "저장했습니다. 페이지를 열어 전달을 확인하세요.",
     "zh-Hant": "已儲存，請開啟網頁檢查轉發。"
+  },
+  "列出所选文件夹的前 100 项": {
+    "en": "List the first 100 items in the selected folder",
+    "es": "Listar los primeros 100 elementos de la carpeta",
+    "pt": "Listar os primeiros 100 itens da pasta",
+    "ja": "選択したフォルダーの先頭100件を表示",
+    "ko": "선택한 폴더의 첫 100개 항목 나열",
+    "zh-Hant": "列出所選資料夾的前 100 項"
+  },
+  "统计所选文件的换行符": {
+    "en": "Count line breaks in the selected file",
+    "es": "Contar los saltos de línea del archivo",
+    "pt": "Contar as quebras de linha no arquivo",
+    "ja": "選択したファイルの改行数を数える",
+    "ko": "선택한 파일의 줄바꿈 수 계산",
+    "zh-Hant": "統計所選檔案的換行符號"
+  },
+  "计算所选文件的 SHA-256": {
+    "en": "Calculate SHA-256 for the selected file",
+    "es": "Calcular SHA-256 del archivo",
+    "pt": "Calcular SHA-256 do arquivo",
+    "ja": "選択したファイルの SHA-256 を計算",
+    "ko": "선택한 파일의 SHA-256 계산",
+    "zh-Hant": "計算所選檔案的 SHA-256"
+  },
+  "最小化所选窗口": {
+    "en": "Minimize the selected window",
+    "es": "Minimizar la ventana seleccionada",
+    "pt": "Minimizar a janela selecionada",
+    "ja": "選択したウィンドウを最小化",
+    "ko": "선택한 창 최소화",
+    "zh-Hant": "最小化所選視窗"
+  },
+  "最大化所选窗口": {
+    "en": "Maximize the selected window",
+    "es": "Maximizar la ventana seleccionada",
+    "pt": "Maximizar a janela selecionada",
+    "ja": "選択したウィンドウを最大化",
+    "ko": "선택한 창 최대화",
+    "zh-Hant": "最大化所選視窗"
+  },
+  "还原所选窗口": {
+    "en": "Restore the selected window",
+    "es": "Restaurar la ventana seleccionada",
+    "pt": "Restaurar a janela selecionada",
+    "ja": "選択したウィンドウを元に戻す",
+    "ko": "선택한 창 복원",
+    "zh-Hant": "還原所選視窗"
+  },
+  "仅将本次结果交给模型，不授权其他文件操作。": {
+    "en": "Only this result goes to the model. No other file operations are authorized.",
+    "es": "Solo se comparte este resultado con el modelo. No se autorizan otras operaciones.",
+    "pt": "Só este resultado vai para o modelo. Nenhuma outra operação é autorizada.",
+    "ja": "今回の結果のみモデルに送ります。他のファイル操作は許可しません。",
+    "ko": "이번 결과만 모델에 전달합니다. 다른 파일 작업은 허용하지 않습니다.",
+    "zh-Hant": "僅將本次結果交給模型，不授權其他檔案操作。"
+  },
+  "画面仅在本机预览。选取一帧后，回到聊天确认发送。": {
+    "en": "The preview stays on this device. Pick a frame and confirm sending it in chat.",
+    "es": "La vista previa es local. Elige un fotograma y confirma el envío en el chat.",
+    "pt": "A prévia é local. Escolha uma imagem e confirme o envio no chat.",
+    "ja": "プレビューはこの端末だけに表示されます。1枚選び、チャットで送信してください。",
+    "ko": "미리보기는 이 기기에서만 표시됩니다. 한 장을 선택하고 채팅에서 전송하세요.",
+    "zh-Hant": "畫面僅在本機預覽。選取一幀後，回到聊天確認傳送。"
+  },
+  "选取这一帧": {
+    "en": "Use this frame",
+    "es": "Usar este fotograma",
+    "pt": "Usar esta imagem",
+    "ja": "このフレームを使う",
+    "ko": "이 프레임 사용",
+    "zh-Hant": "選取這一幀"
+  },
+  "画面获取失败，请重新打开实时协助。": {
+    "en": "Capture failed. Reopen Live.",
+    "es": "No se pudo capturar. Vuelve a abrir Live.",
+    "pt": "Falha na captura. Reabra o Live.",
+    "ja": "キャプチャに失敗しました。Live を開き直してください。",
+    "ko": "캡처하지 못했습니다. Live를 다시 여세요.",
+    "zh-Hant": "畫面擷取失敗，請重新開啟即時協助。"
+  },
+  "已放入聊天草稿，可以关闭此页。": {
+    "en": "Added to your draft. You can close this page.",
+    "es": "Añadido al borrador. Puedes cerrar esta página.",
+    "pt": "Adicionado ao rascunho. Pode fechar esta página.",
+    "ja": "下書きに追加しました。このページは閉じてください。",
+    "ko": "초안에 추가했습니다. 이 페이지를 닫아도 됩니다.",
+    "zh-Hant": "已放入聊天草稿，可以關閉此頁。"
+  },
+  "本次发送将附上这张画面。": {
+    "en": "This frame will be attached to your message.",
+    "es": "Se adjuntará esta imagen al mensaje.",
+    "pt": "Esta imagem será anexada à mensagem.",
+    "ja": "この画像をメッセージに添付します。",
+    "ko": "이 화면을 메시지에 첨부합니다.",
+    "zh-Hant": "本次傳送將附上這張畫面。"
+  },
+  "朗读回复": {
+    "en": "Read reply aloud",
+    "es": "Leer la respuesta en voz alta",
+    "pt": "Ler resposta em voz alta",
+    "ja": "返信を読み上げる",
+    "ko": "답변 읽기",
+    "zh-Hant": "朗讀回覆"
   }
 }

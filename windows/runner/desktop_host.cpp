@@ -1,8 +1,12 @@
 #include "desktop_host.h"
 #include "desktop_shell.h"
+#include "utils.h"
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
+#include <sapi.h>
+#include <dwmapi.h>
+#include <vector>
 
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -46,6 +50,33 @@ const std::string* Field(const Map& args, const char* name) {
   return it == args.end() ? nullptr : std::get_if<std::string>(&it->second);
 }
 
+struct Target {
+  HWND window;
+  DWORD pid;
+  std::wstring title;
+};
+std::vector<Target> targets;
+Microsoft::WRL::ComPtr<ISpVoice> narrator;
+
+std::wstring Title(HWND window) {
+  wchar_t text[512]{};
+  GetWindowTextW(window,text,_countof(text));
+  return text;
+}
+
+BOOL CALLBACK ListWindow(HWND window, LPARAM) {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(window,&pid);
+  DWORD cloaked = 0;
+  DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));
+  if (pid && pid != GetCurrentProcessId() && !cloaked && IsWindowVisible(window) &&
+      !(GetWindowLongPtrW(window,GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) {
+    const auto title = Title(window);
+    if (!title.empty()) targets.push_back({window,pid,title});
+  }
+  return TRUE;
+}
+
 void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> result) {
   const auto& method = call.method_name();
   if (method == "togglePet" || method == "showChat") {
@@ -63,10 +94,65 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
       return result->Error("OPEN_FAILED");
     return result->Success();
   }
-  if (method == "pickSpace") {
+  if (method == "dictate") {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    if (pid != GetCurrentProcessId()) return result->Error("NOT_ACTIVE");
+    INPUT keys[4]{};
+    for (auto& input : keys) input.type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = keys[3].ki.wVk = VK_LWIN;
+    keys[1].ki.wVk = keys[2].ki.wVk = 'H';
+    keys[2].ki.dwFlags = keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    if (SendInput(4,keys,sizeof(INPUT)) != 4) return result->Error("DICTATION_FAILED");
+    return result->Success();
+  }
+  if (method == "speak") {
+    const auto* text = std::get_if<std::string>(call.arguments());
+    if (!text) return result->Error("INVALID_TEXT");
+    if (!narrator && FAILED(CoCreateInstance(CLSID_SpVoice,nullptr,CLSCTX_INPROC_SERVER,
+                                            IID_PPV_ARGS(&narrator)))) return result->Error("NO_VOICE");
+    std::wstring words;
+    if (!text->empty()) {
+      const int count = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text->c_str(),-1,nullptr,0);
+      if (count <= 0) return result->Error("INVALID_TEXT");
+      words.resize(static_cast<size_t>(count));
+      MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text->c_str(),-1,words.data(),count);
+    }
+    if (FAILED(narrator->Speak(words.empty() ? nullptr : words.c_str(),
+                               SPF_ASYNC|SPF_PURGEBEFORESPEAK|SPF_IS_NOT_XML,nullptr)))
+      return result->Error("SPEECH_FAILED");
+    return result->Success();
+  }
+  if (method == "windows") {
+    targets.clear();
+    EnumWindows(ListWindow,0);
+    flutter::EncodableList titles;
+    for (const auto& target : targets) titles.emplace_back(Utf8FromUtf16(target.title.c_str()));
+    return result->Success(Value(titles));
+  }
+  if (method == "arrange") {
+    const auto* args = std::get_if<Map>(call.arguments());
+    if (!args) return result->Error("INVALID_ARGUMENTS");
+    const auto* action = Field(*args,"action");
+    const auto index = args->find(Value("index"));
+    const auto* i = index == args->end() ? nullptr : std::get_if<int32_t>(&index->second);
+    if (!action || !i || *i < 0 || static_cast<size_t>(*i) >= targets.size())
+      return result->Error("INVALID_TARGET");
+    const auto target = targets[static_cast<size_t>(*i)];
+    targets.clear();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(target.window,&pid);
+    const int mode = *action == "minimize" ? SW_MINIMIZE : *action == "maximize" ? SW_MAXIMIZE :
+                     *action == "restore" ? SW_RESTORE : -1;
+    if (mode < 0 || pid != target.pid || !IsWindowVisible(target.window) ||
+        Title(target.window) != target.title || !ShowWindowAsync(target.window,mode))
+      return result->Error("TARGET_CHANGED");
+    return result->Success(Value(true));
+  }
+  if (method == "pickSpace" || method == "pickFile") {
     Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&picker))) ||
-        FAILED(picker->SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT)))
+        FAILED(picker->SetOptions((method == "pickSpace" ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST)|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_DONTADDTORECENT)))
       return result->Error("PICK_FAILED");
     const auto hr = picker->Show(GetActiveWindow());
     if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return result->Success();
@@ -127,6 +213,11 @@ void Handle(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> resu
   result->Success();
 }
 }  // namespace
+
+void DisposeDesktopHost() {
+  narrator.Reset();
+  targets.clear();
+}
 
 void RegisterDesktopHost(flutter::BinaryMessenger* messenger) {
   flutter::MethodChannel<Value> channel(messenger, "pupu/data",

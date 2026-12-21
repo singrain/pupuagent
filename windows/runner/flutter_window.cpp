@@ -44,6 +44,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  DisposeDesktopHost();
   StopShell();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

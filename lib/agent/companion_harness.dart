@@ -939,6 +939,7 @@ abstract class CompanionHarness {
   bool get backgroundBusy => false;
   void Function()? onActivity;
   List<String> get suggestions => ['打个招呼', '开心一下', '休息一下'];
+  Future<Object?> Function(String operation)? onWindowsAction;
   void Function(String)? onPartial;
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;

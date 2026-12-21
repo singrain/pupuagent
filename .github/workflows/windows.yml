@@ -29,7 +29,8 @@ jobs:
           channel: stable
       - run: ./scripts/build-windows.ps1
       - run: npm ci --prefix harness --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
-      - run: flutter test --no-pub test/windows_chat_test.dart test/windows_bridge_test.dart
+      - run: node --test harness/test/windows-local.test.mjs harness/test/windows-release.test.mjs
+      - run: flutter test --no-pub test/windows_chat_test.dart test/windows_bridge_test.dart test/windows_live_test.dart
         env:
           PUPU_REMOTE_PORT: '0'
       - name: Check window, single instance and backend shutdown
@@ -75,6 +76,23 @@ jobs:
             } finally {
               if (!$app.HasExited) { $app.Kill($true) }
             }
+          }
+      - name: Verify packaged install, upgrade and rollback in an isolated profile
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Pupu test profile'
+          $archive = Get-Item build/Pupu-Windows-x64-*.zip
+          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'Extracted Pupu')
+          tar.exe -xf $archive.FullName -C $stage.FullName
+          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          $entry = Join-Path $env:LOCALAPPDATA 'Programs/Pupu/Pupu.cmd'
+          $first = $null
+          foreach ($action in 'install','install','rollback') {
+            & "$stage/runtime/node.exe" "$stage/windows-release.mjs" $action
+            if ($LASTEXITCODE) { throw "Failed $action" }
+            $id = (Get-Content $entry -First 1).Split(' ')[2]
+            if (!$first) { $first = $id }
+            elseif (($action -eq 'rollback') -ne ($first -eq $id)) { throw "Wrong version after $action" }
           }
       - name: Exercise the real credential store on the disposable runner
         shell: pwsh

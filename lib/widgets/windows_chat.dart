@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+
+import '../agent/windows_live.dart';
 
 import '../agent/companion_harness.dart';
 import '../agent/desktop_host.dart';
@@ -28,11 +33,17 @@ class _WindowsChatState extends State<WindowsChat> {
   String? active;
   final drafts = <String?, String>{};
   bool dirty = false;
+  int turn = 0;
+  WindowsLive? live;
+  Uint8List? frame;
+  bool speaking = false;
+  bool picking = false;
   String partial = '';
 
   @override
   void initState() {
     super.initState();
+    harness.onWindowsAction = approve;
     harness.onPartial = (delta) {
       if (mounted && busy && !harness.sensitiveInput) {
         setState(() => partial += delta);
@@ -66,6 +77,126 @@ class _WindowsChatState extends State<WindowsChat> {
       WindowsShell.showChat().catchError((_) {});
     };
     restore();
+  }
+
+  Future<Object?> approve(String operation) async {
+    if (!busy || picking || harness.sensitiveInput || !mounted) return null;
+    final current = turn;
+    final watch = Stopwatch()..start();
+    bool valid() =>
+        mounted && busy && current == turn && watch.elapsed.inMinutes < 4;
+    final title = switch (operation) {
+      'list' => tr('列出所选文件夹的前 100 项'),
+      'lines' => tr('统计所选文件的换行符'),
+      'sha256' => tr('计算所选文件的 SHA-256'),
+      'minimize' => tr('最小化所选窗口'),
+      'maximize' => tr('最大化所选窗口'),
+      'restore' => tr('还原所选窗口'),
+      _ => null,
+    };
+    if (title == null) return null;
+    picking = true;
+    try {
+      if (['list', 'lines', 'sha256'].contains(operation)) {
+        final allowed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(title),
+            content: Text(tr('仅将本次结果交给模型，不授权其他文件操作。')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('拒绝')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tr('确认这次操作')),
+              ),
+            ],
+          ),
+        );
+        if (allowed != true || !valid()) return null;
+        final selected = await (operation == 'list'
+            ? WindowsShell.pickSpace()
+            : WindowsShell.pickFile());
+        return valid() ? selected : null;
+      }
+      final windows = await WindowsShell.windows();
+      if (!mounted || !valid() || windows == null) return null;
+      final index = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(title),
+          children: [
+            for (int i = 0; i < windows.length; i++)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, i),
+                child: Text(
+                  windows[i],
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(tr('拒绝')),
+            ),
+          ],
+        ),
+      );
+      if (index == null || !valid()) return null;
+      return await WindowsShell.arrange(index, operation);
+    } finally {
+      picking = false;
+    }
+  }
+
+  Future<void> capture() async {
+    if (live != null) {
+      live!.close();
+      return;
+    }
+    if (picking || frame != null) return;
+    picking = true;
+    WindowsLive? session;
+    final id = active;
+    try {
+      session = await WindowsLive.start();
+      if (!mounted || active != id || busy || harness.sensitiveInput) return;
+      setState(() => live = session);
+      await WindowsShell.open(session.url);
+      final image = await session.frame;
+      if (mounted && active == id && !busy && !harness.sensitiveInput) {
+        setState(() => frame = image);
+      }
+    } catch (_) {
+      reportFailure();
+    } finally {
+      session?.close();
+      picking = false;
+      if (mounted) setState(() => live = null);
+    }
+  }
+
+  Future<void> dictate() async {
+    if (busy || harness.sensitiveInput) return;
+    focus.requestFocus();
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !focus.hasFocus || busy || harness.sensitiveInput) return;
+    try {
+      await WindowsShell.dictate();
+    } catch (_) {
+      reportFailure();
+    }
+  }
+
+  Future<void> speak(String text) async {
+    try {
+      await WindowsShell.speak(text);
+      if (mounted) setState(() => speaking = text.isNotEmpty);
+    } catch (_) {
+      reportFailure();
+    }
   }
 
   Future<void> restore() async {
@@ -109,7 +240,12 @@ class _WindowsChatState extends State<WindowsChat> {
   }
 
   Future<void> switchSession(String? id, {bool refresh = false}) async {
-    if (busy || loading || harness.sensitiveInput) return;
+    if (busy ||
+        loading ||
+        harness.sensitiveInput ||
+        (!refresh && (frame != null || live != null))) {
+      return;
+    }
     setState(() => loading = true);
     try {
       id ??= (await harness.newSession())?.id;
@@ -171,7 +307,10 @@ class _WindowsChatState extends State<WindowsChat> {
   Future<void> send(String value) async {
     final text = value.trim();
     if (busy || loading || failed || text.isEmpty) return;
+    if (live != null) return;
     final secret = harness.sensitiveInput;
+    final image = secret ? null : frame;
+    turn++;
     input.clear();
     if (scroll.hasClients) scroll.jumpTo(0);
     setState(() {
@@ -179,7 +318,17 @@ class _WindowsChatState extends State<WindowsChat> {
       busy = true;
     });
     try {
+      if (image != null) {
+        harness.stageAttachments([
+          CompanionAttachmentDraft(
+            name: 'Pupu Live.jpg',
+            mime: 'image/jpeg',
+            bytesBase64: base64Encode(image),
+          ),
+        ]);
+      }
       final reply = await harness.respond(text);
+      frame = null;
       if (!mounted) return;
       messages.add(CompanionMessage('assistant', reply.text));
       if (active == null && !harness.sensitiveInput) {
@@ -190,6 +339,7 @@ class _WindowsChatState extends State<WindowsChat> {
     } catch (_) {
       messages.add(CompanionMessage('assistant', tr('连接未就绪')));
     } finally {
+      if (image != null) harness.stageAttachments([]);
       if (mounted) {
         setState(() {
           partial = '';
@@ -206,6 +356,9 @@ class _WindowsChatState extends State<WindowsChat> {
 
   @override
   void dispose() {
+    live?.close();
+    if (speaking) WindowsShell.speak('').catchError((_) {});
+    harness.onWindowsAction = null;
     harness.onChannelSessions = null;
     harness.onCollaboration = null;
     harness.onNotice = null;
@@ -245,7 +398,12 @@ class _WindowsChatState extends State<WindowsChat> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (!loading && !failed && !secret && !busy) ...[
+                    if (!loading &&
+                        !failed &&
+                        !secret &&
+                        !busy &&
+                        frame == null &&
+                        live == null) ...[
                       IconButton(
                         tooltip: tr('新对话'),
                         icon: const Icon(Icons.add_comment_outlined),
@@ -326,12 +484,68 @@ class _WindowsChatState extends State<WindowsChat> {
                       },
                     ),
                   ),
-                  if (!busy)
+                  if (!busy && !secret && (frame != null || live != null))
+                    Row(
+                      children: [
+                        if (frame != null)
+                          Image.memory(
+                            frame!,
+                            height: 72,
+                            width: 112,
+                            fit: BoxFit.contain,
+                          ),
+                        Expanded(
+                          child: Text(
+                            frame == null
+                                ? tr('画面仅在本机预览。选取一帧后，回到聊天确认发送。')
+                                : tr('本次发送将附上这张画面。'),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: tr('移除'),
+                          onPressed: () {
+                            live?.close();
+                            setState(() => frame = null);
+                          },
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  if (!busy && frame == null && live == null)
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Wrap(
                         spacing: 8,
                         children: [
+                          if (!secret) ...[
+                            IconButton(
+                              tooltip: tr('语音输入'),
+                              icon: const Icon(Icons.mic_none),
+                              onPressed: dictate,
+                            ),
+                            if (harness.imageInputSupported)
+                              IconButton(
+                                tooltip: tr('实时协助（Live）'),
+                                icon: const Icon(Icons.screen_share_outlined),
+                                onPressed: capture,
+                              ),
+                            if (messages.any((m) => m.role == 'assistant'))
+                              IconButton(
+                                tooltip: tr('朗读回复'),
+                                icon: const Icon(Icons.volume_up_outlined),
+                                onPressed: () => speak(
+                                  messages
+                                      .lastWhere((m) => m.role == 'assistant')
+                                      .text,
+                                ),
+                              ),
+                            if (speaking)
+                              IconButton(
+                                tooltip: tr('停止'),
+                                onPressed: () => speak(''),
+                                icon: const Icon(Icons.stop_circle_outlined),
+                              ),
+                          ],
                           for (final action in harness.suggestions)
                             ActionChip(
                               label: Text(tr(action)),
@@ -359,8 +573,13 @@ class _WindowsChatState extends State<WindowsChat> {
                       hintText: secret ? tr('API 密钥') : tr('给 Pupu 发消息'),
                       suffixIcon: IconButton(
                         tooltip: busy ? tr('停止') : tr('发送'),
-                        onPressed: busy
-                            ? harness.cancel
+                        onPressed: live != null
+                            ? null
+                            : busy
+                            ? () {
+                                turn++;
+                                harness.cancel();
+                              }
                             : () => send(input.text),
                         icon: Icon(
                           busy

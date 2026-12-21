@@ -7,6 +7,9 @@ class _Chat extends CompanionHarness {
   bool secret = true;
   bool closed = false;
   final sent = <String>[];
+  Object? selected = 'not called';
+  @override
+  bool get imageInputSupported => true;
 
   @override
   bool get sensitiveInput => secret;
@@ -43,6 +46,7 @@ class _Chat extends CompanionHarness {
   @override
   Future<CompanionReply> respond(String message) async {
     sent.add(message);
+    if (message == 'inspect') selected = await onWindowsAction?.call('lines');
     secret = false;
     return const CompanionReply('OK', PupuMood.idle);
   }
@@ -52,6 +56,26 @@ class _Chat extends CompanionHarness {
 }
 
 void main() {
+  testWidgets(
+    'Windows file inspection requires an active local turn and a fresh decision',
+    (tester) async {
+      final chat = _Chat()..secret = false;
+      await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+      await tester.pumpAndSettle();
+      expect(await chat.onWindowsAction!('lines'), isNull);
+      expect(find.byIcon(Icons.screen_share_outlined), findsOneWidget);
+      for (int i = 0; i < 2; i++) {
+        await tester.enterText(find.byType(TextField), 'inspect');
+        await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('拒绝'));
+        await tester.pumpAndSettle();
+        expect(chat.selected, isNull);
+      }
+    },
+  );
   testWidgets('Windows sessions isolate drafts and expose saved tasks', (
     tester,
   ) async {
@@ -86,6 +110,9 @@ void main() {
     final field = find.byType(TextField);
     expect(find.text('Previous message'), findsOneWidget);
     expect(tester.widget<TextField>(field).obscureText, isTrue);
+    expect(find.byIcon(Icons.mic_none), findsNothing);
+    expect(find.byIcon(Icons.screen_share_outlined), findsNothing);
+    expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
     await tester.enterText(field, 'sample-secret');
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pumpAndSettle();

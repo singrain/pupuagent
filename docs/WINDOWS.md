@@ -4,7 +4,13 @@ The x64 desktop preview supports local model setup, memory, chat, switching sess
 
 Import a folder containing index.html to use a space. The system browser runs the existing sandboxed renderer over loopback. A one-time launch link (60 seconds) opens just that space for up to 24 hours. Reopen it from the menu after a browser reload or an app restart. Changes to space storage are saved in the app profile. Paired browsers can view saved data. Local viewing works with remote access disabled.
 
-The model can list registered spaces. It has no general file access, shell, desktop control, Live, Codex or extension installation tools. Native WebView2 embedding, local attachment selection and automatic updates are outside this preview.
+## Local assistance
+
+Use the microphone button to invoke Windows voice typing in the composer. Review the text before sending. The speaker reads the latest reply through Windows speech synthesis. The stop button interrupts playback. The system language packs and dictation settings determine availability.
+
+Live opens a temporary loopback page in the default browser. Select a display or window, inspect the preview and choose one frame. Capture stops on selection. Only that JPEG is added to the current draft, and only sending the message submits it to the configured model. Removing the draft discards it. The local receiver expires after three minutes. Use a browser with display capture support. Continuous model streaming and remote input are outside this preview.
+
+Local chat can request a file or window operation. Inspect the requested action and choose the target each time. Folder listing returns at most 100 immediate names and directory flags. File operations return the byte count and either a SHA-256 digest or the number of LF characters for a regular file up to 64 MiB. Window actions request minimize, maximize or restore after checking the selected window and process. Titles and paths stay local. Paired browsers, messaging channels, delegated turns and scheduled tasks do not receive these tools. There is no arbitrary shell, keyboard automation, Codex bridge or WebView2 host.
 
 ## Build
 
@@ -16,7 +22,16 @@ Use a Windows x64 checkout with Git, Flutter 3.47.5, the Visual Studio C++ deskt
 
 The script builds the Flutter runner, copies the selected Node executable, stages tracked harness sources from the working tree and installs locked production dependencies inside the bundle. It also fetches the Windows x64 cloudflared executable from the latest GitHub release, checks its published SHA-256 digest and runs loopback tests for chat, paired messaging, local spaces and restart recovery using the bundled Node. A plain Flutter build does not stage the runtime.
 
-Keep the entire `build/windows/x64/runner/Release` folder together. Start `pupu.exe` from that folder. The app locates its private runtime beside the executable without consulting PATH. No installer or automatic update is included.
+## Installation and rollback
+
+The build creates a versioned ZIP and a SHA-256 file under `build`. The archive is unsigned. Use a trusted source and check the published checksum before running anything. File hashes detect corruption but do not authenticate a publisher.
+
+1. Extract the complete ZIP into a new folder outside the install directory. Close Pupu before switching versions.
+2. Run `install.cmd` for a first install or a manual update. It verifies the bundle, copies it to a fresh directory under `%LOCALAPPDATA%\Programs\Pupu\versions`, verifies the copy and replaces the per-user launcher. No global Node installation is required.
+3. Open `%LOCALAPPDATA%\Programs\Pupu\Pupu.cmd`. Keep any shortcut pointed at the launcher. Opening the extracted `pupu.exe` directly bypasses version selection.
+4. If startup or a smoke test fails, close the app and run `rollback.cmd` from the extracted bundle. Restart via the launcher. Rollback verifies the previous version before switching. It does not restore application data or reverse database migrations.
+
+The launcher retains the current and previous version IDs. Earlier and incomplete directories are left untouched. There is no automatic network update, signing or background cleanup.
 
 ## Data and lifecycle
 
@@ -31,3 +46,5 @@ The Windows workflow builds the application and checks process startup, duplicat
 Before release, verify the regular bundle on a clean Windows account without development tools. Use a path containing spaces and non-ASCII characters. Connect a model, send a message, close Pupu and open it again. Check the previous reply, a second reply without re-entering the key, and the absence of a leftover backend after exit. Remove the test credential and verify that the next launch requests it again.
 
 Also check pet hover and dragging across displays, Explorer restart and tray recovery, switching chats with unsent drafts, a minimized reminder, and a recurring task after restart. Import a space, edit it, reopen it, and check the saved data from a paired phone. Test both tunnel and fixed URL connections, revoke the device, then check the local hub. With test accounts, verify WeChat and WeCom binding, inbound messages and scheduled delivery before and after reboot.
+
+On a clean machine, test both denial and approval for each picker. Change or close a target before confirming. Verify that no action is applied to a replacement window. Test cancellation during preview, voice input, stopping playback and a one-frame question with an image-capable model. Install a second build, restart, roll back and confirm the model, sessions and bindings survive.

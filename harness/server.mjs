@@ -225,7 +225,7 @@ async function commandTrusted(args) {
   catch { return false; }
 }
 function requestHostDirect(method, args) {
-  if (windows) return Promise.reject(Error('HOST_UNSUPPORTED'));
+  if (windows && method !== 'windowsAction') return Promise.reject(Error('HOST_UNSUPPORTED'));
   if (linux) return linux.host(method, args);
   args = remote?.hostArgs(args) ?? args;
   args = { ...args, _locale: remote?.context.getStore() ? args?._locale : undefined, _operation: method };
@@ -240,7 +240,7 @@ function requestHostDirect(method, args) {
     });
     hostWaits.add(wait);
     hosts.set(hostId, { resolve, reject, wait });
-    wait.arm(method === 'runCommand' ? 905000 : ['requestFolder', 'remoteGrantFolder', 'codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
+    wait.arm(method === 'runCommand' ? 905000 : ['windowsAction', 'requestFolder', 'remoteGrantFolder', 'codexAuthorize', 'desktopApplications', 'desktopAuthorize', 'desktopOpenApplication', 'desktopSelectWindow', 'desktopConfirmAction', 'desktopConfirmTool', 'desktopPermissionHelp'].includes(method) ? 300000 : 30000);
     // A wait created during a sleep starts frozen: otherwise it would burn its budget while
     // the machine is suspended and time out on wake.
     if (sleeping) wait.pause();
@@ -652,7 +652,7 @@ function handleRequest(request) {
     if (request.method === 'credential_account') {
       return output({ id: request.id, result: { account: store.config ? serviceAccount(store.config) : null } });
     }
-    if (!windowsMethods.has(request.method)) return output({ id: request.id, error: 'HOST_UNSUPPORTED' });
+    if (!(request.hostId && !request.method) && !windowsMethods.has(request.method)) return output({ id: request.id, error: 'HOST_UNSUPPORTED' });
     if (request.method === 'init') request.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
   return withLocale(request.locale, () => handleLocalizedRequest(request));
@@ -1152,6 +1152,9 @@ function handleLocalizedRequest(request) {
           }
           result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
             toolLog,
+            ...(windows && request.method === 'send' && !remoteSession && steerable && {
+              windowsAction: operation => requestHostDirect('windowsAction', {operation}),
+            }),
             // Reasoning gets its own channel. The client only shows it when enabled,
             // so the server does not check the switch — display is the client's business.
             onReasoning: delta => output({ id: request.id, thinking: delta }),
