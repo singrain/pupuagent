@@ -21,12 +21,12 @@ try {
     }
     New-Item -ItemType Directory -Path $backend -Force | Out-Null
     Copy-Item -LiteralPath $node -Destination $runtime
-    $release = Invoke-RestMethod 'https://api.github.com/repos/cloudflare/cloudflared/releases/latest'
-    $asset = $release.assets | Where-Object name -eq 'cloudflared-windows-amd64.exe'
-    if (!$asset -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Missing tunnel digest' }
     $tunnel = Join-Path $runtime 'cloudflared.exe'
-    Invoke-WebRequest $asset.browser_download_url -OutFile $tunnel
-    if ("sha256:$((Get-FileHash $tunnel -Algorithm SHA256).Hash)" -ne $asset.digest) { throw 'Tunnel digest mismatch' }
+    $url = 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe'
+    Invoke-WebRequest $url -OutFile $tunnel
+    if ((Get-FileHash $tunnel -Algorithm SHA256).Hash -ne '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264') {
+        throw 'Tunnel digest mismatch'
+    }
     # Package only versioned sources, never the builder's installed modules or local settings.
     & $node scripts/stage-windows.mjs $backend
     if ($LASTEXITCODE) { throw 'Staging failed' }
@@ -44,17 +44,23 @@ try {
             'setlocal DisableDelayedExpansion'
             'cd /d "%~dp0" || exit /b 1'
             ('".\runtime\node.exe" ".\windows-release.mjs" ' + $action)
-            'if errorlevel 1 (pause & exit /b 1)'
+            'if errorlevel 1 (if not defined PUPU_INSTALL_TEST pause & exit /b 1)'
+            'if defined PUPU_INSTALL_TEST exit /b 0'
             'start "" explorer.exe "%LOCALAPPDATA%\Programs\Pupu"'
         ) | Set-Content -Encoding ascii (Join-Path $bundle "$action.cmd")
     }
     & $node (Join-Path $bundle 'windows-release.mjs') seal $appVersion
     if ($LASTEXITCODE) { throw 'Release manifest failed' }
-    $archive = Join-Path (Resolve-Path build).Path "Pupu-Windows-x64-$appVersion.zip"
+    $outputDir = New-Item -ItemType Directory -Force -Path build/windows-download
+    $archive = Join-Path $outputDir.FullName "Pupu-Windows-x64-$appVersion.zip"
     & tar.exe -a -cf $archive -C $bundle .
     if ($LASTEXITCODE) { throw 'Release archive failed' }
     (Get-FileHash $archive -Algorithm SHA256).Hash | Set-Content -Encoding ascii "$archive.sha256"
-    Write-Host "Ready: $bundle\pupu.exe"
+    if ($env:GITHUB_OUTPUT) {
+        "archive=$archive" >> $env:GITHUB_OUTPUT
+        "version=$appVersion" >> $env:GITHUB_OUTPUT
+    }
+    Write-Host "Ready: $archive"
 } finally {
     $env:PUPU_TEST_SERVER = $previousServer
     Pop-Location

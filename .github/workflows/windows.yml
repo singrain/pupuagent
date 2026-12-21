@@ -27,16 +27,44 @@ jobs:
         with:
           flutter-version: 3.47.5
           channel: stable
-      - run: ./scripts/build-windows.ps1
+      - name: Build the distributable before the test-only entry point
+        id: package
+        run: ./scripts/build-windows.ps1
       - run: npm ci --prefix harness --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
       - run: node --test harness/test/windows-local.test.mjs harness/test/windows-release.test.mjs
       - run: flutter test --no-pub test/windows_chat_test.dart test/windows_bridge_test.dart test/windows_live_test.dart
         env:
           PUPU_REMOTE_PORT: '0'
-      - name: Check window, single instance and backend shutdown
+      - id: installed
+        name: Verify packaged install, upgrade and rollback in an isolated profile
         shell: pwsh
         run: |
-          $exe = (Resolve-Path 'build/windows/x64/runner/Release/pupu.exe').Path
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Pupu 测试 profile'
+          $archive = Get-Item -LiteralPath '${{ steps.package.outputs.archive }}'
+          $hash = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash
+          if ($hash -ne (Get-Content -LiteralPath "$($archive.FullName).sha256" -Raw).Trim()) { throw 'Invalid ZIP checksum' }
+          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'Extracted Pupu')
+          tar.exe -xf $archive.FullName -C $stage.FullName
+          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          $env:PUPU_INSTALL_TEST = '1'
+          $entry = Join-Path $env:LOCALAPPDATA 'Programs/Pupu/Pupu.cmd'
+          $first = $null
+          foreach ($action in 'install','install','rollback') {
+            & (Join-Path $stage.FullName "$action.cmd")
+            if ($LASTEXITCODE) { throw "Failed $action" }
+            $id = (Get-Content $entry -First 1).Split(' ')[2]
+            if (!$first) { $first = $id }
+            elseif (($action -eq 'rollback') -ne ($first -eq $id)) { throw "Wrong version after $action" }
+          }
+          $exe = Join-Path (Split-Path $entry) "versions/$first/pupu.exe"
+          if (!(Test-Path -LiteralPath $exe)) { throw 'Installed executable missing' }
+          "exe=$exe" >> $env:GITHUB_OUTPUT
+          "SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+      - name: Check installed window, single instance and backend shutdown
+        shell: pwsh
+        run: |
+          $exe = '${{ steps.installed.outputs.exe }}'
+          $env:PUPU_REMOTE_PORT = '0'
           Add-Type -TypeDefinition @'
           using System;
           using System.Runtime.InteropServices;
@@ -47,8 +75,13 @@ jobs:
             public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
             [DllImport("user32.dll")]
             public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")]
+            public static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
           }
           '@
+          # Hosted runners can have no Explorer notification area.
+          $hasTray = [PupuWindows]::FindWindow('Shell_TrayWnd', $null) -ne [IntPtr]::Zero
+          if (!$hasTray) { Write-Warning 'Explorer unavailable. Check tray hiding on a desktop.' }
           foreach ($launch in 1..2) {
             $app = Start-Process $exe -PassThru
             try {
@@ -57,44 +90,47 @@ jobs:
                 $app.Refresh()
                 if ($app.HasExited) { throw 'Early exit' }
                 $child = Get-CimInstance Win32_Process -Filter "Name='node.exe' AND ParentProcessId=$($app.Id)"
-                if ($app.MainWindowHandle -and $child) { break }
+                $window = [PupuWindows]::FindWindow('PUPU_RUNNER_WINDOW', 'Pupu')
+                if ($child -and [PupuWindows]::IsWindowVisible($window)) { break }
               }
-              if (!$app.MainWindowHandle -or !$child) { throw 'Window or harness missing' }
+              if (![PupuWindows]::IsWindowVisible($window) -or !$child) { throw 'Window or harness missing' }
               $process = Get-Process -Id $child.ProcessId
+              $expectedNode = Join-Path (Split-Path $exe) 'runtime/node.exe'
+              if ($process.Path -ne [IO.Path]::GetFullPath($expectedNode)) { throw 'Wrong Node runtime' }
+              # A child process can exist while Flutter is stuck in startup.
+              $ready = $false
+              for ($i = 0; $i -lt 30 -and !$ready; $i++) {
+                if ($process.HasExited) { throw 'Backend exited before startup' }
+                $listeners = Get-NetTCPConnection -State Listen -OwningProcess $process.Id -LocalAddress 127.0.0.1 -ErrorAction SilentlyContinue
+                foreach ($listener in $listeners) {
+                  try {
+                    $page = Invoke-WebRequest "http://127.0.0.1:$($listener.LocalPort)/hub" -NoProxy -TimeoutSec 3
+                    if ($page.StatusCode -eq 200 -and $page.Content -match 'hub\.js') { $ready = $true; break }
+                  } catch { continue }
+                }
+                if (!$ready) { Start-Sleep -Milliseconds 400 }
+              }
+              if (!$ready) { throw 'Installed Pupu hub did not become ready' }
               $pet = [PupuWindows]::FindWindow('PupuPet', 'Pupu')
               if (!$pet -or ![PupuWindows]::IsWindowVisible($pet)) { throw 'Pet missing' }
-              $window = $app.MainWindowHandle
               [void][PupuWindows]::ShowWindowAsync($window, 6)
               Start-Sleep -Milliseconds 750
-              if ([PupuWindows]::IsWindowVisible($window)) { throw 'Tray minimize failed' }
+              if ($hasTray -and [PupuWindows]::IsWindowVisible($window)) { throw 'Tray minimize failed' }
               $second = Start-Process $exe -PassThru
               if (!$second.WaitForExit(5000) -or $second.ExitCode) { throw 'Duplicate instance' }
+              for ($i = 0; $i -lt 30 -and ![PupuWindows]::IsWindowVisible($window); $i++) { Start-Sleep -Milliseconds 100 }
               if (![PupuWindows]::IsWindowVisible($window)) { throw 'Window restore failed' }
               $app.Refresh()
-              if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { throw 'Close failed' }
+              # The unowned pet can be returned by Process.MainWindowHandle.
+              if (![PupuWindows]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) -or !$app.WaitForExit(10000)) { throw 'Close failed' }
               if (!$process.WaitForExit(10000)) { throw 'Harness survived exit' }
             } finally {
               if (!$app.HasExited) { $app.Kill($true) }
             }
           }
-      - name: Verify packaged install, upgrade and rollback in an isolated profile
-        shell: pwsh
-        run: |
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Pupu test profile'
-          $archive = Get-Item build/Pupu-Windows-x64-*.zip
-          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'Extracted Pupu')
-          tar.exe -xf $archive.FullName -C $stage.FullName
-          if ($LASTEXITCODE) { throw 'Extraction failed' }
-          $entry = Join-Path $env:LOCALAPPDATA 'Programs/Pupu/Pupu.cmd'
-          $first = $null
-          foreach ($action in 'install','install','rollback') {
-            & "$stage/runtime/node.exe" "$stage/windows-release.mjs" $action
-            if ($LASTEXITCODE) { throw "Failed $action" }
-            $id = (Get-Content $entry -First 1).Split(' ')[2]
-            if (!$first) { $first = $id }
-            elseif (($action -eq 'rollback') -ne ($first -eq $id)) { throw "Wrong version after $action" }
-          }
       - name: Exercise the real credential store on the disposable runner
+        env:
+          PUPU_REMOTE_PORT: '0'
         shell: pwsh
         run: |
           flutter build windows --release --no-pub --target scripts/windows_probe.dart
@@ -102,3 +138,20 @@ jobs:
           $probe = Start-Process 'build/windows/x64/runner/Release/pupu.exe' -PassThru
           if (!$probe.WaitForExit(90000)) { $probe.Kill($true); throw 'Probe timeout' }
           if ($probe.ExitCode) { throw 'Native chat and credential test failed' }
+
+      - name: Upload verified Windows x64 installer and checksum
+        id: download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pupu-Windows-x64-${{ steps.package.outputs.version }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.package.outputs.archive }}
+            ${{ steps.package.outputs.archive }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Show test package download
+        shell: pwsh
+        run: |
+          '[Download Pupu for Windows x64](${{ steps.download.outputs.artifact-url }})' >> $env:GITHUB_STEP_SUMMARY
+          'Extract the artifact, check the inner ZIP against the SHA-256 above, then extract that ZIP and run `install.cmd`. This preview is unsigned.' >> $env:GITHUB_STEP_SUMMARY

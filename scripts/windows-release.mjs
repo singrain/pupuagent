@@ -4,7 +4,8 @@ import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promise
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const required = ['pupu.exe','flutter_windows.dll','data/app.so','data/icudtl.dat',
+const required = ['install.cmd','rollback.cmd','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll',
+  'data/flutter_assets/assets/design/pupu-states/idle.png','pupu.exe','flutter_windows.dll','data/app.so','data/icudtl.dat',
   'runtime/node.exe','runtime/harness/server.mjs','runtime/cloudflared.exe','windows-release.mjs'];
 const manifest = 'bundle.json';
 
@@ -26,7 +27,8 @@ async function inventory(root) {
     }
   }
   await walk('');
-  for (const name of required) if (!files[name]) throw Error('Missing ' + name);
+  const names = new Set(Object.keys(files).map(name=>name.toLowerCase()));
+  for (const name of required) if (!names.has(name)) throw Error('Missing ' + name);
   return files;
 }
 
@@ -37,7 +39,9 @@ export async function seal(root, version) {
 
 async function verify(root) {
   const expected = JSON.parse(await readFile(join(root,manifest),'utf8'));
-  if (JSON.stringify(await inventory(root)) !== JSON.stringify(expected.files)) throw Error('Bundle verification failed');
+  const actual = await inventory(root);
+  if (Object.keys(actual).length !== Object.keys(expected.files).length ||
+      Object.entries(actual).some(([path, digest]) => expected.files[path] !== digest)) throw Error('Bundle verification failed');
   return expected.version;
 }
 

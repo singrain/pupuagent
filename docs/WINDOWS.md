@@ -20,11 +20,13 @@ Use a Windows x64 checkout with Git, Flutter 3.47.5, the Visual Studio C++ deskt
 ./scripts/build-windows.ps1
 ```
 
-The script builds the Flutter runner, copies the selected Node executable, stages tracked harness sources from the working tree and installs locked production dependencies inside the bundle. It also fetches the Windows x64 cloudflared executable from the latest GitHub release, checks its published SHA-256 digest and runs loopback tests for chat, paired messaging, local spaces and restart recovery using the bundled Node. A plain Flutter build does not stage the runtime.
+The script builds the Flutter runner with the app-local Visual C++ runtime, copies the selected Node executable, stages tracked harness sources from the working tree and installs locked production dependencies inside the bundle. It also fetches the Windows x64 cloudflared executable from a pinned GitHub release, checks its published SHA-256 digest and runs loopback tests for chat, paired messaging, local spaces and restart recovery using the bundled Node. A plain Flutter build does not stage the runtime.
 
 ## Installation and rollback
 
-The build creates a versioned ZIP and a SHA-256 file under `build`. The archive is unsigned. Use a trusted source and check the published checksum before running anything. File hashes detect corruption but do not authenticate a publisher.
+The build creates a versioned ZIP and a SHA-256 file under `build/windows-download`. To obtain a test build, select **Windows desktop** in GitHub Actions and run it on the desired branch. A successful run links to the x64 artifact in the job summary for 14 days. Extract the outer artifact first. Check the inner ZIP against the digest in the summary. Only the normal release build is packaged, before the credential test executable is built.
+
+The build ZIP contains `install.cmd`, `rollback.cmd` and the complete app. The archive is unsigned. Use a trusted source and check the published checksum before running anything. File hashes detect corruption but do not authenticate a publisher.
 
 1. Extract the complete ZIP into a new folder outside the install directory. Close Pupu before switching versions.
 2. Run `install.cmd` for a first install or a manual update. It verifies the bundle, copies it to a fresh directory under `%LOCALAPPDATA%\Programs\Pupu\versions`, verifies the copy and replaces the per-user launcher. No global Node installation is required.
@@ -41,7 +43,7 @@ A second launch in the same Windows session focuses the first window. Closing th
 
 ## Validation
 
-The Windows workflow builds the application and checks process startup, duplicate launch, shutdown and restart. Its final step rebuilds with a separate CI-only entry point to exercise credential persistence, a local model fixture and UTF-8 history. That build is for a disposable user profile only. Never distribute the probe build.
+The Windows workflow extracts the ZIP, installs twice and rolls back using the same version in a path containing spaces and Chinese characters. It runs the packaged command files, starts the installed copy, verifies that the private Node runtime serves the hub, and checks the pet, duplicate launch, shutdown and restart. Tray hiding requires Explorer. The automated switch test does not cover migration between different versions. A separate step rebuilds with a separate CI-only entry point to exercise credential persistence, a local model fixture and UTF-8 history. That build is for a disposable user profile only. Never distribute the probe build.
 
 Before release, verify the regular bundle on a clean Windows account without development tools. Use a path containing spaces and non-ASCII characters. Connect a model, send a message, close Pupu and open it again. Check the previous reply, a second reply without re-entering the key, and the absence of a leftover backend after exit. Remove the test credential and verify that the next launch requests it again.
 
