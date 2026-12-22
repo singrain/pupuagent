@@ -29,7 +29,8 @@ void main() {
 
       expect(await send('/preview', 1, key: 'bad'), 403);
       expect(live.preview.value, isNull);
-      for (final n in [1, 2]) {
+      // Send the next preview as soon as the previous one is acknowledged.
+      for (var n = 1; n <= 32; n++) {
         expect(await send('/preview', n), 204);
         expect(live.preview.value, [255, 216, n, 255, 217]);
       }

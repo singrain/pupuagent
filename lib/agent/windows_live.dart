@@ -101,15 +101,17 @@ class WindowsLive {
           response.statusCode = 400;
         } else {
           response.statusCode = 204;
-          await response.close();
-          if (_closed) return;
-          _reading = false;
           if (!_claimed) {
-            preview.value = bytes;
+            // The client can receive 204 before response.close() completes.
+            _reading = false;
             _expiry?.cancel();
             _expiry = Timer(const Duration(seconds: 5), close);
+            preview.value = bytes;
+            await response.close();
             return;
           }
+          await response.close();
+          if (_closed) return;
           if (!_frame.isCompleted) _frame.complete(bytes);
           close();
           return;
