@@ -31,7 +31,10 @@ jobs:
         id: package
         run: ./scripts/build-windows.ps1
       - run: npm ci --prefix harness --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
-      - run: node --test harness/test/windows-local.test.mjs harness/test/windows-release.test.mjs
+      - run: node scripts/check-channels.mjs
+      - run: node scripts/check-localization.mjs
+      - run: node scripts/check-skills.mjs
+      - run: node --test harness/test/windows-local.test.mjs harness/test/windows-live-page.test.mjs harness/test/windows-release.test.mjs
       - run: flutter test --no-pub test/windows_chat_test.dart test/windows_bridge_test.dart test/windows_live_test.dart
         env:
           PUPU_REMOTE_PORT: '0'

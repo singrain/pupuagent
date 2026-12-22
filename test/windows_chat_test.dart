@@ -4,11 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pupu/agent/companion_harness.dart';
 import 'package:pupu/agent/windows_shell.dart';
 import 'package:pupu/widgets/windows_chat.dart';
+import 'package:pupu/widgets/windows_panels.dart';
 
 class _Chat extends CompanionHarness {
   bool secret = true;
   bool closed = false;
   final sent = <String>[];
+  final acknowledged = <String>[];
+  @override
+  Future<void> acknowledgeNotice(String id) async => acknowledged.add(id);
   Object? selected = 'not called';
   @override
   bool get imageInputSupported => true;
@@ -140,6 +144,79 @@ class _Chat extends CompanionHarness {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Login is opt-in and unavailable outside an installed copy', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pupu/windows');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    int state = -1;
+    final changes = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'loginStart');
+      if (call.arguments is bool) {
+        changes.add(call.arguments as bool);
+        state = call.arguments == true ? 1 : 0;
+      }
+      return state;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WindowsPanelDialog(panel: WindowsPanel.system, harness: _Chat()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.byType(SwitchListTile);
+    expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
+    state = 0;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    for (final value in [true, false]) {
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(toggle).value, value);
+    }
+    expect(changes, [true, false]);
+  });
+  testWidgets('Tray alerts keep reminder content and focus inside the app', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pupu/windows');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'notifyInTray' ? false : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    chat.onNotice!(
+      const CompanionNotice(
+        id: 'n',
+        title: 'private title',
+        text: 'private body',
+        kind: 'reminder',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      calls.where((c) => c.method == 'notifyInTray').single.arguments,
+      '有新提醒，点击查看。',
+    );
+    expect(calls.any((c) => c.method == 'showChat'), isFalse);
+    expect(find.textContaining('private body'), findsNothing);
+    expect(chat.acknowledged, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('private body'), findsOneWidget);
+    expect(chat.acknowledged, ['n']);
+  });
   testWidgets('Control names and button invocation require separate review', (
     tester,
   ) async {

@@ -18,6 +18,13 @@ NOTIFYICONDATAW tray{};
 HWND pet = nullptr;
 ULONG_PTR token = 0;
 bool installed = false;
+std::wstring openLabel, toggleLabel, quitLabel;
+constexpr wchar_t kPrefs[] = L"Software\\Pupu\\Desktop";
+struct PetPreferences {
+  POINT point;
+  DWORD visible;
+};
+void SavePet();
 bool hover = false;
 bool busy = false;
 bool sleeping = false;
@@ -25,6 +32,12 @@ bool positioned = false;
 ULONGLONG lastTouch = 0;
 POINT origin{}, anchor{}, down{};
 int sizePx = 128;
+
+void SavePet() {
+  if (!pet || !positioned) return;
+  const PetPreferences prefs{anchor, IsWindowVisible(pet) ? 1u : 0u};
+  RegSetKeyValueW(HKEY_CURRENT_USER, kPrefs, L"Pet", REG_BINARY, &prefs, sizeof(prefs));
+}
 
 void PaintPet() {
   wchar_t path[32768];
@@ -107,7 +120,7 @@ LRESULT CALLBACK PetProc(HWND window, UINT message, WPARAM w, LPARAM l) {
       if (GetCapture() == window) {
         ReleaseCapture();
         if (abs(origin.x-anchor.x)<4 && abs(origin.y-anchor.y)<4) ShowChat();
-        else PlacePet(true);
+        else { PlacePet(true); SavePet(); }
       }
       return 0;
     case WM_MOUSEMOVE:
@@ -150,6 +163,24 @@ LRESULT CALLBACK PetProc(HWND window, UINT message, WPARAM w, LPARAM l) {
 }
 }  // namespace
 
+bool TrayReady() { return installed; }
+
+void SetTrayLabels(std::wstring open, std::wstring toggle, std::wstring quit) {
+  openLabel = open;
+  toggleLabel = toggle;
+  quitLabel = quit;
+}
+
+bool NotifyInTray(const std::wstring& text) {
+  if (!installed || GetForegroundWindow() == tray.hWnd) return false;
+  auto info = tray;
+  info.uFlags = NIF_INFO;
+  info.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+  wcscpy_s(info.szInfoTitle,L"Pupu");
+  wcsncpy_s(info.szInfo,text.c_str(),_TRUNCATE);
+  return Shell_NotifyIconW(NIM_MODIFY,&info) != FALSE;
+}
+
 void ShowChat() {
   ShowWindow(tray.hWnd, SW_RESTORE);
   SetForegroundWindow(tray.hWnd);
@@ -181,6 +212,7 @@ void TogglePet() {
     ShowWindow(pet,SW_SHOWNOACTIVATE);
     SetTimer(pet,1,40,nullptr);
   }
+  SavePet();
 }
 
 void StartShell(HWND owner) {
@@ -203,6 +235,14 @@ void StartShell(HWND owner) {
   sizePx = MulDiv(128,static_cast<int>(GetDpiForWindow(owner)),96);
   pet = CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_NOACTIVATE,
       cls.lpszClassName,L"Pupu",WS_POPUP,0,0,sizePx,sizePx,nullptr,nullptr,cls.hInstance,nullptr);
+  PetPreferences prefs{};
+  DWORD bytes = sizeof(prefs);
+  if (RegGetValueW(HKEY_CURRENT_USER,kPrefs,L"Pet",RRF_RT_REG_BINARY,nullptr,&prefs,&bytes) == ERROR_SUCCESS &&
+      bytes == sizeof(prefs) && prefs.visible <= 1) {
+    anchor = prefs.point;
+    positioned = true;
+    if (!prefs.visible) return;
+  }
   TogglePet();
 }
 
@@ -214,8 +254,26 @@ bool ShellMessage(UINT message, WPARAM w, LPARAM l) {
   }
   if (message == WM_SIZE && w == SIZE_MINIMIZED && installed) ShowWindow(tray.hWnd,SW_HIDE);
   if (message != kTray) return false;
-  if (l == WM_LBUTTONUP) ShowChat();
-  if (l == WM_RBUTTONUP) TogglePet();
+  if (l == WM_LBUTTONUP || l == NIN_BALLOONUSERCLICK) ShowChat();
+  if (l == WM_RBUTTONUP) {
+    if (openLabel.empty()) { ShowChat(); return true; }
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return true;
+    AppendMenuW(menu,MF_STRING,1,openLabel.c_str());
+    AppendMenuW(menu,MF_STRING | (pet && IsWindowVisible(pet) ? MF_CHECKED : MF_UNCHECKED),2,toggleLabel.c_str());
+    AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+    AppendMenuW(menu,MF_STRING,3,quitLabel.c_str());
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    SetForegroundWindow(tray.hWnd);
+    const int selection = TrackPopupMenu(menu,TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                         cursor.x,cursor.y,0,tray.hWnd,nullptr);
+    DestroyMenu(menu);
+    PostMessageW(tray.hWnd,WM_NULL,0,0);
+    if (selection == 1) ShowChat();
+    if (selection == 2) TogglePet();
+    if (selection == 3) PostMessageW(tray.hWnd,WM_CLOSE,0,0);
+  }
   return true;
 }
 

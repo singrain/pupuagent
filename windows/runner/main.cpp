@@ -7,12 +7,14 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  auto arguments = GetCommandLineArguments();
+  const bool tray_start = arguments.size() == 1 && arguments.front() == "--tray";
   // The process owns the mutex until exit, including Flutter teardown.
   HANDLE instance_lock = CreateMutexW(nullptr, FALSE, L"Local\\Pupu.Desktop");
   if (!instance_lock) return EXIT_FAILURE;
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = FindWindowW(L"PUPU_RUNNER_WINDOW", nullptr);
-    if (existing) {
+    if (existing && !tray_start) {
       if (!IsWindowVisible(existing) || IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
       SetForegroundWindow(existing);
     }
@@ -32,12 +34,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
+  if (!tray_start) project.set_dart_entrypoint_arguments(std::move(arguments));
 
-  project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
-
-  FlutterWindow window(project);
+  FlutterWindow window(project, tray_start);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1000, 720);
   if (!window.Create(L"Pupu", origin, size)) {

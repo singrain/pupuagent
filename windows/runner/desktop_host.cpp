@@ -135,8 +135,31 @@ Value ClipboardFiles() {
   return Value(bytes);
 }
 
+std::wstring WideLabel(const std::string* text) {
+  if (!text || text->empty() || text->size() > 512) return {};
+  wchar_t label[513]{};
+  if (!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text->c_str(),-1,label,513)) return {};
+  return label;
+}
+
 void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> result) {
   const auto& method = call.method_name();
+  if (method == "trayLabels") {
+    const auto* args = std::get_if<Map>(call.arguments());
+    if (!args) return result->Error("INVALID_ARGUMENTS");
+    SetTrayLabels(WideLabel(Field(*args,"open")),WideLabel(Field(*args,"pet")),WideLabel(Field(*args,"quit")));
+    return result->Success();
+  }
+  if (method == "notifyInTray") {
+    const auto text = WideLabel(std::get_if<std::string>(call.arguments()));
+    return result->Success(Value(!text.empty() && NotifyInTray(text)));
+  }
+  if (method == "loginStart") {
+    const auto* change = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+    const int state = LoginStart(change);
+    if (state < 0 && change) return result->Error("SHORTCUT_UNAVAILABLE");
+    return result->Success(Value(state));
+  }
   if (method == "togglePet" || method == "showChat") {
     if (method == "togglePet") TogglePet();
     else ShowChat();

@@ -57,6 +57,16 @@ try {
     $archive = Join-Path $outputDir.FullName "Pupu-Windows-x64-$appVersion.zip"
     & tar.exe -a -cf $archive -C $bundle .
     if ($LASTEXITCODE) { throw 'Release archive failed' }
+    $check = Join-Path $outputDir.FullName ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $check | Out-Null
+    try {
+        & tar.exe -xf $archive -C $check
+        if ($LASTEXITCODE) { throw 'Release extraction failed' }
+        & $node (Join-Path $check 'windows-release.mjs') verify $appVersion
+        if ($LASTEXITCODE) { throw 'Extracted release verification failed' }
+    } finally {
+        Remove-Item -LiteralPath $check -Recurse -Force
+    }
     (Get-FileHash $archive -Algorithm SHA256).Hash | Set-Content -Encoding ascii "$archive.sha256"
     if ($env:GITHUB_OUTPUT) {
         "archive=$archive" >> $env:GITHUB_OUTPUT

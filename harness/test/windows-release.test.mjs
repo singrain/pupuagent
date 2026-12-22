@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { activate, seal } from '../../scripts/windows-release.mjs';
+import { activate, seal, verify } from '../../scripts/windows-release.mjs';
 
 test('Windows install and rollback never activate incomplete or modified bundles',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'Release 测试 '));
@@ -19,11 +19,30 @@ test('Windows install and rollback never activate incomplete or modified bundles
     await mkdir(dirname(path),{recursive:true});
     await writeFile(path,name);
   }
+  await assert.rejects(seal(source,'1.0.0+1'),/Missing .*happy.png/);
+  for (const path of ['happy.png','sleep.png','working.png']) {
+    await writeFile(join(source,'data/flutter_assets/assets/design/pupu-states',path),'image');
+  }
+  for (const path of ['tool/windows-local.mjs','tool/windows-codex.mjs','tool/windows-workspace.mjs',
+    'remote/remote-web/app.js','remote/remote-web/localization.json','remote/remote-web/hub.html']) {
+    const target = join(source,'runtime/harness',path);
+    await mkdir(dirname(target),{recursive:true});
+    await writeFile(target,'fixture');
+  }
   await rm(join(source,'vcruntime140.dll'));
   await assert.rejects(seal(source,'1.0.0+1'), /Missing vcruntime140.dll/);
   await writeFile(join(source,'vcruntime140.dll'),'runtime');
   await seal(source,'1.0.0+1');
+  // A pre-format install must still be a usable rollback target.
+  const manifest = join(source,'bundle.json');
+  const legacy = JSON.parse(await readFile(manifest,'utf8'));
+  delete legacy.format;
+  const missing = 'data/flutter_assets/assets/design/pupu-states/happy.png';
+  delete legacy.files[missing];
+  await rm(join(source,missing));
+  await writeFile(manifest,JSON.stringify(legacy));
   const first=await activate(root,source);
+  await writeFile(join(source,missing),'image');
   assert.ok((await launcher()).includes('versions\\'+first.id));
   await assert.rejects(activate(root,null),/No previous/);
   await writeFile(join(source,'pupu.exe'),'new');
@@ -53,10 +72,12 @@ test('Windows ZIP carries the tracked backend through extraction, update and rol
     cwd:repo, env:{...process.env,COPYFILE_DISABLE:'1'},
   });
   run(process.execPath,['scripts/stage-windows.mjs',join(source,backend)]);
-  const asset = 'assets/design/pupu-states/idle.png';
-  const destination = join(source,'data/flutter_assets',asset);
-  await mkdir(dirname(destination),{recursive:true});
-  await copyFile(join(repo,asset),destination);
+  for (const name of ['happy','working','sleep','idle']) {
+    const asset = 'assets/design/pupu-states/'+name+'.png';
+    const destination = join(source,'data/flutter_assets',asset);
+    await mkdir(dirname(destination),{recursive:true});
+    await copyFile(join(repo,asset),destination);
+  }
   await copyFile(join(repo,'scripts/windows-release.mjs'),join(source,'windows-release.mjs'));
   // The Windows workflow repeats this check using real binaries.
   for (const path of ['install.cmd','rollback.cmd','MSVCP140.dll','vcruntime140.dll',
@@ -70,7 +91,10 @@ test('Windows ZIP carries the tracked backend through extraction, update and rol
   assert.equal((await readFile(archive)).subarray(0,2).toString(),'PK');
   await mkdir(extracted);
   run(tar,['-xf',archive,'-C',extracted]);
+  assert.equal(await verify(extracted),'1.0.0+1');
+  run(process.execPath,[join(extracted,'windows-release.mjs'),'verify','1.0.0+1']);
   const first = await activate(install,extracted);
+  assert.match(await readFile(join(install,'Pupu.cmd'),'utf8'),/pupu\.exe" --tray/);
   const deployed = join(install,'versions',first.id,backend);
   for (const name of ['server.mjs','tool/windows-local.mjs','tool/windows-workspace.mjs','tool/windows-codex.mjs','remote/remote-web/hub.html']) {
     assert.deepEqual(await readFile(join(deployed,name)),await readFile(join(repo,'harness',name)));

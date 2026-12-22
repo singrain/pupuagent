@@ -8,8 +8,15 @@ const required = ['install.cmd','rollback.cmd','msvcp140.dll','vcruntime140.dll'
   'data/flutter_assets/assets/design/pupu-states/idle.png','pupu.exe','flutter_windows.dll','data/app.so','data/icudtl.dat',
   'runtime/node.exe','runtime/harness/server.mjs','runtime/cloudflared.exe','windows-release.mjs'];
 const manifest = 'bundle.json';
+const versionPattern = /^\d+\.\d+\.\d+\+\d+$/;
+const desktopFiles = [
+  ...['happy','working','sleep'].map(name=>'data/flutter_assets/assets/design/pupu-states/'+name+'.png'),
+  ...['tool/windows-local.mjs','tool/windows-workspace.mjs','tool/windows-codex.mjs',
+    'remote/remote-web/app.js','remote/remote-web/localization.json','remote/remote-web/hub.html']
+    .map(name=>'runtime/harness/'+name),
+];
 
-async function inventory(root) {
+async function inventory(root, desktop = false) {
   const files = Object.create(null);
   async function walk(dir) {
     const entries = await readdir(join(root, dir), {withFileTypes:true});
@@ -28,18 +35,22 @@ async function inventory(root) {
   }
   await walk('');
   const names = new Set(Object.keys(files).map(name=>name.toLowerCase()));
-  for (const name of required) if (!names.has(name)) throw Error('Missing ' + name);
+  if (names.size !== Object.keys(files).length) throw Error('Duplicate Windows filename');
+  for (const name of desktop ? [...required,...desktopFiles] : required) if (!names.has(name)) throw Error('Missing ' + name);
   return files;
 }
 
 export async function seal(root, version) {
-  if (!/^\d+\.\d+\.\d+\+\d+$/.test(version)) throw Error('Invalid version');
-  await writeFile(join(root,manifest),JSON.stringify({version,files:await inventory(root)}));
+  if (!versionPattern.test(version)) throw Error('Invalid version');
+  await writeFile(join(root,manifest),JSON.stringify({format:2,version,files:await inventory(root,true)}));
 }
 
-async function verify(root) {
+export async function verify(root) {
   const expected = JSON.parse(await readFile(join(root,manifest),'utf8'));
-  const actual = await inventory(root);
+  // Pre-format bundles remain valid rollback targets.
+  if (!versionPattern.test(expected.version) || (expected.format !== undefined && expected.format !== 2))
+    throw Error('Invalid release manifest');
+  const actual = await inventory(root,expected.format === 2);
   if (Object.keys(actual).length !== Object.keys(expected.files).length ||
       Object.entries(actual).some(([path, digest]) => expected.files[path] !== digest)) throw Error('Bundle verification failed');
   return expected.version;
@@ -72,7 +83,7 @@ export async function activate(root, source) {
     '@echo off',
     'setlocal DisableDelayedExpansion',
     'cd /d "%~dp0versions\\' + id + '" || exit /b 1',
-    'start "" ".\\pupu.exe"',
+    'if /i "%~1"=="--tray" (start "" ".\\pupu.exe" --tray) else (start "" ".\\pupu.exe")',
   ];
   await writeFile(temp,lines.join('\r\n')+'\r\n',{flag:'wx'});
   await rename(temp,launcher);
@@ -84,7 +95,11 @@ if (import.meta.main) {
   const [action,version] = process.argv.slice(2);
   const bundle = dirname(self);
   if (action === 'seal') await seal(bundle,version);
-  else {
+  else if (action === 'verify') {
+    const verified = await verify(bundle);
+    if (version && verified !== version) throw Error('Unexpected release version');
+    console.log('Verified Windows bundle ' + verified);
+  } else {
     if (process.platform !== 'win32' || !['install','rollback'].includes(action)) throw Error('Invalid action');
     const root = join(process.env.LOCALAPPDATA,'Programs','Pupu');
     const result = await activate(root,action === 'install' ? bundle : null);

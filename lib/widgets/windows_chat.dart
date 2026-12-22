@@ -27,7 +27,67 @@ class WindowsChat extends StatefulWidget {
   State<WindowsChat> createState() => _WindowsChatState();
 }
 
-class _WindowsChatState extends State<WindowsChat> {
+class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
+  final _pendingNotices = <String, CompanionNotice>{};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    WindowsShell.trayLabels(
+      tr('打开聊天'),
+      tr('桌面宠物'),
+      tr('退出 pupu'),
+    ).catchError((_) {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _showNotices();
+  }
+
+  void _showNotices() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingNotices.isEmpty) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      final notices = _pendingNotices.values.toList();
+      _pendingNotices.clear();
+      for (final notice in notices) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              [
+                notice.title,
+                notice.text,
+              ].where((part) => part.isNotEmpty).join('\n'),
+            ),
+            duration: const Duration(seconds: 10),
+          ),
+        );
+        unawaited(harness.acknowledgeNotice(notice.id));
+        if (notice.sessionId == active) reload();
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _notice(CompanionNotice notice) async {
+    if (!mounted || _pendingNotices.containsKey(notice.id)) return;
+    _pendingNotices[notice.id] = notice;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _showNotices();
+      return;
+    }
+    try {
+      await WindowsShell.notifyInTray(tr('有新提醒，点击查看。'));
+    } on PlatformException {
+      // Retain the in-app reminder if Explorer is restarting.
+    } on MissingPluginException {
+      // Test and older runners can still show the message in chat.
+    }
+  }
+
   late final CompanionHarness harness =
       widget.harness ?? PiHarness(host: DesktopHost.windows);
   final input = TextEditingController();
@@ -83,26 +143,8 @@ class _WindowsChatState extends State<WindowsChat> {
         reload();
       }
     };
-    harness.onNotice = (notice) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              [
-                notice.title,
-                notice.text,
-              ].where((part) => part.isNotEmpty).join('\n'),
-            ),
-            duration: const Duration(seconds: 10),
-          ),
-        );
-        await harness.acknowledgeNotice(notice.id);
-        if (notice.sessionId == active) reload();
-      });
-      WidgetsBinding.instance.ensureVisualUpdate();
-      WindowsShell.showChat().catchError((_) {});
-    };
+    WidgetsBinding.instance.addObserver(this);
+    harness.onNotice = _notice;
     restore();
   }
 
@@ -806,6 +848,7 @@ class _WindowsChatState extends State<WindowsChat> {
   void dispose() {
     live?.close();
     if (speaking) WindowsShell.speak('').catchError((_) {});
+    WidgetsBinding.instance.removeObserver(this);
     WindowsShell.onDrop(null);
     CompanionImageLoader.register(null);
     harness.onAttachmentResult = null;

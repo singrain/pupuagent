@@ -13,6 +13,7 @@ add_executable(${BINARY_NAME} WIN32
   "space_window.cpp"
   "window_controls.cpp"
   "desktop_shell.cpp"
+  "login_start.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

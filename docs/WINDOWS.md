@@ -47,7 +47,7 @@ The script restores Microsoft.Web.WebView2 1.0.2903.40, builds the Flutter runne
 
 ## Installation and rollback
 
-The build creates a versioned ZIP and a SHA-256 file under `build/windows-download`. To obtain a test build, select **Windows desktop** in GitHub Actions and run it on the desired branch. A successful run links to the x64 artifact in the job summary for 14 days. Extract the outer artifact first. Check the inner ZIP against the digest in the summary. Only the normal release build is packaged, before the credential test executable is built.
+The build creates a versioned ZIP under `build/windows-download`. It extracts a fresh copy, checks the version, required runtime files, pet images and file hashes, then writes the SHA-256 file. To obtain a test build, select **Windows desktop** in GitHub Actions and run it on the desired branch. A successful run links to the x64 artifact in the job summary for 14 days. Extract the outer artifact first. Check the inner ZIP against the digest in the summary. Only the normal release build is packaged, before the credential test executable is built.
 
 The build ZIP contains `install.cmd`, `rollback.cmd` and the complete app. The archive is unsigned. Use a trusted source and check the published checksum before running anything. File hashes detect corruption but do not authenticate a publisher.
 
@@ -62,7 +62,11 @@ The launcher retains the current and previous version IDs. Earlier and incomplet
 
 The current user's conversations and configuration live under `%LOCALAPPDATA%\Pupu\data`. Windows Credential Manager stores a generic credential under `Pupu/Model/svc-…` for each provider and endpoint pair. The app asks for the key again if it cannot read that credential. Do not copy the data directory into a distribution.
 
-A second launch in the same Windows session focuses the first window. Closing the window exits the app. The backend exits when its input pipe closes. Minimizing hides the window when the tray icon is available. Left-click the tray icon or click the pet to restore the window. Right-click the tray icon to toggle the pet. Drag the pet close to either side of a display to snap it to the work area. The pet reacts to local chat activity and rests after three idle minutes. Hover to wake it. Tasks and messaging remain active while minimized. Exiting stops them.
+A second launch in the same Windows session focuses the first window. Closing the window exits the app. The backend exits when its input pipe closes. Minimizing hides the window when the tray icon is available. Left-click the tray icon or click the pet to restore the window. Right-click the tray icon to open chat, toggle the pet or exit. Visibility and position are saved for the current user under HKCU\Software\Pupu\Desktop. Drag the pet close to either side of a display to snap it to the work area. The pet reacts to local chat activity and rests after three idle minutes. Hover to wake it. Tasks and messaging remain active while minimized. Exiting stops them.
+
+Login startup is off by default. Installed copies can enable it in System settings. The per-user Startup shortcut runs the stable Pupu.cmd launcher with --tray so it follows updates and rollbacks. Portable copies cannot change it. Without a tray icon the window opens normally. A second login launch leaves the existing window alone.
+
+Background reminders use a generic tray message without the task title or body. Click it or return to chat to see the details. Windows notification settings may suppress the banner.
 
 ## Validation
 
@@ -71,6 +75,8 @@ The Windows workflow extracts the ZIP, installs twice and rolls back using the s
 Before release, verify the regular bundle on a clean Windows account without development tools. Use a path containing spaces and non-ASCII characters. Connect a model, send a message, close Pupu and open it again. Check the previous reply, a second reply without re-entering the key, and the absence of a leftover backend after exit. Remove the test credential and verify that the next launch requests it again.
 
 Check the WebView2 window with the runtime installed and the default-browser fallback on a machine without it. Verify resizing, closing the window during startup, and reopening a space. In a disposable project, test Live preview, two consecutive questions, stopping during a reply and declined UI Automation requests. Change the target window between selection and confirmation and verify that no action occurs.
+
+Enable login startup, sign out and back in, and check that the chat stays hidden with Explorer running. Verify the tray menu and saved pet position after a restart. Test a reminder with banners disabled, then disable login startup and check the next sign-in.
 
 Also check pet hover and dragging across displays, Explorer restart and tray recovery, switching chats with unsent drafts, a minimized reminder, and a recurring task after restart. Import a space, edit it, reopen it, and check the saved data from a paired phone. Test both tunnel and fixed URL connections, revoke the device, then check the local hub. With test accounts, verify WeChat and WeCom binding, inbound messages and scheduled delivery before and after reboot.
 

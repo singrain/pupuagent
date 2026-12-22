@@ -12,7 +12,8 @@ enum WindowsPanel {
   channels('随身连接', Icons.devices_outlined),
   remote('网页连接', Icons.language),
   hub('Pupu 总控', Icons.hub_outlined),
-  pet('桌面宠物', Icons.pets_outlined);
+  pet('桌面宠物', Icons.pets_outlined),
+  system('系统设置', Icons.settings_outlined);
 
   const WindowsPanel(this.label, this.icon);
   final String label;
@@ -38,6 +39,7 @@ class _PanelState extends State<WindowsPanelDialog> {
   Map<String, dynamic>? channels;
   bool busy = false, refreshPending = false;
   String? error;
+  int? loginStart;
 
   @override
   void initState() {
@@ -65,6 +67,8 @@ class _PanelState extends State<WindowsPanelDialog> {
       await before?.call();
       if (!mounted) return;
       switch (widget.panel) {
+        case WindowsPanel.system:
+          loginStart = await WindowsShell.loginStart();
         case WindowsPanel.tasks:
           final items = <CompanionTask>[];
           int offset = 0;
@@ -84,7 +88,9 @@ class _PanelState extends State<WindowsPanelDialog> {
           break;
       }
     } catch (_) {
-      error = tr('连接未就绪');
+      error = widget.panel == WindowsPanel.system
+          ? tr('设置没能保存，请重试。')
+          : tr('连接未就绪');
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -131,6 +137,23 @@ class _PanelState extends State<WindowsPanelDialog> {
 
   List<Widget> content() {
     switch (widget.panel) {
+      case WindowsPanel.system:
+        return [
+          SwitchListTile(
+            title: Text(tr('登录 Windows 时启动 Pupu')),
+            subtitle: Text(
+              loginStart == -1
+                  ? tr('请先安装 Pupu，再从安装目录启动。')
+                  : tr('登录后在系统托盘运行，不自动打开聊天窗口。'),
+            ),
+            value: loginStart == 1,
+            onChanged: loginStart == null || loginStart == -1 || busy
+                ? null
+                : (enabled) => refresh(() async {
+                    await WindowsShell.loginStart(enabled);
+                  }),
+          ),
+        ];
       case WindowsPanel.tasks:
         return [
           if (!busy && tasks.isEmpty && error == null)

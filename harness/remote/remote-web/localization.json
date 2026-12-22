@@ -1,4 +1,52 @@
 {
+  "系统设置": {
+    "en": "System settings",
+    "es": "Ajustes del sistema",
+    "pt": "Configurações do sistema",
+    "ja": "システム設定",
+    "ko": "시스템 설정",
+    "zh-Hant": "系統設定"
+  },
+  "打开聊天": {
+    "en": "Open chat",
+    "es": "Abrir chat",
+    "pt": "Abrir conversa",
+    "ja": "チャットを開く",
+    "ko": "채팅 열기",
+    "zh-Hant": "開啟聊天"
+  },
+  "登录 Windows 时启动 Pupu": {
+    "en": "Start Pupu when I sign in to Windows",
+    "es": "Iniciar Pupu al iniciar sesión en Windows",
+    "pt": "Iniciar o Pupu ao entrar no Windows",
+    "ja": "Windows へのサインイン時に Pupu を起動",
+    "ko": "Windows 로그인 시 Pupu 시작",
+    "zh-Hant": "登入 Windows 時啟動 Pupu"
+  },
+  "请先安装 Pupu，再从安装目录启动。": {
+    "en": "Install Pupu and launch it from the installation folder.",
+    "es": "Instala Pupu y ábrelo desde la carpeta de instalación.",
+    "pt": "Instale o Pupu e abra-o pela pasta de instalação.",
+    "ja": "Pupu をインストールし、インストール先から起動してください。",
+    "ko": "Pupu를 설치한 후 설치 폴더에서 실행하세요.",
+    "zh-Hant": "請先安裝 Pupu，再從安裝目錄啟動。"
+  },
+  "登录后在系统托盘运行，不自动打开聊天窗口。": {
+    "en": "Run in the system tray after sign-in and keep chat closed.",
+    "es": "Ejecutar en la bandeja del sistema al iniciar sesión sin abrir el chat.",
+    "pt": "Executar na bandeja do sistema ao entrar sem abrir a conversa.",
+    "ja": "サインイン後はチャットを開かずにシステムトレイで実行します。",
+    "ko": "로그인 후 채팅 창을 열지 않고 시스템 트레이에서 실행합니다.",
+    "zh-Hant": "登入後在系統匣執行，不自動開啟聊天視窗。"
+  },
+  "有新提醒，点击查看。": {
+    "en": "New reminder. Click to view.",
+    "es": "Tienes un recordatorio. Haz clic para verlo.",
+    "pt": "Novo lembrete. Clique para ver.",
+    "ja": "新しいリマインダーがあります。クリックして確認してください。",
+    "ko": "새 알림이 있습니다. 클릭하여 확인하세요.",
+    "zh-Hant": "有新提醒，點擊查看。"
+  },
   "共享已停止。": {
     "en": "Sharing has stopped.",
     "es": "Se ha dejado de compartir.",

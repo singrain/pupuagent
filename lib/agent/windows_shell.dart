@@ -4,6 +4,19 @@ import 'package:flutter/services.dart';
 class WindowsShell {
   static const _shell = MethodChannel('pupu/windows');
 
+  static Future<int> loginStart([bool? enabled]) async =>
+      await _shell.invokeMethod<int>('loginStart', enabled) ?? -1;
+
+  static Future<void> trayLabels(String open, String pet, String quit) =>
+      _shell.invokeMethod<void>('trayLabels', {
+        'open': open,
+        'pet': pet,
+        'quit': quit,
+      });
+
+  static Future<bool> notifyInTray(String hint) async =>
+      await _shell.invokeMethod<bool>('notifyInTray', hint) ?? false;
+
   static Future<void> openSpace(String address) async {
     if (!RegExp(
       r'^http://127\.0\.0\.1:[0-9]{1,5}/local-space#[a-zA-Z0-9_-]{43}$',
