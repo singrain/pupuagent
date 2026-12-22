@@ -9,7 +9,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 
-fs::path Folder(REFKNOWNFOLDERID id) {
+fs::path ResolveKnownFolder(REFKNOWNFOLDERID id) {
   PWSTR path = nullptr;
   if (FAILED(SHGetKnownFolderPath(id, 0, nullptr, &path))) return {};
   fs::path value(path);
@@ -20,8 +20,8 @@ fs::path Folder(REFKNOWNFOLDERID id) {
 
 // A portable copy must never register a different installed version at login.
 int LoginStart(const bool* requested) {
-  const auto local = Folder(FOLDERID_LocalAppData);
-  const auto startup = Folder(FOLDERID_Startup);
+  const auto local = ResolveKnownFolder(FOLDERID_LocalAppData);
+  const auto startup = ResolveKnownFolder(FOLDERID_Startup);
   if (local.empty() || startup.empty()) return -1;
   const auto root = local / L"Programs" / L"Pupu";
   const auto launcher = root / L"Pupu.cmd";
