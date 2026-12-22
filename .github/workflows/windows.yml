@@ -46,9 +46,8 @@ jobs:
           $archive = Get-Item -LiteralPath '${{ steps.package.outputs.archive }}'
           $hash = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash
           if ($hash -ne (Get-Content -LiteralPath "$($archive.FullName).sha256" -Raw).Trim()) { throw 'Invalid ZIP checksum' }
-          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'Extracted Pupu')
-          tar.exe -xf $archive.FullName -C $stage.FullName
-          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          $stage = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'Extracted Pupu 测试')
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName, $stage.FullName)
           $env:PUPU_INSTALL_TEST = '1'
           $entry = Join-Path $env:LOCALAPPDATA 'Programs/Pupu/Pupu.cmd'
           $first = $null

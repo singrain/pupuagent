@@ -55,12 +55,14 @@ try {
     if ($LASTEXITCODE) { throw 'Release manifest failed' }
     $outputDir = New-Item -ItemType Directory -Force -Path build/windows-download
     $archive = Join-Path $outputDir.FullName "Pupu-Windows-x64-$appVersion.zip"
-    & tar.exe -a -cf $archive -C $bundle .
+    # Keep non-ASCII checkout paths out of tar's command-line arguments.
+    $relativeArchive = Join-Path (Resolve-Path -LiteralPath $outputDir.FullName -Relative) (Split-Path -Leaf $archive)
+    & tar.exe -a -cf $relativeArchive -C (Resolve-Path -LiteralPath $bundle -Relative) .
     if ($LASTEXITCODE) { throw 'Release archive failed' }
     $check = Join-Path $outputDir.FullName ([guid]::NewGuid().ToString())
     New-Item -ItemType Directory -Path $check | Out-Null
     try {
-        & tar.exe -xf $archive -C $check
+        & tar.exe -xf $relativeArchive -C (Resolve-Path -LiteralPath $check -Relative)
         if ($LASTEXITCODE) { throw 'Release extraction failed' }
         & $node (Join-Path $check 'windows-release.mjs') verify $appVersion
         if ($LASTEXITCODE) { throw 'Extracted release verification failed' }

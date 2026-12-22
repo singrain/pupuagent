@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { activate, seal, verify } from '../../scripts/windows-release.mjs';
 
@@ -68,8 +68,8 @@ test('Windows ZIP carries the tracked backend through extraction, update and rol
   const archive = join(dir,'Pupu-Windows-x64.zip');
   const install = join(dir,'Programs','Pupu');
   const backend = 'runtime/harness';
-  const run = (exe,args) => execFileSync(exe,args,{
-    cwd:repo, env:{...process.env,COPYFILE_DISABLE:'1'},
+  const run = (exe,args,cwd=repo) => execFileSync(exe,args,{
+    cwd, env:{...process.env,COPYFILE_DISABLE:'1'},
   });
   run(process.execPath,['scripts/stage-windows.mjs',join(source,backend)]);
   for (const name of ['happy','working','sleep','idle']) {
@@ -87,10 +87,11 @@ test('Windows ZIP carries the tracked backend through extraction, update and rol
   }
   const tar = process.platform === 'win32' ? 'tar.exe' : 'tar';
   run(process.execPath,[join(source,'windows-release.mjs'),'seal','1.0.0+1']);
-  run(tar,['-a','-cf',archive,'-C',source,'.']);
+  // Windows tar can lose Unicode arguments. Keep the Chinese path in the native working directory.
+  run(tar,['-a','-cf',basename(archive),'-C',basename(source),'.'],dir);
   assert.equal((await readFile(archive)).subarray(0,2).toString(),'PK');
   await mkdir(extracted);
-  run(tar,['-xf',archive,'-C',extracted]);
+  run(tar,['-xf',basename(archive),'-C',basename(extracted)],dir);
   assert.equal(await verify(extracted),'1.0.0+1');
   run(process.execPath,[join(extracted,'windows-release.mjs'),'verify','1.0.0+1']);
   const first = await activate(install,extracted);
