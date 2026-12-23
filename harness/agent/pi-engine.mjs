@@ -1492,7 +1492,8 @@ export class PiEngine {
     const sessions = join(root, 'sessions');
     const toolLog = Array.isArray(options.toolLog) ? options.toolLog : options.taskRuntime ? [] : null;
     const logStart = toolLog?.length;
-    const continuation = !probe ? createTaskContinuation({ originalIntent: message, onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null, toolLog,
+    const continuation = !probe ? createTaskContinuation({ originalIntent: message, scheduledTask: options.taskRuntime?.task,
+      onRequest: options.taskRuntime ? () => options.taskRuntime.request() : null, toolLog,
       // Report the plan on every change so the UI follows live.
       onPlan: plan => options.onPlan?.(plan) }) : null;
     await mkdir(sessions, { recursive: true });

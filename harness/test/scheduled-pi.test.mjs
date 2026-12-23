@@ -151,3 +151,65 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
     }
   });
 }
+
+for (const verdict of ['completed','length','blocked']) {
+  test('scheduled write retries only a truncated audit before WeChat delivery: '+verdict, async t => {
+    const root = await mkdtemp(join(tmpdir(),'pupu-audit-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const store = new AppStore(root);
+    await store.init();
+    const engine = new PiEngine(store);
+    await engine.init();
+    const writes = [], messages = [], audits = [];
+    const tool = {name:'mcp__fixture__write',scheduledQuery:false};
+    engine.mcp = {tools:()=>[tool],callTool:async (_,args)=>{
+      writes.push(args.path);
+      return {content:[{type:'text',text:'Saved '+args.path}]};
+    }};
+    let step = 0;
+    const provider = createServer(async (req,res)=>{
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      const call = (name,args)=>({role:'assistant',tool_calls:[{index:0,id:'call'+step,type:'function',
+        function:{name,arguments:JSON.stringify(args)}}]});
+      let delta, truncated = false;
+      if (body.tools?.length === 1 && body.tools[0].function.name === 'report_task_state') {
+        audits.push(body);
+        truncated = audits.length === 1 || verdict === 'length';
+        delta = truncated ? {role:'assistant',reasoning_content:'checking'}
+          : call('report_task_state',{state:verdict,reason:'fixture'});
+      } else {
+        step++;
+        delta = step <= 2 ? call(tool.name,{path:step === 1 ? 'data.json' : 'data.js'})
+          : {role:'assistant',content:'Daily digest'};
+      }
+      const choices = [{index:0,delta,finish_reason:truncated ? 'length' : delta.tool_calls ? 'tool_calls' : 'stop'}];
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.end('data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',model:'fixture',choices})+'\n\ndata: [DONE]\n\n');
+    });
+    await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));
+    t.after(()=>{provider.closeAllConnections();provider.close()});
+    const config = {provider:'pupu-custom',model:'fixture',baseUrl:'http://127.0.0.1:'+provider.address().port+'/v1'};
+    const scheduler = new Scheduler(root,{headless:true,sendToChat:async msg=>{messages.push(msg);return {ok:true}},
+      execute:async task=>{
+        const runtime = new ScheduledExecution(task,()=>scheduler.save());
+        try {
+          return await scheduledContext.run(runtime,()=>engine.run(config,'PUBLIC_KEY',runtime.prompt(),()=>{},false,
+            {taskId:task.id,taskRuntime:runtime}));
+        } finally { await runtime.finishSlice(); }
+      }});
+    await scheduler.init();
+    const task = await scheduler.create({kind:'action',title:'Daily',text:'Save both files and return digest',
+      dueAt:new Date().toISOString(),repeatMinutes:1440},{sessionId:'origin'});
+    task.target = {channelId:'weixin',chatKey:'fixture',chatType:'single'};
+    await scheduler.runDue();
+    assert.deepEqual(writes,['data.json','data.js']);
+    assert.equal(step,3);
+    assert.deepEqual(audits.map(b=>b.max_tokens ?? b.max_completion_tokens),[4096,8192]);
+    assert.match(JSON.stringify(audits[0].messages),/绑定渠道/);
+    assert.equal(task.lastRunStatus,verdict === 'completed' ? 'completed' : 'failed');
+    assert.equal(messages.length,verdict === 'completed' ? 1 : 0);
+    if (messages.length) assert.match(messages[0].content,/Daily digest/);
+  });
+}

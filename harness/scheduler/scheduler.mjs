@@ -528,7 +528,7 @@ export class Scheduler {
     return [
       { name: 'current_time', label: '查询当前时间', description: '查询真实当前时间，创建定时任务或计算相对时间前先调用；返回 UTC 和用户时区的时间。',
         parameters: Type.Object({}), execute: async () => content({ now: new Date(this.now()).toISOString(), timeZone: this.timeZone || 'Asia/Shanghai', local: new Date(this.now()).toLocaleString('sv-SE', { timeZone: this.timeZone || 'Asia/Shanghai' }) }) },
-      { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；固定内容通知Codex必须用codex_notify：text直接保存通知正文，到点不调用模型，按创建时绑定路由持久投递并防重试重复；不要把Git核对等前置步骤写进通知。action用于需要模型执行的任务，沿用已授权目录、命令确认，连接故障仅在安全时重试。成功时交付结果，执行失败仅在任务记录中保留原因。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。',
+      { name: 'schedule_task', label: '安排任务', description: '用户要求定时提醒或自动执行时保存任务。reminder 到点直接弹提醒；固定内容通知Codex必须用codex_notify：text直接保存通知正文，到点不调用模型，按创建时绑定路由持久投递并防重试重复；不要把Git核对等前置步骤写进通知。action用于需要模型执行的任务，沿用已授权目录，连接故障仅在安全时重试。成功时交付结果，执行失败仅在任务记录中保留原因。app 运行时执行，重启后补执行过期的一次任务。重复周期按固定分钟计算。时间必须含时区。' + (this.headless ? 'Linux 定时任务不能调用 run_command 或执行脚本。创建时把必要步骤改成已授权工具能直接完成的操作，做不到先说明限制。绑定聊天渠道时宿主投递最终回复，无需另发。' : '执行命令仍需相应授权。'),
         usage: {
           "when": "用户要求未来提醒、执行任务或在固定时间发送已有Codex通知正文。",
           "workflow": [
