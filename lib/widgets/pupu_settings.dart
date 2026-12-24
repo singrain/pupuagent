@@ -162,8 +162,8 @@ class PupuSettings extends StatelessWidget {
     'off': '关闭快捷键',
   };
   /// The hub page is served by the local harness on 127.0.0.1; opened on the Mac with Safari by default.
-  Future<void> _openHub() async {
-    const url = 'http://127.0.0.1:39431/hub';
+  Future<void> _openHub([String page = 'hub']) async {
+    final url = 'http://127.0.0.1:39431/$page';
     try {
       await Process.start('open', ['-a', 'Safari', url]);
     } catch (_) {
@@ -447,7 +447,18 @@ class PupuSettings extends StatelessWidget {
                       style: PupuType.caption(context),
                     ),
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                    onTap: _openHub,
+                    onTap: () => _openHub(),
+                  ),
+                  PupuNavigationTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    leading: const PupuIcon(PupuSymbol.grid, size: 17),
+                    title: Text(tr('共享看板'), style: PupuType.label(context)),
+                    subtitle: Text(
+                      tr('与另一台 Pupu 共享卡片和讨论，离线也能编辑。'),
+                      style: PupuType.caption(context),
+                    ),
+                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
+                    onTap: () => _openHub('boards'),
                   ),
                 ])
               else

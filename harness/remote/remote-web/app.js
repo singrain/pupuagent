@@ -834,6 +834,8 @@ async function poll() {
       $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
       $('addSpace').hidden = $('manageSpace').hidden = !state.linux?.admin;
       $('linuxHealthOpen').hidden = $('linuxManage').hidden = !state.linux?.admin;
+      $('boardOpen').hidden = !state.linux?.admin;
+      $('boardOpen').onclick = () => window.open('/boards','_blank','noopener');
       $('settingsMemory').hidden = $('settingsTasks').hidden = false;
       $('folderForm').hidden = !state.linux?.admin;
       if (!state.linux?.admin) {

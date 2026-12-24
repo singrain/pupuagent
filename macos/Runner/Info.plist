@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Pupu uses your local network to sync shared boards with devices you link.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Pupu shares your current location with a space only when you allow it, for features such as local weather.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

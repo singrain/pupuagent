@@ -12,6 +12,7 @@ enum WindowsPanel {
   channels('随身连接', Icons.devices_outlined),
   remote('网页连接', Icons.language),
   hub('Pupu 总控', Icons.hub_outlined),
+  boards('共享看板', Icons.dashboard_outlined),
   pet('桌面宠物', Icons.pets_outlined),
   system('系统设置', Icons.settings_outlined);
 

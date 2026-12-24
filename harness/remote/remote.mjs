@@ -1,6 +1,8 @@
 import { absoluteHostPath } from '../store/host-path.mjs';
 import { inboundAttachments, MAX_SEND_BODY } from '../store/inbound-attachments.mjs';
 import { resolveLocale, withLocale } from '../localization.mjs';
+import { Boards } from './boards.mjs';
+import { path as boardPath, maxBody } from './board-link.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
@@ -54,13 +56,34 @@ export class RemoteBridge {
   admissions = new Map();
   steering = new WeakMap();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ localSpaces, linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
+  constructor({ collaboration = false, localSpaces, linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
     Object.assign(this, { localSpaces, linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
+    if (collaboration && root) this.boards = new Boards(root,{
+      publicURL:()=>this.tunnelURL,
+      network:()=>this.boardNetwork(),
+    });
     this.tunnel = new TemporaryTunnel(url => {
       // TemporaryTunnel.stop() also notifies on an idle tunnel. It must never
       // erase a fixed reverse-proxy origin, including during a failed switch.
-      if (url || this.temporary) this.publicURL = url;
+      this.tunnelURL = url;
+      if (this.temporary) this.publicURL = url;
+      clearTimeout(this.boardRetry);
+      if (!this.boards?.internet || this.boards.closed) return;
+      if (url) this.boards.tick();
+      else {
+        this.boardRetry = setTimeout(() => {
+          if (this.boards.internet && !this.boards.closed) void this.boardNetwork().catch(() => {});
+        }, 60000);
+        this.boardRetry.unref();
+      }
     }, headless ? {binary:process.env.PUPU_CLOUDFLARED || fileURLToPath(new URL('../bin/cloudflared', import.meta.url))} : {});
+  }
+  async boardNetwork() {
+    clearTimeout(this.boardRetry);
+    if (this.boards?.internet) {
+      await this.listen();
+      await this.tunnel.start(this.port);
+    } else if (!this.temporary) this.tunnel.stop();
   }
   async persist() {
     if (this.root) await writeJson(join(this.root, 'remote-access.json'), { enabled: this.enabled, temporary: this.temporary === true, publicURL: this.temporary ? null : this.publicURL, devices: [...this.devices], operations: [...this.operations].map(([key, op]) => [key, { ...op, context: undefined }]) });
@@ -73,6 +96,10 @@ export class RemoteBridge {
     // take the app down — chat, memory and tools don't depend on it.
     if (!this.headless) {
       try { await this.listen(); } catch (_) {}
+    }
+    if (this.boards) {
+      await this.boards.restore();
+      if (this.boards.internet) void this.boardNetwork().catch(()=>{ this.tunnelError=true; });
     }
     if (!saved) return;
     this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
@@ -116,7 +143,9 @@ export class RemoteBridge {
   }
   async temporaryURL({ renew = false } = {}) {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
-    await this.tunnel.start(this.port, { renew });
+    const url = await this.tunnel.start(this.port, { renew: renew && (this.temporary === true || !this.boards?.internet) });
+    if (!this.enabled) throw failure('REMOTE_DISABLED');
+    this.publicURL = this.tunnelURL || url || this.publicURL;
     this.temporary = true;
     await this.persist();
     return this.status();
@@ -250,7 +279,7 @@ export class RemoteBridge {
       if (url.port || !url.hostname || url.hostname.endsWith('.trycloudflare.com')) throw failure('INVALID_PUBLIC_URL');
       origin = url.origin;
     }
-    this.tunnel.stop();
+    if (!this.boards?.internet) this.tunnel.stop();
     this.publicURL = origin;
     this.temporary = false;
     return this.status();
@@ -263,16 +292,19 @@ export class RemoteBridge {
     await this.persist(); return this.status();
   }
   async disable() {
-    this.enabled = false; this.code = null; this.tunnel.stop(); this.temporary = false;
+    this.enabled = false; this.code = null;
+    if (!this.boards?.internet) this.tunnel.stop();
+    if (this.temporary) this.publicURL = null;
+    this.temporary = false;
     // Keep the loopback renderer and hub available while remote routes are off.
-    if (this.localSpaces) {
+    if (this.localSpaces || this.boards) {
       await this.revoke();
       return this.status();
     }
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();
   }
-  close() { this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
+  close() { clearTimeout(this.boardRetry); this.boards?.close(); this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
   deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
   /// Device active: record this heartbeat and prune stale ones.
   touchDevice(id) {
@@ -439,17 +471,31 @@ export class RemoteBridge {
     if (this.headless && (url.pathname === '/hub' || url.pathname === '/hub.js' ||
         url.pathname.startsWith('/api/hub'))) throw failure('NOT_FOUND', 404);
     const onLoopback = req.headers.host === new URL(local).host;
+    if (this.boards && url.pathname === boardPath) {
+      if (req.method !== 'POST' || req.headers.origin || !this.boards.internet ||
+          !this.tunnelURL || req.headers.host !== new URL(this.tunnelURL).host) throw failure('NOT_FOUND',404);
+      try { return this.json(res,200,await this.boards.receive(await this.body(req,maxBody),true)); }
+      catch { throw failure('BOARD_DENIED',403); }
+    }
+    const boardPage = this.boards && ['/boards','/boards.js','/boards.css','/localization.json','/pupu-ink.png'].includes(url.pathname);
+    const boardControl = this.boards && url.pathname === '/api/boards';
     const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js'
       || url.pathname === '/style.css' || url.pathname === '/toast.js'
       || url.pathname === '/pupu-idle.png' || url.pathname === '/pupu-working.png'
       || url.pathname.startsWith('/api/hub');
     const localSpace = this.localSpaces && onLoopback && ['/local-space','/api/local-space','/app.js','/icons.svg','/space-frame','/localization.json','/pupu.png','/pupu-ink.png','/favicon-32.png','/manifest.webmanifest'].includes(url.pathname);
-    if (!this.enabled && !localSpace && !(onLoopback && hubRoute)) throw failure('REMOTE_DISABLED', 503);
+    if (!this.enabled && !localSpace && !(onLoopback && (hubRoute || boardPage || boardControl))) throw failure('REMOTE_DISABLED', 503);
     const origins = [local, this.publicURL].filter(Boolean);
     // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
     const expected = origins.find(origin => new URL(origin).host === req.headers.host);
     if (!expected) throw failure('INVALID_HOST', 403);
     if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
+    if (boardControl && !this.headless) {
+      if (!onLoopback || req.socket.remoteAddress !== '127.0.0.1' || req.headers['cf-ray'] ||
+          req.headers.forwarded || req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'] ||
+          req.method !== 'POST') throw failure('BOARD_DENIED',403);
+      return this.json(res,200,await this.boards.action(await this.body(req,24000)));
+    }
     if (localSpace && url.pathname === '/api/local-space' && req.method === 'POST') return this.localQuery(req,res);
     if (localSpace && url.pathname === '/local-space') url.pathname = '/';
     // Contains only the renderer. Space data is delivered separately via a
@@ -472,6 +518,9 @@ export class RemoteBridge {
     }
     // Only the public shell and approved icon assets are available before pairing.
     const staticFiles = {
+      '/boards': ['boards.html','text/html; charset=utf-8'],
+      '/boards.js': ['boards.js','text/javascript; charset=utf-8'],
+      '/boards.css': ['boards.css','text/css; charset=utf-8'],
       '/': ['index.html', 'text/html; charset=utf-8'],
       '/toast.js': ['toast.js', 'text/javascript; charset=utf-8'],
       '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
@@ -497,7 +546,7 @@ export class RemoteBridge {
       const [name, type] = asset;
       res.writeHead(200, { 'Content-Type': type });
       const bytes = await readFile(new URL(`./remote-web/${name}`, import.meta.url));
-      res.end(this.headless && name === 'index.html'
+      res.end(this.headless && ['index.html','boards.html'].includes(name)
         ? bytes.toString().replace('<html ', '<html data-host="linux" ') : bytes); return;
     }
     if (url.pathname.startsWith('/api/hub')) return this.handleHub(req, res, url);
@@ -560,6 +609,14 @@ export class RemoteBridge {
       res.end(bytes); return;
     }
     if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
+    if (boardControl) {
+      if (!device.admin || !this.headless || !this.linuxSettings) throw failure('BOARD_DENIED',403);
+      if (req.method === 'GET') return this.json(res,200,{csrf:device.csrf});
+      if (req.method !== 'POST') throw failure('BOARD_DENIED',403);
+      const input=await this.body(req,24000);
+      if (!this.deviceById(device.id)) throw failure('BOARD_DENIED',403);
+      return this.json(res,200,await this.boards.action(input));
+    }
     if (req.method === 'GET' && url.pathname === '/api/state') {
       if (this.linuxSettings) this.touchDevice(device.id);
       // Browsers cap persistent cookies. Renew on use; the host-side permanent grant

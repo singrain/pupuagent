@@ -10086,5 +10086,389 @@
     "ja": "添付ファイルを確認してください。",
     "ko": "첨부 파일을 확인해 주세요.",
     "zh-Hant": "請幫我看看這些附件。"
+  },
+  "操作失败，请检查连接、邀请码或卡片版本。": {
+    "zh-Hant": "操作失敗，請檢查連線、邀請碼或卡片版本。",
+    "en": "Check your connection, invitation or card version and try again.",
+    "es": "Revisa la conexión, la invitación o la versión de la tarjeta.",
+    "pt": "Verifique a conexão, o convite ou a versão do cartão.",
+    "ja": "接続、招待コード、カードの版を確認してください。",
+    "ko": "연결, 초대 코드 또는 카드 버전을 확인하세요."
+  },
+  "连接设置": {
+    "zh-Hant": "連線設定",
+    "en": "Connection settings",
+    "es": "Conexión",
+    "pt": "Conexão",
+    "ja": "接続設定",
+    "ko": "연결 설정"
+  },
+  "开启后允许局域网同步。跨网使用临时隧道，不授予远程控制权限。": {
+    "zh-Hant": "開啟後允許區域網路同步。跨網使用臨時通道，不授予遠端控制權限。",
+    "en": "Sync over the LAN. Connecting across networks uses a temporary tunnel and grants no remote control.",
+    "es": "Sincroniza en la red local. Entre redes se usa un túnel temporal sin dar control remoto.",
+    "pt": "Sincronize na rede local. Entre redes, um túnel temporário não concede controle remoto.",
+    "ja": "LAN 内で同期します。別のネットワークでは一時トンネルを使い、遠隔操作権限は付与しません。",
+    "ko": "LAN에서 동기화합니다. 다른 네트워크에는 임시 터널을 사용하며 원격 제어 권한은 부여하지 않습니다."
+  },
+  "开启协作": {
+    "zh-Hant": "開啟協作",
+    "en": "Enable collaboration",
+    "es": "Activar colaboración",
+    "pt": "Ativar colaboração",
+    "ja": "共同作業を有効化",
+    "ko": "협업 활성화"
+  },
+  "Cloudflare 跨网同步": {
+    "zh-Hant": "Cloudflare 跨網同步",
+    "en": "Sync across networks via Cloudflare",
+    "es": "Sincronizar entre redes con Cloudflare",
+    "pt": "Sincronizar entre redes via Cloudflare",
+    "ja": "Cloudflare でネットワーク間同期",
+    "ko": "Cloudflare로 네트워크 간 동기화"
+  },
+  "本机协作地址": {
+    "zh-Hant": "本機協作位址",
+    "en": "This device’s collaboration URL",
+    "es": "URL de colaboración de este dispositivo",
+    "pt": "URL de colaboração deste dispositivo",
+    "ja": "この端末の共同作業 URL",
+    "ko": "이 기기의 협업 주소"
+  },
+  "加入看板": {
+    "zh-Hant": "加入看板",
+    "en": "Join board",
+    "es": "Unirse al tablero",
+    "pt": "Entrar no quadro",
+    "ja": "ボードに参加",
+    "ko": "보드 참여"
+  },
+  "新建看板": {
+    "zh-Hant": "新增看板",
+    "en": "New board",
+    "es": "Crear tablero",
+    "pt": "Novo quadro",
+    "ja": "新規ボード",
+    "ko": "새 보드"
+  },
+  "只接受可信同事的邀请。请当面或通过其他渠道核对确认码。": {
+    "zh-Hant": "只接受可信同事的邀請。請當面或透過其他管道核對確認碼。",
+    "en": "Only join people you trust. Compare codes in person or over another channel.",
+    "es": "Acepta solo a personas de confianza. Compara los códigos en persona o por otro canal.",
+    "pt": "Aceite apenas pessoas de confiança. Compare os códigos pessoalmente ou em outro canal.",
+    "ja": "信頼できる相手のみ招待を受け、対面か別の経路でコードを照合してください。",
+    "ko": "신뢰하는 사람의 초대만 수락하세요. 직접 또는 다른 채널에서 코드를 대조하세요."
+  },
+  "与另一台 Pupu 共享卡片和讨论，离线也能编辑。": {
+    "zh-Hant": "與另一台 Pupu 共享卡片和討論，離線也能編輯。",
+    "en": "Share cards and discussions with another Pupu. Edit offline, too.",
+    "es": "Comparte tarjetas y conversaciones con otro Pupu. Edita incluso sin conexión.",
+    "pt": "Compartilhe cartões e conversas com outro Pupu. Edite mesmo offline.",
+    "ja": "別の Pupu とカードや議論を共有。オフラインでも編集できます。",
+    "ko": "다른 Pupu와 카드 및 토론을 공유하고 오프라인에서도 편집하세요."
+  },
+  "申请加入": {
+    "zh-Hant": "申請加入",
+    "en": "Request to join",
+    "es": "Solicitar acceso",
+    "pt": "Solicitar acesso",
+    "ja": "参加を申請",
+    "ko": "참여 요청"
+  },
+  "创建": {
+    "zh-Hant": "建立",
+    "en": "Create",
+    "es": "Crear",
+    "pt": "Criar",
+    "ja": "作成",
+    "ko": "만들기"
+  },
+  "我的显示名": {
+    "zh-Hant": "我的顯示名稱",
+    "en": "My display name",
+    "es": "Mi nombre visible",
+    "pt": "Meu nome de exibição",
+    "ja": "自分の表示名",
+    "ko": "내 표시 이름"
+  },
+  "邀请码": {
+    "zh-Hant": "邀請碼",
+    "en": "Invitation code",
+    "es": "Código de invitación",
+    "pt": "Código de convite",
+    "ja": "招待コード",
+    "ko": "초대 코드"
+  },
+  "看板名称": {
+    "zh-Hant": "看板名稱",
+    "en": "Board name",
+    "es": "Nombre del tablero",
+    "pt": "Nome do quadro",
+    "ja": "ボード名",
+    "ko": "보드 이름"
+  },
+  "编辑": {
+    "zh-Hant": "編輯",
+    "en": "Edit",
+    "es": "Editar",
+    "pt": "Editar",
+    "ja": "編集",
+    "ko": "편집"
+  },
+  "回复": {
+    "zh-Hant": "回覆",
+    "en": "Reply",
+    "es": "Responder",
+    "pt": "Responder",
+    "ja": "返信",
+    "ko": "답글"
+  },
+  "写卡片": {
+    "zh-Hant": "寫卡片",
+    "en": "Add card",
+    "es": "Añadir tarjeta",
+    "pt": "Adicionar cartão",
+    "ja": "カードを追加",
+    "ko": "카드 추가"
+  },
+  "双方可见。只有作者能修改自己的卡片。": {
+    "zh-Hant": "雙方可見。只有作者能修改自己的卡片。",
+    "en": "Visible to both members. Only the author can edit a card.",
+    "es": "Visible para ambos. Solo el autor puede editar su tarjeta.",
+    "pt": "Visível para ambos. Só o autor pode editar seu cartão.",
+    "ja": "両者に表示され、作成者だけが編集できます。",
+    "ko": "두 사람에게 보이며 작성자만 편집할 수 있습니다."
+  },
+  "内容": {
+    "zh-Hant": "內容",
+    "en": "Content",
+    "es": "Contenido",
+    "pt": "Conteúdo",
+    "ja": "内容",
+    "ko": "내용"
+  },
+  "暂无可用地址，请检查局域网或开启跨网同步。": {
+    "zh-Hant": "暫無可用位址，請檢查區域網路或開啟跨網同步。",
+    "en": "No address available. Check the LAN or enable cross-network sync.",
+    "es": "Sin dirección disponible. Revisa la red local o activa la sincronización entre redes.",
+    "pt": "Sem endereço disponível. Verifique a rede local ou ative a sincronização entre redes.",
+    "ja": "アドレスがありません。LAN を確認するか、ネットワーク間同期を有効にしてください。",
+    "ko": "주소가 없습니다. LAN을 확인하거나 네트워크 간 동기화를 켜세요."
+  },
+  "邀请": {
+    "zh-Hant": "邀請",
+    "en": "Invite",
+    "es": "Invitar",
+    "pt": "Convidar",
+    "ja": "招待",
+    "ko": "초대"
+  },
+  "邀请码有效期 10 分钟。确认关联后，对方将获得本看板的全部卡片。": {
+    "zh-Hant": "邀請碼有效期 10 分鐘。確認關聯後，對方將取得本看板的全部卡片。",
+    "en": "Valid for 10 minutes. Confirming gives the other member a copy of all cards on this board.",
+    "es": "Válido por 10 minutos. Al confirmar se comparten todas las tarjetas de este tablero.",
+    "pt": "Válido por 10 minutos. A confirmação compartilha todos os cartões deste quadro.",
+    "ja": "10 分間有効です。承認すると、このボードの全カードが相手に共有されます。",
+    "ko": "10분간 유효합니다. 확인하면 이 보드의 모든 카드가 상대방에게 공유됩니다."
+  },
+  "看板设置": {
+    "zh-Hant": "看板設定",
+    "en": "Board settings",
+    "es": "Ajustes del tablero",
+    "pt": "Configurações do quadro",
+    "ja": "ボード設定",
+    "ko": "보드 설정"
+  },
+  "允许本机 Pupu 阅读并起草留言": {
+    "zh-Hant": "允許本機 Pupu 閱讀並起草留言",
+    "en": "Let this Pupu read and draft posts",
+    "es": "Permitir que este Pupu lea y redacte mensajes",
+    "pt": "Permitir que este Pupu leia e redija mensagens",
+    "ja": "この Pupu に閲覧と下書きを許可",
+    "ko": "이 Pupu에 읽기와 초안 작성 허용"
+  },
+  "阅读会将内容提供给当前模型。草稿经你确认后才共享。": {
+    "zh-Hant": "閱讀會將內容提供給目前模型。草稿經你確認後才共享。",
+    "en": "Reading shares content with your current model. Drafts stay local until you approve.",
+    "es": "El modelo actual verá el contenido. Los borradores se comparten solo tras tu aprobación.",
+    "pt": "O modelo atual verá o conteúdo. Rascunhos só são compartilhados com sua aprovação.",
+    "ja": "閲覧すると現在のモデルに内容が渡ります。下書きの共有には承認が必要です。",
+    "ko": "읽으면 현재 모델에 내용이 전달됩니다. 초안은 승인 후에만 공유됩니다."
+  },
+  "更新对方的临时地址": {
+    "zh-Hant": "更新對方的臨時位址",
+    "en": "Update peer’s temporary URL",
+    "es": "Actualizar URL temporal del otro miembro",
+    "pt": "Atualizar URL temporária do outro membro",
+    "ja": "相手の一時 URL を更新",
+    "ko": "상대방 임시 주소 업데이트"
+  },
+  "删除": {
+    "zh-Hant": "刪除",
+    "en": "Delete",
+    "es": "Eliminar",
+    "pt": "Excluir",
+    "ja": "削除",
+    "ko": "삭제"
+  },
+  "解除关联": {
+    "zh-Hant": "解除關聯",
+    "en": "Unlink",
+    "es": "Desvincular",
+    "pt": "Desvincular",
+    "ja": "連携解除",
+    "ko": "연결 해제"
+  },
+  "删除本地看板？": {
+    "zh-Hant": "刪除本機看板？",
+    "en": "Delete the local board?",
+    "es": "¿Eliminar el tablero local?",
+    "pt": "Excluir o quadro local?",
+    "ja": "ローカルのボードを削除しますか？",
+    "ko": "로컬 보드를 삭제할까요?"
+  },
+  "停止同步并保留双方已有副本？": {
+    "zh-Hant": "停止同步並保留雙方已有副本？",
+    "en": "Stop syncing and keep both existing copies?",
+    "es": "¿Detener la sincronización y conservar ambas copias?",
+    "pt": "Parar a sincronização e manter ambas as cópias?",
+    "ja": "両方のコピーを残して同期を停止しますか？",
+    "ko": "양쪽 사본을 유지하고 동기화를 중지할까요?"
+  },
+  "已解除关联": {
+    "zh-Hant": "已解除關聯",
+    "en": "Unlinked",
+    "es": "Desvinculado",
+    "pt": "Desvinculado",
+    "ja": "連携解除済み",
+    "ko": "연결 해제됨"
+  },
+  "等待确认": {
+    "zh-Hant": "等待確認",
+    "en": "Awaiting confirmation",
+    "es": "Pendiente de confirmación",
+    "pt": "Aguardando confirmação",
+    "ja": "確認待ち",
+    "ko": "확인 대기"
+  },
+  "仅本机": {
+    "zh-Hant": "僅本機",
+    "en": "Local only",
+    "es": "Solo local",
+    "pt": "Apenas local",
+    "ja": "この端末のみ",
+    "ko": "로컬 전용"
+  },
+  "邀请已过期": {
+    "zh-Hant": "邀請已過期",
+    "en": "Invitation expired",
+    "es": "Invitación caducada",
+    "pt": "Convite expirado",
+    "ja": "招待期限切れ",
+    "ko": "초대 만료"
+  },
+  "同步已暂停": {
+    "zh-Hant": "同步已暫停",
+    "en": "Sync paused",
+    "es": "Sincronización en pausa",
+    "pt": "Sincronização pausada",
+    "ja": "同期停止中",
+    "ko": "동기화 일시 중지"
+  },
+  "等待重连": {
+    "zh-Hant": "等待重新連線",
+    "en": "Waiting to reconnect",
+    "es": "Esperando reconexión",
+    "pt": "Aguardando reconexão",
+    "ja": "再接続待ち",
+    "ko": "재연결 대기"
+  },
+  "已同步": {
+    "zh-Hant": "已同步",
+    "en": "Synced",
+    "es": "Sincronizado",
+    "pt": "Sincronizado",
+    "ja": "同期済み",
+    "ko": "동기화됨"
+  },
+  "同步中": {
+    "zh-Hant": "同步中",
+    "en": "Syncing",
+    "es": "Sincronizando",
+    "pt": "Sincronizando",
+    "ja": "同期中",
+    "ko": "동기화 중"
+  },
+  "局域网": {
+    "zh-Hant": "區域網路",
+    "en": "Local network",
+    "es": "Red local",
+    "pt": "Rede local",
+    "ja": "ローカルネットワーク",
+    "ko": "로컬 네트워크"
+  },
+  "共享看板": {
+    "zh-Hant": "共享看板",
+    "en": "Shared boards",
+    "es": "Tableros compartidos",
+    "pt": "Quadros compartilhados",
+    "ja": "共有ボード",
+    "ko": "공유 보드"
+  },
+  "确认码": {
+    "zh-Hant": "確認碼",
+    "en": "Verification code",
+    "es": "Código de verificación",
+    "pt": "Código de verificação",
+    "ja": "確認コード",
+    "ko": "확인 코드"
+  },
+  "核对一致，允许加入": {
+    "zh-Hant": "核對一致，允許加入",
+    "en": "Codes match, approve",
+    "es": "Los códigos coinciden, aceptar",
+    "pt": "Os códigos coincidem, aprovar",
+    "ja": "一致を確認して承認",
+    "ko": "코드 일치, 승인"
+  },
+  "撤销邀请": {
+    "zh-Hant": "撤銷邀請",
+    "en": "Revoke invite",
+    "es": "Revocar invitación",
+    "pt": "Revogar convite",
+    "ja": "招待を取り消す",
+    "ko": "초대 취소"
+  },
+  "Pupu 草稿": {
+    "zh-Hant": "Pupu 草稿",
+    "en": "Pupu draft",
+    "es": "Borrador de Pupu",
+    "pt": "Rascunho do Pupu",
+    "ja": "Pupu の下書き",
+    "ko": "Pupu 초안"
+  },
+  "确认发布": {
+    "zh-Hant": "確認發布",
+    "en": "Approve and post",
+    "es": "Aprobar y publicar",
+    "pt": "Aprovar e publicar",
+    "ja": "承認して投稿",
+    "ko": "승인 및 게시"
+  },
+  "丢弃": {
+    "zh-Hant": "捨棄",
+    "en": "Discard",
+    "es": "Descartar",
+    "pt": "Descartar",
+    "ja": "破棄",
+    "ko": "버리기"
+  },
+  "写下团队共识、安全边界，或一个待讨论的问题。": {
+    "zh-Hant": "寫下團隊共識、安全邊界，或一個待討論的問題。",
+    "en": "Add a team agreement, a safety rule or a question for discussion.",
+    "es": "Anota un acuerdo, una regla de seguridad o una pregunta.",
+    "pt": "Registre um acordo, uma regra de segurança ou uma pergunta.",
+    "ja": "合意事項、安全ルール、議題を書きましょう。",
+    "ko": "팀 합의, 안전 규칙, 토론할 질문을 작성해 보세요."
   }
 }

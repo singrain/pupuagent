@@ -1354,7 +1354,10 @@ export class PiEngine {
         return jsonToolResult(result);
       },
     })) : [];
-    const withMcp = [...usable, ...mcpTools];
+    const shared = !options.taskId && !options.notification && !options.background && !options.plan &&
+      !options.delegated && !options.repairWorkspace && !options.channel && (!options.remoteUser || options.boardAdmin?.())
+      ? this.boards?.tools(options.remoteUser ? options.boardAdmin : undefined) ?? [] : [];
+    const withMcp = [...usable, ...mcpTools, ...shared];
     const active = linux && (options.taskId || options.delegated || options.notification || options.background ||
       options.repairWorkspace || (this.linuxAccess && !this.linuxAccess.authority()?.authorized()))
       ? withMcp.filter(t => t.name !== 'run_command') : withMcp;

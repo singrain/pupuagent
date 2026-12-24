@@ -699,9 +699,11 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
   Future<void> openPanel(WindowsPanel panel) async {
     try {
       switch (panel) {
+        case WindowsPanel.boards:
         case WindowsPanel.hub:
           final status = await harness.remoteControl('status');
-          await WindowsShell.open('${status['localURL']}/hub');
+          final page = panel == WindowsPanel.hub ? 'hub' : 'boards';
+          await WindowsShell.open('${status['localURL']}/$page');
         case WindowsPanel.remote:
           await showDialog<void>(
             context: context,

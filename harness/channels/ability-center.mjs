@@ -17,7 +17,7 @@ export const abilities = [
   // One install entry (add external ability) is enough; the admin tools need no row.
   // hidden only hides the row: the tools still reach the model and switches still work.
   { id: 'mcp', title: 'MCP 管理', description: '在对话里查看、安装和移除第三方 MCP；安装后可以在能力中心单独开关。', match: name => ['mcp_list', 'mcp_install', 'mcp_remove'].includes(name), hidden: true },
-  { id: 'spaces', title: '空间', description: '导入和管理本地 H5 小应用（看板、报表、工具页）。只注册目录，不搬文件。', match: name => ['spaces_list', 'spaces_import', 'spaces_remove'].includes(name) },
+  { id: 'spaces', title: '空间', description: '导入和管理本地 H5 小应用（看板、报表、工具页）。只注册目录，不搬文件。', match: name => ['spaces_list', 'spaces_import', 'spaces_remove', 'shared_board'].includes(name) },
   { id: 'skills', title: 'Skill 管理', description: '查看、安装和移除你自己装的 Skill；装完在能力中心单独开关。', match: name => ['skill_list', 'skill_install', 'skill_remove'].includes(name), hidden: true },
   // A checklist is a working style, not an external ability, but it should be switchable:
   // useful in multi-step work, noise in small talk. report_task_state stays available when

@@ -1172,7 +1172,9 @@ function handleLocalizedRequest(request) {
           // Not awaited — recording a time must not slow the turn.
           if (steerable && !windows) dreamer.recordActivity().catch(() => {});
           const send = remoteSession
-            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true, existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
+            ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true,
+              boardAdmin: () => !!linux && remote.deviceById(remote.contexts.get(remote.context.getStore())?.deviceId)?.admin === true,
+              existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
           // Real tool output for the wrap-up checker: does the evidence support the claim,
           // not "did the executor say it finished".
@@ -1326,7 +1328,7 @@ async function spaceResource({spaceId, url, domain, imageOnly, embed}) {
   } finally { loadingResources--; }
 }
 remote = new RemoteBridge({
-  localSpaces,
+  collaboration:true, localSpaces,
   tasks: scheduler,
   headless: !!linux, bind: linux?.bind,
   linuxSettings: linux && {
@@ -1454,6 +1456,7 @@ remote = new RemoteBridge({
     return { accepted: true, targetRunId: activeRun.requestId };
   },
 });
+engine.boards = remote.boards;
 // Do not consume stdin until every asynchronous startup dependency is ready.
 let closeControl;
 if (linux) {
