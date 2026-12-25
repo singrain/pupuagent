@@ -1881,8 +1881,12 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       // Same storage, not a copy: same spaceId as host, so localStorage is shared.
       case "openSpaceWindow":
         guard let args = call.arguments as? [String: Any],
-              let spaceId = args["spaceId"] as? String, !spaceId.isEmpty,
-              let path = args["path"] as? String, !path.isEmpty else {
+              let spaceId = args["spaceId"] as? String, !spaceId.isEmpty else {
+          result(FlutterError(code: "BAD_SPACE", message: "空间参数不对", details: nil)); return
+        }
+        let path = args["path"] as? String ?? ""
+        let webURL = args["webURL"] as? String ?? ""
+        guard !path.isEmpty || !webURL.isEmpty else {
           result(FlutterError(code: "BAD_SPACE", message: "空间参数不对", details: nil)); return
         }
         if let existing = self.spaceWindows[spaceId] {
@@ -2118,6 +2122,9 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         result(nil)
       case "reloadSpace":
         if let id = call.arguments as? String { PupuSpaceView.reload(id) }
+        result(nil)
+      case "setSpaceTheme":
+        if let mode = call.arguments as? String { PupuSpaceView.setTheme(mode) }
         result(nil)
       case "spacePermissions":
         if let args = call.arguments as? [String: Any] {

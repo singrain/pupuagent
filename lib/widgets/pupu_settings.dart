@@ -449,17 +449,6 @@ class PupuSettings extends StatelessWidget {
                     trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
                     onTap: () => _openHub(),
                   ),
-                  PupuNavigationTile(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    leading: const PupuIcon(PupuSymbol.grid, size: 17),
-                    title: Text(tr('共享看板'), style: PupuType.label(context)),
-                    subtitle: Text(
-                      tr('与另一台 Pupu 共享卡片和讨论，离线也能编辑。'),
-                      style: PupuType.caption(context),
-                    ),
-                    trailing: const PupuIcon(PupuSymbol.chevronRight, size: 16),
-                    onTap: () => _openHub('boards'),
-                  ),
                 ])
               else
                 _SettingsGroup([

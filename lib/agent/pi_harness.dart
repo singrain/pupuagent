@@ -180,10 +180,8 @@ class PiHarness extends CompanionHarness {
   Future<Map<String, dynamic>> liveStop() => _request('live_stop', {});
 
   @override
-  Future<Map<String, dynamic>> liveAsk(
-    String text, {
-    String source = 'text',
-  }) => _request('live_ask', {'text': text, 'source': source});
+  Future<Map<String, dynamic>> liveAsk(String text, {String source = 'text'}) =>
+      _request('live_ask', {'text': text, 'source': source});
 
   @override
   Future<void> liveInterrupt() async {
@@ -213,8 +211,14 @@ class PiHarness extends CompanionHarness {
   Future<Map<String, dynamic>> uiPrefs() => _request('get_ui_prefs', {});
 
   @override
-  Future<void> setHelperProfile({required String profileId, String? key}) async {
-    await _request('set_helper_profile', {'profileId': profileId, 'key': key ?? ''});
+  Future<void> setHelperProfile({
+    required String profileId,
+    String? key,
+  }) async {
+    await _request('set_helper_profile', {
+      'profileId': profileId,
+      'key': key ?? '',
+    });
   }
 
   @override
@@ -427,14 +431,16 @@ class PiHarness extends CompanionHarness {
                   // Plan pushed on every change; before it only showed after the turn ended.
                   final items = (event['plan'] as Map)['items'];
                   if (items is List) {
-                    onPlan?.call(CompanionPlan(null, [
-                      for (final item in items)
-                        if (item is Map)
-                          CompanionPlanStep(
-                            '${item['step'] ?? ''}',
-                            '${item['status'] ?? 'pending'}',
-                          ),
-                    ]));
+                    onPlan?.call(
+                      CompanionPlan(null, [
+                        for (final item in items)
+                          if (item is Map)
+                            CompanionPlanStep(
+                              '${item['step'] ?? ''}',
+                              '${item['status'] ?? 'pending'}',
+                            ),
+                      ]),
+                    );
                   }
                 } else if (event['attachmentResult'] is List) {
                   // Straight from the backend that built the request: which attachments were
@@ -529,12 +535,12 @@ class PiHarness extends CompanionHarness {
                     onChannelSessions?.call();
                   }
                 } else if (event['live'] is Map) {
-                  onLive?.call(
-                    Map<String, dynamic>.from(event['live'] as Map),
-                  );
+                  onLive?.call(Map<String, dynamic>.from(event['live'] as Map));
                 } else if (event['dream'] is Map) {
                   final id = event['dream']['sessionId'];
                   if (id is String && id.isNotEmpty) onDream?.call(id);
+                } else if (event['sharedSpace'] is Map) {
+                  onSharedSpace?.call();
                 } else if (event['notice'] is Map) {
                   final notice = Map<String, dynamic>.from(
                     event['notice'] as Map,
@@ -1079,9 +1085,7 @@ class PiHarness extends CompanionHarness {
     }
     _cancelled = false;
     try {
-      if (host.nativeDesktop &&
-          !_sensitive &&
-          message.trim() == '取消文件授权') {
+      if (host.nativeDesktop && !_sensitive && message.trim() == '取消文件授权') {
         await _data.invokeMethod<void>('clearFolders');
         await _request('set_roots', {'roots': <String>[]});
         return CompanionReply(tr("文件夹授权已取消，之后需要重新选择文件夹才能访问。"), PupuMood.listen);
@@ -1170,8 +1174,10 @@ class PiHarness extends CompanionHarness {
 
   @override
   Future<Map<String, dynamic>> weixin(
-    String action, {String? ticket, String? verification}
-  ) async {
+    String action, {
+    String? ticket,
+    String? verification,
+  }) async {
     await initialize();
     return _request('channel_weixin', {
       'action': action,
@@ -1210,7 +1216,9 @@ class PiHarness extends CompanionHarness {
       result['activeId'] as String?,
       busy: result['busy'] == true,
       plan: result['plan'] is Map
-          ? CompanionPlan.fromJson(Map<String, dynamic>.from(result['plan'] as Map))
+          ? CompanionPlan.fromJson(
+              Map<String, dynamic>.from(result['plan'] as Map),
+            )
           : null,
     );
   }
@@ -1221,11 +1229,17 @@ class PiHarness extends CompanionHarness {
     final result = await _request('list_spaces', {});
     return (result['items'] as List? ?? [])
         .map(
-          (item) => CompanionSpace.fromJson(
-            Map<String, dynamic>.from(item as Map),
-          ),
+          (item) =>
+              CompanionSpace.fromJson(Map<String, dynamic>.from(item as Map)),
         )
         .toList();
+  }
+
+  @override
+  Future<int> sharedSpaceAttention() async {
+    await initialize();
+    final result = await _request('shared_space_status', {});
+    return (result['total'] as num?)?.toInt() ?? 0;
   }
 
   @override
@@ -1244,7 +1258,10 @@ class PiHarness extends CompanionHarness {
   @override
   Future<bool> renameSpace(String id, String title) async {
     await initialize();
-    final result = await _request('rename_space', {'spaceId': id, 'title': title});
+    final result = await _request('rename_space', {
+      'spaceId': id,
+      'title': title,
+    });
     return result['ok'] == true;
   }
 
@@ -1257,14 +1274,26 @@ class PiHarness extends CompanionHarness {
 
   @override
   Future<Map<String, dynamic>> spaceResource(
-    String id, String url, String domain, bool imageOnly, bool embed,
-  ) =>
-      _request('space_resource', {'spaceId': id, 'url': url, 'domain': domain, 'imageOnly': imageOnly, 'embed': embed});
+    String id,
+    String url,
+    String domain,
+    bool imageOnly,
+    bool embed,
+  ) => _request('space_resource', {
+    'spaceId': id,
+    'url': url,
+    'domain': domain,
+    'imageOnly': imageOnly,
+    'embed': embed,
+  });
 
   @override
   Future<bool> setSpacePinned(String id, bool pinned) async {
     await initialize();
-    final result = await _request('pin_space', {'spaceId': id, 'pinned': pinned});
+    final result = await _request('pin_space', {
+      'spaceId': id,
+      'pinned': pinned,
+    });
     return result['ok'] == true;
   }
 
@@ -1448,7 +1477,9 @@ class PiHarness extends CompanionHarness {
       total: total,
       // The plan travels with history: session state, not global.
       plan: result['plan'] is Map
-          ? CompanionPlan.fromJson(Map<String, dynamic>.from(result['plan'] as Map))
+          ? CompanionPlan.fromJson(
+              Map<String, dynamic>.from(result['plan'] as Map),
+            )
           : null,
     );
   }
@@ -1610,6 +1641,7 @@ class PiHarness extends CompanionHarness {
     onPartial = null;
     onNotice = null;
     onDream = null;
+    onSharedSpace = null;
     onLive = null;
     onRemoteRead = null;
     onChannelSessions = null;

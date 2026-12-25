@@ -53,6 +53,15 @@ function persistPending() {
   } catch { /* A photo may exceed storage quota. The live job still retains its bytes. */ }
 }
 let earlierBefore = null;
+let sharedSpaceAttention = 0;
+function paintSharedSpaceAttention() {
+  if (!linuxHost) return;
+  const unread = sharedSpaceAttention > 0;
+  for (const id of ['boardOpen', 'sideSettings', 'mobileSettings']) {
+    const button = $(id);
+    if (button) button.classList.toggle('shared-unread', unread);
+  }
+}
 let permissionsFromAbilities = false, foldersFromAbilities = false;
 let csrf = '', cursor = 0, runId = null, ownRunId = null, activeRunSession = null, current = null, streaming = null, refreshNeeded = false, polling = false, lastAutoRefresh = 0, sessionRevision = null, viewGeneration = 0, lastScheduled = [];
 let offline = false;
@@ -827,6 +836,8 @@ async function poll() {
       spaceDevice = state.deviceId;
     }
     lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
+    sharedSpaceAttention = Number(state.sharedSpace?.total) || 0;
+    paintSharedSpaceAttention();
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = false;
     $('foldersButton').hidden = false;
     $('permissionsButton').hidden = linuxHost;
@@ -834,7 +845,7 @@ async function poll() {
       $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
       $('addSpace').hidden = $('manageSpace').hidden = !state.linux?.admin;
       $('linuxHealthOpen').hidden = $('linuxManage').hidden = !state.linux?.admin;
-      $('boardOpen').hidden = !state.linux?.admin;
+      $('boardOpen').hidden = false;
       $('boardOpen').onclick = () => window.open('/boards','_blank','noopener');
       $('settingsMemory').hidden = $('settingsTasks').hidden = false;
       $('folderForm').hidden = !state.linux?.admin;

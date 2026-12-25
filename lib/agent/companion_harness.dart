@@ -143,9 +143,9 @@ class CompanionSpace {
     path: json['path'] as String? ?? '',
     lastOpenedAt: json['lastOpenedAt'] as String? ?? '',
     refresh: json['refresh'] as String? ?? '',
-    tasks: (json['tasks'] as List? ?? const [])
-        .whereType<String>()
-        .toList(growable: false),
+    tasks: (json['tasks'] as List? ?? const []).whereType<String>().toList(
+      growable: false,
+    ),
     pinned: json['pinned'] == true,
     icon: json['icon'] as String? ?? '',
     updated: json['updated'] == true,
@@ -487,7 +487,9 @@ class CompanionPlan {
       if (entry is! Map) continue;
       final step = (entry['step'] as String?)?.trim() ?? '';
       if (step.isEmpty) continue;
-      steps.add(CompanionPlanStep(step, entry['status'] as String? ?? 'pending'));
+      steps.add(
+        CompanionPlanStep(step, entry['status'] as String? ?? 'pending'),
+      );
     }
     if (steps.isEmpty) return null;
     final stamp = raw['updatedAt'];
@@ -633,7 +635,6 @@ class CompanionTask {
     final runs = history.where((run) => run['status'] != 'retrying').take(2);
     return runs.length == 2 && runs.every((run) => run['status'] == 'failed');
   }
-
 
   /// The statuses this build knows how to label. Anything else is displayed as unknown together with
   /// the raw value, so a new backend enum shows up as itself instead of as a plausible-but-wrong
@@ -833,8 +834,11 @@ abstract class CompanionHarness {
   Future<void> liveInterrupt() async {}
   Future<void> liveConfirm(String confirmId, bool approved) async {}
   Future<void> liveAudio(String data) async {}
-  Future<Map<String, dynamic>> liveSetCapabilities(Map<String, dynamic> capabilities) async =>
-      {'capabilities': {'screen': false, 'control': false}};
+  Future<Map<String, dynamic>> liveSetCapabilities(
+    Map<String, dynamic> capabilities,
+  ) async => {
+    'capabilities': {'screen': false, 'control': false},
+  };
 
   /// UI preferences. Real implementation in pi_harness.dart; this only keeps the base type compiling.
   Future<Map<String, dynamic>> uiPrefs() async => const {};
@@ -856,7 +860,8 @@ abstract class CompanionHarness {
     String? api,
     String? realtimeProvider,
   }) async => null;
-  Future<Map<String, dynamic>> setUiPref(String key, Object value) async => const {};
+  Future<Map<String, dynamic>> setUiPref(String key, Object value) async =>
+      const {};
 
   /// Third-party MCP servers: list, add, remove, reconnect.
   Future<Map<String, dynamic>> mcpControl({
@@ -935,6 +940,7 @@ abstract class CompanionHarness {
 
   /// Current triple-think round. Round and elapsed only, no draft text.
   void Function(CompanionThinkRound)? onThinking;
+
   /// Model reasoning stream (deltas). Not onThinking: that one is the triple-think
   /// round notice; this is the reasoning text for display.
   void Function(String)? onReasoning;
@@ -946,6 +952,9 @@ abstract class CompanionHarness {
   void Function(String)? onAssistantMessage;
   void Function(CompanionNotice)? onNotice;
   void Function(String sessionId)? onDream;
+
+  /// Shared-space mention or approval state changed: refresh the sidebar dot.
+  void Function()? onSharedSpace;
 
   /// A new conversation started in a channel (WeCom/Feishu): the sidebar must re-read the list.
   void Function()? onChannelSessions;
@@ -1034,6 +1043,9 @@ abstract class CompanionHarness {
   /// Space list. An empty default means the backend lacks the capability, not "no spaces".
   Future<List<CompanionSpace>> listSpaces() async => const [];
 
+  /// Unread mentions plus shared-space requests awaiting the local user.
+  Future<int> sharedSpaceAttention() async => 0;
+
   /// Import a directory; the result carries ok/error so the UI can explain.
   Future<Map<String, dynamic>> addSpace({
     required String path,
@@ -1044,7 +1056,11 @@ abstract class CompanionHarness {
   Future<bool> renameSpace(String id, String title) async => false;
   Future<bool> removeSpace(String id) async => false;
   Future<Map<String, dynamic>?> spaceResource(
-    String id, String url, String domain, bool imageOnly, bool embed,
+    String id,
+    String url,
+    String domain,
+    bool imageOnly,
+    bool embed,
   ) async => null;
 
   Future<bool> setSpacePinned(String id, bool pinned) async => false;
@@ -1061,8 +1077,10 @@ abstract class CompanionHarness {
   /// pretending the channel is simply disconnected, so the settings page can say which it is.
   Future<Map<String, dynamic>> channelState() async => const {'channels': []};
   Future<Map<String, dynamic>> weixin(
-    String action, {String? ticket, String? verification}
-  ) async => throw UnimplementedError('weixin');
+    String action, {
+    String? ticket,
+    String? verification,
+  }) async => throw UnimplementedError('weixin');
   Future<void> channelConnect({
     required String botId,
     required String secret,

@@ -8,6 +8,7 @@ import { McpServers } from './mcp-servers.mjs';
 import { searchRegistry, fetchRegistryEntry } from './mcp-registry.mjs';
 import { searchAbilities } from './ability-search.mjs';
 import { RemoteBridge } from './remote/remote.mjs';
+import { BoardAgent } from './remote/board-agent.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking, serviceAccount, createCandidate } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
@@ -640,6 +641,7 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
   }
   if (linux) await remote.restore();
   else await remote.restore().catch(() => {});
+  boardAgent?.pump();
   return { ...result, imageInputSupported: engine.supportsImages(store.config || {}) };
 }
 
@@ -657,7 +659,7 @@ const windowsMethods = new Set([
   'init', 'ping', 'abort', 'send', 'list_sessions', 'open_session', 'new_session', 'rename_session',
   'mark_session_read', 'channel_state', 'channel_connect', 'channel_disconnect', 'channel_weixin',
   'remote_control', 'remote_send', 'list_tasks', 'task_approval', 'ack_notice', 'delivery_options',
-  'set_task_channel', 'list_spaces', 'add_space', 'touch_space', 'remove_space', 'windows_space',
+  'set_task_channel', 'list_spaces', 'shared_space_status', 'add_space', 'touch_space', 'remove_space', 'windows_space',
   'message_image', 'document_text', 'search_sessions',
 ]);
 function historyWindow(request) {
@@ -822,6 +824,10 @@ function handleLocalizedRequest(request) {
       if (request.action === 'trigger') return scheduler.trigger(request.taskId);
       throw new Error('INVALID_TASK_ACTION');
     }).then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message }));
+    return;
+  }
+  if (request.method === 'shared_space_status') {
+    output({ id: request.id, result: remote.boards?.status() ?? { unread: 0, decisions: 0, total: 0 } });
     return;
   }
   if (request.method === 'list_tasks') {
@@ -1173,7 +1179,7 @@ function handleLocalizedRequest(request) {
           if (steerable && !windows) dreamer.recordActivity().catch(() => {});
           const send = remoteSession
             ? async (message, delta, options) => companion.view(await engine.run(store.config, companion.key, message, delta, false, { ...options, remoteUser: true,
-              boardAdmin: () => !!linux && remote.deviceById(remote.contexts.get(remote.context.getStore())?.deviceId)?.admin === true,
+              boardAccess: () => !!linux && !!remote.deviceById(remote.contexts.get(remote.context.getStore())?.deviceId),
               existingSession: remoteSession }), { taskCompleted: engine.lastRunCompleted === true })
             : companion.send.bind(companion);
           // Real tool output for the wrap-up checker: does the evidence support the claim,
@@ -1457,6 +1463,24 @@ remote = new RemoteBridge({
   },
 });
 engine.boards = remote.boards;
+let boardAgent = null;
+if (remote.boards) {
+  let lastSharedStatus = null;
+  boardAgent = new BoardAgent(root, {
+    boards: remote.boards, engine,
+    getModel: () => store.config && companion.key ? { config: store.config, key: companion.key } : null,
+    onError: error => { try { void recordFailure(root, { phase: 'board-agent', error }); } catch {} },
+  });
+  remote.boards.onChange = () => {
+    const status = remote.boards.status();
+    const signature = JSON.stringify(status);
+    if (signature !== lastSharedStatus) {
+      lastSharedStatus = signature;
+      output({ sharedSpace: status });
+    }
+    boardAgent?.pump();
+  };
+}
 // Do not consume stdin until every asynchronous startup dependency is ready.
 let closeControl;
 if (linux) {

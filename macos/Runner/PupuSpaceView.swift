@@ -185,6 +185,7 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   private var spaceHost: String { spaceId.isEmpty ? "space" : spaceId.lowercased() }
   private let spaceId: String
   private let rootURL: URL
+  private let webEntryURL: URL?
   private var channel: FlutterMethodChannel?
   /// Watch the directory for changes: editor saves reload the page.
   private var watcher: DispatchSourceFileSystemObject?
@@ -212,7 +213,16 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     permissions = SpacePermissions(args)
     spaceId = args["spaceId"] as? String ?? ""
     let path = args["path"] as? String ?? ""
-    rootURL = URL(fileURLWithPath: path, isDirectory: true)
+    let webRaw = args["webURL"] as? String ?? ""
+    let candidate = URL(string: webRaw)
+    let localWeb: URL? = {
+      guard let url = candidate, url.scheme == "http", url.host == "127.0.0.1",
+            let port = url.port, port > 0, port <= 65535, url.user == nil,
+            url.password == nil, url.path == "/boards" else { return nil }
+      return url
+    }()
+    webEntryURL = localWeb
+    rootURL = URL(fileURLWithPath: localWeb == nil ? path : "", isDirectory: true)
 
     super.init(frame: frame)
 
@@ -231,7 +241,8 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     // Bridge: the only way out; the host filters by kind whitelist.
     config.userContentController.add(self, name: PupuSpaceView.bridgeName)
 
-    if let url = Bundle.main.resourceURL?.appendingPathComponent("pupu-harness/remote/remote-web/space-actions.js"),
+    if webEntryURL == nil,
+       let url = Bundle.main.resourceURL?.appendingPathComponent("pupu-harness/remote/remote-web/space-actions.js"),
        let actions = try? String(contentsOf: url, encoding: .utf8) {
       // Ordinary page messages cannot mint privileged actions. Bind the native
       // sender before any space script runs and keep its key in the closure.
@@ -281,6 +292,7 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
       button.isHidden = !detached
       addSubview(button)
     }
+    permissionsButton.isHidden = !detached || webEntryURL != nil
     failure.textColor = .secondaryLabelColor
     failure.alignment = .center
     failure.isHidden = true
@@ -304,7 +316,7 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     }
 
     Self.openViews.add(self)
-    startWatching()
+    if webEntryURL == nil { startWatching() }
     loadEntry()
   }
 
@@ -368,6 +380,17 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
     }
   }
 
+  /// Built-in Shared space follows the client's appearance without reloading its page.
+  static func setTheme(_ mode: String) {
+    guard ["light", "dark", "system"].contains(mode) else { return }
+    for view in openViews.allObjects where view.webEntryURL != nil {
+      view.webView.evaluateJavaScript("""
+        window.dispatchEvent(new CustomEvent('pupu-theme',{detail:'\(mode)'}));
+        if (window.pupuSharedTheme) window.pupuSharedTheme.apply('\(mode)');
+      """)
+    }
+  }
+
   static func notifyDenial(for id: String, in window: NSWindow) {
     guard let view = openViews.allObjects.first(where: { $0.spaceId == id && $0.window === window }) else { return }
     view.dismissNotice?.cancel()
@@ -393,6 +416,12 @@ final class PupuSpaceView: NSView, WKURLSchemeHandler, WKScriptMessageHandler {
   }
 
   private func loadEntry() {
+    // Built-in Shared space: load the loopback page directly so its same-origin
+    // fetch('/api/boards') talks to the local harness, without browser handoff.
+    if let webEntryURL {
+      webView.load(URLRequest(url: webEntryURL))
+      return
+    }
     // host is the spaceId, not a fixed "space":
     //
     // localStorage is per origin (scheme + host + port), so shared hosts collide.
@@ -775,6 +804,14 @@ extension PupuSpaceView: WKNavigationDelegate {
     }
     if navigationAction.targetFrame?.isMainFrame == false {
       decisionHandler(["about:srcdoc", "about:blank"].contains(url.absoluteString) ? .allow : .cancel)
+      return
+    }
+    if let entry = webEntryURL {
+      if url.scheme == "http", url.host == entry.host, url.port == entry.port {
+        decisionHandler(.allow)
+      } else {
+        decisionHandler(.cancel)
+      }
       return
     }
     if url.scheme == "pupu-space", url.host == spaceHost {

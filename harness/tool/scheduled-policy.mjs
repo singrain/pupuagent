@@ -13,7 +13,8 @@ export function scheduledPolicy(tool, args = {}) {
   const query = queries.has(name) || (name?.startsWith('mcp__') && tool.scheduledQuery === true);
   const read = query || reads.has(name) ||
     (name === 'desktop_call' && catalogReadOnly(args.name)) ||
-    (name === 'desktop_control_step' && ['read', 'end'].includes(args.action));
+    (name === 'desktop_control_step' && ['read', 'end'].includes(args.action)) ||
+    (name === 'shared_board' && ['list', 'read'].includes(args.action));
   return { query, read };
 }
 

@@ -21,6 +21,28 @@ test('空间的工具能读到详细说明', async () => {
   assert.match(guide, /pupu\.json/);
 });
 
+test('共享空间有说明，能读到邀请加入、直接发布与删除边界', async () => {
+  const guide = await engine().skillFor('shared_board');
+  assert.ok(guide, '新能力也要有 L2 说明');
+  assert.match(guide, /pupu1\./);
+  assert.match(guide, /join/);
+  assert.match(guide, /确认码/);
+  assert.match(guide, /直接发布/);
+  assert.match(guide, /不需要用户审核/);
+  assert.match(guide, /定时任务/);
+  assert.match(guide, /accept/);
+  assert.match(guide, /共享空间页面/);
+  assert.match(guide, /authorName/);
+  assert.match(guide, /participating/);
+  assert.match(guide, /不要把名字写成/);
+  assert.match(guide, /删除只能在共享空间页面/);
+  assert.match(guide, /mentions/);
+  assert.match(guide, /默认不要带/);
+  assert.match(guide, /peer-pupu/);
+  assert.match(guide, /连续.*5 轮/);
+  assert.match(guide, /被 @ 时/);
+});
+
 test('Live 也有说明，能读到怎么开和限制', async () => {
   const guide = await engine().skillFor('live');
   assert.ok(guide, '新能力也要有 L2 说明');

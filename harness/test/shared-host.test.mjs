@@ -38,6 +38,9 @@ test('native roots distinguish absolute paths, UNC, volumes and sibling prefixes
 test('scheduled tools distinguish a fresh read, a recoverable query and an unknown action', () => {
   assert.deepEqual(scheduledPolicy({name:'desktop_control_step'}, {action:'read'}), {read:true, query:false});
   assert.deepEqual(scheduledPolicy({name:'web_read'}), {read:true, query:true});
+  assert.equal(scheduledPolicy({name:'shared_board'}, {action:'list'}).read, true);
+  assert.equal(scheduledPolicy({name:'shared_board'}, {action:'read'}).read, true);
+  assert.equal(scheduledPolicy({name:'shared_board'}, {action:'write'}).read, false);
   assert.equal(scheduledPolicy({name:'unknown', scheduledQuery:true}).read, false);
   assert.equal(scheduledPolicy({name:'desktop_call'}, {name:'click'}).read, false);
   const source = {type:'remote', url:'https://demo-hackernews.sidetrip.ai/mcp'};

@@ -16,7 +16,7 @@ async function until(check) {
 }
 const ok = () => true;
 import { RemoteBridge } from '../remote/remote.mjs';
-import { weixinRemote } from '../channels/weixin-remote.mjs';
+import { remoteIntent, weixinRemote } from '../channels/weixin-remote.mjs';
 
 const fixture = async (t, remote) => {
   const root = await mkdtemp(join(tmpdir(),'pupu-channel-'));
@@ -239,6 +239,18 @@ test('only a direct owner text gets a regular fixed-origin code, outside model h
   assert.equal(remote.tunnel.process,null);
 });
 
+test('remote chat accepts natural owner requests without matching explanations', () => {
+  for (const text of ['远程连接','远程连接？','远程连接一下','帮我远程连接','打开远程连接','帮我开一下远程连接','把远程连接打开','远程连接怎么开','我要远程连一下这台 Linux','我想用手机连这台 Linux，给我发个地址和配对码','给我发个远程连接地址和配对码']) {
+    assert.equal(remoteIntent(text),'open',text);
+  }
+  for (const text of ['关闭临时连接','关闭远程连接','把远程连接关掉','/remote off']) {
+    assert.equal(remoteIntent(text),'close',text);
+  }
+  for (const text of ['解释一下打开远程连接的原理','远程连接怎么用','关闭远程连接会怎样','远程连接会怎样','远程 MCP 怎么开']) {
+    assert.equal(remoteIntent(text),null,text);
+  }
+});
+
 test('Weixin reuses temporary access, closes it and cleans up undelivered credentials',async t=>{
   const remote = new RemoteBridge({headless:true});
   remote.enabled = true;
@@ -258,7 +270,7 @@ test('Weixin reuses temporary access, closes it and cleans up undelivered creden
     {sendText:async reply=>{replies.push(reply); return delivered;}},()=>active);
   const publish = () => children.at(-1).stderr.emit('data','https://linux-test.trycloudflare.com');
   assert.equal(command('打开远程连接',false),false);
-  assert.equal(command('远程连接？'),false);
+  assert.equal(command('远程连接怎么用？'),false);
   assert.equal(command('解释一下打开远程连接的原理'),false);
   assert.equal(command('打开远程连接'),true);
   command('/remote');

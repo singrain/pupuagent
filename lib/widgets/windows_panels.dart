@@ -12,7 +12,6 @@ enum WindowsPanel {
   channels('随身连接', Icons.devices_outlined),
   remote('网页连接', Icons.language),
   hub('Pupu 总控', Icons.hub_outlined),
-  boards('共享看板', Icons.dashboard_outlined),
   pet('桌面宠物', Icons.pets_outlined),
   system('系统设置', Icons.settings_outlined);
 
@@ -41,17 +40,20 @@ class _PanelState extends State<WindowsPanelDialog> {
   bool busy = false, refreshPending = false;
   String? error;
   int? loginStart;
+  int sharedAttention = 0;
 
   @override
   void initState() {
     super.initState();
     if (widget.panel == WindowsPanel.channels) h.onChannelStatus = refresh;
+    if (widget.panel == WindowsPanel.spaces) h.onSharedSpace = refresh;
     refresh();
   }
 
   @override
   void dispose() {
     if (widget.panel == WindowsPanel.channels) h.onChannelStatus = null;
+    if (widget.panel == WindowsPanel.spaces) h.onSharedSpace = null;
     super.dispose();
   }
 
@@ -83,6 +85,11 @@ class _PanelState extends State<WindowsPanelDialog> {
           tasks = items;
         case WindowsPanel.spaces:
           spaces = await h.listSpaces();
+          try {
+            sharedAttention = await h.sharedSpaceAttention();
+          } catch (_) {
+            sharedAttention = 0;
+          }
         case WindowsPanel.channels:
           channels = await h.channelState();
         default:
@@ -114,6 +121,16 @@ class _PanelState extends State<WindowsPanelDialog> {
         _ => tr('连接未就绪'),
       };
     }
+  }
+
+  Future<String> boardsUrl({String? dialog}) async {
+    var base = 'http://127.0.0.1:39431/boards';
+    try {
+      final status = await h.remoteControl('status');
+      final local = status['localURL'];
+      if (local is String && local.isNotEmpty) base = '$local/boards';
+    } catch (_) {}
+    return dialog == null ? base : '$base?dialog=$dialog';
   }
 
   Future<bool> confirm(String action, String title) async =>
@@ -188,8 +205,45 @@ class _PanelState extends State<WindowsPanelDialog> {
       case WindowsPanel.spaces:
         return [
           ListTile(
+            key: const ValueKey('windows-shared-space-entry'),
+            leading: const Icon(Icons.public_outlined),
+            title: Text(tr('共享空间')),
+            subtitle: Text(tr('与另一台 Pupu 共享卡片和讨论，离线也能编辑。')),
+            trailing: sharedAttention > 0
+                ? Container(
+                    key: const ValueKey('windows-shared-space-dot'),
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.error,
+                      shape: BoxShape.circle,
+                    ),
+                  )
+                : null,
+            onTap: () => refresh(
+              () async => WindowsShell.openSpace(await boardsUrl()),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_box_outlined),
+            title: Text(tr('创建共享空间')),
+            onTap: () => refresh(
+              () async => WindowsShell.openSpace(
+                await boardsUrl(dialog: 'create'),
+              ),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.login_outlined),
+            title: Text(tr('加入共享空间')),
+            onTap: () => refresh(
+              () async => WindowsShell.openSpace(await boardsUrl(dialog: 'join')),
+            ),
+          ),
+          const Divider(),
+          ListTile(
             leading: const Icon(Icons.create_new_folder_outlined),
-            title: Text(tr('导入空间')),
+            title: Text(tr('打开本地空间')),
             subtitle: Text(tr('目录里要有 index.html。')),
             onTap: () => refresh(add),
           ),

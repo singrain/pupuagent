@@ -167,8 +167,16 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
   }
   if (method == "openSpace") {
     const auto* url = std::get_if<std::string>(call.arguments());
-    if (!url || url->rfind("http://127.0.0.1:", 0) != 0 ||
-        url->find("/local-space#") == std::string::npos) return result->Error("INVALID_URL");
+    if (!url || url->rfind("http://127.0.0.1:", 0) != 0) return result->Error("INVALID_URL");
+    const bool localSpace = url->find("/local-space#") != std::string::npos;
+    const auto boards = url->find("/boards");
+    bool sharedSpace = false;
+    if (boards != std::string::npos) {
+      const auto tail = url->substr(boards);
+      sharedSpace = tail == "/boards" || tail == "/boards?dialog=create" ||
+                    tail == "/boards?dialog=join";
+    }
+    if (!localSpace && !sharedSpace) return result->Error("INVALID_URL");
     return result->Success(Value(OpenSpaceWindow(std::wstring(url->begin(),url->end()))));
   }
   if (method == "openURL") {

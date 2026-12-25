@@ -95,6 +95,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   csrf = (await api('pair', { code: settings.code })).csrf;
   const preferences = await api('query', { method: 'remote_settings' });
   assert.ok(preferences.models.some(m => m.model === 'fixture' && m.current));
+  const liveState = await api('state');
+  assert.equal(typeof liveState.sharedSpace?.total, 'number', 'web state carries shared-space unread status');
   assert.doesNotMatch(JSON.stringify(preferences), /baseUrl|apiKey|127\.0\.0\.1/);
   await rpc('add_space', { path: project, title: 'Test space' });
   const spaces = await api('query', { method: 'list_spaces' });

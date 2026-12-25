@@ -18,10 +18,22 @@ class WindowsShell {
       await _shell.invokeMethod<bool>('notifyInTray', hint) ?? false;
 
   static Future<void> openSpace(String address) async {
-    if (!RegExp(
-      r'^http://127\.0\.0\.1:[0-9]{1,5}/local-space#[a-zA-Z0-9_-]{43}$',
-    ).hasMatch(address)) {
-      throw const FormatException('Invalid space ticket');
+    final uri = Uri.tryParse(address);
+    final localSpace = uri != null &&
+        uri.scheme == 'http' &&
+        uri.host == '127.0.0.1' &&
+        uri.hasPort &&
+        uri.path == '/local-space' &&
+        uri.query.isEmpty &&
+        RegExp(r'^[a-zA-Z0-9_-]{43}$').hasMatch(uri.fragment);
+    final sharedSpace = uri != null &&
+        uri.scheme == 'http' &&
+        uri.host == '127.0.0.1' &&
+        uri.hasPort &&
+        uri.path == '/boards' &&
+        const ['', 'dialog=create', 'dialog=join'].contains(uri.query);
+    if (!localSpace && !sharedSpace) {
+      throw const FormatException('Invalid space address');
     }
     if (await _shell.invokeMethod<bool>('openSpace', address) != true) {
       await open(address);

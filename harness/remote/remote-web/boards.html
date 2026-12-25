@@ -5,14 +5,30 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Pupu</title>
+<script src="/boards-theme.js"></script>
 <link rel="stylesheet" href="/boards.css">
 <script type="module" src="/boards.js"></script>
 </head>
 <body>
-<header><img src="/pupu-ink.png" alt="Pupu" width="34"><strong id="title">Pupu</strong><span id="status"></span><button id="network"></button></header>
 <div class="layout">
-<aside><div class="row"><button id="create"></button><button id="join"></button></div><nav></nav></aside>
-<main></main>
+  <aside class="rail">
+    <div class="brand">
+      <img class="brand-dark" src="/pupu-paper.png" alt="Pupu" width="40" height="35">
+      <img class="brand-light" src="/pupu-ink.png" alt="Pupu" width="40" height="35">
+      <svg class="wordmark" viewBox="0 0 220 78" role="img" aria-label="pupu">
+        <path d="M8 30V69 M26 9a18 18 0 1 0 0 36a18 18 0 1 0 0-36 M120 30V69 M138 9a18 18 0 1 0 0 36a18 18 0 1 0 0-36 M66 10V29 C66 53 98 53 98 29 V10 M178 10V29 C178 53 210 53 210 29 V10"/>
+      </svg>
+    </div>
+    <div class="issue-date" id="issue-date"></div>
+    <h1 class="rail-title" id="title">Pupu</h1>
+    <p class="rail-lede" id="rail-lede"></p>
+    <div class="stats" id="stats"></div>
+    <div class="rail-label" id="rail-label"></div>
+    <nav></nav>
+    <div class="rail-actions"><button id="create"></button><button id="join"></button></div>
+    <div class="rail-foot"><span id="status"></span><button id="network"></button></div>
+  </aside>
+  <main></main>
 </div>
 <dialog><form></form></dialog>
 <div id="notice" role="status" hidden></div>

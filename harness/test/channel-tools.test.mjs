@@ -13,6 +13,22 @@ test('a chat channel keeps the tools that still mean something there', () => {
   assert.deepEqual(toolNames(chatReachable(tools, null)), toolNames(tools));
 });
 
+test('shared_board is available on desktop, paired Linux web, and owner single chat, not groups', () => {
+  const engine = {
+    store: { hostPlatform: 'mac', abilities: null },
+    boards: { tools: authorized => authorized() ? [{ name: 'shared_board' }] : [] },
+  };
+  const names = options => PiEngine.prototype.finishTools.call(engine, {}, options, {}, []).map(tool => tool.name);
+  assert.ok(names({}).includes('shared_board'));
+  assert.ok(names({ remoteUser: true, boardAccess: () => true }).includes('shared_board'));
+  assert.ok(!names({ remoteUser: true, boardAccess: () => false }).includes('shared_board'));
+  assert.ok(names({ channel: { channelId: 'weixin', chatType: 'single' } }).includes('shared_board'));
+  assert.ok(!names({ channel: { channelId: 'wecom', chatType: 'group' } }).includes('shared_board'));
+  assert.ok(names({ taskId: 'nightly' }).includes('shared_board'), 'scheduled tasks can read and write shared boards');
+  assert.ok(!names({ notification: true }).includes('shared_board'));
+  assert.ok(!names({ background: true }).includes('shared_board'));
+});
+
 test('ask_choice asks by numbered text on a chat channel instead of drawing a card', async () => {
   const entries = [];
   const asked = [];

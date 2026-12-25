@@ -477,7 +477,7 @@ export class RemoteBridge {
       try { return this.json(res,200,await this.boards.receive(await this.body(req,maxBody),true)); }
       catch { throw failure('BOARD_DENIED',403); }
     }
-    const boardPage = this.boards && ['/boards','/boards.js','/boards.css','/localization.json','/pupu-ink.png'].includes(url.pathname);
+    const boardPage = this.boards && ['/boards','/boards.js','/boards-theme.js','/boards.css','/localization.json','/pupu-ink.png','/pupu-paper.png'].includes(url.pathname);
     const boardControl = this.boards && url.pathname === '/api/boards';
     const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js'
       || url.pathname === '/style.css' || url.pathname === '/toast.js'
@@ -520,6 +520,7 @@ export class RemoteBridge {
     const staticFiles = {
       '/boards': ['boards.html','text/html; charset=utf-8'],
       '/boards.js': ['boards.js','text/javascript; charset=utf-8'],
+      '/boards-theme.js': ['boards-theme.js','text/javascript; charset=utf-8'],
       '/boards.css': ['boards.css','text/css; charset=utf-8'],
       '/': ['index.html', 'text/html; charset=utf-8'],
       '/toast.js': ['toast.js', 'text/javascript; charset=utf-8'],
@@ -610,7 +611,9 @@ export class RemoteBridge {
     }
     if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
     if (boardControl) {
-      if (!device.admin || !this.headless || !this.linuxSettings) throw failure('BOARD_DENIED',403);
+      // Shared boards are a collaboration surface for every paired device on this host,
+      // not a host-administration action. CSRF and an active device session are still required.
+      if (!this.headless || !this.linuxSettings) throw failure('BOARD_DENIED',403);
       if (req.method === 'GET') return this.json(res,200,{csrf:device.csrf});
       if (req.method !== 'POST') throw failure('BOARD_DENIED',403);
       const input=await this.body(req,24000);
@@ -641,7 +644,7 @@ export class RemoteBridge {
         showReasoning: this.showReasoning(), deviceId: device.id, csrf: device.csrf, cursor: this.sequence, catalogVersion: this.catalogVersion,
         activeSession: live?.sessionId || null,
         session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.pendingTaskCards(device),
-        folders: this.folders(), available, receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
+        folders: this.folders(), available, sharedSpace: this.boards?.status() ?? { unread: 0, decisions: 0, total: 0 }, receipts: [...this.operations].filter(([key, o]) => o.deviceId === device.id && !this.admissions.has(key)).map(([key, o]) => ({ requestId: key.slice(device.id.length + 1), runId: o.runId, ended: o.ended })), active: [...this.operations.values()].filter(o => o.deviceId === device.id && !o.ended).map(o => o.runId) }); return;
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req, url.pathname === '/api/send' ? MAX_SEND_BODY : 240000);

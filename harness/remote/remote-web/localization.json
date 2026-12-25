@@ -10407,14 +10407,6 @@
     "ja": "ローカルネットワーク",
     "ko": "로컬 네트워크"
   },
-  "共享看板": {
-    "zh-Hant": "共享看板",
-    "en": "Shared boards",
-    "es": "Tableros compartidos",
-    "pt": "Quadros compartilhados",
-    "ja": "共有ボード",
-    "ko": "공유 보드"
-  },
   "确认码": {
     "zh-Hant": "確認碼",
     "en": "Verification code",
@@ -10470,5 +10462,349 @@
     "pt": "Registre um acordo, uma regra de segurança ou uma pergunta.",
     "ja": "合意事項、安全ルール、議題を書きましょう。",
     "ko": "팀 합의, 안전 규칙, 토론할 질문을 작성해 보세요."
+  },
+  "我": {
+    "zh-Hant": "我",
+    "en": "Me",
+    "es": "Yo",
+    "pt": "Eu",
+    "ja": "私",
+    "ko": "나"
+  },
+  "再点一次确认": {
+    "zh-Hant": "再點一次確認",
+    "en": "Click again to confirm",
+    "es": "Haz clic de nuevo para confirmar",
+    "pt": "Clique novamente para confirmar",
+    "ja": "もう一度クリックして確認",
+    "ko": "한 번 더 클릭하여 확인"
+  },
+  "参与中": {
+    "zh-Hant": "參與中",
+    "en": "Participating",
+    "es": "Participando",
+    "pt": "Participando",
+    "ja": "参加中",
+    "ko": "참여 중"
+  },
+  "参与成员": {
+    "zh-Hant": "參與成員",
+    "en": "Members",
+    "es": "Participantes",
+    "pt": "Participantes",
+    "ja": "参加メンバー",
+    "ko": "참여 멤버"
+  },
+  "同步与连接": {
+    "zh-Hant": "同步與連線",
+    "en": "Sync & connection",
+    "es": "Sincronización y conexión",
+    "pt": "Sincronização e conexão",
+    "ja": "同期と接続",
+    "ko": "동기화 및 연결"
+  },
+  "对方": {
+    "zh-Hant": "對方",
+    "en": "Peer",
+    "es": "Contraparte",
+    "pt": "Colega",
+    "ja": "相手",
+    "ko": "상대방"
+  },
+  "对方的 Pupu": {
+    "zh-Hant": "對方的 Pupu",
+    "en": "Peer’s Pupu",
+    "es": "Pupu de la contraparte",
+    "pt": "Pupu do colega",
+    "ja": "相手の Pupu",
+    "ko": "상대방의 Pupu"
+  },
+  "已暂停": {
+    "zh-Hant": "已暫停",
+    "en": "Paused",
+    "es": "En pausa",
+    "pt": "Pausado",
+    "ja": "一時停止中",
+    "ko": "일시중지됨"
+  },
+  "我的 Pupu 参与": {
+    "zh-Hant": "我的 Pupu 參與",
+    "en": "My Pupu participates",
+    "es": "Mi Pupu participa",
+    "pt": "Meu Pupu participa",
+    "ja": "私の Pupu が参加",
+    "ko": "내 Pupu 참여"
+  },
+  "未加入": {
+    "zh-Hant": "尚未加入",
+    "en": "Not joined",
+    "es": "Sin unir",
+    "pt": "Não entrou",
+    "ja": "未参加",
+    "ko": "참여 전"
+  },
+  "读取双方卡片并起草留言；草稿必须经你确认才会发布。对方能否使用 Pupu 由对方决定。": {
+    "zh-Hant": "讀取雙方卡片並起草留言；草稿必須經你確認才會發布。對方能否使用 Pupu 由對方決定。",
+    "en": "Reads both sides’ cards and drafts messages. Drafts publish only after you confirm. Whether the peer’s Pupu participates is up to them.",
+    "es": "Lee las tarjetas de ambos lados y redacta mensajes. Los borradores solo se publican tras tu confirmación. Que el Pupu de la contraparte participe lo decide la contraparte.",
+    "pt": "Lê os cartões dos dois lados e redige mensagens. Os rascunhos só são publicados após a sua confirmação. Se o Pupu do colega participa ou não é decisão dele.",
+    "ja": "双方のカードを読み、メッセージの下書きを作ります。下書きはあなたが確認して初めて公開されます。相手の Pupu が参加するかは相手が決めます。",
+    "ko": "양쪽 카드를 읽고 메시지 초안을 작성합니다. 초안은 사용자가 확인해야 게시됩니다. 상대방의 Pupu 참여 여부는 상대방이 정합니다."
+  },
+  "看板": {
+    "zh-Hant": "看板",
+    "en": "Boards",
+    "es": "Tableros",
+    "pt": "Quadros",
+    "ja": "ボード",
+    "ko": "보드"
+  },
+  "卡片": {
+    "zh-Hant": "卡片",
+    "en": "Cards",
+    "es": "Tarjetas",
+    "pt": "Cartões",
+    "ja": "カード",
+    "ko": "카드"
+  },
+  "状态": {
+    "zh-Hant": "狀態",
+    "en": "Status",
+    "es": "Estado",
+    "pt": "Status",
+    "ja": "ステータス",
+    "ko": "상태"
+  },
+  "看板列表": {
+    "zh-Hant": "看板列表",
+    "en": "Boards",
+    "es": "Tableros",
+    "pt": "Quadros",
+    "ja": "ボード一覧",
+    "ko": "보드 목록"
+  },
+  "{0} 条回复": {
+    "zh-Hant": "{0} 則回覆",
+    "en": "{0} replies",
+    "es": "{0} respuestas",
+    "pt": "{0} respostas",
+    "ja": "{0} 件の返信",
+    "ko": "답글 {0}개"
+  },
+  "展开其余 {0} 条回复": {
+    "zh-Hant": "展開其餘 {0} 則回覆",
+    "en": "Show {0} more replies",
+    "es": "Mostrar {0} respuestas más",
+    "pt": "Mostrar mais {0} respostas",
+    "ja": "残り {0} 件の返信を表示",
+    "ko": "나머지 답글 {0}개 보기"
+  },
+  "收起回复": {
+    "zh-Hant": "收合回覆",
+    "en": "Collapse replies",
+    "es": "Contraer respuestas",
+    "pt": "Recolher respostas",
+    "ja": "返信を折りたたむ",
+    "ko": "답글 접기"
+  },
+  "共享空间": {
+    "zh-Hant": "共享空間",
+    "en": "Shared space",
+    "es": "Espacio compartido",
+    "pt": "Espaço compartilhado",
+    "ja": "共有スペース",
+    "ko": "공유 공간"
+  },
+  "添加空间": {
+    "zh-Hant": "新增空間",
+    "en": "Add space",
+    "es": "Agregar espacio",
+    "pt": "Adicionar espaço",
+    "ja": "スペースを追加",
+    "ko": "공간 추가"
+  },
+  "打开本地空间": {
+    "zh-Hant": "開啟本機空間",
+    "en": "Open local space",
+    "es": "Abrir espacio local",
+    "pt": "Abrir espaço local",
+    "ja": "ローカルスペースを開く",
+    "ko": "로컬 공간 열기"
+  },
+  "创建共享空间": {
+    "zh-Hant": "建立共享空間",
+    "en": "Create shared space",
+    "es": "Crear espacio compartido",
+    "pt": "Criar espaço compartilhado",
+    "ja": "共有スペースを作成",
+    "ko": "공유 공간 만들기"
+  },
+  "加入共享空间": {
+    "zh-Hant": "加入共享空間",
+    "en": "Join shared space",
+    "es": "Unirse a un espacio compartido",
+    "pt": "Entrar em um espaço compartilhado",
+    "ja": "共有スペースに参加",
+    "ko": "공유 공간 참여"
+  },
+  "还没有本地空间，点 + 添加": {
+    "zh-Hant": "還沒有本機空間，點 + 新增",
+    "en": "No local spaces yet. Tap + to add.",
+    "es": "Aún no hay espacios locales. Toca + para agregar.",
+    "pt": "Ainda não há espaços locais. Toque em + para adicionar.",
+    "ja": "ローカルスペースはまだありません。+ を押して追加してください。",
+    "ko": "아직 로컬 공간이 없습니다. +를 눌러 추가하세요."
+  },
+  "删除卡片": {
+    "zh-Hant": "刪除卡片",
+    "en": "Delete card",
+    "es": "Eliminar tarjeta",
+    "pt": "Excluir cartão",
+    "ja": "カードを削除",
+    "ko": "카드 삭제"
+  },
+  "删除回复": {
+    "zh-Hant": "刪除回覆",
+    "en": "Delete reply",
+    "es": "Eliminar respuesta",
+    "pt": "Excluir resposta",
+    "ja": "返信を削除",
+    "ko": "답글 삭제"
+  },
+  "删除后双方都会看不到这张卡片，下面的回复也会一起隐藏，无法恢复。": {
+    "zh-Hant": "刪除後雙方都看不到這張卡片，下面的回覆也會一起隱藏，無法復原。",
+    "en": "After deletion, neither side will see this card, and replies under it will also be hidden. This cannot be undone.",
+    "es": "Después de eliminar, ninguna de las dos partes verá esta tarjeta y las respuestas debajo también se ocultarán. No se puede deshacer.",
+    "pt": "Depois de excluir, nenhum dos lados verá este cartão e as respostas abaixo também serão ocultadas. Não é possível desfazer.",
+    "ja": "削除すると両方ともこのカードが見られなくなり、下の返信も一緒に非表示になります。元に戻せません。",
+    "ko": "삭제하면 양쪽 모두 이 카드를 볼 수 없게 되고, 아래의 답글도 함께 숨겨집니다. 되돌릴 수 없습니다."
+  },
+  "删除后双方都会看不到这条回复，它后面的回复也会一起隐藏，无法恢复。": {
+    "zh-Hant": "刪除後雙方都看不到這條回覆，它後面的回覆也會一起隱藏，無法復原。",
+    "en": "After deletion, neither side will see this reply, and replies under it will also be hidden. This cannot be undone.",
+    "es": "Después de eliminar, ninguna de las dos partes verá esta respuesta y las respuestas posteriores también se ocultarán. No se puede deshacer.",
+    "pt": "Depois de excluir, nenhum dos lados verá esta resposta e as respostas seguintes também serão ocultadas. Não é possível desfazer.",
+    "ja": "削除すると両方ともこの返信が見られなくなり、その後の返信も一緒に非表示になります。元に戻せません。",
+    "ko": "삭제하면 양쪽 모두 이 답글을 볼 수 없게 되고, 이후의 답글도 함께 숨겨집니다. 되돌릴 수 없습니다."
+  },
+  "读取双方卡片并直接发布留言；本侧 Pupu 发出的卡片无需审核。对方能否使用 Pupu 由对方决定。": {
+    "zh-Hant": "讀取雙方卡片並直接發布留言；本側 Pupu 發出的卡片無需審核。對方能否使用 Pupu 由對方決定。",
+    "en": "Read both sides’ cards and publish messages directly; cards from this side’s Pupu do not need review. Whether the peer can use Pupu is decided by the peer.",
+    "es": "Lee las tarjetas de ambas partes y publica mensajes directamente; las tarjetas del Pupu de este lado no requieren revisión. La otra parte decide si su Pupu puede participar.",
+    "pt": "Lê os cartões dos dois lados e publica mensagens diretamente; os cartões do Pupu deste lado não precisam de revisão. O outro lado decide se o Pupu dele pode participar.",
+    "ja": "双方のカードを読み、メッセージを直接投稿します。こちらの Pupu のカードは確認不要です。相手の Pupu を使えるかどうかは相手側が決めます。",
+    "ko": "양쪽 카드를 읽고 메시지를 바로 게시합니다. 이쪽 Pupu가 보낸 카드는 검토가 필요 없습니다. 상대 Pupu 사용 여부는 상대가 정합니다."
+  },
+  "Pupu 发布的卡片不能修改内容，可以删除。": {
+    "zh-Hant": "Pupu 發布的卡片不能修改內容，可以刪除。",
+    "en": "Cards published by Pupu cannot be edited, but can be deleted.",
+    "es": "Las tarjetas publicadas por Pupu no se pueden editar, pero sí eliminar.",
+    "pt": "Cartões publicados pelo Pupu não podem ser editados, mas podem ser excluídos.",
+    "ja": "Pupu が投稿したカードは編集できませんが、削除はできます。",
+    "ko": "Pupu가 게시한 카드는 수정할 수 없지만 삭제할 수 있습니다."
+  },
+  "{0} @ 了你的 Pupu，是否允许处理？": {
+    "zh-Hant": "{0} @ 了你的 Pupu，是否允許處理？",
+    "en": "{0} mentioned your Pupu. Allow it to handle this?",
+    "es": "{0} mencionó a tu Pupu. ¿Permitir que lo atienda?",
+    "pt": "{0} mencionou seu Pupu. Permitir que ele responda?",
+    "ja": "{0} があなたの Pupu に @ しました。処理を許可しますか？",
+    "ko": "{0}님이 당신의 Pupu를 @했습니다. 처리하도록 허용할까요?"
+  },
+  "{0} 已连续 @ 你的 Pupu 5 轮，是否继续？": {
+    "zh-Hant": "{0} 已連續 @ 你的 Pupu 5 輪，是否繼續？",
+    "en": "{0} has mentioned your Pupu 5 rounds in a row. Continue?",
+    "es": "{0} ha mencionado a tu Pupu 5 rondas seguidas. ¿Continuar?",
+    "pt": "{0} mencionou seu Pupu por 5 rodadas seguidas. Continuar?",
+    "ja": "{0} があなたの Pupu に 5 回連続で @ しました。続けますか？",
+    "ko": "{0}님이 당신의 Pupu를 5회 연속 @했습니다. 계속할까요?"
+  },
+  "{0} @ 了你的 Pupu，但你的 Pupu 已暂停。": {
+    "zh-Hant": "{0} @ 了你的 Pupu，但你的 Pupu 已暫停。",
+    "en": "{0} mentioned your Pupu, but your Pupu is paused.",
+    "es": "{0} mencionó a tu Pupu, pero tu Pupu está en pausa.",
+    "pt": "{0} mencionou seu Pupu, mas seu Pupu está pausado.",
+    "ja": "{0} があなたの Pupu に @ しましたが、あなたの Pupu は一時停止中です。",
+    "ko": "{0}님이 당신의 Pupu를 @했지만 당신의 Pupu가 일시중지되었습니다."
+  },
+  "提及": {
+    "zh-Hant": "提及",
+    "en": "Mention",
+    "es": "Mencionar",
+    "pt": "Mencionar",
+    "ja": "メンション",
+    "ko": "멘션"
+  },
+  "本侧 Pupu 已暂停": {
+    "zh-Hant": "本側 Pupu 已暫停",
+    "en": "This side’s Pupu is paused",
+    "es": "El Pupu de este lado está en pausa",
+    "pt": "O Pupu deste lado está pausado",
+    "ja": "こちらの Pupu は一時停止中です",
+    "ko": "이쪽 Pupu가 일시중지되었습니다"
+  },
+  "对方的 Pupu 已暂停": {
+    "zh-Hant": "對方的 Pupu 已暫停",
+    "en": "The peer’s Pupu is paused",
+    "es": "El Pupu de la otra parte está en pausa",
+    "pt": "O Pupu da outra parte está pausado",
+    "ja": "相手の Pupu は一時停止中です",
+    "ko": "상대 Pupu가 일시중지되었습니다"
+  },
+  "允许对方用户直接 @ 我的 Pupu（无需确认）": {
+    "zh-Hant": "允許對方使用者直接 @ 我的 Pupu（無需確認）",
+    "en": "Allow the peer user to mention my Pupu directly (no confirmation)",
+    "es": "Permitir que el usuario de la otra parte mencione directamente a mi Pupu (sin confirmación)",
+    "pt": "Permitir que o usuário da outra parte mencione meu Pupu diretamente (sem confirmação)",
+    "ja": "相手のユーザーが確認なしで私の Pupu に @ することを許可",
+    "ko": "상대 사용자가 확인 없이 내 Pupu를 @하는 것을 허용"
+  },
+  "关闭时，对方用户 @ 你的 Pupu 需要你在共享空间里确认后才会处理；对方 Pupu @ 你的 Pupu 默认自动处理，最多连续 5 轮。": {
+    "zh-Hant": "關閉時，對方使用者 @ 你的 Pupu 需要你在共享空間裡確認後才會處理；對方 Pupu @ 你的 Pupu 預設自動處理，最多連續 5 輪。",
+    "en": "When off, a mention from the peer user waits for your confirmation in Shared space; a mention from the peer’s Pupu is handled automatically, up to 5 rounds in a row.",
+    "es": "Cuando está desactivado, una mención del usuario de la otra parte espera tu confirmación en el espacio compartido; una mención del Pupu de la otra parte se procesa automáticamente, hasta 5 rondas seguidas.",
+    "pt": "Quando desativado, uma menção do usuário da outra parte aguarda sua confirmação no espaço compartilhado; uma menção do Pupu da outra parte é processada automaticamente, até 5 rodadas seguidas.",
+    "ja": "オフの場合、相手ユーザーからの @ は共有スペースで確認してから処理されます。相手の Pupu からの @ は最大 5 ラウンドまで自動処理されます。",
+    "ko": "끄면 상대 사용자의 @는 공유 공간에서 확인한 후 처리됩니다. 상대 Pupu의 @는 최대 연속 5라운드까지 자동 처리됩니다."
+  },
+  "继续一轮": {
+    "zh-Hant": "繼續一輪",
+    "en": "Continue one round",
+    "es": "Continuar una ronda",
+    "pt": "Continuar uma rodada",
+    "ja": "もう 1 ラウンド続ける",
+    "ko": "한 라운드 계속"
+  },
+  "允许回复": {
+    "zh-Hant": "允許回覆",
+    "en": "Allow reply",
+    "es": "Permitir respuesta",
+    "pt": "Permitir resposta",
+    "ja": "返信を許可",
+    "ko": "답글 허용"
+  },
+  "以后都允许": {
+    "zh-Hant": "以後都允許",
+    "en": "Always allow",
+    "es": "Permitir siempre",
+    "pt": "Permitir sempre",
+    "ja": "今後は常に許可",
+    "ko": "항상 허용"
+  },
+  "忽略": {
+    "zh-Hant": "忽略",
+    "en": "Ignore",
+    "es": "Ignorar",
+    "pt": "Ignorar",
+    "ja": "無視",
+    "ko": "무시"
+  },
+  "@ 了你": {
+    "zh-Hant": "@ 了你",
+    "en": "mentioned you",
+    "es": "te mencionó",
+    "pt": "mencionou você",
+    "ja": "あなたを @ しました",
+    "ko": "당신을 @했습니다"
   }
 }

@@ -6,6 +6,7 @@ extension _SpaceTabs on _CompanionDesktopState {
   /// The toolbar is ours; every space needs the same actions.
   Widget _spaceView(CompanionSpace space) {
     final colors = PupuColors.of(context);
+    final shared = _isSharedSpace(space);
     return Column(
       children: [
         // The toolbar is part of the window top: double-click zooms.
@@ -29,36 +30,39 @@ extension _SpaceTabs on _CompanionDesktopState {
               Expanded(
                 child: _spaceTabStrip(context),
               ),
-              IconButton(
-                tooltip: tr("空间权限"),
-                onPressed: () => unawaited(_manageSpacePermissions(space)),
-                icon: const PupuIcon(PupuSymbol.settings, size: 16),
-              ),
+              if (!shared)
+                IconButton(
+                  tooltip: tr("空间权限"),
+                  onPressed: () => unawaited(_manageSpacePermissions(space)),
+                  icon: const PupuIcon(PupuSymbol.settings, size: 16),
+                ),
               IconButton(
                 tooltip: tr("重新加载页面"),
                 onPressed: () => unawaited(_native('reloadSpace', space.id)),
                 icon: const PupuIcon(PupuSymbol.refresh, size: 16),
               ),
-              // Updating the data is a chat action and may need command approval.
-              TextButton.icon(
-                onPressed: _reloadActiveSpace,
-                style: TextButton.styleFrom(
-                  foregroundColor: colors.secondary,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+              if (!shared) ...[
+                // Updating the data is a chat action and may need command approval.
+                TextButton.icon(
+                  onPressed: _reloadActiveSpace,
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.secondary,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
+                  icon: const PupuIcon(PupuSymbol.chat, size: 15),
+                  label: Text(tr("立即更新"), style: PupuType.label(context)),
                 ),
-                icon: const PupuIcon(PupuSymbol.chat, size: 15),
-                label: Text(tr("立即更新"), style: PupuType.label(context)),
-              ),
-              const SizedBox(width: 4),
-              // The dashboard is the user's own file on disk: offer a way straight there.
-              IconButton(
-                tooltip: tr("打开所在文件夹"),
-                onPressed: () => _openSpaceFolder(space),
-                icon: const PupuIcon(PupuSymbol.folder, size: 16),
-              ),
+                const SizedBox(width: 4),
+                // The dashboard is the user's own file on disk: offer a way straight there.
+                IconButton(
+                  tooltip: tr("打开所在文件夹"),
+                  onPressed: () => _openSpaceFolder(space),
+                  icon: const PupuIcon(PupuSymbol.folder, size: 16),
+                ),
+              ],
               const SizedBox(width: 12),
             ],
           ),
@@ -71,14 +75,21 @@ extension _SpaceTabs on _CompanionDesktopState {
               ? _spaceDetachedNotice(space)
               : AppKitView(
                   // Key includes the space id: otherwise Flutter reuses the old AppKitView
-                  // across tabs.
-                  key: ValueKey('space-${space.id}'),
+                  // across tabs. Shared space gets a revision when a menu action opens a
+                  // fresh entry URL (create/join).
+                  key: ValueKey(
+                    shared
+                        ? 'space-${space.id}-$_sharedSpaceRevision'
+                        : 'space-${space.id}',
+                  ),
                   viewType: 'pupu/space',
                   creationParams: {
                     'spaceId': space.id,
                     'path': space.path,
-                    'title': space.title,
+                    'title': _spaceTitle(space),
                     'tasks': space.tasks,
+                    if (shared)
+                      'webURL': _sharedSpaceViewUrl ?? _sharedSpaceUrl(),
                   },
                   creationParamsCodec: const StandardMessageCodec(),
                 ),
@@ -152,7 +163,7 @@ extension _SpaceTabs on _CompanionDesktopState {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      space?.title ?? tr("空间"),
+                      space == null ? tr("空间") : _spaceTitle(space),
                       style: PupuType.label(context),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -173,6 +184,7 @@ extension _SpaceTabs on _CompanionDesktopState {
               // an icon wall.
               if (active && space != null)
                 InkWell(
+                  key: ValueKey('space-detach-${space.id}'),
                   onTap: () => unawaited(_openSpaceInWindow(space)),
                   borderRadius: BorderRadius.circular(4),
                   child: Padding(
@@ -204,7 +216,7 @@ extension _SpaceTabs on _CompanionDesktopState {
   /// Don't spawn scripts here — one execution path via command approval.
   void _reloadActiveSpace() {
     final space = _activeSpace;
-    if (space == null) return;
+    if (space == null || _isSharedSpace(space)) return;
     // Hand it to the chat either way: with a script, run it with approval; without,
     // the model decides.
     //

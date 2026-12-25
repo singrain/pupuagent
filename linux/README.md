@@ -184,8 +184,7 @@ forward. The target checks the exact Host and Origin. Linux only starts a tempor
 
 ### Getting a link through personal WeChat
 
-Send `/remote` (or `打开远程连接`) as a standalone text in the bound owner's
-private chat. The command bypasses model inference and chat history. It returns
+Send `/remote` or a direct owner private message such as `打开远程连接`, `帮我开一下远程连接`, `把远程连接打开`, or `给我发个远程地址和配对码`. Natural-language matching only applies to direct owner text and bypasses model inference and chat history; explanatory or quoted messages do not trigger it. It returns
 the configured HTTPS origin or reuses the current temporary URL. Without an
 origin, it starts a public Cloudflare Quick Tunnel on demand. The reply includes
 a single-use, five-minute regular code. This replaces any outstanding code,

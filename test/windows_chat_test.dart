@@ -138,6 +138,11 @@ class _Chat extends CompanionHarness {
     return const CompanionReply('OK', PupuMood.idle);
   }
 
+  int attention = 0;
+
+  @override
+  Future<int> sharedSpaceAttention() async => attention;
+
   @override
   void dispose() => closed = true;
 }
@@ -180,6 +185,33 @@ void main() {
     }
     expect(changes, [true, false]);
   });
+  testWidgets('Shared space row shows unread dot in the Windows spaces panel', (
+    tester,
+  ) async {
+    final chat = _Chat();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WindowsPanelDialog(
+          panel: WindowsPanel.spaces,
+          harness: chat,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    const dot = ValueKey('windows-shared-space-dot');
+    expect(find.byKey(dot), findsNothing);
+
+    chat.attention = 2;
+    chat.onSharedSpace?.call();
+    await tester.pumpAndSettle();
+    expect(find.byKey(dot), findsOneWidget);
+
+    chat.attention = 0;
+    chat.onSharedSpace?.call();
+    await tester.pumpAndSettle();
+    expect(find.byKey(dot), findsNothing);
+  });
+
   testWidgets('Tray alerts keep reminder content and focus inside the app', (
     tester,
   ) async {
@@ -277,21 +309,25 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final url = 'http://127.0.0.1:8010/local-space#${'a' * 43}';
       await WindowsShell.openSpace(url);
-      expect(calls, ['openSpace']);
+      await WindowsShell.openSpace(
+        'http://127.0.0.1:8010/boards?dialog=create',
+      );
+      expect(calls, ['openSpace', 'openSpace']);
       supported = false;
       await WindowsShell.openSpace(url);
-      expect(calls, ['openSpace', 'openSpace', 'openURL']);
+      expect(calls, ['openSpace', 'openSpace', 'openSpace', 'openURL']);
       for (final invalid in [
         url.replaceFirst('127.0.0.1', 'example.org'),
         url.replaceFirst('local-space', 'hub'),
         url.substring(0, url.length - 1),
+        'http://127.0.0.1:8010/boards?dialog=other',
       ]) {
         await expectLater(
           WindowsShell.openSpace(invalid),
           throwsFormatException,
         );
       }
-      expect(calls, hasLength(3));
+      expect(calls, hasLength(4));
     },
   );
   testWidgets(

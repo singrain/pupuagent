@@ -232,6 +232,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// Channel bindings; null = not loaded yet, shown as not connected rather than assumed.
   Map<String, dynamic>? _channelStatus;
+
   /// Whether remote access is on; the sidebar summary needs it without opening
   /// settings.
   bool _remoteOnline = false;
@@ -295,8 +296,25 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _sessionQuotes = <String, List<_Quote>>{};
   List<CompanionSession> _sessions = [];
   // Spaces: local H5 mini-apps listed in the sidebar; pages load in the space view.
+  static const String _sharedSpaceId = 'pupu-shared-space';
   List<CompanionSpace> _spaces = [];
   bool _spacesLoading = false;
+  bool _spacesReloadPending = false;
+  String? _sharedSpaceBase;
+  String? _sharedSpaceViewUrl;
+  int _sharedSpaceRevision = 0;
+  String _sharedSpaceTheme = 'system';
+  bool _sharedSpaceThemeSeen = false;
+
+  bool _isSharedSpace(CompanionSpace space) => space.id == _sharedSpaceId;
+  CompanionSpace _builtinSharedSpace({bool updated = false}) => CompanionSpace(
+    id: _sharedSpaceId,
+    title: tr('共享空间'),
+    path: '',
+    updated: updated,
+  );
+  String _spaceTitle(CompanionSpace space) =>
+      _isSharedSpace(space) ? tr('共享空间') : space.title;
   // Both groups collapse; default false until the user toggles.
   bool _sessionsCollapsed = false;
   bool _spacesCollapsed = false;
@@ -316,6 +334,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     final id = _spaceTabs[_spaceTabIndex];
     return _spaces.where((item) => item.id == id).firstOrNull;
   }
+
   // Messages from space pages arrive via window.webkit.messageHandlers.pupu;
   // handle by kind whitelist.
   final _spaceEvents = MethodChannel('pupu/space-events');
@@ -349,6 +368,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   // Manual double-click detection. A GestureDetector(onDoubleTap) would make every
   // single tap wait for the double-tap timeout, which delays ordinary row selection.
   ({DateTime at, String id})? _lastRowTap;
+
   /// Double-click rename for space rows, manual detection like sessions (onDoubleTap
   /// delays single clicks).
   ({DateTime at, String id})? _lastSpaceTap;
@@ -362,6 +382,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   /// Is the window active — decides whether to notify.
   bool _appActive = true;
+
   /// Current turn's plan; keeps the last snapshot after the turn.
   CompanionPlan? _plan;
 
@@ -405,6 +426,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   final _pendingReasoning = _PartialBuffer();
   String _reasoningText = '';
   bool _reasoningOpen = false;
+
   /// The settings switch; off by default.
   bool _showReasoning = false;
   bool _partialFlushScheduled = false;
@@ -505,6 +527,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   int _replyEpoch = 0;
   final _notices = NoticeQueue();
   CompanionNotice? get _notice => _notices.first;
+
   /// Queue cap and drop count live in NoticeQueue, a separate class so the rules can be
   /// tested.
   Timer? _moodTimer;
@@ -634,7 +657,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (!mounted) return;
       // Don't let an old event steal a session already locked by history.
       final current = _plan;
-      if (current != null && current.sessionId != null && current.sessionId != _activeSessionId) {
+      if (current != null &&
+          current.sessionId != null &&
+          current.sessionId != _activeSessionId) {
         return;
       }
       setState(() => _plan = CompanionPlan(_activeSessionId, plan.steps));
@@ -722,6 +747,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // The compact card can run for hours without ever opening the expanded window, so
     // the session identity is resolved at startup rather than on expand.
     unawaited(_ensureActiveSession());
+    _harness.onSharedSpace = () {
+      if (mounted) unawaited(_loadSpaces());
+    };
     _harness.onNotice = (notice) {
       if (!mounted) return;
       // Duplicates are blocked by the queue; dropping oldest and counting happen there too.
@@ -820,10 +848,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         }
         if (action == 'language') unawaited(_cycleLiveSpeechLang());
         if (action == 'capability') {
-          unawaited(_setLiveCapability(
-            args['capability'] as String? ?? '',
-            args['enabled'] == true,
-          ));
+          unawaited(
+            _setLiveCapability(
+              args['capability'] as String? ?? '',
+              args['enabled'] == true,
+            ),
+          );
         }
       }
       if (call.method == 'beginPetVoice') {
@@ -945,7 +975,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Not at startup: the harness may not be ready, and silently falling back looks like
   /// was on, now off. Wait for session then retry.
   Future<void> _loadUiPrefs() async {
-    try { await _ensureActiveSession(); } catch (_) { /* 拿不到身份也不影响读偏好 */ }
+    try {
+      await _ensureActiveSession();
+    } catch (_) {
+      /* 拿不到身份也不影响读偏好 */
+    }
     for (var attempt = 0; attempt < 3; attempt += 1) {
       try {
         final values = await _harness.uiPrefs();
@@ -962,14 +996,19 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         PupuThemeScope.maybeOf(context)?.onMode(mode);
         // Language comes with appearance in one request; unknown values fall back to
         // system.
-        PupuThemeScope.maybeOf(context)?.onLocale(values['locale'] as String? ?? 'system');
+        PupuThemeScope.maybeOf(context)
+            ?.onLocale(values['locale'] as String? ?? 'system');
         // Notifications: unset means on (DEFAULTS says on too).
-        if (values['notifications'] is bool && values['notifications'] != _notificationsEnabled) {
-          setState(() => _notificationsEnabled = values['notifications'] as bool);
+        if (values['notifications'] is bool &&
+            values['notifications'] != _notificationsEnabled) {
+          setState(
+            () => _notificationsEnabled = values['notifications'] as bool,
+          );
         }
         // When on, the system permission must really be held, or notifications fail
         // silently while settings say on. Repeating is safe.
-        if (_notificationsEnabled) unawaited(_native('requestNotificationAuth'));
+        if (_notificationsEnabled)
+          unawaited(_native('requestNotificationAuth'));
         return;
       } catch (_) {
         // Unreadable retries shortly: the first few hundred ms after launch fail.
@@ -1042,17 +1081,32 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   Future<void> _loadSpaces() async {
-    if (_spacesLoading) return;
+    if (_spacesLoading) {
+      _spacesReloadPending = true;
+      return;
+    }
     _spacesLoading = true;
     try {
-      final items = await _harness.listSpaces();
+      var sharedAttention = 0;
+      try {
+        sharedAttention = await _harness.sharedSpaceAttention();
+      } catch (_) {
+        // Older backends lack the status method; keep the dot hidden.
+      }
+      final items = <CompanionSpace>[
+        _builtinSharedSpace(updated: sharedAttention > 0),
+        ...await _harness.listSpaces(),
+      ];
       if (!mounted) return;
       // Checked after every turn (the agent may have imported a space);
       // no setState if unchanged — a full sidebar rebuild breaks scroll.
       //
       // The fingerprint must include pinned: pinning changes neither id nor title.
       String fingerprint(List<CompanionSpace> list) => list
-          .map((item) => '${item.id}\u0000${item.title}\u0000${item.pinned}\u0000${item.icon}\u0000${item.updated}')
+          .map(
+            (item) =>
+                '${item.id}\u0000${item.title}\u0000${item.pinned}\u0000${item.icon}\u0000${item.updated}',
+          )
           .join('|');
       if (fingerprint(items) == fingerprint(_spaces)) return;
       setState(() => _spaces = items);
@@ -1062,6 +1116,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Unreadable list keeps the current state; no error bar taking over the sidebar.
     } finally {
       _spacesLoading = false;
+      if (_spacesReloadPending) {
+        _spacesReloadPending = false;
+        if (mounted) unawaited(_loadSpaces());
+      }
     }
   }
 
@@ -1487,10 +1545,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final streamId = event['streamId'] as String? ?? '';
       setState(() {
         if (delta) {
-          if (_liveSayStreamId == streamId && _liveLines.isNotEmpty && _liveLines.last.role == 'assistant') {
+          if (_liveSayStreamId == streamId &&
+              _liveLines.isNotEmpty &&
+              _liveLines.last.role == 'assistant') {
             _liveSay += text;
             final last = _liveLines.removeLast();
-            _liveLines.add(LiveLine('assistant', '${last.text}$text', at: last.at));
+            _liveLines.add(
+              LiveLine('assistant', '${last.text}$text', at: last.at),
+            );
           } else {
             _liveSayStreamId = streamId;
             _liveSay = text;
@@ -1513,7 +1575,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final finalText = event['final'] == true;
       setState(() {
         _liveTask = text;
-        if (_liveNativeUserOpen && _liveLines.isNotEmpty && _liveLines.last.role == 'user') {
+        if (_liveNativeUserOpen &&
+            _liveLines.isNotEmpty &&
+            _liveLines.last.role == 'user') {
           final last = _liveLines.removeLast();
           _liveLines.add(LiveLine('user', text, at: last.at));
         } else {
@@ -1528,10 +1592,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       if (text.isEmpty) return;
       final streamId = event['streamId'] as String? ?? '';
       setState(() {
-        if (_liveSayStreamId == streamId && _liveLines.isNotEmpty && _liveLines.last.role == 'assistant') {
+        if (_liveSayStreamId == streamId &&
+            _liveLines.isNotEmpty &&
+            _liveLines.last.role == 'assistant') {
           _liveSay += text;
           final last = _liveLines.removeLast();
-          _liveLines.add(LiveLine('assistant', '${last.text}$text', at: last.at));
+          _liveLines.add(
+            LiveLine('assistant', '${last.text}$text', at: last.at),
+          );
         } else {
           _liveSayStreamId = streamId;
           _liveSay = text;
@@ -1637,9 +1705,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Whether a partial looks like the tail of what Pupu is currently saying,
   /// which is the speaker echo returning through the microphone.
   bool _looksLikeSpokenEcho(String partial) {
-    String strip(String value) => value
-        .toLowerCase()
-        .replaceAll(RegExp(r'[\s，。！？、,.!?;:：；“”‘’"()（）\[\]【】]'), '');
+    String strip(String value) => value.toLowerCase().replaceAll(
+      RegExp(r'[\s，。！？、,.!?;:：；“”‘’"()（）\[\]【】]'),
+      '',
+    );
     final heard = strip(partial);
     if (heard.isEmpty) return true;
     return strip(_liveSay).contains(heard);
@@ -1764,9 +1833,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     if (capability != 'screen' && capability != 'control') return;
     try {
-      final result = await _harness.liveSetCapabilities({
-        capability: enabled,
-      });
+      final result = await _harness.liveSetCapabilities({capability: enabled});
       if (!mounted) return;
       setState(() => _applyLiveCapabilities(result['capabilities']));
     } catch (error) {
@@ -1799,7 +1866,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         final decoded = jsonDecode(raw);
         if (decoded is! Map) return null;
         final config = Map<String, dynamic>.from(decoded);
-        if (config['model'] is! String || (config['model'] as String).isEmpty) return null;
+        if (config['model'] is! String || (config['model'] as String).isEmpty)
+          return null;
         final account = (prefs['liveModelAccount'] as String? ?? '').trim();
         final key = account.isEmpty ? null : await _harness.keyFor(account);
         if (key == null || key.isEmpty) return null;
@@ -1815,7 +1883,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       }
       if (profile == null) return null;
       final account = profile['account'] as String?;
-      final key = account == null || account.isEmpty ? null : await _harness.keyFor(account);
+      final key = account == null || account.isEmpty
+          ? null
+          : await _harness.keyFor(account);
       if (key == null || key.isEmpty) return null;
       final config = <String, dynamic>{};
       for (final field in ['provider', 'model', 'baseUrl', 'api']) {
@@ -1880,7 +1950,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     unawaited(_syncLiveHud());
     try {
       await _desktop.invokeMethod<void>('liveSetLanguage', next);
-      if (_liveActive && _liveMicOn && !_liveListening) unawaited(_startLiveListening());
+      if (_liveActive && _liveMicOn && !_liveListening)
+        unawaited(_startLiveListening());
     } catch (_) {}
   }
 
@@ -1888,8 +1959,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     try {
       await _desktop.invokeMethod<void>('liveSetAudioMode', {
         'mode': _liveNative ? 'native' : 'standard',
-        'inputSampleRate': (_liveRealtime?['inputSampleRate'] as num?)?.toInt() ?? 16000,
-        'outputSampleRate': (_liveRealtime?['outputSampleRate'] as num?)?.toInt() ?? 24000,
+        'inputSampleRate':
+            (_liveRealtime?['inputSampleRate'] as num?)?.toInt() ?? 16000,
+        'outputSampleRate':
+            (_liveRealtime?['outputSampleRate'] as num?)?.toInt() ?? 24000,
       });
     } catch (_) {}
   }
@@ -2204,9 +2277,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _settingsAction(String text) {
     // Accept both names: the old phone remote and the new web connection.
     if (text == '能力中心' || text == '手机远程连接' || text == '网页连接') {
-      _openAbilityCenter(
-        connection: text == '手机远程连接' || text == '网页连接',
-      );
+      _openAbilityCenter(connection: text == '手机远程连接' || text == '网页连接');
       return;
     }
     if (_working) {
@@ -2320,12 +2391,24 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   bool _canOpenDream(String id) =>
-      !_working && !_openingChat && !_historyLoading && !_viewingTask &&
-      !_settings && !_taskView && !_memoryView && !_abilityView &&
-      _notice == null && _conversation == null && _previewSession == null &&
-      !_voiceListening && !_harness.sensitiveInput &&
-      _input.text.isEmpty && _quotes.isEmpty && _pendingAttachments.isEmpty &&
-      _queued.isEmpty && (!_chat || _activeSessionId == null || _activeSessionId == id);
+      !_working &&
+      !_openingChat &&
+      !_historyLoading &&
+      !_viewingTask &&
+      !_settings &&
+      !_taskView &&
+      !_memoryView &&
+      !_abilityView &&
+      _notice == null &&
+      _conversation == null &&
+      _previewSession == null &&
+      !_voiceListening &&
+      !_harness.sensitiveInput &&
+      _input.text.isEmpty &&
+      _quotes.isEmpty &&
+      _pendingAttachments.isEmpty &&
+      _queued.isEmpty &&
+      (!_chat || _activeSessionId == null || _activeSessionId == id);
 
   Future<void> _openDream(String id) async {
     final session = _sessions.where((s) => s.id == id).firstOrNull;
@@ -2410,15 +2493,18 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final ids = unread.map((s) => s.id).toSet();
     for (final session in unread) {
-      if (_pendingDream == session.id || _notifiedSessions.contains(session.id)) continue;
+      if (_pendingDream == session.id || _notifiedSessions.contains(session.id))
+        continue;
       // Only skip when watching that session in a foreground window; background
       // still notifies.
       if (session.id == _activeSessionId && _chat && _appActive) continue;
-      unawaited(_native('showNotification', {
-        'title': session.title.isEmpty ? 'pupu' : session.title,
-        'body': tr('有新回复'),
-        'sessionId': session.id,
-      }));
+      unawaited(
+        _native('showNotification', {
+          'title': session.title.isEmpty ? 'pupu' : session.title,
+          'body': tr('有新回复'),
+          'sessionId': session.id,
+        }),
+      );
     }
     _notifiedSessions = ids;
   }
@@ -2728,7 +2814,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// speed depends on how much it reads, and a timer would nag.
   Widget _helperRow(List<String> tasks) {
     final colors = PupuColors.of(context);
-    final shown = tasks.map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
+    final shown = tasks
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
     if (shown.isEmpty) return const SizedBox.shrink();
     final head = shown.length == 1
         ? tr("分身 1 个 · 正在{0}", [shown.first])
@@ -4146,6 +4235,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mode = PupuThemeScope.maybeOf(context)?.mode ?? ThemeMode.system;
+    final value = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    if (_sharedSpaceThemeSeen && value == _sharedSpaceTheme) return;
+    _sharedSpaceThemeSeen = true;
+    _sharedSpaceTheme = value;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_native('setSpaceTheme', _sharedSpaceTheme));
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     // The large window uses the surface colour: white in light, dark grey in dark.
     backgroundColor: _expanded
@@ -4350,10 +4456,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                                       color: PupuColors.of(context).focus,
                                     ),
                                   )
-                                : _pendingDream != null && !_chat && !_voiceListening && _notice == null
+                                : _pendingDream != null &&
+                                      !_chat &&
+                                      !_voiceListening &&
+                                      _notice == null
                                 ? Badge(
                                     key: const ValueKey('island-dream'),
-                                    backgroundColor: PupuColors.of(context).focus,
+                                    backgroundColor: PupuColors.of(context)
+                                        .focus,
                                     child: const PupuIcon(
                                       PupuSymbol.chat,
                                       size: 16,
@@ -4531,8 +4641,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     } catch (_) {
       return;
     }
-    if (!mounted || revision == null || _busy || _collaborationBusy || _historyLoading ||
-        id != _activeSessionId || _viewingTask) {
+    if (!mounted ||
+        revision == null ||
+        _busy ||
+        _collaborationBusy ||
+        _historyLoading ||
+        id != _activeSessionId ||
+        _viewingTask) {
       return;
     }
     // Unopened dreams are handled by explicit open; polling must not scroll or clear unread.
@@ -4568,8 +4683,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       // Use the backend's busy flag, not local state: background or scheduled tasks may run
       // before the activity event arrives.
       final canActivate = allowActivate && !_working && !catalog.busy;
-      final fallback = catalog.sessions.isEmpty ? null : catalog.sessions.first.id;
-      final id = _viewingTask ? _selectedSession : (catalog.activeId ?? fallback);
+      final fallback = catalog.sessions.isEmpty
+          ? null
+          : catalog.sessions.first.id;
+      final id = _viewingTask
+          ? _selectedSession
+          : (catalog.activeId ?? fallback);
       final wasWorking = _busy || _collaborationBusy;
       // Refresh also goes through the window: this runs every turn/activity, and a full
       // read is costly.
@@ -4597,12 +4716,15 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // Only the live one from the backend process; the history snapshot (page.plan) is last turn's
         // — reading it would keep a finished plan pinned to the top.
         final live = catalog.plan;
-        final resolved = live != null && (live.sessionId == null || live.sessionId == id)
+        final resolved =
+            live != null && (live.sessionId == null || live.sessionId == id)
             ? live
             : null;
         if (resolved != null) {
           _plan = resolved;
-        } else if (_plan != null && _plan!.sessionId != null && _plan!.sessionId != id) {
+        } else if (_plan != null &&
+            _plan!.sessionId != null &&
+            _plan!.sessionId != id) {
           _plan = null;
         }
         _selectedSession = id;
@@ -4814,7 +4936,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       _toast(tr("默认会话不能删。"));
       return;
     }
-    if (deletingSelected && (_historyLoading || _busy || _harness.backgroundBusy)) {
+    if (deletingSelected &&
+        (_historyLoading || _busy || _harness.backgroundBusy)) {
       _toast(
         _busy || _harness.backgroundBusy
             ? tr("正在工作，等这一轮结束再删。")
@@ -4998,8 +5121,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               Expanded(
                 child: InkWell(
                   borderRadius: BorderRadius.circular(6),
-                  onTap: () =>
-                      _setSidebarSection('spaces', !_spacesCollapsed),
+                  onTap: () => _setSidebarSection('spaces', !_spacesCollapsed),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
@@ -5020,55 +5142,144 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   ),
                 ),
               ),
-              Tooltip(
-                message: tr("导入空间"),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: _importSpace,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: PupuIcon(PupuSymbol.plus, size: 15, color: colors.muted),
+              Builder(
+                builder: (buttonContext) => Tooltip(
+                  message: tr("添加空间"),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => unawaited(_showSpaceAddMenu(buttonContext)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: PupuIcon(
+                        PupuSymbol.plus,
+                        size: 15,
+                        color: colors.muted,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        if (!_spacesCollapsed)
-          // Don't wrap the empty state in Flexible: it would take the remaining height
-          // and centre the hint.
-          if (_spaces.isEmpty)
+        if (!_spacesCollapsed) ...[
+          Flexible(
+            fit: FlexFit.loose,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: ListView.builder(
+                shrinkWrap: true,
+                physics: const ClampingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                itemCount: _spaces.length,
+                itemBuilder: (_, index) => _spaceTile(_spaces[index]),
+              ),
+            ),
+          ),
+          if (_spaces.length == 1)
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 0, 14, 10),
+              padding: const EdgeInsets.fromLTRB(22, 2, 14, 10),
               child: Text(
-                tr("还没有空间，导入一个网页即可"),
-                // A caption below the title; fainter than caption. Previously hint was
-                // larger than the title.
+                tr("还没有本地空间，点 + 添加"),
                 style: PupuType.caption(context),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-            )
-          else
-            Flexible(
-              fit: FlexFit.loose,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 240),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  itemCount: _spaces.length,
-                  itemBuilder: (_, index) => _spaceTile(_spaces[index]),
-                ),
-              ),
             ),
+        ],
       ],
     );
   }
 
+  Future<void> _showSpaceAddMenu(BuildContext buttonContext) async {
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final rect = box.localToGlobal(Offset.zero, ancestor: overlay) & box.size;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+      items: [
+        PopupMenuItem(value: 'local', child: Text(tr("打开本地空间"))),
+        PopupMenuItem(value: 'create', child: Text(tr("创建共享空间"))),
+        PopupMenuItem(value: 'join', child: Text(tr("加入共享空间"))),
+      ],
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'local') {
+      await _importSpace();
+    } else if (choice == 'create' || choice == 'join') {
+      await _openSharedSpace(dialog: choice);
+    }
+  }
+
+  Future<String> _ensureSharedSpaceBase() async {
+    var base = _sharedSpaceBase;
+    if (base == null) {
+      try {
+        final status = await _harness.remoteControl('status');
+        final local = status['localURL'];
+        if (local is String && local.isNotEmpty) base = '$local/boards';
+      } catch (_) {}
+      base ??= 'http://127.0.0.1:39431/boards';
+      _sharedSpaceBase = base;
+    }
+    return base;
+  }
+
+  String _sharedSpaceUrl({String? dialog}) {
+    final base = _sharedSpaceBase ?? 'http://127.0.0.1:39431/boards';
+    final params = <String, String>{
+      if (dialog != null) 'dialog': dialog,
+      'theme': _sharedSpaceTheme,
+    };
+    return Uri.parse(base).replace(queryParameters: params).toString();
+  }
+
+  Future<void> _openSharedSpace({String? dialog}) async {
+    await _ensureSharedSpaceBase();
+    if (!mounted) return;
+    final activeShared = _activeSpace?.id == _sharedSpaceId;
+    setState(() {
+      _sharedSpaceViewUrl = _sharedSpaceUrl(dialog: dialog);
+      if (dialog != null || !activeShared) _sharedSpaceRevision += 1;
+      _openSpaceTab(_sharedSpaceId);
+    });
+  }
+
   Widget _spaceTile(CompanionSpace space) {
     final colors = PupuColors.of(context);
+    if (_isSharedSpace(space)) {
+      return PupuNavigationTile(
+        leading: PupuIcon(PupuSymbol.globe, size: 16, color: colors.secondary),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                _spaceTitle(space),
+                style: PupuType.label(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (space.updated) ...[
+              const SizedBox(width: 6),
+              Container(
+                key: ValueKey('space-updated-dot-${space.id}'),
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: colors.error,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ],
+        ),
+        onTap: () => unawaited(_openSharedSpace()),
+      );
+    }
     final renaming = _renamingSpace == space.id;
     return Listener(
       // Use Listener, not GestureDetector(onSecondaryTapDown): ListTile's InkWell joins
@@ -5137,6 +5348,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _tapSpace(CompanionSpace space) {
+    if (_isSharedSpace(space)) {
+      unawaited(_openSharedSpace());
+      return;
+    }
     final now = DateTime.now();
     final previous = _lastSpaceTap;
     _lastSpaceTap = (at: now, id: space.id);
@@ -5152,6 +5367,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   }
 
   void _beginSpaceRename(CompanionSpace space) {
+    if (_isSharedSpace(space)) return;
     setState(() {
       _renamingSpace = space.id;
       _spaceRenameController.text = space.title;
@@ -5164,7 +5380,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
 
   Future<void> _commitSpaceRename(CompanionSpace space) async {
     if (_renamingSpace != space.id) return;
-    final title = _spaceRenameController.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final title = _spaceRenameController.text
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     setState(() => _renamingSpace = null);
     if (title.isEmpty || title == space.title) return;
     try {
@@ -5177,14 +5395,13 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
   }
 
-  Future<void> _manageSpacePermissions(CompanionSpace space) =>
-      _native('spacePermissions', {
-        'spaceId': space.id,
-        'title': space.title,
-        'tasks': space.tasks,
-      });
+  Future<void> _manageSpacePermissions(CompanionSpace space) => _native(
+    'spacePermissions',
+    {'spaceId': space.id, 'title': space.title, 'tasks': space.tasks},
+  );
 
   Future<void> _showSpaceMenu(CompanionSpace space, Offset at) async {
+    if (_isSharedSpace(space)) return;
     final choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
@@ -5321,7 +5538,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   /// Missing folder: say so plainly instead of the raw error.
   Future<void> _openSpaceFolder(CompanionSpace space) async {
     try {
-      await _desktop.invokeMethod<void>('openSpaceFolder', {'path': space.path});
+      await _desktop.invokeMethod<void>('openSpaceFolder', {
+        'path': space.path,
+      });
     } on MissingPluginException {
       _toast(tr("这个版本不支持打开文件夹。"));
     } catch (_) {
@@ -5371,7 +5590,9 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     // Registration is gone first, then delete the folder. A failed folder delete does
     // not restore registration.
     try {
-      final trashed = await _desktop.invokeMethod<bool>('trashSpaceFolder', {'path': space.path});
+      final trashed = await _desktop.invokeMethod<bool>('trashSpaceFolder', {
+        'path': space.path,
+      });
       if (!mounted) return;
       if (trashed == true) {
         _toast(tr("已经从侧栏移除，目录也放进废纸篓了。"));
@@ -5398,7 +5619,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final id = data['spaceId'] as String;
       if (_activeSpace?.id != id && !_detachedSpaces.contains(id)) return null;
       return _harness.spaceResource(
-        id, data['url'] as String, data['domain'] as String, data['imageOnly'] == true, data['embed'] == true,
+        id,
+        data['url'] as String,
+        data['domain'] as String,
+        data['imageOnly'] == true,
+        data['embed'] == true,
       );
     }
     if (call.method != 'spaceMessage') return;
@@ -5424,7 +5649,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       case 'pupu-space/run_task':
         // The page may trigger only tasks declared in the space's pupu.json, not ids of its choosing.
         final taskId = payload['taskId'] as String? ?? '';
-        if (_activeSpace?.id != spaceId && !_detachedSpaces.contains(spaceId)) return;
+        if (_activeSpace?.id != spaceId && !_detachedSpaces.contains(spaceId))
+          return;
         final space = _spaces.where((item) => item.id == spaceId).firstOrNull;
         if (space == null || !space.tasks.contains(taskId)) {
           return;
@@ -5500,12 +5726,16 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   ///
   /// Same spaceId, same storage, so edits show in both.
   Future<void> _openSpaceInWindow(CompanionSpace space) async {
+    final shared = _isSharedSpace(space);
+    if (shared) await _ensureSharedSpaceBase();
+    if (!mounted) return;
     try {
       final opened = await _desktop.invokeMethod<bool>('openSpaceWindow', {
         'spaceId': space.id,
         'path': space.path,
         'tasks': space.tasks,
-        'title': space.title,
+        'title': _spaceTitle(space),
+        if (shared) 'webURL': _sharedSpaceUrl(),
       });
       if (opened == true && mounted) {
         setState(() => _detachedSpaces.add(space.id));
@@ -5568,7 +5798,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (index < _spaceTabIndex) _spaceTabIndex -= 1;
     // Closing the current one: go left; none on the left stays in place.
     if (wasActive) _spaceTabIndex = (index - 1).clamp(0, _spaceTabs.length - 1);
-    if (_spaceTabIndex >= _spaceTabs.length) _spaceTabIndex = _spaceTabs.length - 1;
+    if (_spaceTabIndex >= _spaceTabs.length)
+      _spaceTabIndex = _spaceTabs.length - 1;
   }
 
   /// Back to chat: hide the space view, keep all tabs.
@@ -5599,15 +5830,23 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     final kept = currentId == null ? -1 : _spaceTabs.indexOf(currentId);
     // If the current one was removed: move to a neighbour, not back to the first.
-    _spaceTabIndex = kept >= 0 ? kept : _spaceTabIndex.clamp(0, _spaceTabs.length - 1);
+    _spaceTabIndex = kept >= 0
+        ? kept
+        : _spaceTabIndex.clamp(0, _spaceTabs.length - 1);
   }
 
   void _openSpace(CompanionSpace space) {
+    if (_isSharedSpace(space)) {
+      unawaited(_openSharedSpace());
+      return;
+    }
     setState(() => _openSpaceTab(space.id));
     // touchSpace records the fingerprint, clearing the dot; re-read the list right after.
-    unawaited(_harness.touchSpace(space.id).then((_) {
-      if (mounted) unawaited(_loadSpaces());
-    }));
+    unawaited(
+      _harness.touchSpace(space.id).then((_) {
+        if (mounted) unawaited(_loadSpaces());
+      }),
+    );
     // Re-read the manifest on open: pupu.json may have changed; swap _activeSpace
     // without disturbing the page.
     unawaited(_refreshActiveSpace(space.id));
@@ -5921,10 +6160,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         ],
       ),
       subtitle: session.isDefault
-          ? Text(
-              tr("默认会话"),
-              style: PupuType.caption(context),
-            )
+          ? Text(tr("默认会话"), style: PupuType.caption(context))
           : session.sourceLabel.isNotEmpty
           ? Text(
               // Comes from the backend, which already knows which channel owns this session.
@@ -5958,250 +6194,192 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     return Stack(
       children: [
         Row(
-      children: [
-        Container(
-          width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
-          decoration: BoxDecoration(
-            color: PupuColors.of(context).sidebar,
-            border: Border(
-              right: BorderSide(color: PupuColors.of(context).border),
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 36, 16, 16),
-                  child: Row(
-                    children: [
-                      // Static title icon: breathing and blinking only.
-                      CustomPaint(
-                        size: const Size(26, 23),
-                        painter: PupuPainter(
-                          time: _clock.value * 86400,
-                          mood: PupuMood.think,
-                          gaze: Offset.zero,
-                          press: 0,
-                          tint: PupuColors.of(context).text,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      PupuWordmark(color: PupuColors.of(context).text),
-                    ],
-                  ),
+          children: [
+            Container(
+              width: MediaQuery.sizeOf(context).width < 800 ? 192 : 220,
+              decoration: BoxDecoration(
+                color: PupuColors.of(context).sidebar,
+                border: Border(
+                  right: BorderSide(color: PupuColors.of(context).border),
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: PupuColors.of(context).text,
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 14,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    onPressed:
-                        _busy || _historyLoading || _harness.backgroundBusy
-                        ? null
-                        : () => _selectSession(null),
-                    icon: const PupuIcon(PupuSymbol.compose, size: 17),
-                    label: Text(
-                      tr("新对话"),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 24, 14, 6),
-                  child: Row(
-                    children: [
-                      // Whole row collapses: the arrow is a hint, not the only hit area.
-                      Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: () => _setSidebarSection(
-                            'sessions',
-                            !_sessionsCollapsed,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            child: Row(
-                              children: [
-                                PupuIcon(
-                                  _sessionsCollapsed
-                                      ? PupuSymbol.chevronRight
-                                      : PupuSymbol.chevronDown,
-                                  size: 12,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  tr("一起聊过的"),
-                                  style: PupuType.caption(context),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      _searchToggle(),
-                    ],
-                  ),
-                ),
-                if (_searchOpen) _searchField(),
-                if (_historyError != null && !_sessionsCollapsed)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
-                    child: PupuHint(
-                      _historyError!,
-                      tone: PupuTone.error,
-                      onRetry: _loadHistory,
-                    ),
-                  ),
-                // Sessions and spaces share one Expanded; the inner list is loose so
-                // spaces follow content.
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!_sessionsCollapsed)
-                        Flexible(
-                          fit: FlexFit.loose,
-                          child: _searchQuery.isNotEmpty
-                              ? _searchResultsList()
-                              : ListView.builder(
-                                  shrinkWrap: true,
-                                  // Sidebar is fixed: clamp when the list ends (macOS bounce would
-                                  // push it off-screen).
-                                  physics: const ClampingScrollPhysics(),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  itemCount: ordered.isEmpty ? 1 : ordered.length,
-                                  itemBuilder: (_, index) {
-                                    if (ordered.isEmpty) {
-                                      return Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Text(
-                                          tr("聊起来后，会话会保存在这里。"),
-                                          style: PupuType.hint(context),
-                                        ),
-                                      );
-                                    }
-                                    return _sessionHistoryTile(ordered[index]);
-                                  },
-                                ),
-                        ),
-                      _spacesSection(context),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Column(
-                    children: [
-                      // Remote summary here, without opening settings.
-                      PupuNavigationTile(
-                        leading: const PupuIcon(PupuSymbol.phone, size: 17),
-                        title: Text(
-                          tr("随身连接"),
-                          style: PupuType.label(context),
-                        ),
-                        subtitle: Text(
-                          _connectionSummary,
-                          style: PupuType.caption(context),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const PupuIcon(
-                          PupuSymbol.chevronRight,
-                          size: 14,
-                        ),
-                        onTap: () => _openSettings(section: 'connection'),
-                      ),
-                      PupuNavigationTile(
-                        leading: const PupuIcon(
-                          PupuSymbol.settings,
-                          size: 17,
-                        ),
-                        title: Text(
-                          tr("设置"),
-                          style: PupuType.label(context),
-                        ),
-                        onTap: _openSettings,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(
-          child: _activeSpace != null
-              ? _spaceView(_activeSpace!)
-              : Column(
-            children: [
-              Expanded(
-                child: Stack(
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // The 32pt top band double-clicks to zoom, like other Mac windows
-                    // (fullSizeContentView covers the title bar).
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: 32,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onDoubleTap: () =>
-                            unawaited(_native('zoomWindow')),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 32),
-                        child: _chatCard(),
-                      ),
-                    ),
-                    // That 32pt band is empty anyway: the plan summary goes here.
-                    Positioned(
-                      top: 4,
-                      left: 16,
-                      right: 120,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _planStrip(),
-                      ),
-                    ),
-                    Positioned(
-                      top: 2,
-                      right: 16,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 36, 16, 16),
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (_settings ||
-                              _notice != null ||
-                              _conversation != null)
-                            IconButton(
-                              tooltip: tr("返回聊天"),
-                              onPressed: _closeOrReturn,
-                              icon: const PupuIcon(PupuSymbol.close, size: 16),
+                          // Static title icon: breathing and blinking only.
+                          CustomPaint(
+                            size: const Size(26, 23),
+                            painter: PupuPainter(
+                              time: _clock.value * 86400,
+                              mood: PupuMood.think,
+                              gaze: Offset.zero,
+                              press: 0,
+                              tint: PupuColors.of(context).text,
                             ),
-                          IconButton(
-                            tooltip: tr("回到桌面"),
-                            onPressed: () => _setExpanded(false),
-                            icon: const PupuIcon(PupuSymbol.collapse, size: 16),
+                          ),
+                          const SizedBox(width: 8),
+                          PupuWordmark(color: PupuColors.of(context).text),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: PupuColors.of(context).text,
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed:
+                            _busy || _historyLoading || _harness.backgroundBusy
+                            ? null
+                            : () => _selectSession(null),
+                        icon: const PupuIcon(PupuSymbol.compose, size: 17),
+                        label: Text(
+                          tr("新对话"),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 24, 14, 6),
+                      child: Row(
+                        children: [
+                          // Whole row collapses: the arrow is a hint, not the only hit area.
+                          Expanded(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () => _setSidebarSection(
+                                'sessions',
+                                !_sessionsCollapsed,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  children: [
+                                    PupuIcon(
+                                      _sessionsCollapsed
+                                          ? PupuSymbol.chevronRight
+                                          : PupuSymbol.chevronDown,
+                                      size: 12,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      tr("一起聊过的"),
+                                      style: PupuType.caption(context),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          _searchToggle(),
+                        ],
+                      ),
+                    ),
+                    if (_searchOpen) _searchField(),
+                    if (_historyError != null && !_sessionsCollapsed)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
+                        child: PupuHint(
+                          _historyError!,
+                          tone: PupuTone.error,
+                          onRetry: _loadHistory,
+                        ),
+                      ),
+                    // Sessions and spaces share one Expanded; the inner list is loose so
+                    // spaces follow content.
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!_sessionsCollapsed)
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: _searchQuery.isNotEmpty
+                                  ? _searchResultsList()
+                                  : ListView.builder(
+                                      shrinkWrap: true,
+                                      // Sidebar is fixed: clamp when the list ends (macOS bounce would
+                                      // push it off-screen).
+                                      physics: const ClampingScrollPhysics(),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      itemCount: ordered.isEmpty
+                                          ? 1
+                                          : ordered.length,
+                                      itemBuilder: (_, index) {
+                                        if (ordered.isEmpty) {
+                                          return Padding(
+                                            padding: const EdgeInsets.all(12),
+                                            child: Text(
+                                              tr("聊起来后，会话会保存在这里。"),
+                                              style: PupuType.hint(context),
+                                            ),
+                                          );
+                                        }
+                                        return _sessionHistoryTile(
+                                          ordered[index],
+                                        );
+                                      },
+                                    ),
+                            ),
+                          _spacesSection(context),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Column(
+                        children: [
+                          // Remote summary here, without opening settings.
+                          PupuNavigationTile(
+                            leading: const PupuIcon(PupuSymbol.phone, size: 17),
+                            title: Text(
+                              tr("随身连接"),
+                              style: PupuType.label(context),
+                            ),
+                            subtitle: Text(
+                              _connectionSummary,
+                              style: PupuType.caption(context),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: const PupuIcon(
+                              PupuSymbol.chevronRight,
+                              size: 14,
+                            ),
+                            onTap: () => _openSettings(section: 'connection'),
+                          ),
+                          PupuNavigationTile(
+                            leading: const PupuIcon(
+                              PupuSymbol.settings,
+                              size: 17,
+                            ),
+                            title: Text(
+                              tr("设置"),
+                              style: PupuType.label(context),
+                            ),
+                            onTap: _openSettings,
                           ),
                         ],
                       ),
@@ -6209,11 +6387,81 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+            Expanded(
+              child: _activeSpace != null
+                  ? _spaceView(_activeSpace!)
+                  : Column(
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              // The 32pt top band double-clicks to zoom, like other Mac windows
+                              // (fullSizeContentView covers the title bar).
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                height: 32,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onDoubleTap: () =>
+                                      unawaited(_native('zoomWindow')),
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                              Positioned.fill(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 32),
+                                  child: _chatCard(),
+                                ),
+                              ),
+                              // That 32pt band is empty anyway: the plan summary goes here.
+                              Positioned(
+                                top: 4,
+                                left: 16,
+                                right: 120,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _planStrip(),
+                                ),
+                              ),
+                              Positioned(
+                                top: 2,
+                                right: 16,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_settings ||
+                                        _notice != null ||
+                                        _conversation != null)
+                                      IconButton(
+                                        tooltip: tr("返回聊天"),
+                                        onPressed: _closeOrReturn,
+                                        icon: const PupuIcon(
+                                          PupuSymbol.close,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    IconButton(
+                                      tooltip: tr("回到桌面"),
+                                      onPressed: () => _setExpanded(false),
+                                      icon: const PupuIcon(
+                                        PupuSymbol.collapse,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
         ),
-      ],
-    ),
       ],
     );
   }
@@ -6317,9 +6565,12 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         onChannelDisconnect: _disconnectChannel,
         onChannelRefresh: () => unawaited(_loadChannels()),
         // The host explains purpose first; the system prompt alone shows a stranger's name.
-        onRequestScreenPermission: () => unawaited(_native('desktopPermissionHelp', {
-          'requestId': 'settings-permission-${DateTime.now().microsecondsSinceEpoch}',
-        })),
+        onRequestScreenPermission: () => unawaited(
+          _native('desktopPermissionHelp', {
+            'requestId':
+                'settings-permission-${DateTime.now().microsecondsSinceEpoch}',
+          }),
+        ),
         shortcut: _voiceShortcut,
         longPress: _longPressVoice,
         onShortcut: (value) => _saveVoiceSettings(shortcut: value),
@@ -6402,8 +6653,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       final messages = [
         ...visibleThread,
         if (live)
-          CompanionMessage('assistant', current,
-              reasoning: _reasoningText.isEmpty ? null : _reasoningText),
+          CompanionMessage(
+            'assistant',
+            current,
+            reasoning: _reasoningText.isEmpty ? null : _reasoningText,
+          ),
       ];
       // The extra top row (highest index in the reversed list) appears only when a page stays in the backend.
       final earlier = _hasEarlierMessages;
@@ -6545,7 +6799,10 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                   children: [
                     Text(
                       _notice!.title,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     // Tell the user when later queued rows were dropped: they go to the task
                     // list, not gone.
@@ -6651,7 +6908,11 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               borderRadius: BorderRadius.circular(4),
               child: Padding(
                 padding: const EdgeInsets.all(2),
-                child: PupuIcon(PupuSymbol.close, size: 13, color: colors.muted),
+                child: PupuIcon(
+                  PupuSymbol.close,
+                  size: 13,
+                  color: colors.muted,
+                ),
               ),
             ),
         ],
@@ -6906,26 +7167,27 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               children: [
                 Text(
                   'pupu',
-                  style: PupuType.label(context).copyWith(
-                    color: PupuColors.of(context).secondary,
-                  ),
+                  style: PupuType.label(context)
+                      .copyWith(color: PupuColors.of(context).secondary),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _notice == null
-                      ? ((_detailTitle == null ? null : tr(_detailTitle!)) ??
-                            (_previewSession != null
-                                ? tr("浏览中 · 任务继续运行")
-                                : _viewingTask
-                                // The turn keeps running while the card shows a task record, so
-                                // say so: without this the switch looked like an interruption
-                                // even though nothing was cancelled.
-                                ? (_busy || _harness.backgroundBusy
-                                      ? tr("任务记录 · 仍在进行")
-                                      : tr("任务记录"))
-                                : _headerLabel))
-                      : (_notice!.kind == 'reminder' ? tr("到点提醒") : tr("任务结果")),
+                        ? ((_detailTitle == null ? null : tr(_detailTitle!)) ??
+                              (_previewSession != null
+                                  ? tr("浏览中 · 任务继续运行")
+                                  : _viewingTask
+                                  // The turn keeps running while the card shows a task record, so
+                                  // say so: without this the switch looked like an interruption
+                                  // even though nothing was cancelled.
+                                  ? (_busy || _harness.backgroundBusy
+                                        ? tr("任务记录 · 仍在进行")
+                                        : tr("任务记录"))
+                                  : _headerLabel))
+                        : (_notice!.kind == 'reminder'
+                              ? tr("到点提醒")
+                              : tr("任务结果")),
                     style: PupuType.caption(context),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -7246,9 +7508,8 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                     LivePill(
                       active: _liveActive,
                       tooltip: tr("实时协助（Live）"),
-                      onPressed: () => unawaited(
-                        _liveActive ? _stopLive() : _startLive(),
-                      ),
+                      onPressed: () =>
+                          unawaited(_liveActive ? _stopLive() : _startLive()),
                     ),
                     const SizedBox(width: 8),
                     IconButton(
@@ -7411,10 +7672,7 @@ class _MessageMetaState extends State<_MessageMeta> {
                       ),
                       if (time.isNotEmpty) ...[
                         const SizedBox(width: 6),
-                        Text(
-                          time,
-                          style: PupuType.caption(context),
-                        ),
+                        Text(time, style: PupuType.caption(context)),
                       ],
                     ],
                   ),
@@ -7537,7 +7795,8 @@ class _PlanDialog extends StatelessWidget {
                           child: Text(
                             step.step,
                             style: step.blocked
-                                ? PupuType.body(context).copyWith(color: colors.error)
+                                ? PupuType.body(context)
+                                      .copyWith(color: colors.error)
                                 : step.done
                                 ? PupuType.hint(context).copyWith(
                                     decoration: TextDecoration.lineThrough,

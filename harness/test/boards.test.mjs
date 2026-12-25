@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir,mkdtemp,rm } from 'node:fs/promises';
+import { mkdir,mkdtemp,readFile,rm,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Boards } from '../remote/boards.mjs';
@@ -11,7 +11,7 @@ const lan = n=>({start(){},stop(){},announce(){},addresses:()=>['http://192.168.
 async function fixture(t) {
   const root=await mkdtemp(join(tmpdir(),'boards-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
-  for(const n of [1,2,3]) await mkdir(join(root,String(n)));
+  for(const n of [1,2,3,4,5]) await mkdir(join(root,String(n)));
   let up=true;
   const packets=[];
   function instance(n) {
@@ -77,20 +77,88 @@ test('both replicas save offline, merge after restart, and stop exchanging on un
   assert.equal(left.view().boards[0].other.rev,1);
   assert.equal(left.view().boards[0].state,'archived');
 });
-test('model access is explicit and drafts stay local until reviewed',async t=>{
+test('Pupu participation defaults on, can be paused, and writing publishes directly',async t=>{
   const {left,right,id,approve}=await fixture(t);
   await approve();
-  assert.deepEqual(left.tools(),[]);
-  await left.action({action:'agent',id,enabled:true});
   const [tool]=left.tools();
-  await tool.execute('call',{action:'draft',id,body:'For review'});
-  await right.sync(id);
-  assert.equal(right.view().boards[0].other.rev,1);
-  await left.action({action:'publish',id,draft:left.view().boards[0].drafts[0].id});
-  await right.sync(id);
-  assert.equal(right.view().boards[0].other.cards[1].agent,true);
+  assert.ok(tool, 'the shared board tool stays available so a forwarded invitation can be joined');
+  const listed=JSON.parse((await tool.execute('list',{action:'list'})).content[0].text);
+  assert.equal(listed.length,1,'new boards enable this side\'s Pupu by default');
+  assert.deepEqual(listed[0].me,{name:'Alice',participating:true});
+  assert.deepEqual(listed[0].peer,{name:'Bob',participating:true});
+  const before=JSON.parse((await tool.execute('read-default',{action:'read',id})).content[0].text);
+  assert.equal(before.me.pupuName,'Alice · Pupu');
+  assert.equal(before.peer.pupuName,'Bob · Pupu');
+  assert.equal(before.cards[0].author,'human');
+  assert.equal(before.cards[0].authorName,'Alice');
   await left.action({action:'agent',id,enabled:false});
-  await assert.rejects(tool.execute('call',{action:'read',id}));
+  assert.deepEqual(JSON.parse((await tool.execute('list-paused',{action:'list'})).content[0].text),[]);
+  await assert.rejects(tool.execute('read-paused',{action:'read',id}));
+  await left.action({action:'agent',id,enabled:true});
+  const posted=JSON.parse((await tool.execute('write-direct',{action:'write',id,body:'Direct post'})).content[0].text);
+  assert.equal(posted.status,'published');
+  assert.ok(posted.id);
+  assert.equal(left.view().boards[0].drafts.length,0,'new agent messages do not wait in drafts');
+  assert.ok(left.view().boards[0].mine.cards.some(c=>c.agent && c.body==='Direct post'));
+  const alias=JSON.parse((await tool.execute('write-alias',{action:'draft',id,body:'Legacy alias'})).content[0].text);
+  assert.equal(alias.status,'published');
+  await right.sync(id);
+  const other=right.view().boards[0].other;
+  assert.equal(other.rev,3);
+  assert.deepEqual(other.cards.filter(c=>c.agent).map(c=>c.body),['Direct post','Legacy alias']);
+  const seen=JSON.parse((await right.tools()[0].execute('read-peer',{action:'read',id})).content[0].text);
+  assert.equal(seen.peer.name,'Alice');
+  const authored=seen.cards.find(card=>card.agent && card.body==='Direct post');
+  assert.equal(authored.side,'peer');
+  assert.equal(authored.author,'pupu');
+  assert.equal(authored.authorName,'Alice · Pupu');
+  assert.equal(authored.authorSide,'对方');
+  await left.action({action:'profile',id,name:'小艾'});
+  const renamed=JSON.parse((await tool.execute('read-renamed',{action:'read',id})).content[0].text);
+  assert.equal(renamed.me.name,'小艾');
+  assert.equal(renamed.cards.find(card=>card.agent && card.body==='Direct post').authorName,'小艾 · Pupu');
+  await left.action({action:'agent',id,enabled:false});
+  await right.sync(id);
+  assert.equal(right.view().boards[0].peer,'小艾');
+  assert.equal(right.view().boards[0].peerAgent,false);
+});
+
+test('joining without a name never stores the pronoun and explicit participation opt-out persists', async t => {
+  const {left,approve,instance}=await fixture(t);
+  await approve();
+  const created=await left.action({action:'create',title:'Names',name:'Alice'});
+  const id=created.boards.at(-1).id;
+  assert.equal(created.boards.at(-1).agent,true,'create defaults participation on');
+  const off=await left.action({action:'create',title:'No agent',name:'Alice',agent:false});
+  assert.equal(off.boards.at(-1).agent,false,'explicit opt-out is kept');
+  await left.restore();
+  assert.equal(left.view().boards.find(b=>b.title==='No agent').agent,false,'explicit opt-out survives restart');
+  const {invitation}=await left.action({action:'invite',id});
+  const target=instance(3);
+  const joined=await target.action({action:'join',invitation});
+  const board=joined.boards.at(-1);
+  assert.ok(board.name && board.name!=='我','join uses a real default display name, not 我');
+  assert.equal(board.agent,true,'join defaults participation on');
+  assert.equal(board.peerAgent,true,'peer participation status is carried by the invite');
+  await target.action({action:'profile',id,name:'Bob'});
+  assert.equal(target.view().boards.at(-1).name,'Bob');
+  await target.restore();
+  assert.equal(target.view().boards.at(-1).name,'Bob');
+  const optedOut=instance(4);
+  const second=await optedOut.action({action:'join',invitation,name:'Carol',agent:false});
+  assert.equal(second.boards.at(-1).agent,false,'join can opt this side out explicitly');
+  await optedOut.restore();
+  assert.equal(optedOut.view().boards.at(-1).agent,false,'explicit join opt-out survives restart');
+  const legacy=instance(5);
+  await writeFile(legacy.file,JSON.stringify({enabled:true,internet:false,boards:[{
+    id:'legacy-board',title:'Legacy',name:'我',peer:'我',side:0,state:'local',agent:false,
+    mine:{rev:0,cards:[]},other:{rev:0,cards:[]},drafts:[],
+  }]}));
+  await legacy.restore();
+  const old=legacy.view().boards[0];
+  assert.notEqual(old.name,'我','legacy default pronoun name is migrated');
+  assert.equal(old.peer,'对方');
+  assert.equal(old.agent,true,'legacy boards default participation is repaired');
 });
 test('LAN first, authenticated discovery and cloud failover without web access',async t=>{
   const {left,right,id,approve,packets}=await fixture(t);
@@ -154,7 +222,103 @@ test('one reachable peer can learn a rotated tunnel address and reject arbitrary
   assert.deepEqual(routes(),[url]);
 });
 
-test('Linux board management requires administrator pairing and CSRF protection',async t=>{
+test('replies keep their own pin independently from root cards', async t => {
+  const {left,id}=await fixture(t);
+  await left.action({action:'write',id,body:'top',pin:true});
+  const root=left.view().boards[0].mine.cards.find(c=>c.body==='top');
+  await left.action({action:'write',id,body:'reply',reply:root.id,pin:true});
+  const cards=left.view().boards[0].mine.cards;
+  assert.equal(cards.find(c=>c.body==='top').pin,true);
+  assert.equal(cards.find(c=>c.body==='reply').pin,true);
+  await left.action({action:'write',id,body:'unpinned reply',reply:root.id,pin:false});
+  assert.equal(left.view().boards[0].mine.cards.find(c=>c.body==='unpinned reply').pin,false);
+});
+
+test('only the owning side can delete a card and its replies stay hidden across sync', async t => {
+  const {left,right,id,approve}=await fixture(t);
+  await approve();
+  const root=left.view().boards[0].mine.cards.find(c=>c.body==='private before approval');
+  await right.action({action:'write',id,body:'peer reply',reply:root.id});
+  await right.sync(id);
+  const peerReply=left.view().boards[0].other.cards.find(c=>c.body==='peer reply');
+  assert.ok(peerReply);
+  await left.action({action:'write',id,body:'nested left reply',reply:peerReply.id});
+  await left.sync(id);
+  const [leftTool]=left.tools();
+  const underThread=JSON.parse((await leftTool.execute('write-under-thread',{action:'write',id,body:'agent reply under thread',reply:peerReply.id})).content[0].text);
+  assert.equal(underThread.status,'published');
+  assert.ok(left.view().boards[0].mine.cards.some(c=>c.body==='agent reply under thread'));
+
+  await assert.rejects(right.action({action:'delete',id,cardId:root.id}), 'cannot delete the peer\'s card');
+  await assert.rejects(left.action({action:'delete',id,cardId:peerReply.id}), 'cannot delete the peer\'s reply');
+  const beforeRev=left.view().boards[0].mine.rev;
+  await left.action({action:'delete',id,cardId:root.id});
+  const leftBoard=left.view().boards[0];
+  assert.equal(leftBoard.mine.rev,beforeRev+1);
+  assert.deepEqual(leftBoard.mine.cards,[]);
+  assert.deepEqual(leftBoard.other.cards,[], 'peer reply under the deleted root is hidden');
+  await assert.rejects(left.action({action:'write',id,body:'late reply',reply:root.id}));
+  const read=JSON.parse((await leftTool.execute('read-after-delete',{action:'read',id})).content[0].text);
+  assert.deepEqual(read.cards,[], 'agent read hides cards under a deleted thread');
+
+  await right.sync(id);
+  const rightBoard=right.view().boards[0];
+  assert.deepEqual(rightBoard.other.cards,[]);
+  assert.deepEqual(rightBoard.mine.cards,[], 'the peer\'s own reply is hidden once its parent is gone');
+  assert.ok(right.data.boards[0].mine.cards.some(c=>c.body==='peer reply'), 'peer storage stays intact');
+
+  await right.action({action:'write',id,body:'second root'});
+  await right.sync(id);
+  const second=right.view().boards[0].mine.cards.find(c=>c.body==='second root');
+  assert.ok(left.view().boards[0].other.cards.some(c=>c.id===second.id));
+  await left.action({action:'write',id,body:'second reply',reply:second.id});
+  await left.sync(id);
+  const secondReply=left.view().boards[0].mine.cards.find(c=>c.body==='second reply');
+  await right.sync(id);
+  assert.ok(right.view().boards[0].other.cards.some(c=>c.body==='second reply'));
+  await right.action({action:'write',id,body:'nested peer reply',reply:secondReply.id});
+  await right.sync(id);
+  assert.ok(left.view().boards[0].other.cards.some(c=>c.body==='nested peer reply'));
+
+  await left.action({action:'delete',id,cardId:secondReply.id});
+  const afterReply=left.view().boards[0];
+  assert.ok(!afterReply.mine.cards.some(c=>c.body==='second reply'));
+  assert.ok(!afterReply.other.cards.some(c=>c.body==='nested peer reply'));
+  assert.ok(afterReply.other.cards.some(c=>c.body==='second root'), 'deleting a reply keeps its thread root');
+  await assert.rejects(left.action({action:'write',id,body:'reply to deleted reply',reply:secondReply.id}));
+  await right.sync(id);
+  const rightAfter=right.view().boards[0];
+  assert.ok(rightAfter.mine.cards.some(c=>c.body==='second root'));
+  assert.ok(!rightAfter.mine.cards.some(c=>c.body==='nested peer reply'));
+  assert.ok(!rightAfter.other.cards.some(c=>c.body==='second reply'));
+});
+
+test('linked, archived, local and pending boards can all be deleted locally', async t => {
+  const {left,right,id,approve,instance}=await fixture(t);
+  await approve();
+  assert.equal(left.view().boards[0].state,'linked');
+  await left.action({action:'remove',id});
+  assert.equal(left.view().boards.length,0);
+  const made=await left.action({action:'create',title:'Local only',name:'Alice'});
+  const lid=made.boards[0].id;
+  await left.action({action:'remove',id:lid});
+  assert.equal(left.view().boards.length,0);
+  const pending=await left.action({action:'create',title:'Pending',name:'Alice'});
+  const pid=pending.boards[0].id;
+  const {invitation}=await left.action({action:'invite',id:pid});
+  const third=instance(3);
+  await third.action({action:'settings',enabled:true});
+  await third.action({action:'join',invitation,name:'Bob'});
+  assert.equal(third.view().boards[0].state,'joining');
+  await third.action({action:'remove',id:pid});
+  assert.equal(third.view().boards.length,0);
+  await right.action({action:'unlink',id});
+  assert.equal(right.view().boards[0].state,'archived');
+  await right.action({action:'remove',id});
+  assert.equal(right.view().boards.length,0);
+});
+
+test('Linux board management allows any paired web device with CSRF protection',async t=>{
   const root=await mkdtemp(join(tmpdir(),'boards-linux-'));
   const bridge=new RemoteBridge({root,collaboration:true,headless:true,linuxSettings:{},port:0});
   bridge.boards.lan=lan(1);
@@ -170,11 +334,87 @@ test('Linux board management requires administrator pairing and CSRF protection'
     headers.cookie=paired.headers.get('set-cookie').split(';')[0];
     const api=localURL+'/api/boards';
     const post=()=>fetch(api,{method:'POST',headers,body:JSON.stringify({action:'list'})});
-    assert.equal((await fetch(api,{headers})).status,admin?200:403);
+    assert.equal((await fetch(api,{headers})).status,200);
     assert.equal((await post()).status,403);
     headers['x-pupu-csrf']=csrf;
-    assert.equal((await post()).status,admin?200:403);
+    assert.equal((await post()).status,200);
   }
+});
+
+test('Linux web shows shared boards to every paired user, not only administrators',async t=>{
+  const app=await readFile(new URL('../remote/remote-web/app.js',import.meta.url),'utf8');
+  const style=await readFile(new URL('../remote/remote-web/style.css',import.meta.url),'utf8');
+  const remote=await readFile(new URL('../remote/remote.mjs',import.meta.url),'utf8');
+  assert.match(app,/\$\('boardOpen'\)\.hidden = false;/);
+  assert.match(remote,/sharedSpace: this\.boards\?\.status\(\)/,
+    'the remote state payload carries shared-space attention for the web shell');
+  assert.match(app,/sharedSpaceAttention = Number\(state\.sharedSpace\?\.total\)/);
+  assert.match(app,/classList\.toggle\('shared-unread'/);
+  assert.match(app,/\['boardOpen', 'sideSettings', 'mobileSettings'\]/);
+  assert.match(style,/\.shared-unread::after/);
+});
+
+test('an agent joins a shared board from a forwarded invitation and still needs owner confirmation',async t=>{
+  const {left,id:linked,approve,instance}=await fixture(t);
+  await approve();
+  const target=instance(3);
+  const transport=target.transport;
+  target.transport=async (url,p)=>{
+    if(url.startsWith('http:')) throw Error('off the inviter LAN');
+    return transport(url,p);
+  };
+  const created=await left.action({action:'create',title:'Agent invite',name:'Alice'});
+  const id=created.boards.at(-1).id;
+  await left.action({action:'write',id,body:'shared after join'});
+  const {invitation}=await left.action({action:'invite',id});
+  const [tool]=target.tools();
+  assert.ok(tool,'a fresh device exposes shared_board for joining');
+  const joined=JSON.parse((await tool.execute('join-forward',{action:'join',
+    invitation:'同事发来的共享空间邀请：\n'+invitation+'\n请帮我加入',name:'Bob'})).content[0].text);
+  assert.equal(joined.joined,true);
+  assert.equal(joined.state,'joining');
+  assert.equal(target.data.enabled,true,'joining enables local board sync when needed');
+  assert.equal(target.data.internet,true,'a cloud route in the invitation enables cross-network sync automatically');
+  await target.change(d=>{d.internet=false;});
+  await target.restore();
+  assert.equal(target.internet,true,'restore repairs a pending join that still needs cloud sync');
+  assert.equal(target.view().boards[0].other.cards.length,0,'no cards before the inviter approves');
+  let candidate;
+  for(let i=0;i<100 && !candidate;i++) {
+    await target.sync(joined.id);
+    candidate=left.view().boards.find(b=>b.id===joined.id)?.candidate;
+    if(!candidate) await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.ok(candidate,'the inviter receives the join request');
+  const code=left.view().boards.find(b=>b.id===joined.id).code;
+  assert.equal(code,joined.code);
+  await assert.rejects(target.tools()[0].execute('read-before',{action:'read',id:joined.id}));
+  const inviterTool=left.tools()[0];
+  await assert.rejects(inviterTool.execute('accept-bad',{action:'accept',code:'0000000000'}));
+  const accepted=JSON.parse((await inviterTool.execute('accept-good',{action:'accept',code:code.toLowerCase()})).content[0].text);
+  assert.equal(accepted.accepted,true);
+  assert.equal(accepted.state,'linked');
+  for(let i=0;i<100 && target.view().boards[0].state!=='linked';i++) {
+    await target.sync(joined.id);
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(target.view().boards[0].state,'linked');
+  assert.equal(target.view().boards[0].other.cards.at(-1).body,'shared after join');
+});
+
+test('board shell and white Pupu icon stay reachable while remote chat is disabled', async t => {
+  const bridge = new RemoteBridge({ port: 0 });
+  bridge.boards = { close() {} };
+  await bridge.listen();
+  t.after(() => bridge.close());
+  const shell = await fetch(bridge.status().localURL + '/boards');
+  assert.equal(shell.status, 200);
+  const page = await shell.text();
+  assert.match(page, /pupu-paper\.png/);
+  assert.match(page, /class="wordmark"/);
+  const icon = await fetch(bridge.status().localURL + '/pupu-paper.png');
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/png');
 });
 
 test('only the active tunnel host can exchange board packets with Web disabled',async t=>{
