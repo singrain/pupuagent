@@ -39,7 +39,18 @@ void main() {
       });
       addTearDown(() async {
         messenger.setMockMethodCallHandler(channel, null);
-        await data.delete(recursive: true);
+        // Windows keeps the child's working directory locked briefly after the
+        // harness is killed; retry instead of failing the test on that timing.
+        for (var attempt = 0; attempt < 50; attempt++) {
+          if (!await data.exists()) return;
+          try {
+            await data.delete(recursive: true);
+            return;
+          } on FileSystemException {
+            if (attempt == 49) rethrow;
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        }
       });
       await exerciseWindowsChat();
       expect(keys.keys.single, matches(RegExp(r'^svc-[a-f0-9]{24}$')));
