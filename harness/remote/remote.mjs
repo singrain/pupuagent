@@ -225,7 +225,7 @@ export class RemoteBridge {
       const machine = data.machines.find(m => m.id === url.searchParams.get('id'));
       if (!machine || !machine.token) throw failure('HUB_MACHINE_INVALID');
       const back = `http://127.0.0.1:${this.port}/hub`;
-      res.writeHead(302, { Location: `${machine.url}/api/adopt?token=${encodeURIComponent(machine.token)}&hub=${encodeURIComponent(back)}` });
+      res.writeHead(302, { Location: `${machine.url}/api/adopt?token=${encodeURIComponent(machine.token)}&hub=${encodeURIComponent(back)}&name=${encodeURIComponent(machine.name)}` });
       res.end(); return;
     }
     if (req.method !== 'POST') throw failure('METHOD_NOT_ALLOWED', 405);
@@ -575,8 +575,11 @@ export class RemoteBridge {
       // Redirect back with the origin so that page shows back to hub. Only accept the
       // http(s) origin we passed in; otherwise treat it as a direct browser visit.
       const hub = url.searchParams.get('hub') || '';
-      const back = /^https?:\/\/[^\s]+$/.test(hub) ? `?hub=${encodeURIComponent(hub)}` : '';
-      res.writeHead(302, { Location: `/${back}` }); res.end(); return;
+      const name = (url.searchParams.get('name') || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+      const params = [];
+      if (/^https?:\/\/[^\s]+$/.test(hub)) params.push(`hub=${encodeURIComponent(hub)}`);
+      if (name) params.push(`name=${encodeURIComponent(name)}`);
+      res.writeHead(302, { Location: `/${params.length ? '?' + params.join('&') : ''}` }); res.end(); return;
     }
     if (req.method === 'POST' && url.pathname === '/api/pair') {
       this.attempts = this.attempts.filter(t => t > this.clock() - 600000);

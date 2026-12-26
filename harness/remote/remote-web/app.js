@@ -3212,6 +3212,24 @@ function hubTarget(value) {
       ? target.href : null;
   } catch { return null; }
 }
+function initAgentName() {
+  let name = '';
+  try {
+    const fromUrl = new URLSearchParams(location.search).get('name');
+    if (fromUrl !== null) {
+      name = fromUrl.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+      if (name) localStorage.setItem('pupu.agentName', name);
+      else localStorage.removeItem('pupu.agentName');
+    } else {
+      name = (localStorage.getItem('pupu.agentName') || '').trim().slice(0, 40);
+    }
+  } catch {}
+  const label = $('agentName');
+  if (!label) return;
+  label.textContent = name;
+  label.title = name;
+  label.hidden = !name;
+}
 function initHubBack() {
   let target = hubTarget(new URLSearchParams(location.search).get('hub'));
   try {
@@ -3263,6 +3281,7 @@ if (location.pathname === '/local-space') {
   }).catch(() => error(tr('空间暂时无法预览')));
 } else {
   initHubBack();
+  initAgentName();
   initQuoteSelection();
   void loadLanguage().then(() => { automaticPolling = true; void poll(); }).catch(e => error(e.message));
   window.addEventListener('languagechange', () => { void loadLanguage().then(() => { return poll(); }).catch(e => error(e.message)); });

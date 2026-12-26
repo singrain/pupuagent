@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request as httpRequest } from 'node:http';
@@ -82,6 +82,8 @@ test('a known token becomes a cookie without typing the code again', async t => 
   // Bring the origin back so the page knows where back to hub points.
   const back = await fetch(`${f.base}/api/adopt?token=${token}&hub=${encodeURIComponent('http://127.0.0.1:39431/hub')}`, { redirect: 'manual' });
   assert.equal(back.headers.get('location'), '/?hub=http%3A%2F%2F127.0.0.1%3A39431%2Fhub');
+  const named = await fetch(`${f.base}/api/adopt?token=${token}&hub=${encodeURIComponent('http://127.0.0.1:39431/hub')}&name=${encodeURIComponent('书房那台')}`, { redirect: 'manual' });
+  assert.equal(named.headers.get('location'), '/?hub=http%3A%2F%2F127.0.0.1%3A39431%2Fhub&name=%E4%B9%A6%E6%88%BF%E9%82%A3%E5%8F%B0');
 
   // Unknown tokens get nothing.
   assert.equal((await fetch(`${f.base}/api/adopt?token=nope`, { redirect: 'manual' })).status, 401);
@@ -96,8 +98,22 @@ test('clicking a card jumps to that machine with its token', async t => {
   assert.equal(response.status, 302);
   const location = response.headers.get('location');
   assert.match(location, /^http:\/\/127\.0\.0\.1:1\/api\/adopt\?token=abc123&hub=/);
-  // With the origin, that page knows to show back to hub.
-  assert.match(decodeURIComponent(location), /hub=http:\/\/127\.0\.0\.1:\d+\/hub$/);
+  // With the origin, that page knows to show back to hub and the agent's user-given name.
+  assert.match(decodeURIComponent(location), /hub=http:\/\/127\.0\.0\.1:\d+\/hub&name=书房那台$/);
+});
+
+test('remote page shows the hub-assigned agent name beside the pupu mark', async t => {
+  const index = await readFile(new URL('../remote/remote-web/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
+  const style = await readFile(new URL('../remote/remote-web/style.css', import.meta.url), 'utf8');
+  assert.match(index, /<span id="agentName" class="agent-name" hidden><\/span>/);
+  assert.match(app, /function initAgentName\(\)/);
+  assert.match(app, /localStorage\.setItem\('pupu\.agentName', name\)/);
+  assert.match(app, /label\.textContent = name;/);
+  assert.match(app, /initAgentName\(\);/);
+  assert.match(style, /\.agent-name\s*\{[^}]*background:var\(--solid\);[^}]*color:var\(--solid-text\)/s);
+  assert.match(style, /--solid:#2e3338; --solid-text:#ffffff/);
+  assert.match(style, /--solid:#e3e5e7; --solid-text:#191b1d/);
 });
 
 test('reconnecting swaps the address and token without touching the entry', async t => {
