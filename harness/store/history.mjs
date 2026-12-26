@@ -67,6 +67,21 @@ export async function taskSessionTitles(root) {
   return titles;
 }
 
+/// Shared-space @ replies use dedicated board-session pointer files. They are
+/// internal working context and must never appear as user chats in inventory,
+/// search, unread counts or navigation.
+export async function boardSessionPaths(root) {
+  const paths = new Set();
+  let files;
+  try { files = await readdir(root); } catch { return paths; }
+  for (const file of files) {
+    if (!/^board-session-.*\.json$/.test(file)) continue;
+    const pointer = await readJson(join(root, file), null);
+    if (typeof pointer?.path === 'string' && pointer.path) paths.add(resolve(pointer.path));
+  }
+  return paths;
+}
+
 /// Append a scheduled outcome to an already-open SessionManager.
 ///
 /// Exported so the engine can use its live manager when that exact session is mid-turn;
@@ -116,11 +131,14 @@ export class SessionHistory {
   async inventory() {
     await mkdir(this.directory, { recursive: true });
     const taskPaths = await taskSessionTitles(this.root);
+    const internalPaths = await boardSessionPaths(this.root);
     const active = await readJson(this.activePath, null);
     // Reads only the head and tail of each session file instead of the whole file:
     // SessionManager.list needed title and count, read every session end to end and
     // built an unused search blob — with a 100MB main session, on every list refresh.
-    const items = await sessionSummaries(this.directory);
+    // Board @ workers keep their PI transcript for context, but it is not a user chat.
+    const items = (await sessionSummaries(this.directory))
+      .filter(s => !internalPaths.has(resolve(s.path)));
     const index = await readJson(this.indexPath, { defaultId: null, deleted: [] });
     if (!index.defaultId) {
       const first = items.filter(s => !taskPaths.has(resolve(s.path))).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0];
