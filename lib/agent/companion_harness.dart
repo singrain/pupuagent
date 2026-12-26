@@ -102,6 +102,15 @@ class CompanionSteerResult {
 /// A space: an H5 mini-app (dashboard, report, tool page) in a local folder.
 ///
 /// Only path and display info are stored — files stay where they are.
+class CompanionSharedSpaceStatus {
+  const CompanionSharedSpaceStatus({this.attention = 0, this.boards = 0});
+  final int attention;
+  final int boards;
+
+  /// Only show the shared-space entry after the user created or joined a board.
+  bool get available => boards > 0;
+}
+
 class CompanionSpace {
   const CompanionSpace({
     required this.id,
@@ -1043,8 +1052,9 @@ abstract class CompanionHarness {
   /// Space list. An empty default means the backend lacks the capability, not "no spaces".
   Future<List<CompanionSpace>> listSpaces() async => const [];
 
-  /// Unread mentions plus shared-space requests awaiting the local user.
-  Future<int> sharedSpaceAttention() async => 0;
+  /// Unread mentions, pending requests, and whether any shared board exists.
+  Future<CompanionSharedSpaceStatus> sharedSpaceStatus() async =>
+      const CompanionSharedSpaceStatus();
 
   /// Import a directory; the result carries ok/error so the UI can explain.
   Future<Map<String, dynamic>> addSpace({

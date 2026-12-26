@@ -6,13 +6,20 @@ import 'package:pupu/main.dart';
 import 'package:pupu/ui/pupu_ui.dart';
 
 class _SharedHarness extends PreviewHarness {
+  _SharedHarness({this.available = true});
+
   @override
   Future<List<CompanionSpace>> listSpaces() async => const [];
 
+  bool available;
   int attention = 0;
 
   @override
-  Future<int> sharedSpaceAttention() async => attention;
+  Future<CompanionSharedSpaceStatus> sharedSpaceStatus() async =>
+      CompanionSharedSpaceStatus(
+        attention: attention,
+        boards: available ? 1 : 0,
+      );
 
   @override
   Future<Map<String, dynamic>> remoteControl(
@@ -23,6 +30,53 @@ class _SharedHarness extends PreviewHarness {
 }
 
 void main() {
+  testWidgets(
+    'Shared space entry stays hidden until the user creates or joins one',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const desktop = MethodChannel('pupu/desktop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktop, (call) async {
+            if (call.method == 'getDisplaySettings') {
+              return {
+                'expanded': true,
+                'shortcut': 'control',
+                'longPress': true,
+              };
+            }
+            if (call.method == 'paths') return {'roots': <String>[]};
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktop, null),
+      );
+
+      final harness = _SharedHarness(available: false);
+      await tester.pumpWidget(PupuApp(harness: harness));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(find.text('共享空间'), findsNothing);
+
+      await tester.tap(find.byTooltip('添加空间'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('创建共享空间'), findsOneWidget);
+      expect(find.text('加入共享空间'), findsOneWidget);
+
+      // Creating or joining the first board broadcasts a new status.
+      harness.available = true;
+      harness.onSharedSpace?.call();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('共享空间'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets(
     'spaces sidebar hosts Shared space and the + menu opens it in app',
     (tester) async {

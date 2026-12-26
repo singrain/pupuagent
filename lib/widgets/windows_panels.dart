@@ -41,6 +41,7 @@ class _PanelState extends State<WindowsPanelDialog> {
   String? error;
   int? loginStart;
   int sharedAttention = 0;
+  bool sharedAvailable = false;
 
   @override
   void initState() {
@@ -86,9 +87,12 @@ class _PanelState extends State<WindowsPanelDialog> {
         case WindowsPanel.spaces:
           spaces = await h.listSpaces();
           try {
-            sharedAttention = await h.sharedSpaceAttention();
+            final shared = await h.sharedSpaceStatus();
+            sharedAttention = shared.attention;
+            sharedAvailable = shared.available;
           } catch (_) {
             sharedAttention = 0;
+            sharedAvailable = false;
           }
         case WindowsPanel.channels:
           channels = await h.channelState();
@@ -204,26 +208,27 @@ class _PanelState extends State<WindowsPanelDialog> {
         ];
       case WindowsPanel.spaces:
         return [
-          ListTile(
-            key: const ValueKey('windows-shared-space-entry'),
-            leading: const Icon(Icons.public_outlined),
-            title: Text(tr('共享空间')),
-            subtitle: Text(tr('与另一台 Pupu 共享卡片和讨论，离线也能编辑。')),
-            trailing: sharedAttention > 0
-                ? Container(
-                    key: const ValueKey('windows-shared-space-dot'),
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.error,
-                      shape: BoxShape.circle,
-                    ),
-                  )
-                : null,
-            onTap: () => refresh(
-              () async => WindowsShell.openSpace(await boardsUrl()),
+          if (sharedAvailable)
+            ListTile(
+              key: const ValueKey('windows-shared-space-entry'),
+              leading: const Icon(Icons.public_outlined),
+              title: Text(tr('共享空间')),
+              subtitle: Text(tr('与另一台 Pupu 共享卡片和讨论，离线也能编辑。')),
+              trailing: sharedAttention > 0
+                  ? Container(
+                      key: const ValueKey('windows-shared-space-dot'),
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.error,
+                        shape: BoxShape.circle,
+                      ),
+                    )
+                  : null,
+              onTap: () => refresh(
+                () async => WindowsShell.openSpace(await boardsUrl()),
+              ),
             ),
-          ),
           ListTile(
             leading: const Icon(Icons.add_box_outlined),
             title: Text(tr('创建共享空间')),

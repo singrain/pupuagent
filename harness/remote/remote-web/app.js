@@ -836,7 +836,8 @@ async function poll() {
       spaceDevice = state.deviceId;
     }
     lastScheduled = state.scheduledTasks || []; scheduledTasks(lastScheduled);
-    sharedSpaceAttention = Number(state.sharedSpace?.total) || 0;
+    const hasSharedBoards = Number(state.sharedSpace?.boards) > 0;
+    sharedSpaceAttention = hasSharedBoards ? (Number(state.sharedSpace?.total) || 0) : 0;
     paintSharedSpaceAttention();
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = false;
     $('foldersButton').hidden = false;
@@ -845,7 +846,7 @@ async function poll() {
       $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
       $('addSpace').hidden = $('manageSpace').hidden = !state.linux?.admin;
       $('linuxHealthOpen').hidden = $('linuxManage').hidden = !state.linux?.admin;
-      $('boardOpen').hidden = false;
+      $('boardOpen').hidden = !hasSharedBoards;
       $('boardOpen').onclick = () => window.open('/boards','_blank','noopener');
       $('settingsMemory').hidden = $('settingsTasks').hidden = false;
       $('folderForm').hidden = !state.linux?.admin;

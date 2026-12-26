@@ -51,7 +51,7 @@ test('structured mentions notify the right human across sync and persist read st
   assert.equal(view.inbox.unread[0].fromName, 'Alice');
   assert.equal(view.inbox.unread[0].fromRole, 'human');
   assert.equal(view.inbox.unread[0].preview, 'please review');
-  assert.deepEqual(right.status(), { unread: 1, decisions: 0, total: 1 });
+  assert.deepEqual(right.status(), { unread: 1, decisions: 0, total: 1, boards: 1 });
   const key = view.inbox.unread[0].key;
   await right.action({ action: 'read-mention', id, key });
   assert.equal(right.view().boards[0].inbox.unread.length, 0);

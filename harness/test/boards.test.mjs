@@ -345,10 +345,11 @@ test('Linux web shows shared boards to every paired user, not only administrator
   const app=await readFile(new URL('../remote/remote-web/app.js',import.meta.url),'utf8');
   const style=await readFile(new URL('../remote/remote-web/style.css',import.meta.url),'utf8');
   const remote=await readFile(new URL('../remote/remote.mjs',import.meta.url),'utf8');
-  assert.match(app,/\$\('boardOpen'\)\.hidden = false;/);
+  assert.match(app,/const hasSharedBoards = Number\(state\.sharedSpace\?\.boards\) > 0;/);
+  assert.match(app,/\$\('boardOpen'\)\.hidden = !hasSharedBoards;/);
   assert.match(remote,/sharedSpace: this\.boards\?\.status\(\)/,
     'the remote state payload carries shared-space attention for the web shell');
-  assert.match(app,/sharedSpaceAttention = Number\(state\.sharedSpace\?\.total\)/);
+  assert.match(app,/sharedSpaceAttention = hasSharedBoards \? \(Number\(state\.sharedSpace\?\.total\) \|\| 0\) : 0;/);
   assert.match(app,/classList\.toggle\('shared-unread'/);
   assert.match(app,/\['boardOpen', 'sideSettings', 'mobileSettings'\]/);
   assert.match(style,/\.shared-unread::after/);
@@ -449,4 +450,18 @@ test('only the active tunnel host can exchange board packets with Web disabled',
   assert.equal((await send('old.trycloudflare.com','/collab/v1',{})).status,404);
   await left.action({action:'settings',enabled:true,internet:false});
   assert.equal((await send(host,'/collab/v1',{})).status,404);
+});
+
+test('status reports how many shared boards exist so the entry can stay hidden', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'boards-count-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const boards = new Boards(root, { lan: lan(1), publicURL: () => null });
+  boards.tick = () => {};
+  t.after(() => boards.close());
+  assert.equal(boards.status().boards, 0);
+  const created = await boards.action({ action: 'create', title: 'One', name: 'Alice' });
+  const id = created.boards[0].id;
+  assert.equal(boards.status().boards, 1);
+  await boards.action({ action: 'remove', id });
+  assert.equal(boards.status().boards, 0);
 });

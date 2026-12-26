@@ -292,13 +292,14 @@ export class Boards {
       })};
   }
   status() {
-    let unread=0, decisions=0;
+    let unread=0, decisions=0, boards=0;
     for (const b of this.data.boards) {
       if (b.state==='archived') continue;
+      boards+=1;
       const inbox=mentionInbox(b);
       unread+=inbox.unread.length; decisions+=inbox.decisions.length;
     }
-    return {unread,decisions,total:unread+decisions};
+    return {unread,decisions,total:unread+decisions,boards};
   }
   async action(a) {
     if (a.action==='list') return this.view();

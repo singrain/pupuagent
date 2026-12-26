@@ -97,6 +97,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.ok(preferences.models.some(m => m.model === 'fixture' && m.current));
   const liveState = await api('state');
   assert.equal(typeof liveState.sharedSpace?.total, 'number', 'web state carries shared-space unread status');
+  assert.equal(typeof liveState.sharedSpace?.boards, 'number', 'web state tells whether any shared board exists');
   assert.doesNotMatch(JSON.stringify(preferences), /baseUrl|apiKey|127\.0\.0\.1/);
   await rpc('add_space', { path: project, title: 'Test space' });
   const spaces = await api('query', { method: 'list_spaces' });

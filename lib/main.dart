@@ -1087,14 +1087,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     }
     _spacesLoading = true;
     try {
-      var sharedAttention = 0;
+      var shared = const CompanionSharedSpaceStatus();
       try {
-        sharedAttention = await _harness.sharedSpaceAttention();
+        shared = await _harness.sharedSpaceStatus();
       } catch (_) {
-        // Older backends lack the status method; keep the dot hidden.
+        // Older backends lack the status method; keep the entry hidden.
       }
       final items = <CompanionSpace>[
-        _builtinSharedSpace(updated: sharedAttention > 0),
+        if (shared.available) _builtinSharedSpace(updated: shared.attention > 0),
         ...await _harness.listSpaces(),
       ];
       if (!mounted) return;

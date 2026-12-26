@@ -139,9 +139,14 @@ class _Chat extends CompanionHarness {
   }
 
   int attention = 0;
+  bool sharedAvailable = true;
 
   @override
-  Future<int> sharedSpaceAttention() async => attention;
+  Future<CompanionSharedSpaceStatus> sharedSpaceStatus() async =>
+      CompanionSharedSpaceStatus(
+        attention: attention,
+        boards: sharedAvailable ? 1 : 0,
+      );
 
   @override
   void dispose() => closed = true;
@@ -201,6 +206,18 @@ void main() {
     const dot = ValueKey('windows-shared-space-dot');
     expect(find.byKey(dot), findsNothing);
 
+    chat.sharedAvailable = false;
+    chat.onSharedSpace?.call();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('windows-shared-space-entry')),
+      findsNothing,
+      reason: 'no created or joined shared board means no shared-space row',
+    );
+    expect(find.text('创建共享空间'), findsOneWidget);
+    expect(find.text('加入共享空间'), findsOneWidget);
+
+    chat.sharedAvailable = true;
     chat.attention = 2;
     chat.onSharedSpace?.call();
     await tester.pumpAndSettle();

@@ -1236,10 +1236,13 @@ class PiHarness extends CompanionHarness {
   }
 
   @override
-  Future<int> sharedSpaceAttention() async {
+  Future<CompanionSharedSpaceStatus> sharedSpaceStatus() async {
     await initialize();
     final result = await _request('shared_space_status', {});
-    return (result['total'] as num?)?.toInt() ?? 0;
+    return CompanionSharedSpaceStatus(
+      attention: (result['total'] as num?)?.toInt() ?? 0,
+      boards: (result['boards'] as num?)?.toInt() ?? 0,
+    );
   }
 
   @override
