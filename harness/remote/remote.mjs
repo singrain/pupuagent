@@ -95,7 +95,18 @@ export class RemoteBridge {
     // is separate from whether this machine can be reached remotely. A failure must not
     // take the app down — chat, memory and tools don't depend on it.
     if (!this.headless) {
-      try { await this.listen(); } catch (_) {}
+      try { await this.listen(); } catch (_) {
+        // Keep the desktop usable even if the fixed local port is briefly held.
+        // Reclaiming an orphan happens before startup; this is the fallback for
+        // a port released after the app opened.
+        this.retryLocal ??= setInterval(() => {
+          if (this.server) { clearInterval(this.retryLocal); this.retryLocal = null; return; }
+          void this.listen().then(() => {
+            clearInterval(this.retryLocal); this.retryLocal = null;
+          }).catch(() => {});
+        }, 15000);
+        this.retryLocal.unref?.();
+      }
     }
     if (this.boards) {
       await this.boards.restore();
@@ -304,7 +315,7 @@ export class RemoteBridge {
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();
   }
-  close() { clearTimeout(this.boardRetry); this.boards?.close(); this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
+  close() { clearTimeout(this.boardRetry); clearInterval(this.retryLocal); this.retryLocal = null; this.boards?.close(); this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
   deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
   /// Device active: record this heartbeat and prune stale ones.
   touchDevice(id) {

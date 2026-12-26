@@ -43,6 +43,7 @@ import { Dreamer } from './dream.mjs';
 import { recordFailure, recordLiveLog } from './failure-log.mjs';
 import { UiPrefs } from './store/ui-prefs.mjs';
 import { fetchSkillBundle } from './skills-registry.mjs';
+import { claimHarnessProcess } from './process-lock.mjs';
 const linux = process.argv[2] === '--headless'
   ? await (await import('./linux.mjs')).createLinuxHost() : null;
 // Dream day boundaries and memory dates use the process clock, including on UTC hosts.
@@ -51,6 +52,11 @@ const windows = !linux && (process.platform === 'win32' || process.argv[3] === '
 const macDesktop = !linux && !windows;
 const root = linux?.root ?? process.argv[2];
 if (!root) process.exit(1);
+if (!linux) {
+  // A stuck or orphaned backend keeps the fixed local port occupied; reclaim it
+  // before doing any other work so a newly opened app gets its boards/hub back.
+  try { await claimHarnessProcess(root); } catch {}
+}
 const store = new AppStore(root); await store.init();
 const unsupported = windows
   ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces','files','mcp','skills','codex'].includes(id)))
@@ -1519,10 +1525,17 @@ const timer = setInterval(() => {
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return; shuttingDown = true;
+  boardAgent?.close();
   clearInterval(timer); clearInterval(dreamTimer); clearInterval(heartbeat); remote.close();
-  const force = setTimeout(() => process.exit(0), 5000); force.unref();
-  await ownerChannels.close();
-  await codexTasks.close(); await engine.abort(); closeControl?.(); if (engine.extensions) await engine.extensions.close(); process.exit(0);
+  const force = setTimeout(() => process.exit(0), 5000);
+  try {
+    await ownerChannels.close();
+    await codexTasks.close(); await engine.abort(); closeControl?.(); if (engine.extensions) await engine.extensions.close();
+  } catch {
+    // Best effort: the app is already closing; the fixed port must be released.
+  }
+  clearTimeout(force);
+  process.exit(0);
 }
 input?.on('close', shutdown);
 process.once('SIGTERM', shutdown);
