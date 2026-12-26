@@ -59,6 +59,7 @@ const secretShapes = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /(?:密码|密钥|password|passwd|secret)\s*[:：=是]\s*\S+/i,
 ];
+export const containsSecret = text => secretShapes.some(pattern => pattern.test(text));
 function normalizeMemory(entry) {
   if (typeof entry === 'string') {
     const text = entry.trim();
@@ -160,7 +161,7 @@ export class AppStore {
   checkMemoryText(text) {
     const value = String(text ?? '').trim();
     if (!value || value.length > 500) throw new Error('记忆内容需要是 1 到 500 字的一段文字。');
-    if (secretShapes.some(pattern => pattern.test(value))) throw new Error('这段内容看起来包含密钥或密码，不适合存入记忆。请只保存偏好或约定本身。');
+    if (containsSecret(value)) throw new Error('这段内容看起来包含密钥或密码，不适合存入记忆。请只保存偏好或约定本身。');
     return value;
   }
   matchMemories(query) { return this.memory.match(query); }

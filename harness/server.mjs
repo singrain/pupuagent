@@ -9,6 +9,7 @@ import { searchRegistry, fetchRegistryEntry } from './mcp-registry.mjs';
 import { searchAbilities } from './ability-search.mjs';
 import { RemoteBridge } from './remote/remote.mjs';
 import { BoardAgent } from './remote/board-agent.mjs';
+import { ForegroundSend } from './store/foreground-send.mjs';
 import { AppStore } from './store.mjs';
 import { refuseWhileWorking, serviceAccount, createCandidate } from './model-profiles.mjs';
 import { createPausableDeadline } from './pausable-deadline.mjs';
@@ -241,7 +242,7 @@ function requestHostDirect(method, args) {
     const wait = createPausableDeadline({
       onFire: () => {
         hosts.delete(hostId); hostWaits.delete(wait);
-        if ((method.startsWith('desktop') || method === 'codexAuthorize') && args?.requestId) output({ hostId: ++hostSequence, method: 'desktopCancel', args: { requestId: args.requestId } });
+        if ((method.startsWith('desktop') || method === 'requestFolder' || method === 'codexAuthorize') && args?.requestId) output({ hostId: ++hostSequence, method: 'desktopCancel', args: { requestId: args.requestId } });
         reject(new Error(method.startsWith('desktop') ? '本次桌面查看确认已超时，不会自动重试。' : '文件操作响应超时。'));
       },
     });
@@ -431,6 +432,8 @@ const guidanceSignature = (text, attachments) => {
 };
 let activeRun = null, runEpoch = 0;
 const cancelled = new Set();
+const queuedDesktopSends = new Map();
+const foregroundSend = macDesktop ? new ForegroundSend(root) : null;
 const heartbeat = linux ? null : setInterval(() => output({ heartbeat: true }), 5000);
 /**
  * One definition of "busy" — config changes use it as a guard: swapping mid-run would
@@ -648,7 +651,8 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
   if (linux) await remote.restore();
   else await remote.restore().catch(() => {});
   boardAgent?.pump();
-  return { ...result, imageInputSupported: engine.supportsImages(store.config || {}) };
+  const recoveredDraft = !companion.stage && !companion.pending && foregroundSend?.recover();
+  return { ...result, ...(recoveredDraft && { recoveredDraft }), imageInputSupported: engine.supportsImages(store.config || {}) };
 }
 
 function liveErrorText(error) {
@@ -919,6 +923,14 @@ function handleLocalizedRequest(request) {
   }
   if (request.method === 'ping') { output({ heartbeat: true }); return; }
   if (request.method === 'abort') {
+    const queued = queuedDesktopSends.get(request.requestId);
+    if (queued) {
+      queued.cancelled = true;
+      queuedDesktopSends.delete(request.requestId);
+      queued.clear?.();
+      output({ id: request.requestId, result: companion.view(tr('好，先停在这里。')) });
+      return;
+    }
     remote?.cancelActive(request.requestId);
     if (request.requestId) cancelled.add(request.requestId);
     // A phone can cancel its queued run, never an unrelated foreground Mac turn.
@@ -1075,8 +1087,15 @@ function handleLocalizedRequest(request) {
     output({ guidance: { phase: 'queued', guidanceId: request.guidanceId, sessionId: activeRun.sessionId, targetRunId: activeRun.requestId, text } });
     return;
   }
+  const pending = macDesktop && request.method === 'send' ? {
+    clear: ready && store.config && companion.key && !companion.stage && !companion.pending
+      ? foregroundSend.begin(request) : null,
+  } : null;
+  if (pending) queuedDesktopSends.set(request.id, pending);
   queue = queue.then(async () => {
     await abilityCenter.queue.catch(() => {});
+    if (pending && (pending.cancelled || shuttingDown)) return;
+    if (pending) queuedDesktopSends.delete(request.id);
     try {
       // Foreground work is real work too. Until now only collaboration deliveries and
       // scheduled runs emitted activity, so a normal user turn never held the App Nap
@@ -1196,8 +1215,10 @@ function handleLocalizedRequest(request) {
               if (cancelled.has(request.id)) throw Error('CANCELLED');
             });
           }
+          if (cancelled.has(request.id)) throw Error('CANCELLED');
           result = await send(askedMode.text, delta => { output({ id: request.id, delta }); remoteTurn('delta', delta); }, {
             toolLog,
+            isCancelled: () => cancelled.has(request.id),
             ...(windows && request.method === 'send' && !remoteSession && steerable && {
               windowsAction: (operation, detail) => requestHostDirect('windowsAction', {operation, detail}),
             }),
@@ -1239,6 +1260,8 @@ function handleLocalizedRequest(request) {
               ? request.spaceContext
               : undefined,
             onGuidance: text => {
+              // PI appends the user entry synchronously after notifying its listeners.
+              if (pending?.clear) queueMicrotask(pending.clear);
               // Adoption proof: only the SDK's own user message event comes through here,
               // so "queued" becomes "adopted" only once it truly entered the context.
               if (!activeRun) return;
@@ -1268,7 +1291,6 @@ function handleLocalizedRequest(request) {
           activeRun = null;
         }
       }
-      cancelled.delete(request.id);
       if (['new_session', 'rename_session', 'set_pinned', 'set_project', 'clear_project',
         'delete_session', 'restore_session', 'mark_session_read'].includes(request.method) ||
           (request.method === 'open_session' && request.activate === true)) remote.catalogChanged();
@@ -1279,6 +1301,8 @@ function handleLocalizedRequest(request) {
       }
       if (!windows && !companion.pending) void announce.flush();
     } catch (error) { output({ id: request.id, error: error?.code === 'PROJECT_BUSY' ? error.message : 'Pupu 暂时没能完成这次请求，请重试。' }); } finally {
+      if (!shuttingDown) pending?.clear?.();
+      cancelled.delete(request.id);
       // Released on every path — success, error, and the early return above — so a finished
       // or cancelled turn can never keep the app marked as busy.
       output({ activity: false });

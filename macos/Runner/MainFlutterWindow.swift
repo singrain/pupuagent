@@ -663,6 +663,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   // never written at all. Keyed by the same command id as the process.
   private var commandPipes: [String: Pipe] = [:]
   private var taskDeferredReplies: [String: [String: Any]] = [:]
+  private var folderPanels: [String: NSOpenPanel] = [:]
   private var desktopAlerts: [String: NSAlert] = [:]
   private var desktopCancelled = Set<String>()
   private func remoteAlert(_ alert: NSAlert, args: [String: Any], windows: [[String: Any]] = [], folder: String? = nil, canTrust: Bool = false, trustLabel: String? = nil, trustScope: String? = nil, completion: @escaping ([String: Any]) -> Void) {
@@ -1069,7 +1070,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         } catch { result(FlutterError(code: "storage", message: PupuNative.text("无法打开 Pupu 的本地数据。", locale: uiLocale), details: nil)) }
       case "desktopCancel":
         if let args = call.arguments as? [String: Any], let id = args["requestId"] as? String {
-          if let alert = self.desktopAlerts[id] { self.endSheet(alert.window, returnCode: .cancel) }
+          if let panel = self.folderPanels.removeValue(forKey: id) { panel.cancel(nil) }
+          else if let alert = self.desktopAlerts[id] {
+            (alert.window.sheetParent ?? self).endSheet(alert.window, returnCode: .cancel)
+          }
           else {
             if self.desktopCancelled.count >= 256 { self.desktopCancelled.removeAll() }
             self.desktopCancelled.insert(id)
@@ -1398,6 +1402,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           result(FlutterError(code: "folder", message: PupuNative.text("文件夹请求无效。", locale: uiLocale), details: nil)); return
         }
         let reason = (args["reason"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestId = args["requestId"] as? String ?? UUID().uuidString
+        guard self.desktopCancelled.remove(requestId) == nil else { result([]); return }
         let hinted = (args["path"] as? String).flatMap { value -> URL? in
           guard value.hasPrefix("/") else { return nil }
           return URL(fileURLWithPath: value).resolvingSymlinksInPath().standardizedFileURL
@@ -1410,6 +1416,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         self.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)
+        if self.isMiniaturized { self.deminiaturize(nil) }
+        self.makeKeyAndOrderFront(nil)
         if let url = hinted, grantable(url) {
           let alert = NSAlert()
           alert.messageText = PupuNative.text("Pupu 想要访问这个文件夹", locale: uiLocale)
@@ -1418,7 +1426,11 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
             : PupuNative.text("Mac 路径：{0}\n原因：{1}\n授权后可以读写此文件夹。命令和电脑操作仍需单独批准。", [String(describing: url.path), String(describing: reason)], locale: uiLocale)
           alert.addButton(withTitle: PupuNative.text("授权", locale: uiLocale))
           alert.addButton(withTitle: PupuNative.text("取消", locale: uiLocale))
-          alert.beginSheetModal(for: self) { response in
+          self.desktopAlerts[requestId] = alert
+          // A sheet attached to a hidden main window can leave the turn waiting invisibly.
+          let host = NSApp.keyWindow ?? self.attachedSheet ?? self
+          alert.beginSheetModal(for: host) { response in
+            self.desktopAlerts.removeValue(forKey: requestId)
             guard response == .alertFirstButtonReturn else {
               result(FlutterError(code: "folder", message: PupuNative.text("用户没有授权这个文件夹，不要重复请求。", locale: uiLocale), details: nil)); return
             }
@@ -1433,8 +1445,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           panel.canChooseDirectories = true
           panel.canChooseFiles = false
           panel.allowsMultipleSelection = true
+          self.folderPanels[requestId] = panel
           panel.begin { response in
-            guard response == .OK, !panel.urls.isEmpty else {
+            guard self.folderPanels.removeValue(forKey: requestId) != nil,
+                  response == .OK, !panel.urls.isEmpty else {
               result(FlutterError(code: "folder", message: PupuNative.text("用户没有授权文件夹，不要重复请求。", locale: uiLocale), details: nil)); return
             }
             do { try self.fileAccess.add(panel.urls); result(self.fileAccess.paths) }

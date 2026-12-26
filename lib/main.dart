@@ -2333,8 +2333,14 @@ class _CompanionDesktopState extends State<CompanionDesktop>
         // Failure: retry on the next activity/refresh.
       }
     }
-    if (mounted && !_busy && _lastMessage == null) {
-      setState(() => _reply = _harness.initialReply);
+    if (mounted && !_busy) {
+      final recovered = _harness.recoveredDraft;
+      if (recovered != null && _input.text.isEmpty && !_harness.sensitiveInput) {
+        _writeComposer(recovered);
+        _harness.recoveredDraft = null;
+        _toast(tr('上次发送中断，文字已放回输入框，未自动重发。'));
+      }
+      if (_lastMessage == null) setState(() => _reply = _harness.initialReply);
     }
   }
 
@@ -3752,6 +3758,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
   void _stopTurn() {
     _returnQueueToInput();
     unawaited(_harness.cancel());
+    _toast(tr("已请求停止，正在等待任务结束。"));
   }
 
   /// Drop a queued message: not sent yet, so no confirmation.
@@ -7041,7 +7048,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
       return;
     }
     if (run == null || run.sessionId == null || !_canSteer) {
-      // The turn just ended: stay queued and send at the next turn.
+      _toast(tr('当前任务暂时不能插入消息，这条仍在排队。'));
       return;
     }
     final result = await _harness.steer(

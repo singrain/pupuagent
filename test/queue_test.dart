@@ -139,6 +139,33 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('a recovered draft stays editable without being sent', (tester) async {
+    const draft = '1、创建运营目录\n2、查询报表';
+    final harness = _QueueHarness()..recoveredDraft = draft;
+    await pumpApp(tester, harness);
+    expect(inputText(tester), draft);
+    expect(harness.received, isEmpty);
+    expect(harness.recoveredDraft, isNull);
+  });
+
+  testWidgets('unavailable steering and stop both give feedback', (tester) async {
+    final harness = _QueueHarness();
+    await pumpApp(tester, harness);
+    await send(tester, '创建运营目录');
+    await send(tester, '查询报表');
+    await tester.tap(find.byTooltip('改成引导'));
+    await tester.pump();
+    expect(find.text('当前任务暂时不能插入消息，这条仍在排队。'), findsOneWidget);
+    expect(harness.received, ['创建运营目录']);
+    await tester.tap(find.byTooltip('停止'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(harness.cancelled, isTrue);
+    expect(inputText(tester), '查询报表');
+    expect(find.byTooltip('停止'), findsNothing);
+    expect(find.text('已请求停止，正在等待任务结束。'), findsOneWidget);
+  });
+
   testWidgets('a queued message can be edited or removed before it is sent', (
     tester,
   ) async {

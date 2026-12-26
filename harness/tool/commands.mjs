@@ -32,6 +32,7 @@ export class CommandAccess {
         if (args.execution !== undefined && !['sandbox', 'host'].includes(args.execution)) throw new Error('命令执行方式不正确。');
         const cwd = await this.files.guard(args.cwd, true);
         if (!(await this.files.stats(cwd)).isDirectory()) throw new Error('工作目录必须是已授权文件夹。');
+        if (signal?.aborted) throw new Error('命令已取消。');
         const commandId = randomUUID();
         const cancel = () => { void this.host('cancelCommand', { commandId }).catch(() => {}); };
         signal?.addEventListener('abort', cancel, { once: true });

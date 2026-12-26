@@ -10806,5 +10806,29 @@
     "pt": "mencionou você",
     "ja": "あなたを @ しました",
     "ko": "당신을 @했습니다"
+  },
+  "已请求停止，正在等待任务结束。": {
+    "zh-Hant": "已要求停止，正在等待工作結束。",
+    "en": "Stop requested. Waiting for the task to finish.",
+    "es": "Se solicitó detener la tarea. Esperando a que termine.",
+    "pt": "Parada solicitada. Aguardando o fim da tarefa.",
+    "ja": "停止を要求しました。タスクの終了を待っています。",
+    "ko": "중지를 요청했습니다. 작업이 끝나기를 기다리는 중입니다."
+  },
+  "当前任务暂时不能插入消息，这条仍在排队。": {
+    "zh-Hant": "目前無法插入訊息，這則訊息仍在排隊。",
+    "en": "You can’t insert a message right now. It’s still queued.",
+    "es": "Ahora no se puede insertar el mensaje. Sigue en la cola.",
+    "pt": "Não é possível inserir a mensagem agora. Ela continua na fila.",
+    "ja": "現在はメッセージを挿入できません。送信待ちのままです。",
+    "ko": "지금은 메시지를 삽입할 수 없습니다. 대기열에 유지됩니다."
+  },
+  "上次发送中断，文字已放回输入框，未自动重发。": {
+    "zh-Hant": "上次傳送中斷，文字已放回輸入框，未自動重送。",
+    "en": "Your last send was interrupted. The text is back in the composer and was not resent.",
+    "es": "El último envío se interrumpió. El texto volvió al borrador sin reenviarse.",
+    "pt": "O último envio foi interrompido. O texto voltou ao campo de mensagem sem ser reenviado.",
+    "ja": "前回の送信が中断されました。入力欄に戻し、再送信はしていません。",
+    "ko": "전송이 중단되어 입력란에 복원했어요. 자동으로 다시 보내지 않았어요."
   }
 }

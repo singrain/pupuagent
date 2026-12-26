@@ -36,6 +36,14 @@ test('command tool validates current grants, then delegates approval; cancellati
   commands.host = async method => { calls.push({ method }); if (method === 'runCommand') { controller.abort(); return {}; } return true; };
   await assert.rejects(tool.execute('5', args, controller.signal), /取消/);
   assert.equal(calls.at(-1).method, 'cancelCommand');
+  const duringLookup = new AbortController();
+  const before = calls.length;
+  files.stats = async () => {
+    duringLookup.abort();
+    return { isDirectory: () => true };
+  };
+  await assert.rejects(tool.execute('6', args, duringLookup.signal), /取消/);
+  assert.equal(calls.length, before);
 });
 test('isolated code edit, test, commit and push to self-created local bare remote', async t => {
   const { cwd, base } = await area(t);

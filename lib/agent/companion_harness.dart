@@ -919,6 +919,7 @@ abstract class CompanionHarness {
 
   /// The key filed under one service, or null when none was ever stored for it.
   Future<String?> keyFor(String account) async => null;
+  String? recoveredDraft;
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
   String get label => '本地互动预览';
   bool get sensitiveInput => false;

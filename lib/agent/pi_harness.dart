@@ -610,6 +610,7 @@ class PiHarness extends CompanionHarness {
         'timeZone': paths.timeZone,
       });
       _apply(result);
+      recoveredDraft = result['recoveredDraft'] as String?;
       // The backend owns the capability computation, so it travels with the init reply. Absent
       // or unclear means text-only: the UI must never claim to have seen an image it cannot
       // actually parse.
@@ -640,6 +641,7 @@ class PiHarness extends CompanionHarness {
     if (codexId != null) _codexIds.add(codexId);
     final desktopId =
         [
+          'requestFolder',
           'desktopApplications',
           'desktopAuthorize',
           'desktopOpenApplication',
@@ -736,6 +738,7 @@ class PiHarness extends CompanionHarness {
       return; // a newer process owns the transport now
     }
     try {
+      _healthProbe?.cancel();
       running.stdin.writeln(jsonEncode({'method': 'ping'}));
       _healthProbe = Timer(const Duration(seconds: 10), () {
         // A queued callback still runs after a pause, and a timer cannot be recalled, so the
@@ -1079,11 +1082,14 @@ class PiHarness extends CompanionHarness {
     // A replacement process may have lost the key prompt. Never replay a secret
     // as a normal message, even when the previous profile still works.
     final wasSecret = _sensitive;
+    _cancelled = false;
     await initialize();
+    if (_cancelled) {
+      return CompanionReply(tr("好，先停在这里。"), PupuMood.listen);
+    }
     if (wasSecret && !_sensitive) {
       return CompanionReply(initialReply, PupuMood.listen);
     }
-    _cancelled = false;
     try {
       if (host.nativeDesktop && !_sensitive && message.trim() == '取消文件授权') {
         await _data.invokeMethod<void>('clearFolders');
@@ -1156,6 +1162,9 @@ class PiHarness extends CompanionHarness {
         completed: !_cancelled && result['taskCompleted'] == true,
       );
     } catch (_) {
+      if (_cancelled && _process != null) {
+        return CompanionReply(tr("好，先停在这里。"), PupuMood.listen);
+      }
       return CompanionReply(
         _process == null
             ? tr("执行连接已断开，已完成的操作不会回滚。请先核对任务进度，再继续；下次发送时我会重新连接。")
@@ -1628,9 +1637,19 @@ class PiHarness extends CompanionHarness {
   Future<void> cancel() async {
     _cancelled = true;
     _cancelDesktopPrompts();
-    _process?.stdin.writeln(
-      jsonEncode({'method': 'abort', 'requestId': _activeSend}),
-    );
+    final running = _process;
+    if (running == null) return;
+    try {
+      running.stdin.writeln(
+        jsonEncode({'method': 'abort', 'requestId': _activeSend}),
+      );
+      // A stalled event loop cannot read abort. Probe now rather than after 45s of silence.
+      if (!_sleeping && !(_healthProbe?.isActive ?? false)) {
+        _probeForLife(running);
+      }
+    } catch (_) {
+      _connectionLost(running);
+    }
   }
 
   @override

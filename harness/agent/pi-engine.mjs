@@ -1067,7 +1067,8 @@ export class PiEngine {
         reason: Type.String({ maxLength: 200, description: '为什么需要这个文件夹，会显示给用户看' }),
         path: Type.Optional(Type.String({ maxLength: 4000, description: '希望授权的具体路径；不确定就不填，交给用户选' })),
       }),
-      execute: async (_id, { reason, path }) => {
+      execute: async (_id, { reason, path }, signal) => {
+        signal?.throwIfAborted();
         if (used) throw new Error('这一轮已经请求过一次文件夹授权了，不要反复弹窗。');
         used = true;
         // Chat cannot show the native folder picker: ask allow? with the path, or ask
@@ -1092,10 +1093,23 @@ export class PiEngine {
           const wanted = String(path ?? '').trim();
           return jsonToolResult({ granted: [], note: `${wanted ? `需要用户先在手机上把「${wanted}」加进授权文件夹。` : '需要用户先在手机上添一个授权文件夹。'}现在是远程发起，Mac 前没有人能点选目录，所以不要重复请求，也不要声称已经有权限。` });
         }
-        const roots = await files.host('requestFolder', {
-          reason: String(reason ?? '').trim(),
-          ...(path ? { path: String(path) } : {}),
-        });
+        const requestId = randomUUID();
+        const cancelled = Promise.withResolvers();
+        const cancel = () => {
+          cancelled.reject(signal.reason);
+          void files.host('desktopCancel', { requestId }).catch(() => {});
+        };
+        signal?.addEventListener('abort', cancel, { once: true });
+        let roots;
+        try {
+          roots = await Promise.race([files.host('requestFolder', {
+            requestId, reason: String(reason ?? '').trim(),
+            ...(path ? { path: String(path) } : {}),
+          }), cancelled.promise]);
+          signal?.throwIfAborted();
+        } finally {
+          signal?.removeEventListener('abort', cancel);
+        }
         const granted = Array.isArray(roots) ? roots : [];
         if (granted.length) await files.setRoots(granted);
         return jsonToolResult({
@@ -1479,7 +1493,9 @@ export class PiEngine {
 
   async run(config, key, message, onDelta = () => {}, probe = false, options = {}) {
     await this._acquireTurn();
+    this._stopped = false;
     try {
+      if (options.isCancelled?.()) throw new Error('CANCELLED');
       return await this._run(config, key, message, onDelta, probe, options);
     } finally {
       this._activeTurn = false;
@@ -1492,6 +1508,7 @@ export class PiEngine {
     this.lastRunToolErrors = [];
     if (options.taskRuntime && !scheduledAuthority(options)) throw new Error('INVALID_TASK_CONTEXT');
     const model = await this.model(config, key);
+    if (this._stopped) throw new Error('CANCELLED');
     const root = this.store.root;
     let files = this.files, commands = this.commands;
     if (options.repairWorkspace) {
@@ -1903,9 +1920,9 @@ ${options.boardRun ? '这是共享空间的一条 @ 自动回合：只用 shared
         }
       }
     });
-    this._stopped = false;   // before the first arm: a fresh run starts unstopped
     armTimeout(probe ? 25000 : this.responseTimeoutMs);
     try {
+      if (this._stopped) throw new Error('CANCELLED');
       // Attachments reach the model only when it can actually see images, decided by this
       // engine's single capability computation. The block shape is the flat one the session
       // layer already stores and replays ({type:'image', data, mimeType}), and the SDK treats
@@ -2031,6 +2048,7 @@ ${options.boardRun ? '这是共享空间的一条 @ 自动回合：只用 shared
         await options.onTaskCheckpoint?.({ sessionId: manager.getSessionId(), sideEffectStarted: false });
       }
       const taskPrompt = options.taskRetry ? `这是同一定时任务的连接恢复，先核对本会话记录，从未完成处接续；已执行的动作不重做。原目标：\n${prompt}` : prompt;
+      if (this._stopped || options.isCancelled?.()) throw new Error('CANCELLED');
       await session.prompt(taskPrompt, images.length ? { images } : {});
       if (!probe && !targeted) await writeJson(activePath, { path: manager.getSessionFile() });
       if (timedOut) throw new Error('MODEL_RESPONSE_TIMEOUT');
