@@ -1,7 +1,7 @@
 import { tr, canonicalAction, currentLocale } from '../localization.mjs';
 import { capabilityText } from '../tool/capabilities.mjs';
 import { declaredModelLimits } from '../model-limits.mjs';
-import { API_STYLES, apiStyleForUrl, apiStyleFromText } from '../api-style.mjs';
+import { API_STYLES, apiStyleForUrl, apiStyleFromText, modelEndpoint, modelErrorCode } from '../api-style.mjs';
 import { serviceAccount } from '../model-profiles.mjs';
 import { recordFailure } from '../failure-log.mjs';
 
@@ -43,6 +43,7 @@ export function friendlyError(error) {
   // Two entries colliding (foreground running, channel message arriving): it is busy, not the network.
   if (/ENGINE_BUSY/.test(message)) return tr("我这边上一件事还没说完，等它收尾再说这条。");
   if (status === 402 || /402|insufficient.?balance/i.test(message)) return tr("这个账户的余额不够了，充值后就能继续用；重试不会恢复。也可以说「更换模型」。");
+  if (modelErrorCode(error) === 'MODEL_PROTOCOL') return tr('接口与协议不匹配，请检查地址和协议。');
   if (/401|403|api.?key|authentication|unauthorized/i.test(message)) return tr("密钥没有通过验证。可以再交给我一次，或说「取消设置」。");
   if (/404|not.found|MODEL_NOT_FOUND/i.test(message)) return tr("没有找到这个模型。检查一下模型名称和服务地址，再说「更换模型」重新设置。");
   if (status === 429 || /429|rate.limit|quota/i.test(message)) return tr("服务暂时限流或额度不足。稍后再试，或者说「更换模型」。");
@@ -189,7 +190,7 @@ export class Companion {
       const style = apiStyleForUrl(url.href);
       this.pending.baseUrl = (style?.baseUrl || url.href).replace(/\/$/, '');
       if (style?.api) {
-        this.pending.api = style.api; this.stage = 'model';
+        Object.assign(this.pending, modelEndpoint({ baseUrl: url.href, api: style.api })); this.stage = 'model';
         return this.view(tr("好，按 {0} 方式连接。接着告诉我这个服务的模型名称。", [API_STYLES[style.api]]));
       }
       this.stage = 'api';
@@ -198,7 +199,7 @@ export class Companion {
     if (this.stage === 'api') {
       const api = apiStyleFromText(text);
       if (!api) return this.view(tr("没听懂是哪种接口。回 OpenAI、Responses、Anthropic 或 Gemini 之一就好。"));
-      this.pending.api = api; this.stage = 'model';
+      Object.assign(this.pending, modelEndpoint({ ...this.pending, api })); this.stage = 'model';
       return this.view(tr("好，按 {0} 方式连接。接着告诉我这个服务的模型名称。", [API_STYLES[api]]));
     }
     if (this.stage === 'model') {

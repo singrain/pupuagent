@@ -1,6 +1,8 @@
 // Only the private Unix socket can issue pairing codes or revoke every login.
 import { createConnection, createServer } from 'node:net';
 import { lstat, mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises';
+import { modelEndpoint, modelErrorCode } from './api-style.mjs';
+import { discoverModels } from './model-list.mjs';
 import { createDiagnostics } from './linux-diagnostics.mjs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -16,15 +18,11 @@ const unsupported = new Set(['desktop', 'codex', 'live', 'mcp', 'skills']);
 // Web credentials have one source of truth. Never put the key in profile
 // history, the remote device database, or the JSON backup rotation.
 const secretPath = join(root, 'linux-model.json');
-function credentials({model, baseUrl, key}, local) {
+function credentials({model, baseUrl, key, api}, local, legacy = false) {
   if (typeof model !== 'string' || !model.trim() || model.length > 256 || /[\r\n]/.test(model)) throw Error('PUPU_MODEL_REQUIRED');
   if (typeof key !== 'string' || !key.trim() || key.length > 8192 || /[\r\n]/.test(key.trim())) throw Error('PUPU_API_KEY_REQUIRED');
-  let endpoint;
-  try { endpoint = new URL(baseUrl); } catch { throw Error('PUPU_BASE_URL_INVALID'); }
-  if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
-      !(endpoint.protocol === 'https:' || local && endpoint.protocol === 'http:' &&
-        ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname))) throw Error('PUPU_BASE_URL_INVALID');
-  return { model:{ provider:'pupu-custom', model:model.trim(), baseUrl:endpoint.href.replace(/\/+$/, '') }, key:key.trim() };
+  const endpoint = modelEndpoint({ baseUrl, api }, { local, legacy });
+  return { model:{ provider:'pupu-custom', model:model.trim(), ...endpoint }, key:key.trim() };
 }
 
 export async function createLinuxHost() {
@@ -64,21 +62,30 @@ export async function createLinuxHost() {
   // The first entry stays readable by single-model installations after rollback.
   const rows = managed ? [input] : saved ? [saved, ...(saved.others || [])] : [];
   let profiles = rows.map(row => ({
-    ...credentials(row, managed || local),
+    ...credentials(row, managed || local, true),
     id: !managed && typeof row.id === 'string' ? row.id : randomUUID(),
   }));
   const flatten = ({model,key,id}) => ({...model,key,id});
-  const revision = () => profiles.map(item => item.id).join('.');
+  let helperProfileId = profiles.some(p => p.id === saved?.helperProfileId) ? saved.helperProfileId : '';
+  const revision = () => [helperProfileId,...profiles.map(item => item.id)].join('.');
   return {
     root, bind, port, receipts, unsupported, timeZone, managed,
     diagnostics:createDiagnostics(root,timeZone),
     get model() { return profiles[0]?.model || null; },
     get key() { return profiles[0]?.key || ''; },
     origin: env.PUPU_PUBLIC_URL || '',
+    helperProfile() {
+      const item = profiles.find(p => p.id === helperProfileId);
+      return item && item !== profiles[0] ? {config:item.model,key:item.key} : null;
+    },
     snapshot() {
       return { configured:!!this.model, managed, model:this.model?.model || '',
-        baseUrl:this.model?.baseUrl || '', revision:revision(),
+        baseUrl:this.model?.baseUrl || '', revision:revision(), helperProfileId,
         profiles:profiles.map(({model,id},i)=>({...model,id,current:i===0})) };
+    },
+    async discover({ baseUrl, api, key }) {
+      if (managed) throw Error('MODEL_MANAGED');
+      return discoverModels({ baseUrl, api, key }, { local });
     },
     async configure(body, probe, authorized) {
       const {action,id} = body;
@@ -89,7 +96,10 @@ export async function createLinuxHost() {
       if ((id || ['switch','remove'].includes(action)) && !stored) throw Error('MODEL_CHANGED');
       if (action === 'remove' && profiles[0] === stored) throw Error('MODEL_CURRENT');
       let next;
-      if (action === 'remove') next = profiles.filter(item => item !== stored);
+      if (action === 'helper') {
+        if (!profiles.length || typeof id !== 'string') throw Error('MODEL_CHANGED');
+        next = profiles;
+      } else if (action === 'remove') next = profiles.filter(item => item !== stored);
       else {
         // A saved key is only usable with its original URL and model.
         const candidate = stored || {...credentials(body,local),id:randomUUID()};
@@ -97,7 +107,7 @@ export async function createLinuxHost() {
           item.model.model !== candidate.model.model);
         if (action !== 'test' && remaining.length >= 20) throw Error('MODEL_LIMIT');
         try { await probe(candidate.model,candidate.key); }
-        catch { throw Error('MODEL_CHECK_FAILED'); }
+        catch (error) { throw Error(modelErrorCode(error)); }
         if (!authorized()) throw Error('ADMIN_REQUIRED');
         if (action === 'test') return;
         next = [candidate,...remaining];
@@ -105,10 +115,13 @@ export async function createLinuxHost() {
       const tmp = secretPath + '.' + randomUUID() + '.tmp';
       try {
         const [active,...others] = next.map(flatten);
-        await writeFile(tmp, JSON.stringify({...active,others}), {flag:'wx',mode:0o600});
+        const wanted = action === 'helper' ? id : helperProfileId;
+        const selected = next.some(p => p.id === wanted) ? wanted : '';
+        await writeFile(tmp, JSON.stringify({...active,others,helperProfileId:selected}), {flag:'wx',mode:0o600});
         if (!authorized()) throw Error('ADMIN_REQUIRED');
         await rename(tmp,secretPath);
         profiles = next;
+        helperProfileId = selected;
       } finally { await unlink(tmp).catch(() => {}); }
     },
     async host(method, args) {

@@ -13,6 +13,8 @@ enum WindowsPanel {
   remote('网页连接', Icons.language),
   hub('Pupu 总控', Icons.hub_outlined),
   pet('桌面宠物', Icons.pets_outlined),
+  models('管理模型', Icons.tune),
+  model('连接一个模型', Icons.psychology_outlined),
   system('系统设置', Icons.settings_outlined);
 
   const WindowsPanel(this.label, this.icon);

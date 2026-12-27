@@ -24,7 +24,9 @@ test('Windows install and rollback never activate incomplete or modified bundles
     await writeFile(join(source,'data/flutter_assets/assets/design/pupu-states',path),'image');
   }
   for (const path of ['tool/windows-local.mjs','tool/windows-codex.mjs','tool/windows-workspace.mjs',
-    'remote/remote-web/app.js','remote/remote-web/localization.json','remote/remote-web/hub.html']) {
+    'remote/remote-web/app.js','remote/remote-web/markdown.js','remote/remote-web/boards.js',
+    'remote/remote-web/boards.html','remote/remote-web/boards.css','remote/remote-web/boards-theme.js',
+    'remote/remote-web/localization.json','remote/remote-web/hub.html']) {
     const target = join(source,'runtime/harness',path);
     await mkdir(dirname(target),{recursive:true});
     await writeFile(target,'fixture');

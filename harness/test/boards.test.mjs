@@ -318,9 +318,9 @@ test('linked, archived, local and pending boards can all be deleted locally', as
   assert.equal(right.view().boards.length,0);
 });
 
-test('Linux board management allows any paired web device with CSRF protection',async t=>{
+for (const headless of [false,true]) test((headless?'Linux':'Desktop')+' board management allows any paired web device with CSRF protection',async t=>{
   const root=await mkdtemp(join(tmpdir(),'boards-linux-'));
-  const bridge=new RemoteBridge({root,collaboration:true,headless:true,linuxSettings:{},port:0});
+  const bridge=new RemoteBridge({root,collaboration:true,headless,linuxSettings:{},port:0});
   bridge.boards.lan=lan(1);
   t.after(async()=>{bridge.close();await rm(root,{recursive:true,force:true});});
   await bridge.restore();
@@ -332,7 +332,8 @@ test('Linux board management allows any paired web device with CSRF protection',
     assert.equal(paired.status,200);
     const {csrf}=await paired.json();
     headers.cookie=paired.headers.get('set-cookie').split(';')[0];
-    const api=localURL+'/api/boards';
+    const api=localURL+'/api/boards?paired=1';
+    assert.equal((await fetch(api)).status,401);
     const post=()=>fetch(api,{method:'POST',headers,body:JSON.stringify({action:'list'})});
     assert.equal((await fetch(api,{headers})).status,200);
     assert.equal((await post()).status,403);

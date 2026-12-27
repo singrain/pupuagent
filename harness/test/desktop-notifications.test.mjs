@@ -36,7 +36,7 @@ test('开关开着就要确保系统授权，不能只显示开着', async () =>
   const main = await read('lib/main.dart');
   const block = main.slice(main.indexOf('Notifications: unset means on'), main.indexOf('return;', main.indexOf('Notifications: unset means on')));
   // Default true + never asking = silent failure; the user thinks it's on.
-  assert.match(block, /if \(_notificationsEnabled\) unawaited\(_native\('requestNotificationAuth'\)\)/);
+  assert.match(block, /if \(_notificationsEnabled\)\s+unawaited\(_native\('requestNotificationAuth'\)\)/);
 });
 
 test('原生 case 必须挂在 pupu/desktop 通道上', async () => {

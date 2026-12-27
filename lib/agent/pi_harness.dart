@@ -125,6 +125,8 @@ class PiHarness extends CompanionHarness {
   /// when the backend says so, so an unknown model is treated as text-only rather than hopefully.
   bool _imageInputSupported = false;
   String? _stage;
+  @override
+  bool get configuringModel => _stage != null || sensitiveInput;
   bool _cancelled = false;
   bool _backgroundBusy = false;
   List<String> _suggestions = ['设置模型'];
@@ -294,6 +296,20 @@ class PiHarness extends CompanionHarness {
       _request('model_profiles', {'action': 'forget', 'profileId': id});
 
   @override
+  Future<Map<String, dynamic>> discoverModels({
+    required String provider,
+    required String baseUrl,
+    required String key,
+    String? api,
+  }) => _request('model_profiles', {
+    'action': 'discover',
+    'provider': provider,
+    'baseUrl': baseUrl,
+    'key': key,
+    'api': api,
+  });
+
+  @override
   Future<Map<String, dynamic>?> createModelProfile({
     required String provider,
     required String model,
@@ -312,7 +328,10 @@ class PiHarness extends CompanionHarness {
     if (result['switched'] != true) return result;
     // Two slots like switch: active for the next launch, service for switching back;
     // writing only active loses the key.
-    await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
+    _apply(result);
+    if (!host.scopedCredentials) {
+      await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
+    }
     final account = result['keyAccount'] as String?;
     if (account != null && account.isNotEmpty) {
       await _data.invokeMethod<void>('saveKey', {
@@ -331,9 +350,12 @@ class PiHarness extends CompanionHarness {
       'key': key,
     });
     if (result['switched'] != true) return result;
+    if (host.scopedCredentials) _apply(result);
     // The active slot is what the next launch reads before it knows any config, so a switch that
     // only updated the named slot would come back on the old key after a restart.
-    await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
+    if (!host.scopedCredentials) {
+      await _data.invokeMethod<void>('saveKey', {'key': key.trim()});
+    }
     return result;
   }
 
@@ -611,6 +633,22 @@ class PiHarness extends CompanionHarness {
       });
       _apply(result);
       recoveredDraft = result['recoveredDraft'] as String?;
+      if (host.scopedCredentials) {
+        try {
+          final state = await modelProfiles();
+          final id = state['helperProfileId'];
+          if (id is String && id.isNotEmpty) {
+            for (final profile in state['profiles'] as List) {
+              if (profile['id'] != id) continue;
+              final key = await keyFor(profile['account'] as String);
+              await setHelperProfile(profileId: id, key: key);
+              break;
+            }
+          }
+        } catch (_) {
+          // A missing helper credential must not prevent the main chat from starting.
+        }
+      }
       // The backend owns the capability computation, so it travels with the init reply. Absent
       // or unclear means text-only: the UI must never claim to have seen an image it cannot
       // actually parse.

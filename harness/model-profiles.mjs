@@ -1,3 +1,4 @@
+import { modelEndpoint } from './api-style.mjs';
 import { createHash } from 'node:crypto';
 
 /**
@@ -35,13 +36,16 @@ export function createCandidate(request) {
   const baseUrl = String(request?.baseUrl || '').trim().replace(/\/+$/, '');
   const api = String(request?.api || '').trim();
   const realtimeProvider = String(request?.realtimeProvider || '').trim();
+  if (/[\r\n]/.test(key) || key.length > 8192) throw Error('MODEL_AUTH');
+  const endpoint = baseUrl && request.action !== 'create_live'
+    ? modelEndpoint({ baseUrl, api, provider })
+    : { ...(baseUrl && { baseUrl }), ...(api && { api }) };
   return {
     key,
     config: {
       provider,
       model,
-      ...(baseUrl ? { baseUrl } : {}),
-      ...(api ? { api } : {}),
+      ...endpoint,
       ...(realtimeProvider ? { realtimeProvider } : {}),
     },
   };

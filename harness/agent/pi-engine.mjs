@@ -12,6 +12,7 @@ import { helperPrompt, helperDiagnosis, HELPER_TOOLS, MAX_HELPERS, MAX_HELPER_RO
 import { interruptionStatus, interruptionType } from './run-interruption.mjs';
 import { createRepetitionGuard } from './repetition-guard.mjs';
 import { recordFailure } from '../failure-log.mjs';
+import { sdkEndpoint } from '../api-style.mjs';
 import { fetchModelList } from '../model-list.mjs';
 import { fetchSkillBundle } from '../skills-registry.mjs';
 import { join, basename, dirname } from 'node:path';
@@ -617,7 +618,7 @@ export class PiEngine {
   async model(config, key, name = 'pupu-custom') {
     if (config.baseUrl) {
       this.runtime.registerProvider(name, {
-        baseUrl: config.baseUrl, api: config.api || 'openai-completions', authHeader: true,
+        ...sdkEndpoint(config), authHeader: true,
         models: [{ id: config.model, name: config.model, reasoning: false,
           // Declared with images on purpose. This declaration is what the read tool consults
           // before it will attach a picture to a tool result; text-only made it drop every
@@ -1310,7 +1311,8 @@ export class PiEngine {
         ...this.spaceTools().filter(tool => tool.name === 'spaces_list'), ...timed,
         ...(context.continuationTool ? [context.continuationTool] : [])]
         .filter(tool => !(options.taskId || options.background) || !['remember_fact', 'edit_memory'].includes(tool.name));
-      const usable = planTools(chatReachable(tools, options.channel), options.plan);
+      const candidates = [...tools, ...this.helperTools(config, { options, key, available: tools })];
+      const usable = planTools(chatReachable(candidates, options.channel), options.plan);
       return this.finishTools(config, options, files, usable);
     }
     const foreground = !options.taskId && !options.notification && !options.repairWorkspace;
@@ -1373,10 +1375,10 @@ export class PiEngine {
         return jsonToolResult(result);
       },
     })) : [];
-    const boardAccess = !options.remoteUser || options.boardAccess?.() === true || options.boardAdmin?.() === true;
+    const boardAccess = () => !options.remoteUser || options.boardAccess?.() === true || options.boardAdmin?.() === true;
     const shared = !options.notification && !options.background && !options.plan &&
-      !options.delegated && !options.repairWorkspace && (!options.channel || options.channel.chatType === 'single') && boardAccess
-      ? this.boards?.tools(() => boardAccess) ?? [] : [];
+      !options.delegated && !options.repairWorkspace && (!options.channel || options.channel.chatType === 'single') && boardAccess()
+      ? this.boards?.tools(boardAccess) ?? [] : [];
     const withMcp = [...usable, ...mcpTools, ...shared];
     const active = linux && (options.taskId || options.delegated || options.notification || options.background ||
       options.repairWorkspace || (this.linuxAccess && !this.linuxAccess.authority()?.authorized()))

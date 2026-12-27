@@ -105,7 +105,7 @@ A página escuta apenas no loopback e não pede conta. Ela não alcança nada al
 - Canais de WeChat e WeCom: conecte um WeChat pessoal lendo um QR code, ou um bot inteligente da WeCom com ID e segredo, e converse pelo celular — texto, voz (transcrita), imagens e arquivos — e receba aí os lembretes de tarefas.
 - Edição Linux independente: o mesmo harness roda sem janela com Docker Compose ou Node.js 24, com pareamento pelo navegador, configuração do modelo na web, pasta de trabalho, envio de documentos, Espaços e os mesmos canais.
 
-Esta é a versão para macOS (também há uma [edição Linux](#linux) independente). A móvel está no plano; o tempo de execução nativo do desktop não pode ser levado como está para o celular.
+O Pupu funciona de forma independente no macOS, [Windows x64 (prévia)](docs/WINDOWS.md) e [Linux](#linux). Cada dispositivo guarda suas conversas, credenciais e tarefas. Um aplicativo móvel nativo está nos planos.
 
 A versão de teste atual é para **Apple Silicon, macOS 15 ou superior**. Máquinas Intel não executam o tempo de execução incluído. A versão de teste tem assinatura temporária e não é notarizada: instalação e limites estão no [guia da versão de teste](docs/PILOT-GUIDE.md). Compilar não significa ter testado numa máquina limpa.
 
@@ -245,7 +245,9 @@ Mesmo sabendo o endereço, o emparelhamento é obrigatório. O servidor usa cook
 
 A admissão de tarefas é gravada em disco antes do despacho. Um request id repetido devolve o recibo original; reconectar não reenvia tarefas nem chamadas de ferramenta. Os pedidos pendentes do navegador mantêm o identificador. Depois de reiniciar o harness, uma admissão inacabada é tratada como interrompida e não é reproduzida. O celular só para a execução que iniciou, sem afetar outro turno no Mac.
 
-**Limites**: o Mac precisa estar ligado, sem dormir e com o Pupu em execução. As permissões do sistema do macOS (acessibilidade, gravação de tela, o primeiro diálogo do chaveiro) são dadas no Mac; uma confirmação web não substitui o consentimento da Apple. O controle da área de trabalho pode exigir a sessão gráfica desbloqueada. Esta prévia continua sessões existentes e aceita Markdown básico, mas não é espelhamento de tela, e ainda não há envio de anexos nem configuração de modelo ou chaves na web. Tarefas longas no harness compartilhado serializam as seguintes, mas o histórico continua legível.
+Vincule um navegador para conversar, enviar anexos e consultar tarefas e memória. Use **+** em Espaços para criar ou entrar em um quadro compartilhado. Cartões e respostas aceitam Markdown. O acesso separado aparece após o primeiro quadro.
+
+Mantenha o computador online com o Pupu em execução. Conceda as permissões do macOS no Mac e selecione pastas do Windows no próprio PC. No Linux, o administrador pode configurar modelos e escolher um modelo para assistentes no navegador.
 
 ## Conversa pelo WeChat
 

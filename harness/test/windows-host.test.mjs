@@ -17,6 +17,12 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const pending = [];
   let sequence = 0;
   const server = createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      assert.equal(req.headers.authorization, 'Bearer pupu-test-secret');
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify({data:[{id:'pupu-test'}]}));
+      return;
+    }
     let raw = '';
     req.setEncoding('utf8');
     for await (const chunk of req) raw += chunk;
@@ -126,12 +132,25 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const connected = await send('pupu-test-secret');
   assert.equal(connected.acceptedKey, true, connected.text);
   assert.match(connected.keyAccount, /^svc-[a-f0-9]{24}$/);
+  const form = { baseUrl:'http://127.0.0.1:' + server.address().port + '/v1/chat/completions',
+    provider:'pupu-custom', key:'pupu-test-secret', model:'pupu-test' };
+  await assert.rejects(rpc('model_profiles',{...form,action:'create_live'}), /HOST_UNSUPPORTED/);
+  assert.deepEqual((await rpc('model_profiles',{...form,action:'discover'})).models,['pupu-test']);
+  const created = await rpc('model_profiles',{...form,action:'create'});
+  assert.equal(created.keyAccount, connected.keyAccount);
+  const savedProfiles = await rpc('model_profiles',{action:'list'});
+  const profileId = savedProfiles.profiles[0].id;
+  await rpc('set_ui_pref',{key:'helperProfileId',value:profileId});
+  await rpc('set_helper_profile',{profileId,key:form.key});
+  assert.equal((await rpc('model_profiles',{action:'list'})).helperProfileId,profileId);
+  await assert.rejects(rpc('set_ui_pref',{key:'arbitrary',value:true}),/HOST_UNSUPPORTED/);
+  assert.ok(!JSON.stringify(created).includes(form.key));
   assert.equal((await send('你好')).text, 'Hello Pupu');
   assert.match((await send('1分钟后提醒我喝水')).text, /安排好/);
   const turn = requests.find(body => body.tools?.some(tool => tool.function.name === 'remember_fact'));
   assert.ok(turn);
   const names = turn.tools.map(tool => tool.function.name);
-  for (const name of ['web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text','extension_list','extension_manage','extension_search','capability_help','codex_consult']) assert.ok(names.includes(name), names);
+  for (const name of ['spawn_helper','shared_board','web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text','extension_list','extension_manage','extension_search','capability_help','codex_consult']) assert.ok(names.includes(name), names);
   assert.ok(!names.some(name => /^(file_(?!workspace$|save_text$)|run_command|codex(?!_consult$)|spaces_import|desktop|mcp__)/.test(name)));
   assert.match(JSON.stringify(turn.messages), /Windows/);
   await writeFile(join(root,'picked.txt'),'private content\nsecond line\n');
@@ -191,6 +210,16 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.doesNotMatch(JSON.stringify(messages), /pupu-test-secret/);
   const state = async () => (await fetch(restored.localURL+'/api/state',{headers:{cookie}})).json();
   const headers = {origin:restored.localURL,cookie,'content-type':'application/json','x-pupu-csrf':(await state()).csrf};
+  const web = await (await fetch(restored.localURL + '/')).text();
+  assert.match(web,/data-host="windows"/);
+  const board = await (await fetch(restored.localURL + '/boards?paired=1')).text();
+  assert.match(board,/data-paired="1"/);
+  assert.equal((await fetch(restored.localURL + '/markdown.js')).status,200);
+  const control=async path=>fetch(restored.localURL+'/api/'+path,{method:'POST',headers,body:JSON.stringify({action:'list'})});
+  assert.equal((await (await control('permissions')).json()).error,'HOST_UNSUPPORTED');
+  assert.equal((await control('boards?paired=1')).status,200);
+  const abilities=await (await control('abilities')).json();
+  for (const id of ['dream','helper']) assert.ok(abilities.items.some(item=>item.id===id && item.enabled));
   const request = {requestId:'windows_remote_turn_1', sessionId:activeId, message:'A message from the phone'};
   const response = await fetch(restored.localURL+'/api/send',{method:'POST',headers,body:JSON.stringify(request)});
   assert.equal(response.status,202);
@@ -202,6 +231,7 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.ok(ended);
   const phone = requests.find(body => body.tools && JSON.stringify(body.messages).includes(request.message));
   assert.ok(phone);
+  assert.ok(phone.tools.some(tool => tool.function.name === 'shared_board'));
   assert.ok(!phone.tools.some(tool => /^(windows_|file_|codex_|extension_manage|extension_search)/.test(tool.function.name)));
   const thread = await rpc('open_session',{sessionId:activeId});
   assert.ok(thread.messages.some(message=>message.text===request.message));

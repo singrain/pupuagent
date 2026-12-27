@@ -41,9 +41,9 @@ export function apiStyleForUrl(raw) {
   if (endsWith('/messages')) {
     return { api: 'anthropic-messages', baseUrl: rebuild(url, path.slice(0, -'/messages'.length)) };
   }
-  if (/\/models\/[^/]+:generatecontent$/i.test(path)) {
+  if (/\/models\/[^/]+:(?:stream)?generatecontent$/i.test(path)) {
     return { api: 'google-generative-ai',
-      baseUrl: rebuild(url, path.replace(/\/models\/[^/]+:generateContent$/i, '')) };
+      baseUrl: rebuild(url, path.replace(/\/models\/[^/]+:(?:stream)?generateContent$/i, '')) };
   }
 
   const lower = path.toLowerCase();
@@ -51,10 +51,10 @@ export function apiStyleForUrl(raw) {
   // strip the model name too, or the request becomes .../models/x/models/x:generateContent.
   const googleBase = path.replace(/\/models\/[^/]+$/i, '');
   const googleLower = googleBase.toLowerCase();
-  if (/\/v1beta\d*$/.test(googleLower) || /\/google(\/|$)/.test(googleLower)) {
+  if (url.hostname === 'generativelanguage.googleapis.com' || /\/v1beta\d*$/.test(googleLower) || /\/google(\/|$)/.test(googleLower)) {
     return { api: 'google-generative-ai', baseUrl: rebuild(url, googleBase) };
   }
-  if (/\/anthropic(\/|$)/.test(lower)) {
+  if (url.hostname === 'api.anthropic.com' || /\/anthropic(\/|$)/.test(lower)) {
     return { api: 'anthropic-messages', baseUrl: rebuild(url, path) };
   }
   // /openai/v1 allows both; do not guess.
@@ -72,4 +72,58 @@ export function apiStyleFromText(text) {
   // Bare OpenAI last: Responses may also follow it and is picked up above.
   if (/openai/.test(said)) return 'openai-completions';
   return null;
+}
+
+const defaults = {
+  deepseek: 'https://api.deepseek.com',
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta',
+  openrouter: 'https://openrouter.ai/api/v1',
+};
+
+// Keep versioned roots for model discovery and keychain identity. The Anthropic
+// SDK owns the /v1 prefix for messages, unlike its model-list endpoint.
+export function modelEndpoint({ baseUrl, api, provider }, { local = true, legacy = false } = {}) {
+  const raw = String(baseUrl || '').trim() || (Object.hasOwn(defaults, provider) ? defaults[provider] : '');
+  let url;
+  try { url = new URL(raw); } catch { throw Error('PUPU_BASE_URL_INVALID'); }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.search || url.hash ||
+      !(url.protocol === 'https:' || (local && loopback && url.protocol === 'http:'))) {
+    throw Error('PUPU_BASE_URL_INVALID');
+  }
+  const style = apiStyleForUrl(raw);
+  const host = url.hostname;
+  const selected = api || style.api ||
+    (host === 'api.anthropic.com' || provider === 'anthropic' ? 'anthropic-messages' :
+     host === 'generativelanguage.googleapis.com' || provider === 'google' ? 'google-generative-ai' : 'openai-completions');
+  if (!Object.hasOwn(API_STYLES, selected)) throw Error('MODEL_PROTOCOL');
+  let root = style.baseUrl;
+  if (!legacy && url.pathname === '/' && host !== 'api.deepseek.com') {
+    root += selected === 'google-generative-ai' ? '/v1beta' : host === 'openrouter.ai' ? '/api/v1' : '/v1';
+  }
+  if (selected === 'anthropic-messages' && !/\/v1$/i.test(root)) root += '/v1';
+  return { baseUrl: root, api: selected };
+}
+
+export function sdkEndpoint(config) {
+  // Older forms always wrote the chat default even for a pasted full endpoint.
+  const detected = apiStyleForUrl(config.baseUrl);
+  const full = detected && detected.baseUrl !== config.baseUrl.replace(/\/+$/, '');
+  const endpoint = modelEndpoint({ ...config, api: full ? detected.api : config.api }, { legacy: true });
+  if (endpoint.api === 'anthropic-messages') endpoint.baseUrl = endpoint.baseUrl.replace(/\/v1$/i, '');
+  return endpoint;
+}
+
+// Only stable codes may cross the UI boundary. Upstream errors may echo credentials.
+export function modelErrorCode(error) {
+  const message = String(error?.message || '');
+  const text = String(error?.status || '') + ' ' + message;
+  if (/\b(401|403)\b|unauthorized|invalid[_ ]api[_ ]key|authentication/i.test(text)) return 'MODEL_AUTH';
+  if (/\b429\b|rate.limit/i.test(text)) return 'MODEL_RATE_LIMIT';
+  if (/MODEL_NOT_FOUND|model[_ -]not[_ -]found|unknown model|invalid model|model.{0,100}(not (found|available)|does not exist)/i.test(text)) return 'MODEL_NOT_FOUND';
+  if (/\b404\b|ENOTFOUND|ECONN|ETIMEDOUT|timeout|fetch failed|connection error|network error/i.test(text)) return 'MODEL_ADDRESS';
+  if (/\b(400|405|415|422)\b|unsupported (api|protocol)|invalid response|unexpected token/i.test(text)) return 'MODEL_PROTOCOL';
+  return 'MODEL_CHECK_FAILED';
 }

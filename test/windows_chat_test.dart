@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,32 @@ class _Chat extends CompanionHarness {
   bool secret = true;
   bool closed = false;
   final sent = <String>[];
+  Completer<void>? hold;
+  bool cancelled = false;
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+  }
+
+  @override
+  Future<CompanionSteerResult> steer({
+    required String guidanceId,
+    required String text,
+    required String sessionId,
+    required String targetRunId,
+    required int runEpoch,
+    List<CompanionAttachmentDraft> attachments = const [],
+  }) async {
+    onGuidance?.call(
+      CompanionGuidance(phase: 'adopted', guidanceId: guidanceId, text: text),
+    );
+    return const CompanionSteerResult(
+      accepted: true,
+      reason: null,
+      duplicate: false,
+    );
+  }
+
   final acknowledged = <String>[];
   @override
   Future<void> acknowledgeNotice(String id) async => acknowledged.add(id);
@@ -96,6 +124,12 @@ class _Chat extends CompanionHarness {
   @override
   Future<CompanionReply> respond(String message) async {
     sent.add(message);
+    if (hold != null) {
+      onRun?.call(
+        const CompanionRun(requestId: '1', sessionId: 'chat', epoch: 1),
+      );
+      await hold!.future;
+    }
     if (staged.isNotEmpty) {
       onAttachmentResult?.call([
         {
@@ -154,6 +188,59 @@ class _Chat extends CompanionHarness {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'Queue edits, deletion and adopted guidance preserve unsent text',
+    (tester) async {
+      final chat = _Chat()
+        ..secret = false
+        ..hold = Completer<void>()
+        ..recoveredDraft = 'recover';
+      await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+      await tester.pumpAndSettle();
+      expect(find.text('recover'), findsOneWidget);
+      expect(chat.sent, isEmpty);
+      Future<void> submit(String text) async {
+        await tester.enterText(find.byType(TextField), text);
+        await tester.testTextInput.receiveAction(TextInputAction.send);
+        await tester.pump();
+      }
+
+      await submit('a');
+      await submit('b');
+      await tester.tap(find.text('修改'));
+      await tester.pump();
+      await submit('c');
+      await tester.tap(find.byTooltip('删除'));
+      await tester.pump();
+      await submit('d');
+      await tester.tap(find.text('插入'));
+      await tester.pump();
+      await submit('e');
+      await tester.enterText(find.byType(TextField), 'draft');
+      chat.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(chat.sent, ['a', 'e']);
+      expect(find.text('draft'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Stop dismisses an approval and cancels the Windows turn', (
+    tester,
+  ) async {
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'extension');
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('停止'));
+    await tester.pumpAndSettle();
+    expect(chat.cancelled, isTrue);
+    expect(find.text('enable news'), findsNothing);
+    expect(chat.selected, isNot(true));
+  });
+
   testWidgets('Login is opt-in and unavailable outside an installed copy', (
     tester,
   ) async {
@@ -196,10 +283,7 @@ void main() {
     final chat = _Chat();
     await tester.pumpWidget(
       MaterialApp(
-        home: WindowsPanelDialog(
-          panel: WindowsPanel.spaces,
-          harness: chat,
-        ),
+        home: WindowsPanelDialog(panel: WindowsPanel.spaces, harness: chat),
       ),
     );
     await tester.pumpAndSettle();
@@ -498,6 +582,38 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'Windows model management offers helpers and omits Mac Live settings',
+    (tester) async {
+      final chat = _Chat()..secret = false;
+      await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      expect(find.text('分身用的模型'), findsOneWidget);
+      expect(find.text('Live 用的模型'), findsNothing);
+    },
+  );
+
+  testWidgets('Windows exposes the model form outside the chat draft', (
+    tester,
+  ) async {
+    final chat = _Chat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'unsent');
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.psychology_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('获取模型列表'), findsOneWidget);
+    await tester.tap(find.text('取消').last);
+    await tester.pumpAndSettle();
+    expect(find.text('unsent'), findsOneWidget);
+  });
+
   testWidgets('Windows sessions isolate drafts and expose saved tasks', (
     tester,
   ) async {

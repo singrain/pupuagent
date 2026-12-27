@@ -507,3 +507,23 @@ article.card.highlight,.reply.highlight{border-color:rgba(var(--gold-rgb),.68);b
   .meta time{margin-left:0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+.markdown { min-width:0; max-width:100%; overflow-wrap:anywhere }
+.markdown :is(h1,h2,h3,h4,h5,h6) { font-size:1.06em; line-height:1.45; margin:.65em 0 .3em }
+.markdown h1 { font-size:1.28em }
+.markdown h2 { font-size:1.16em }
+.markdown > :first-child { margin-top:0 }
+.markdown > :last-child { margin-bottom:0 }
+.markdown blockquote { border-inline-start:3px solid currentColor; margin:.35em 0; padding-inline-start:.8em; opacity:.8 }
+.markdown :is(ol,ul) { margin:.3em 0; padding-inline-start:1.6em }
+.markdown .indent-1 { margin-inline-start:1em }
+.markdown .indent-2 { margin-inline-start:2em }
+.markdown .indent-3 { margin-inline-start:3em }
+.markdown .paragraph-break { line-height:.55em }
+.markdown code,.markdown pre { font: .9em/1.6 ui-monospace,monospace; background:color-mix(in srgb,currentColor 7%,transparent); border-radius:5px; padding:.12em .32em }
+.markdown .code-block { position:relative }
+.markdown pre { white-space:pre; overflow:auto; padding:2.5em 1em 1em }
+.markdown .code-copy { position:absolute; top:4px; right:6px; font-size:12px }
+.markdown table { display:block; overflow:auto; border-collapse:collapse; margin:.65em 0; white-space:normal }
+.markdown :is(td,th) { padding:.3em .65em; border:1px solid color-mix(in srgb,currentColor 20%,transparent); min-width:5em; text-align:start }
+.markdown a { color:inherit; text-decoration:underline; text-underline-offset:3px }

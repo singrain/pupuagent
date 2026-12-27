@@ -22,6 +22,12 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   const requests = [];
   let pendingInstall = false;
   const provider = createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      assert.equal(req.headers.authorization, 'Bearer ' + key);
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({data:[{id:'fixture'}]}));
+      return;
+    }
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
@@ -112,9 +118,10 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   assert.equal((await api('query',{method:'list_tasks'})).items[0].canTrigger,false);
   await api('linux', {action:'list'}, 403);
   await api('linux', {...candidate, admin:true}, 403);
-  for (const action of ['diagnostics','test','switch','remove']) await api('linux',{action,admin:true},403);
+  for (const action of ['diagnostics','test','switch','remove','helper']) await api('linux',{action,admin:true},403);
   await api('linux/channels', {action:'list'}, 403);
   await api('linux/extensions', {action:'install', kind:'mcp', admin:true}, 403);
+  await api('linux',{action:'discover',key,baseUrl:candidate.baseUrl},403);
   await api('linux/spaces',{action:'create',admin:true},403);
   await api('linux/workspace', {action:'add', path:'private', admin:true},403);
   await api('abilities', {action:'set', abilityId:'mcp:news', enabled:true}, 403);
@@ -147,7 +154,12 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   } else {
     await api('linux', {...candidate, baseUrl:'http://example.org'}, 400);
     await api('linux', {...candidate, key:''}, 400);
-    const saved = await api('linux', candidate);
+    const full = {...candidate, baseUrl:candidate.baseUrl + '/chat/completions'};
+    const found = await api('linux', {...full, action:'discover'});
+    assert.deepEqual(found, {api:'openai-completions', models:['fixture']});
+    assert.equal((await api('linux',{action:'list'})).configured, false);
+    const saved = await api('linux', full);
+    assert.equal(saved.baseUrl, candidate.baseUrl);
     assert.equal(saved.model, candidate.model);
     assert.ok(!JSON.stringify(saved).includes(key));
     assert.equal((await stat(join(root, 'linux-model.json'))).mode & 0o777, 0o600);
@@ -155,7 +167,7 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
     assert.ok(!requests[0].body.tools?.length);
     requests.length = 0;
     const failed = await api('linux', {...candidate, baseUrl:'http://127.0.0.1:1/v1', model:'bad'}, 400);
-    assert.equal(failed.error, 'MODEL_CHECK_FAILED');
+    assert.equal(failed.error, 'MODEL_ADDRESS');
     const alternate = {...candidate,model:'second-model',key:'other-private-key'};
     const preview = await api('linux',{...alternate,action:'test'});
     assert.equal(preview.profiles.length,1);
@@ -167,10 +179,15 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
     assert.ok(!JSON.stringify(added).includes(alternate.key));
     const id=saved.profiles[0].id;
     await api('linux',{action:'switch',id,revision:saved.revision},400);
-    const switched=await api('linux',{action:'switch',id,revision:added.revision});
+    const helper=await api('linux',{action:'helper',id,revision:added.revision});
+    assert.equal(helper.model,alternate.model);
+    assert.equal(helper.helperProfileId,id);
+    assert.ok(!JSON.stringify(helper).includes(alternate.key));
+    const switched=await api('linux',{action:'switch',id,revision:helper.revision});
     assert.equal(requests.at(-1).auth,'Bearer '+key);
     assert.equal(switched.model,candidate.model);
     await api('linux',{action:'remove',id},400);
+    await api('linux',{action:'helper',id:switched.profiles[1].id});
     requests.length=0;
     assert.equal((await api('linux', {action:'list'})).model, candidate.model);
   }
@@ -267,9 +284,11 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   if (!managed) {
     const profiles=(await api('linux',{action:'list'})).profiles;
     assert.equal(profiles[1].model,'second-model');
+    assert.equal((await api('linux',{action:'list'})).helperProfileId,profiles[1].id);
     assert.equal((await api('query',{method:'remote_settings'})).models.length,2);
     const removed=await api('linux',{action:'remove',id:profiles[1].id});
     assert.equal(removed.profiles.length,1);
+    assert.equal(removed.helperProfileId,'');
     assert.ok(!(await readFile(join(root,'linux-model.json'),'utf8')).includes('other-private-key'));
   }
   if (!managed) {

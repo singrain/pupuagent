@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" sizes="256x256" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/style.css">
+<script src="/markdown.js"></script>
 <script src="/toast.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
@@ -41,7 +42,7 @@
     </div>
     <div class="side-group">
       <button class="fold" id="sideSpaces" aria-expanded="true" aria-controls="sideSpaceList"><svg class="icon"><use href="/icons.svg#i-chevron-down"/></svg><span data-l10n="空间">空间</span></button>
-      <button id="addSpace" hidden data-l10n-label="导入空间">＋</button>
+      <button id="addSpace" hidden data-l10n-label="管理空间">＋</button>
     </div>
     <nav id="sideSpaceList"></nav>
     <div class="side-foot">
@@ -137,6 +138,7 @@
     <button id="channelOpen" hidden data-l10n="随身连接">随身连接</button>
     <button id="boardOpen" hidden data-l10n="共享空间">共享空间</button>
     <button id="linuxManage" hidden data-l10n="模型与设备">模型与设备</button>
+    <button id="mobileAddSpace" hidden data-l10n="管理空间">管理空间</button>
     <button id="mobileSpaces" data-l10n="空间">空间</button>
     <button id="refresh" data-l10n="刷新">刷新</button>
     <button id="hubBack" hidden><svg class="icon"><use href="/icons.svg#i-grid"/></svg><span data-l10n="回总控">回总控</span></button>
@@ -193,6 +195,15 @@
   <button id="channelRefresh" data-l10n="刷新"></button>
 </dialog>
 
+<dialog id="spaceActions" aria-labelledby="spaceActionsHeading">
+  <h2 id="spaceActionsHeading" data-l10n="空间">空间</h2>
+  <form method="dialog">
+    <button id="localSpaceAdd" hidden data-l10n="管理空间">管理空间</button>
+    <a href="/boards?paired=1&amp;dialog=create" target="_blank" rel="noopener noreferrer" data-l10n="创建共享空间">创建共享空间</a>
+    <a href="/boards?paired=1&amp;dialog=join" target="_blank" rel="noopener noreferrer" data-l10n="加入共享空间">加入共享空间</a>
+    <button data-l10n="取消">取消</button>
+  </form>
+</dialog>
 <dialog id="spaceEditor" aria-labelledby="spaceHeading">
   <form id="spaceForm"><fieldset id="spaceFields">
     <h2 id="spaceHeading" data-l10n="管理空间">管理空间</h2>
@@ -232,17 +243,32 @@
   </div>
   <p id="linuxNotice" role="status"></p>
   <section id="linuxProfiles" hidden></section>
+  <label id="linuxHelperLabel" hidden><span data-l10n="分身用的模型">分身用的模型</span><select id="linuxHelper"></select></label>
   <button id="linuxNew" hidden data-l10n="连接新模型">连接新模型</button>
   <form id="linuxModel" hidden autocomplete="off">
     <label><span data-l10n="服务地址">服务地址</span>
       <input id="linuxUrl" type="url" required placeholder="https://api.openai.com/v1" autocapitalize="off" spellcheck="false">
     </label>
-    <label><span data-l10n="模型">模型</span>
-      <input id="linuxName" required maxlength="256" placeholder="gpt-4.1-mini" autocapitalize="off" spellcheck="false">
+    <label><span data-l10n="接口协议">接口协议</span>
+      <select id="linuxProtocol">
+        <option value="" data-l10n="自动识别">自动识别</option>
+        <option value="openai-completions">OpenAI Chat Completions</option>
+        <option value="openai-responses">OpenAI Responses</option>
+        <option value="anthropic-messages">Anthropic Messages</option>
+        <option value="google-generative-ai">Gemini</option>
+      </select>
     </label>
     <label id="linuxKeyLabel"><span data-l10n="API 密钥">API 密钥</span>
       <input id="linuxKey" type="password" required autocomplete="new-password" maxlength="8192">
     </label>
+    <label><span data-l10n="模型">模型</span>
+      <input id="linuxName" list="linuxOptions" required maxlength="256" placeholder="gpt-4.1-mini" autocapitalize="off" spellcheck="false">
+    </label>
+    <datalist id="linuxOptions"></datalist>
+    <div class="model-actions">
+      <button type="button" id="linuxDiscover" data-l10n="获取模型列表">获取模型列表</button>
+      <small role="status" id="linuxDiscovery"></small>
+    </div>
     <small id="linuxHint" data-l10n="验证会发送一条测试请求。密钥仅保存在这台 Linux 设备上。"></small>
     <div class="model-actions">
       <button id="linuxSave" type="submit" data-l10n="验证并切换">验证并切换</button>

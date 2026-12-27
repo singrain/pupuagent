@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../l10n/pupu_localizations.dart';
 
 import 'package:flutter/material.dart';
@@ -11,7 +13,11 @@ import 'pupu_icon.dart';
 /// Some people just want to fill it all in and press OK in one go.
 /// Same goal: saving equals switching, no second trip to the list.
 class ModelSetupDialog extends StatefulWidget {
-  const ModelSetupDialog({super.key, required this.harness, this.forLive = false});
+  const ModelSetupDialog({
+    super.key,
+    required this.harness,
+    this.forLive = false,
+  });
   final CompanionHarness harness;
 
   /// When true, connect a dedicated native realtime model for Live only
@@ -23,16 +29,17 @@ class ModelSetupDialog extends StatefulWidget {
     BuildContext context,
     CompanionHarness harness, {
     bool forLive = false,
-  }) =>
-      showDialog<bool>(
-        context: context,
-        builder: (_) => Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: ModelSetupDialog(harness: harness, forLive: forLive),
-          ),
+  }) => showDialog<bool>(
+    context: context,
+    builder: (_) => Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: SingleChildScrollView(
+          child: ModelSetupDialog(harness: harness, forLive: forLive),
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   State<ModelSetupDialog> createState() => _ModelSetupDialogState();
@@ -57,9 +64,66 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
   String _realtimeProvider = '';
   bool _busy = false;
   String? _error;
+  static const _protocols = {
+    'openai-completions': 'OpenAI Chat Completions',
+    'openai-responses': 'OpenAI Responses',
+    'anthropic-messages': 'Anthropic Messages',
+    'google-generative-ai': 'Gemini',
+  };
+  String _api = '';
+  String? _detected;
+  String? _notice;
+  List<String> _names = [];
+  Timer? _timer;
+  int _revision = 0;
+
+  void _invalidate() {
+    _timer?.cancel();
+    _revision++;
+    _names = [];
+    _notice = _detected = _error = null;
+  }
+
+  void _keyChanged() {
+    if (widget.forLive) return;
+    setState(_invalidate);
+    if (_key.text.trim().isNotEmpty) {
+      _timer = Timer(const Duration(milliseconds: 700), _discover);
+    }
+  }
+
+  Future<void> _discover() async {
+    _timer?.cancel();
+    final key = _key.text.trim();
+    final url = _baseUrl.text.trim();
+    if (_busy || key.isEmpty || (_custom && url.isEmpty)) return;
+    final revision = ++_revision;
+    setState(() => _notice = tr('正在获取模型列表…'));
+    try {
+      final result = await widget.harness.discoverModels(
+        provider: _provider,
+        baseUrl: url,
+        key: key,
+        api: _api.isEmpty ? null : _api,
+      );
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _names = (result['models'] as List).cast<String>();
+        _detected = _protocols[result['api']];
+        _notice = _names.isEmpty
+            ? _explain(result['error'] ?? 'MODEL_LIST_UNAVAILABLE')
+            : tr('已获取 {0} 个模型，可选择或手动填写。', [_names.length]);
+      });
+    } catch (error) {
+      if (mounted && revision == _revision) {
+        setState(() => _notice = _explain(error));
+      }
+    }
+  }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _baseUrl.dispose();
     _model.dispose();
     _key.dispose();
@@ -87,6 +151,7 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
       return;
     }
     setState(() {
+      _invalidate();
       _busy = true;
       _error = null;
     });
@@ -105,10 +170,12 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
               model: model,
               key: key,
               baseUrl: baseUrl,
-              api: _custom ? 'openai-completions' : null,
+              api: _api.isEmpty ? null : _api,
             );
       if (!mounted) return;
-      final ok = widget.forLive ? (result?['ok'] == true) : (result?['switched'] == true);
+      final ok = widget.forLive
+          ? (result?['ok'] == true)
+          : (result?['switched'] == true);
       if (result == null || !ok) {
         setState(() {
           _busy = false;
@@ -135,14 +202,28 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
     if (text.contains('REALTIME_PROVIDER_NOT_SUPPORTED')) {
       return tr("这个模型不是受支持的实时语音模型，请检查模型名或选择实时语音协议。");
     }
-    if (text.contains('401') || text.contains('403')) {
+    if (text.contains('MODEL_LIST_UNAVAILABLE')) {
+      return tr('未获取到模型列表，可手动填写模型名。');
+    }
+    if (text.contains('MODEL_PROTOCOL')) return tr('接口与协议不匹配，请检查地址和协议。');
+    if (text.contains('MODEL_RATE_LIMIT')) return tr('请求过于频繁，请稍后重试。');
+    if (text.contains('PUPU_BASE_URL_INVALID')) {
+      return tr('请使用不含密钥的 HTTPS API 地址；本机服务也可以用 HTTP。');
+    }
+    if (text.contains('MODEL_ADDRESS')) return tr('连不上这个地址，检查网络或接口地址。');
+    if (text.contains('MODEL_NOT_FOUND')) return tr('这个模型名在服务上找不到，核对一下拼写。');
+    if (text.contains('MODEL_AUTH') ||
+        text.contains('401') ||
+        text.contains('403')) {
       return tr("服务说密钥不对。检查一下有没有复制完整。");
     }
     if (text.contains('404')) return tr("这个模型名在服务上找不到，核对一下拼写。");
-    if (text.contains('ENOTFOUND') || text.contains('ETIMEDOUT') || text.contains('fetch failed')) {
+    if (text.contains('ENOTFOUND') ||
+        text.contains('ETIMEDOUT') ||
+        text.contains('fetch failed')) {
       return tr("连不上这个地址，检查网络或接口地址。");
     }
-    return tr("没有连接成功：{0}", [text]);
+    return tr("验证失败，请检查地址、模型和密钥。");
   }
 
   @override
@@ -154,12 +235,15 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(widget.forLive ? tr("连接 Live 专用模型") : tr("连接一个模型"), style: PupuType.title(context)),
+          Text(
+            widget.forLive ? tr("连接 Live 专用模型") : tr("连接一个模型"),
+            style: PupuType.title(context),
+          ),
           const SizedBox(height: 4),
           Text(
             widget.forLive
                 ? tr("给 Live 单独配一个实时语音模型，不会改动主对话模型。密钥只存在系统钥匙串里。")
-                : tr("填好这四项就能用。密钥只存在系统钥匙串里，不进聊天记录。"),
+                : tr('可粘贴完整接口地址。填写密钥后会向该服务查询可用模型。'),
             style: PupuType.caption(context),
           ),
           const SizedBox(height: 16),
@@ -171,13 +255,25 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
             value: _provider,
             items: [
               for (final (id, name) in _providers)
-                DropdownMenuItem(value: id, child: Text(name)),
+                DropdownMenuItem(
+                  value: id,
+                  child: Text(id == 'pupu-custom' ? tr('自定义服务') : name),
+                ),
               if (widget.forLive)
                 const DropdownMenuItem(value: 'qwen', child: Text('Qwen')),
             ],
-            onChanged: (value) {
-              if (value != null) setState(() => _provider = value);
-            },
+            onChanged: _busy
+                ? null
+                : (value) {
+                    if (value == null || value == _provider) return;
+                    setState(() {
+                      _invalidate();
+                      _provider = value;
+                      _key.clear();
+                      _baseUrl.clear();
+                      _api = '';
+                    });
+                  },
           ),
           if (widget.forLive) ...[
             const SizedBox(height: 14),
@@ -188,9 +284,18 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
               value: _realtimeProvider,
               items: [
                 DropdownMenuItem(value: '', child: Text(tr("自动识别"))),
-                const DropdownMenuItem(value: 'openai', child: Text('OpenAI Realtime')),
-                const DropdownMenuItem(value: 'gemini', child: Text('Gemini Live')),
-                const DropdownMenuItem(value: 'qwen', child: Text('Qwen Realtime')),
+                const DropdownMenuItem(
+                  value: 'openai',
+                  child: Text('OpenAI Realtime'),
+                ),
+                const DropdownMenuItem(
+                  value: 'gemini',
+                  child: Text('Gemini Live'),
+                ),
+                const DropdownMenuItem(
+                  value: 'qwen',
+                  child: Text('Qwen Realtime'),
+                ),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => _realtimeProvider = value);
@@ -206,18 +311,88 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
           const SizedBox(height: 6),
           _field(
             controller: _baseUrl,
+            onChanged: (_) => setState(() {
+              _invalidate();
+              if (!widget.forLive) _key.clear();
+              if (_baseUrl.text.trim().isEmpty) _api = '';
+            }),
             hint: _custom ? 'https://your-service/v1' : tr("留空就用官方地址"),
           ),
           const SizedBox(height: 14),
 
-          Text(tr("模型名"), style: PupuType.label(context)),
-          const SizedBox(height: 6),
-          _field(controller: _model, hint: 'deepseek-v4.1-flash'),
-          const SizedBox(height: 14),
-
+          if (!widget.forLive &&
+              (_custom || _baseUrl.text.trim().isNotEmpty)) ...[
+            Text(tr('接口协议'), style: PupuType.label(context)),
+            PupuSelect<String>(
+              value: _api,
+              icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+              items: [
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(
+                    [tr('自动识别'), ?_detected].join(' · '),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                for (final entry in _protocols.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _invalidate();
+                        _api = value;
+                      });
+                      if (_key.text.isNotEmpty) _keyChanged();
+                    },
+            ),
+          ],
           Text(tr("API 密钥"), style: PupuType.label(context)),
           const SizedBox(height: 6),
-          _field(controller: _key, hint: 'sk-...', obscure: true),
+          _field(
+            controller: _key,
+            hint: 'sk-...',
+            obscure: true,
+            onChanged: (_) => _keyChanged(),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(tr("模型名"), style: PupuType.label(context)),
+              const Spacer(),
+              if (!widget.forLive)
+                TextButton(
+                  onPressed:
+                      _busy ||
+                          _key.text.trim().isEmpty ||
+                          (_custom && _baseUrl.text.trim().isEmpty)
+                      ? null
+                      : _discover,
+                  child: Text(tr('获取模型列表')),
+                ),
+            ],
+          ),
+          _field(
+            controller: _model,
+            hint: 'deepseek-v4.1-flash',
+            suffix: _names.isEmpty
+                ? null
+                : PopupMenuButton<String>(
+                    tooltip: tr('选择模型'),
+                    icon: const PupuIcon(PupuSymbol.chevronDown, size: 16),
+                    onSelected: (name) => _model.text = name,
+                    itemBuilder: (_) => [
+                      for (final name in _names)
+                        PopupMenuItem(
+                          value: name,
+                          child: Text(name, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                  ),
+          ),
+          if (_notice != null) Text(_notice!, style: PupuType.caption(context)),
 
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -257,16 +432,22 @@ class _ModelSetupDialogState extends State<ModelSetupDialog> {
     required TextEditingController controller,
     required String hint,
     bool obscure = false,
+    ValueChanged<String>? onChanged,
+    Widget? suffix,
   }) => TextField(
     controller: controller,
+    enabled: !_busy,
+    onChanged: onChanged,
     obscureText: obscure,
     autocorrect: false,
     enableSuggestions: false,
     style: PupuType.body(context),
     decoration: InputDecoration(
       isDense: true,
+      suffixIcon: suffix,
       hintText: hint,
-      hintStyle: PupuType.hint(context).copyWith(color: PupuColors.of(context).muted),
+      hintStyle: PupuType.hint(context)
+          .copyWith(color: PupuColors.of(context).muted),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
         borderSide: BorderSide(color: PupuColors.of(context).border),

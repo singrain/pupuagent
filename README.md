@@ -104,7 +104,7 @@ The page listens on loopback only and asks for no account. It can reach nothing 
 - WeChat and WeCom channels: link a personal WeChat by scanning a QR code, or a WeCom smart bot with its Bot ID and secret, then chat from the phone — text, voice (transcribed), images and files — and route task reminders there.
 - A standalone Linux edition: the same harness runs headless under Docker Compose or Node.js 24, with browser pairing, in-browser model setup, a workspace, document uploads, Spaces and the same channels.
 
-This repository ships the macOS app first; a standalone [Linux edition](#linux) exists too. A mobile client is planned; the native desktop runtime is not portable to mobile as-is.
+Pupu runs independently on macOS, [Windows x64 (preview)](docs/WINDOWS.md) and [Linux](#linux). Each device keeps its own conversations, credentials and tasks. A native mobile client is planned.
 
 The current pilot release supports **Apple Silicon Macs running macOS 15 or later**. Intel Macs are not supported by the bundled runtimes. The pilot uses ad-hoc signing and is not notarized; see [pilot installation and limitations](docs/PILOT-GUIDE.md). Building a bundle successfully is not a substitute for testing on a clean target Mac.
 
@@ -252,7 +252,9 @@ Pairing is required even when someone knows the URL. The server uses HttpOnly, S
 
 A task admission is saved before it is dispatched. Repeated request IDs return the original receipt; reconnects do not resend tasks or tool calls. Browser-side pending requests keep their original IDs. After a harness restart, unfinished admissions are treated as interrupted and are not automatically replayed. A phone can stop its own active/queued run without cancelling another Mac run.
 
-**Limits:** The Mac must remain online, awake and running Pupu. macOS system permissions (including Accessibility, Screen Recording and the initial Keychain prompt) must be granted on the Mac; a web confirmation cannot replace Apple's system consent. Desktop operations can require an unlocked graphical session. This preview continues existing conversations and provides basic Markdown formatting, but is not screen sharing and does not yet provide web attachment upload or model/key setup. A long task on the shared harness serializes subsequent task execution; read-only history remains available.
+Pair a browser to chat, upload attachments and view tasks and memory. Use **+** in Spaces to create or join a shared board. Cards and replies support Markdown. The separate shared entry appears after the first board is created or joined.
+
+Keep the host running and online. Grant macOS system permissions on the Mac. Windows folder selection requires the local app. On Linux, an administrator can configure models and choose a separate helper model in the browser.
 
 ## Chat from WeChat
 

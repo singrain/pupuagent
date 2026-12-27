@@ -16,6 +16,8 @@ import '../agent/pi_harness.dart';
 import '../l10n/pupu_localizations.dart';
 import 'message_markdown.dart';
 import '../agent/windows_shell.dart';
+import 'model_setup_dialog.dart';
+import 'model_section.dart';
 import 'windows_panels.dart';
 import 'remote_settings.dart';
 
@@ -99,6 +101,120 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
   final drafts = <String?, String>{};
   bool dirty = false;
   int turn = 0;
+  int serial = 0;
+  final queue = <String, String>{};
+  final inserting = <String>{};
+  CompanionRun? run;
+  bool stopping = false, canQueue = false;
+  ModalRoute<dynamic>? approval;
+
+  void dismissApproval() {
+    final route = approval;
+    approval = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  void stop() {
+    if (!busy || stopping) return;
+    setState(() {
+      stopping = true;
+      turn++;
+    });
+    harness.cancel();
+    dismissApproval();
+  }
+
+  Future<T?> confirm<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) async {
+    final generation = turn;
+    try {
+      return await showDialog<T>(
+        context: context,
+        builder: (ctx) {
+          approval = ModalRoute.of(ctx);
+          if (generation != turn || !busy) {
+            final route = approval;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (route != null && route.isActive) {
+                route.navigator?.removeRoute(route);
+              }
+            });
+            return const SizedBox.shrink();
+          }
+          return builder(ctx);
+        },
+      );
+    } finally {
+      if (generation == turn) approval = null;
+    }
+  }
+
+  Future<void> insert(String id) async {
+    final target = run;
+    final text = queue[id];
+    if (text == null || inserting.contains(id) || stopping) return;
+    if (target == null || target.sessionId == null) {
+      notify(tr('当前任务暂时不能插入消息，这条仍在排队。'));
+      return;
+    }
+    setState(() => inserting.add(id));
+    final result = await harness.steer(
+      guidanceId: id,
+      text: text,
+      sessionId: target.sessionId!,
+      targetRunId: target.requestId,
+      runEpoch: target.epoch,
+    );
+    if (!mounted || result.accepted || !inserting.remove(id)) return;
+    setState(() {});
+    notify(tr('当前任务暂时不能插入消息，这条仍在排队。'));
+  }
+
+  void restoreQueue() {
+    if (queue.isEmpty) return;
+    if (harness.configuringModel) {
+      // Keep normal messages out of the API key field and never auto-send after setup.
+      canQueue = false;
+      return;
+    }
+    input.text = [
+      ...queue.values,
+      if (input.text.isNotEmpty) input.text,
+    ].join('\n');
+    queue.clear();
+    inserting.clear();
+  }
+
+  Widget queuedRow(String id, String text) => Row(
+    children: [
+      Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      if (!inserting.contains(id)) ...[
+        TextButton(
+          onPressed: stopping ? null : () => insert(id),
+          child: Text(tr('插入')),
+        ),
+        TextButton(
+          onPressed: () => setState(() {
+            queue.remove(id);
+            input.text = [
+              text,
+              if (input.text.isNotEmpty) input.text,
+            ].join('\n');
+            focus.requestFocus();
+          }),
+          child: Text(tr('修改')),
+        ),
+        IconButton(
+          tooltip: tr('删除'),
+          onPressed: () => setState(() => queue.remove(id)),
+          icon: const Icon(Icons.close, size: 16),
+        ),
+      ] else
+        Text(tr('已排队')),
+    ],
+  );
   WindowsLive? live;
   Uint8List? frame;
   bool speaking = false;
@@ -116,6 +232,30 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     harness.onWindowsAction = approve;
+    harness.onDream = (_) => reload();
+    harness.onTransportLost = () {
+      stopping = true;
+      turn++;
+      dismissApproval();
+    };
+    harness.onRun = (event) {
+      run = event.phase == 'start' ? event : null;
+    };
+    harness.onGuidance = (event) {
+      if (!mounted ||
+          event.phase == 'queued' ||
+          !inserting.remove(event.guidanceId)) {
+        return;
+      }
+      setState(() {
+        if (event.phase == 'adopted') {
+          queue.remove(event.guidanceId);
+          messages.add(CompanionMessage('user', event.text));
+        } else {
+          stopping = true;
+        }
+      });
+    };
     CompanionImageLoader.register(
       (session, id, index) => harness.messageImage(session, id, index: index),
     );
@@ -269,7 +409,9 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
   }
 
   Future<Object?> approve(String operation, [Map? detail]) async {
-    if (!busy || picking || harness.sensitiveInput || !mounted) return null;
+    if (!busy || stopping || picking || harness.sensitiveInput || !mounted) {
+      return null;
+    }
     final current = turn;
     final watch = Stopwatch()..start();
     bool valid() =>
@@ -311,13 +453,14 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                   tr('任务将交给本机已登录的 Codex，结果会返回当前聊天并发送给 Pupu 的模型。'),
               ].join('\n\n');
         if (review is! String || review.isEmpty) return false;
-        final decision = await showDialog<Object>(
+        final decision = await confirm<Object>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(title),
             scrollable: true,
             content: SizedBox(width: 520, child: SelectableText(review)),
             actions: [
+              TextButton(onPressed: stop, child: Text(tr('停止'))),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(tr('拒绝')),
@@ -354,7 +497,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
             previous != null && previous is! String) {
           return false;
         }
-        final approved = await showDialog<bool>(
+        final approved = await confirm<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(title),
@@ -377,6 +520,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
               ),
             ),
             actions: [
+              TextButton(onPressed: stop, child: Text(tr('停止'))),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(tr('拒绝')),
@@ -391,7 +535,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
         return valid() && approved == true;
       }
       if (['workspace', 'list', 'lines', 'sha256'].contains(operation)) {
-        final allowed = await showDialog<bool>(
+        final allowed = await confirm<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(title),
@@ -401,6 +545,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                   : tr('仅将本次结果交给模型，不授权其他文件操作。'),
             ),
             actions: [
+              TextButton(onPressed: stop, child: Text(tr('停止'))),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(tr('拒绝')),
@@ -420,11 +565,12 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
       }
       final windows = await WindowsShell.windows();
       if (!mounted || !valid() || windows == null) return null;
-      final index = await showDialog<int>(
+      final index = await confirm<int>(
         context: context,
         builder: (ctx) => SimpleDialog(
           title: Text(title),
           children: [
+            SimpleDialogOption(onPressed: stop, child: Text(tr('停止'))),
             for (int i = 0; i < windows.length; i++)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, i),
@@ -460,7 +606,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
         }
         if (operation == 'readControls') {
           final labels = rows.map((row) => row['name']!).toList();
-          final approved = await showDialog<bool>(
+          final approved = await confirm<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
               title: Text(tr('将以下内容发送给模型？')),
@@ -470,6 +616,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                 child: SelectableText(labels.join('\n')),
               ),
               actions: [
+                TextButton(onPressed: stop, child: Text(tr('停止'))),
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(tr('拒绝')),
@@ -483,11 +630,12 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
           );
           return valid() && approved == true ? labels : null;
         }
-        final selected = await showDialog<Map<String, String>>(
+        final selected = await confirm<Map<String, String>>(
           context: context,
           builder: (ctx) => SimpleDialog(
             title: Text(tr('选择按钮')),
             children: [
+              SimpleDialogOption(onPressed: stop, child: Text(tr('停止'))),
               for (final row in rows)
                 SimpleDialogOption(
                   onPressed: () => Navigator.pop(ctx, row),
@@ -501,12 +649,13 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
           ),
         );
         if (!mounted || !valid() || selected == null) return null;
-        final approved = await showDialog<bool>(
+        final approved = await confirm<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(tr('确认点击此按钮？')),
             content: Text([windows[index], selected['name']!].join('\n')),
             actions: [
+              TextButton(onPressed: stop, child: Text(tr('停止'))),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(tr('拒绝')),
@@ -618,6 +767,15 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
       failed = true;
     }
     if (!mounted) return;
+    final recovered = harness.recoveredDraft;
+    if (!harness.sensitiveInput && recovered != null && recovered.isNotEmpty) {
+      input.text = [
+        recovered,
+        if (input.text.isNotEmpty) input.text,
+      ].join('\n');
+      harness.recoveredDraft = null;
+      notify(tr('上次发送中断，文字已放回输入框，未自动重发。'));
+    }
     setState(() => loading = false);
     focus.requestFocus();
   }
@@ -697,8 +855,41 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
   }
 
   Future<void> openPanel(WindowsPanel panel) async {
+    final wasSecret = harness.sensitiveInput;
+    void refreshModel() {
+      if (!mounted) return;
+      if (wasSecret && !harness.sensitiveInput) input.clear();
+      if (!busy && queue.isNotEmpty) restoreQueue();
+      setState(() {});
+    }
+
     try {
       switch (panel) {
+        case WindowsPanel.models:
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(tr('管理模型')),
+              content: SizedBox(
+                width: 480,
+                child: SingleChildScrollView(
+                  child: ModelSection(harness: harness, windows: true),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(tr('关闭')),
+                ),
+              ],
+            ),
+          );
+          refreshModel();
+        case WindowsPanel.model:
+          if (await ModelSetupDialog.show(context, harness) == true) {
+            refreshModel();
+            notify(tr('模型已连接'));
+          }
         case WindowsPanel.hub:
           final status = await harness.remoteControl('status');
           await WindowsShell.open('${status['localURL']}/hub');
@@ -720,8 +911,19 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> send(String value) async {
-    if (busy || loading || failed || preparing || paging) return;
+  Future<void> send(String value, {bool queued = false}) async {
+    if (loading || failed || preparing || paging) return;
+    if (busy) {
+      if (canQueue &&
+          !stopping &&
+          !harness.sensitiveInput &&
+          value.trim().isNotEmpty) {
+        setState(() => queue['win_${turn}_${++serial}'] = value.trim());
+        input.clear();
+        focus.requestFocus();
+      }
+      return;
+    }
     if (match != null) {
       await switchSession(active, refresh: true);
       if (!mounted || match != null || busy) return;
@@ -768,7 +970,11 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
       frame = null;
     }
     turn++;
-    input.clear();
+    run = null;
+    final heldQueue = queue.isNotEmpty && !queued;
+    stopping = false;
+    canQueue = !harness.configuringModel && sharing == null && image == null;
+    if (!queued) input.clear();
     WindowsShell.petBusy(true);
     if (scroll.hasClients) scroll.jumpTo(0);
     setState(() {
@@ -798,6 +1004,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
     try {
       if (sending.isNotEmpty) harness.stageAttachments(sending);
       final reply = await harness.respond(text);
+      if (!reply.completed) stopping = true;
       frame = null;
       if (!mounted) return;
       messages.add(CompanionMessage('assistant', reply.text));
@@ -813,8 +1020,10 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
         } catch (_) {}
       }
     } catch (_) {
+      stopping = true;
       messages.add(CompanionMessage('assistant', tr('连接未就绪')));
     } finally {
+      dismissApproval();
       WindowsShell.petBusy(false);
       if (sending.isNotEmpty) {
         harness.stageAttachments([]);
@@ -836,6 +1045,18 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
           busy = false;
         });
         focus.requestFocus();
+        if (queue.isNotEmpty) {
+          if (stopping ||
+              heldQueue ||
+              inserting.isNotEmpty ||
+              files.isNotEmpty ||
+              harness.configuringModel) {
+            restoreQueue();
+          } else {
+            final next = queue.remove(queue.keys.first)!;
+            unawaited(send(next, queued: true));
+          }
+        }
         if (dirty) {
           dirty = false;
           reload();
@@ -853,6 +1074,10 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
     CompanionImageLoader.register(null);
     harness.onAttachmentResult = null;
     harness.onWindowsAction = null;
+    harness.onRun = null;
+    harness.onGuidance = null;
+    harness.onTransportLost = null;
+    harness.onDream = null;
     harness.onChannelSessions = null;
     harness.onCollaboration = null;
     harness.onNotice = null;
@@ -960,6 +1185,10 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                                   for (final panel in WindowsPanel.values)
                                     PopupMenuItem(
                                       value: panel,
+                                      enabled:
+                                          !(busy || loading) ||
+                                          (panel != WindowsPanel.models &&
+                                              panel != WindowsPanel.model),
                                       child: Row(
                                         children: [
                                           Icon(panel.icon, size: 18),
@@ -1290,6 +1519,17 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                               ),
                             ),
                           const SizedBox(height: 10),
+                          if (!harness.configuringModel && queue.isNotEmpty)
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 132),
+                              child: ListView(
+                                shrinkWrap: true,
+                                children: [
+                                  for (final item in queue.entries)
+                                    queuedRow(item.key, item.value),
+                                ],
+                              ),
+                            ),
                           CallbackShortcuts(
                             bindings: {
                               if (!secret)
@@ -1305,7 +1545,8 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                               key: ValueKey(secret),
                               controller: input,
                               focusNode: focus,
-                              readOnly: busy,
+                              readOnly:
+                                  busy && (!canQueue || stopping || secret),
                               obscureText: secret,
                               enableSuggestions: !secret,
                               autocorrect: !secret,
@@ -1329,14 +1570,13 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                                       ),
                                 hintText: secret
                                     ? tr('API 密钥')
+                                    : busy && canQueue
+                                    ? tr('我还在忙，回车可以把消息排队')
                                     : tr('给 Pupu 发消息'),
                                 suffixIcon: IconButton(
                                   tooltip: busy ? tr('停止') : tr('发送'),
                                   onPressed: busy
-                                      ? () {
-                                          turn++;
-                                          harness.cancel();
-                                        }
+                                      ? stop
                                       : () => send(input.text),
                                   icon: Icon(
                                     busy

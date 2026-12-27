@@ -1,4 +1,5 @@
 'use strict';
+const windowsHost = globalThis.document?.documentElement?.dataset?.host === 'windows';
 const linuxHost = globalThis.document?.documentElement?.dataset?.host === 'linux';
 function resolveUILocale(raw) {
   const tag = String(raw || 'en').replaceAll('_', '-').toLowerCase();
@@ -15,7 +16,7 @@ try {
 } catch {}
 function tr(source, args = []) {
   const template = uiLocale === 'zh-Hans' ? source : localeMessages[source]?.[uiLocale] || localeMessages[source]?.en || source;
-  const label = linuxHost && source.includes('Mac') ? template.replaceAll('Mac', 'Linux') : template;
+  const label = (linuxHost || windowsHost) && source.includes('Mac') ? template.replaceAll('Mac', windowsHost ? 'Windows' : 'Linux') : template;
   return label.replace(/\{(\d+)\}/g, (whole, index) => index < args.length ? String(args[index] ?? '') : whole);
 }
 async function loadLanguage() {
@@ -30,7 +31,8 @@ function applyLanguage() {
   document.querySelectorAll('[data-l10n]').forEach(el => { el.textContent = tr((linuxHost && el.dataset.linuxL10n) || el.dataset.l10n); });
   document.querySelectorAll('[data-l10n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.l10nPlaceholder); });
   document.querySelectorAll('[data-l10n-label]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.l10nLabel)); });
-  document.title = tr('Pupu · 随身陪伴');
+  const agent = document.getElementById('agentName')?.textContent;
+  document.title = agent ? `${agent} · Pupu` : tr('Pupu · 随身陪伴');
   if (typeof $ === 'function') {
     $('closeFolders').textContent = tr(foldersFromAbilities ? '返回能力中心' : '返回对话');
     $('closePermissions').textContent = tr(permissionsFromAbilities ? '返回能力中心' : '返回对话');
@@ -55,7 +57,6 @@ function persistPending() {
 let earlierBefore = null;
 let sharedSpaceAttention = 0;
 function paintSharedSpaceAttention() {
-  if (!linuxHost) return;
   const unread = sharedSpaceAttention > 0;
   for (const id of ['boardOpen', 'sideSettings', 'mobileSettings']) {
     const button = $(id);
@@ -68,7 +69,7 @@ let offline = false;
 function error(message) {
   showToast(message, tr('关闭'));
 }
-const errors = {
+function errorLabels() { return {
   SPACE_CONFLICT:tr('另一台设备已修改此空间，请刷新后重试。'),
   SPACE_TASK_DENIED:tr('该任务未在空间中声明或暂时无法运行。'),
   SPACE_QUOTA:tr('空间数据超出限制。'),
@@ -88,6 +89,19 @@ const errors = {
   SEARCH_UNREACHABLE:tr('连接失败，稍后再试。'),
   CHANNEL_FAILED:'连接失败，稍后再试。', CHANNEL_BUSY:'正在忙',
   CHANNEL_QR_EXPIRED:'二维码已失效，请刷新后重试。',
+  METHOD_NOT_ALLOWED:tr('当前设备不支持此操作。'),
+  CSRF_INVALID:tr('没有执行此操作的权限。'),
+  REMOTE_AUTH_EXPIRED:tr('没有执行此操作的权限。'),
+  HOST_UNSUPPORTED:tr('当前设备不支持此操作。'),
+  BOARD_DENIED:tr('没有执行此操作的权限。'),
+  ADMIN_REQUIRED:tr('没有执行此操作的权限。'),
+  MODEL_AUTH:tr('服务说密钥不对。检查一下有没有复制完整。'),
+  MODEL_ADDRESS:tr('连不上这个地址，检查网络或接口地址。'),
+  MODEL_NOT_FOUND:tr('这个模型名在服务上找不到，核对一下拼写。'),
+  MODEL_PROTOCOL:tr('接口与协议不匹配，请检查地址和协议。'),
+  MODEL_RATE_LIMIT:tr('请求过于频繁，请稍后重试。'),
+  MODEL_LIST_UNAVAILABLE:tr('未获取到模型列表，可手动填写模型名。'),
+  MODEL_KEY_MISSING:tr('先填 API 密钥。'),
   MODEL_CHECK_FAILED:'验证失败，请检查地址、模型和密钥。',
   PUPU_BASE_URL_INVALID:'请填写有效的 HTTPS 服务地址。',
   PUPU_API_KEY_REQUIRED:'API 密钥', PUPU_MODEL_REQUIRED:'模型',
@@ -106,7 +120,7 @@ const errors = {
   STEER_REJECTED: tr("引导没成功（{0}），这条还在排队", ['Pupu']), ABILITY_BUSY: tr("Pupu 正在做任务，完成后再调整开关。"), ABILITY_STATE_CHANGED: tr("另一端修改了能力，请刷新后再试。"), ABILITY_CONFIRM_REQUIRED: tr("请确认关闭影响后重试。"), PAIR_CODE_INVALID: tr("配对码已过期或不正确，请在 Mac 生成新码。"), PAIR_RATE_LIMIT: tr("尝试次数过多，请 10 分钟后再试。"), PUPU_BUSY_OR_UNAVAILABLE: tr("Pupu 正在忙，或 Mac 尚未连接模型。稍等后再发送，文字还在输入框里。"),
   PUPU_BUSY_TURN: tr("这一轮还没结束。按回车排队，或等它收尾再插话。"),
   PUPU_BUSY_ATTACHMENT: tr("带图的消息不能插话，只能排队或等这一轮结束。"),
-  PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("读不了这个文件"), ATTACHMENT_TOO_LARGE: tr("一次最多 5 个文件，单个 10 MB，合计 20 MB。") };
+  PUPU_UNAVAILABLE: tr("Pupu 现在接不了新消息：模型未就绪，或上一轮还在收尾。"), APPROVAL_EXPIRED: tr("这次确认已结束，没有继续执行。"), REQUEST_FAILED: tr("请求未完成，请先刷新核对结果，勿重复执行。"), ATTACHMENT_INVALID: tr("读不了这个文件"), ATTACHMENT_TOO_LARGE: tr("一次最多 5 个文件，单个 10 MB，合计 20 MB。") }; }
 let localTicket;
 async function api(path, body, timeout) {
   if (localTicket) {
@@ -117,135 +131,10 @@ async function api(path, body, timeout) {
   const limit = AbortSignal.timeout(timeout ?? 20000);
   const response = await fetch(`/api/${path}`, { credentials: 'same-origin', signal: limit, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pupu-CSRF': csrf }, body: JSON.stringify({ ...body, locale: uiLocale }) }) });
   const value = await response.json();
-  if (!response.ok) { if (response.status === 401) { clearSpaces(); endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Object.assign(Error(`${tr(errors[value.error] || (/^EXT_HTTP_\d+$/.test(value.error) ? tr('连接失败') + ' · HTTP ' + value.error.slice(9) : value.error) || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`),{code:value.error}); }
+  if (!response.ok) { const errors = errorLabels(); if (response.status === 401) { clearSpaces(); endDictation(true); $('pairHeader').hidden = false; document.querySelectorAll?.('dialog[open]').forEach(d => d.close()); $('pair').hidden = false; $('chat').hidden = true; if ($('sidebar')) $('sidebar').hidden = true; $('abilitiesButton').hidden = $('foldersButton').hidden = $('permissionsButton').hidden = true; permissionsFromAbilities = foldersFromAbilities = false; $('permissions').close(); $('permissionList').replaceChildren(); $('abilities').close(); $('abilityList').replaceChildren(); } throw Object.assign(Error(`${tr(errors[value.error] || (/^EXT_HTTP_\d+$/.test(value.error) ? tr('连接失败') + ' · HTTP ' + value.error.slice(9) : value.error) || '暂时没连上 Mac。')}${value.error && errors[value.error] ? ` (${value.error})` : ''}`),{code:value.error}); }
   return value;
 }
-function inline(parent, source) {
-  for (const piece of source.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`)/gi)) {
-    const link = piece.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
-    if (link) {
-      try {
-        const url = new URL(link[2]);
-        if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
-          const a = document.createElement('a');
-          a.href = url.href; a.title = url.hostname; a.target = '_blank'; a.rel = 'noopener noreferrer';
-          a.textContent = link[1]; parent.append(a); continue;
-        }
-      } catch { /* An incomplete streamed link remains plain text. */ }
-    }
-    const bold = piece.startsWith('**') && piece.endsWith('**'), code = piece.startsWith('`') && piece.endsWith('`');
-    const node = document.createElement(bold ? 'strong' : code ? 'code' : 'span'); node.textContent = code ? piece.slice(1, -1) : (bold ? piece.slice(2, -2) : piece).replace(/\\\|/g, '|'); parent.append(node);
-  }
-  return parent;
-}
-// A table row has to open and close with a pipe; anything else stays ordinary text.
-// A backslash-escaped pipe (\|) is content, not a separator: splitting on every pipe dropped the
-// rest of a cell, e.g. `echo foo \| grep foo` lost its second half.
-function cells(line) {
-  const trimmed = String(line).trim();
-  if (trimmed.length < 3 || !trimmed.startsWith('|') || !trimmed.endsWith('|')) return null;
-  const body = trimmed.slice(1, -1), row = [];
-  let cell = '';
-  for (let index = 0; index < body.length; index++) {
-    const character = body[index];
-    if (character === '\\' && body[index + 1] === '|') { cell += '|'; index += 1; continue; }
-    if (character === '|') { row.push(cell.trim()); cell = ''; continue; }
-    cell += character;
-  }
-  row.push(cell.trim());
-  return row;
-}
-function divider(line) { const row = cells(line); return row !== null && row.every(cell => /^:?-{2,}:?$/.test(cell)); }
-async function copyPlainText(code, container) {
-  let done = false;
-  try { await navigator.clipboard.writeText(code); done = true; } catch (_) {}
-  // Old or insecure contexts reject the clipboard API: fall back to selection copy.
-  if (!done) {
-    const area = document.createElement('textarea');
-    area.value = code; area.style.position = 'fixed'; area.style.opacity = '0';
-    container.append(area); area.select();
-    try { done = document.execCommand('copy'); } catch (_) { done = false; }
-    area.remove();
-  }
-  return done;
-}
-function copyButton(getText, className, label) {
-  const copy = document.createElement('button');
-  copy.type = 'button';
-  copy.className = className;
-  copy.setAttribute('aria-label', label);
-  copy.textContent = tr('复制');
-  copy.onclick = async () => {
-    const code = getText();
-    const done = await copyPlainText(code, copy.closest('dialog') || document.body);
-    copy.textContent = done ? tr('已复制') : tr('复制失败');
-    setTimeout(() => { copy.textContent = tr('复制'); }, 1600);
-  };
-  return copy;
-}
-function render(el, text) {
-  el.dataset.raw = text;
-  el = el.messageBody || el;
-  el.replaceChildren();
-  const parts = text.split(/```[^\n]*\n([\s\S]*?)```/g);
-  for (let index = 0; index < parts.length; index++) {
-    if (index % 2) {
-      // Code block: a copy button top-right, on hover, always on touch.
-      const wrap = document.createElement('div');
-      wrap.className = 'code-block';
-      const pre = document.createElement('pre');
-      pre.textContent = parts[index];
-      const copy = copyButton(() => pre.textContent, 'code-copy', tr('复制代码'));
-      wrap.append(pre, copy);
-      el.append(wrap);
-      continue;
-    }
-    const lines = parts[index].split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const head = cells(lines[i]);
-      if (head && i + 1 < lines.length && divider(lines[i + 1]) && cells(lines[i + 1]).length === head.length) {
-        const table = document.createElement('table'), thead = document.createElement('thead'), tbody = document.createElement('tbody');
-        const headRow = document.createElement('tr');
-        for (const value of head) { const th = document.createElement('th'); inline(th, value); headRow.append(th); }
-        thead.append(headRow); table.append(thead);
-        i += 1;
-        while (i + 1 < lines.length) {
-          const row = cells(lines[i + 1]);
-          if (!row) break;
-          // Never drop cells silently: an over-wide row means the table is malformed, so it ends
-          // here and the original line is shown as text. Narrow rows are padded, as in GFM.
-          if (row.length > head.length) break;
-          const tr = document.createElement('tr');
-          for (let column = 0; column < head.length; column++) { const td = document.createElement('td'); inline(td, row[column] ?? ''); tr.append(td); }
-          tbody.append(tr); i += 1;
-        }
-        table.append(tbody); el.append(table);
-        continue;
-      }
-      const line = lines[i];
-      const heading = line.match(/^(#{1,6})\s+/);
-      const quote = line.match(/^\s*>\s?/);
-      const list = line.match(/^(\s*)([-+*]|\d+[.)])\s+/);
-      if (list) {
-        const ordered = /^\d/.test(list[2]);
-        const group = document.createElement(ordered ? 'ol' : 'ul');
-        if (ordered) group.start = parseInt(list[2], 10);
-        group.className = 'indent-' + Math.min(3, Math.floor(list[1].length / 2));
-        while (i < lines.length) {
-          const next = lines[i].match(/^(\s*)([-+*]|\d+[.)])\s+/);
-          if (!next || next[1] !== list[1] || /^\d/.test(next[2]) !== ordered) break;
-          const li = document.createElement('li');
-          inline(li, lines[i].slice(next[0].length)); group.append(li); i++;
-        }
-        i--; el.append(group); continue;
-      }
-      const block = document.createElement(heading ? 'h' + heading[1].length : quote ? 'blockquote' : 'div');
-      inline(block, line.slice((heading || quote)?.[0].length || 0));
-      if (!line) { block.className = 'paragraph-break'; block.append(document.createElement('br')); }
-      el.append(block);
-    }
-  }
-}
+const { render, copyButton, copyPlainText } = pupuMarkdown(tr);
 function bubble(role, text, message, sessionId, pane = $('messages')) {
   const el = node('div', 'bubble ' + role);
   const stick = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 16;
@@ -840,14 +729,15 @@ async function poll() {
     sharedSpaceAttention = hasSharedBoards ? (Number(state.sharedSpace?.total) || 0) : 0;
     paintSharedSpaceAttention();
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = false;
-    $('foldersButton').hidden = false;
-    $('permissionsButton').hidden = linuxHost;
+    $('foldersButton').hidden = windowsHost;
+    $('permissionsButton').hidden = linuxHost || windowsHost;
+    $('addSpace').hidden = $('mobileAddSpace').hidden = !state.sharedSpace && !state.linux?.admin;
+    $('boardOpen').hidden = !hasSharedBoards;
+    $('boardOpen').onclick = () => window.open('/boards?paired=1','_blank','noopener,noreferrer');
     if (linuxHost) {
       $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
-      $('addSpace').hidden = $('manageSpace').hidden = !state.linux?.admin;
+      $('localSpaceAdd').hidden = $('manageSpace').hidden = !state.linux?.admin;
       $('linuxHealthOpen').hidden = $('linuxManage').hidden = !state.linux?.admin;
-      $('boardOpen').hidden = !hasSharedBoards;
-      $('boardOpen').onclick = () => window.open('/boards','_blank','noopener');
       $('settingsMemory').hidden = $('settingsTasks').hidden = false;
       $('folderForm').hidden = !state.linux?.admin;
       if (!state.linux?.admin) {
@@ -1683,7 +1573,7 @@ async function abilityList() {
       jump.onclick = item.id === 'memory' ? openMemory : openTasks;
       body.append(jump);
     }
-    if (item.manage === 'permissions' && (!linuxHost || ['files','commands'].includes(item.id))) {
+    if (!windowsHost && item.manage === 'permissions' && (!linuxHost || ['files','commands'].includes(item.id))) {
       const manage = document.createElement('button'); manage.textContent = tr("管理权限");
       manage.onclick = () => {
         $('abilities').close();
@@ -1861,16 +1751,55 @@ async function openLinuxSettings() {
   } catch (e) { $('linuxError').textContent = e.message; }
 }
 
+let discoveryTimer, discoveryGeneration = 0;
+function resetDiscovery() {
+  clearTimeout(discoveryTimer);
+  discoveryGeneration++;
+  $('linuxDiscovery').textContent = '';
+  $('linuxOptions').replaceChildren();
+}
+async function discoverLinuxModels() {
+  resetDiscovery();
+  const generation = discoveryGeneration;
+  const key = $('linuxKey').value.trim();
+  const baseUrl = $('linuxUrl').value.trim();
+  const protocol = $('linuxProtocol');
+  const status = $('linuxDiscovery');
+  if (!key || !baseUrl || !modelInfo || modelInfo.managed) {
+    status.textContent = key ? tr('请填写有效的 HTTPS 服务地址。') : tr('先填 API 密钥。');
+    return;
+  }
+  status.textContent = tr('正在获取模型列表…');
+  try {
+    const result = await api('linux', { action:'discover', baseUrl, api:protocol.value, key }, 12000);
+    if (generation !== discoveryGeneration) return;
+    const label = Array.from(protocol.options).find(option => option.value === result.api)?.textContent;
+    $('linuxOptions').replaceChildren(...result.models.map(name => new Option(name, name)));
+    const errors = errorLabels();
+    status.textContent = [label, result.models.length ? tr('已获取 {0} 个模型，可选择或手动填写。',[result.models.length]) : errors[result.error] || errors.MODEL_LIST_UNAVAILABLE].filter(Boolean).join(' · ');
+  } catch (e) {
+    if (generation === discoveryGeneration) status.textContent = e.message;
+  }
+}
+
 function renderLinuxModels(info) {
+  resetDiscovery();
+  $('linuxProtocol').value = '';
   modelInfo = info;
   $('linuxTitle').textContent = info.configured ? tr('模型与设备') : tr('连接第一个模型');
-  $('linuxNotice').textContent = info.managed ? tr('模型由服务器环境变量管理。') : 'Linux · OpenAI API';
+  $('linuxNotice').textContent = info.managed ? tr('模型由服务器环境变量管理。') : tr('可粘贴完整接口地址。填写密钥后会向该服务查询可用模型。');
   $('linuxAccess').hidden = false;
   $('linuxNew').hidden = info.managed || !info.configured;
   $('linuxModel').hidden = info.configured;
   $('linuxName').value = '';
   $('linuxUrl').value = info.baseUrl || 'https://api.openai.com/v1';
   $('linuxKey').value = '';
+  const helper = $('linuxHelper');
+  $('linuxHelperLabel').hidden = info.managed || !info.configured;
+  helper.replaceChildren(new Option(tr('跟主对话一样'), ''));
+  for (const p of info.profiles) helper.add(new Option(p.model + ' · ' + p.baseUrl, p.id));
+  helper.value = info.helperProfileId || '';
+  helper.onchange = () => void changeLinuxModel({action:'helper',id:helper.value});
   const list = $('linuxProfiles');
   list.hidden = !info.configured;
   list.replaceChildren();
@@ -1903,11 +1832,12 @@ async function changeLinuxModel(body) {
   const dialog = $('linuxDialog');
   if (dialog.hasAttribute('aria-busy') || !modelInfo) return;
   const feedback = $('linuxError');
-  const controls = dialog.querySelectorAll('button,input');
+  resetDiscovery();
+  const controls = dialog.querySelectorAll('button,input,select');
   dialog.setAttribute('aria-busy','true');
   for (const control of controls) control.disabled = true;
   feedback.textContent = '';
-  $('linuxNotice').textContent = body.action === 'remove' ? tr('保存中…') : tr('我正在验证连接…');
+  $('linuxNotice').textContent = ['remove','helper'].includes(body.action) ? tr('保存中…') : tr('我正在验证连接…');
   try {
     const info = await api('linux',{...body,revision:modelInfo.revision},45000);
     if (!dialog.open) return;
@@ -1923,6 +1853,7 @@ async function changeLinuxModel(body) {
       void poll();
     }
   } catch (e) {
+    if (body.action === 'helper') $('linuxHelper').value = modelInfo.helperProfileId || '';
     $('linuxNotice').textContent = '';
     feedback.textContent = e.message;
     feedback.scrollIntoView({block:'nearest'});
@@ -2014,6 +1945,7 @@ if (linuxHost) {
   $('linuxDialog').onclose = () => {
     modelGeneration++;
     modelInfo = null;
+    resetDiscovery();
     $('linuxModel').reset();
     $('linuxProfiles').replaceChildren();
     $('linuxDevices').replaceChildren();
@@ -2021,13 +1953,24 @@ if (linuxHost) {
   };
   $('linuxNew').onclick = () => {
     $('linuxModel').hidden = !$('linuxModel').hidden;
-    if (!$('linuxModel').hidden) { $('linuxModel').scrollIntoView({block:'nearest'}); $('linuxName').focus(); }
-    else $('linuxKey').value = '';
+    if (!$('linuxModel').hidden) { $('linuxModel').scrollIntoView({block:'nearest'}); $('linuxUrl').focus(); }
+    else { resetDiscovery(); $('linuxKey').value = ''; }
+  };
+  $('linuxUrl').oninput = () => {
+    resetDiscovery();
+    $('linuxKey').value = '';
+  };
+  $('linuxDiscover').onclick = discoverLinuxModels;
+  $('linuxProtocol').onchange = $('linuxKey').oninput = () => {
+    resetDiscovery();
+    if ($('linuxKey').value.trim() && $('linuxUrl').value.trim()) {
+      discoveryTimer = setTimeout(discoverLinuxModels, 700);
+    }
   };
   $('linuxModel').onsubmit = event => {
     event.preventDefault();
     const action = event.submitter === $('linuxTest') ? 'test' : 'configure';
-    void changeLinuxModel({action,baseUrl:$('linuxUrl').value.trim(),
+    void changeLinuxModel({action,api:$('linuxProtocol').value,baseUrl:$('linuxUrl').value.trim(),
       model:$('linuxName').value.trim(),key:$('linuxKey').value.trim()});
   };
 }
@@ -2094,6 +2037,12 @@ function fold(button, content) {
   button.setAttribute('aria-expanded', String(!content.hidden));
 }
 $('foldSessions').onclick = () => fold($('foldSessions'), $('sessionHost'));
+$('addSpace').onclick = $('mobileAddSpace').onclick = () => {
+  $('spaceActions').showModal();
+};
+$('spaceActions').addEventListener('click', event => {
+  if (event.target.closest('a')) $('spaceActions').close();
+});
 $('sideSpaces').onclick = () => {
   fold($('sideSpaces'), $('sideSpaceList'));
   if (!$('sideSpaceList').hidden) void loadSpaceList();
@@ -2141,7 +2090,7 @@ if (linuxHost) {
     edit(active ? 'update' : 'create');
     editor.showModal();
   }
-  $('addSpace').onclick = () => openEditor(null);
+  $('localSpaceAdd').onclick = event => { event.preventDefault(); $('spaceActions').close(); openEditor(null); };
   $('manageSpace').onclick = () => openEditor(spaceItems.find(item => item.id === selectedSpace));
   for (const button of editor.querySelectorAll('[data-mode]')) button.onclick = () => edit(button.dataset.mode);
   editor.addEventListener('cancel', event => { if ($('spaceFields').disabled) event.preventDefault(); });

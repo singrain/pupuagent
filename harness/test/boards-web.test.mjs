@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const source = readFileSync(new URL('../remote/remote-web/boards.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../remote/remote-web/markdown.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../remote/remote-web/boards.js', import.meta.url), 'utf8');
 const themeSource = readFileSync(new URL('../remote/remote-web/boards-theme.js', import.meta.url), 'utf8');
 const style = readFileSync(new URL('../remote/remote-web/boards.css', import.meta.url), 'utf8');
 const pageHtml = readFileSync(new URL('../remote/remote-web/boards.html', import.meta.url), 'utf8');
@@ -25,6 +25,7 @@ class El {
     this.readOnly = false;
     this.placeholder = '';
   }
+  setAttribute(key, value) { this[key] = value; }
   get textContent() { return this._text; }
   set textContent(value) { this._text = String(value); this.children = []; }
   append(...nodes) {
@@ -202,6 +203,19 @@ function submit(dialog) {
   return formOf(dialog).onsubmit({ preventDefault() {} });
 }
 
+test('Markdown on cards and replies keeps arbitrary HTML inert', async () => {
+  const cards = [
+    {id:'root',at:1,body:'**Hello** <img src=x>',reply:null,agent:false,pin:false},
+    {id:'reply',at:2,body:'`reply` [bad](javascript:alert)',reply:'root',agent:true,pin:false},
+  ];
+  const page = await boot({enabled:true,internet:false,url:null,lan:true,defaultName:'小明',
+    boards:[{...board('linked'),mine:{rev:1,cards},other:{rev:0,cards:[]}}]});
+  const nodes = walk(page.main,(node,out)=>out.push(node));
+  assert.ok(nodes.some(n=>n.tagName==='strong' && label(n)==='Hello'));
+  assert.ok(nodes.some(n=>n.tagName==='code' && label(n)==='reply'));
+  assert.ok(!nodes.some(n=>n.tagName==='img' && n.src==='x' || n.href?.startsWith('javascript:')));
+});
+
 test('delete lives inside edit with confirmation; peer cards cannot be edited or deleted', async () => {
   const root = { id: 'mine-root', at: 1, body: 'Mine root', reply: null, agent: false, pin: false };
   const reply = { id: 'mine-reply', at: 2, body: 'Mine reply', reply: 'mine-root', agent: false, pin: false };
@@ -272,7 +286,7 @@ test('own Pupu card edit dialog is read-only and offers delete inside', async ()
 test('shared space opens create or join directly from the space menu query', async () => {
   for (const dialog of ['create', 'join']) {
     const page = await boot(
-      { enabled: true, internet: false, url: null, lan: true, boards: [], defaultName: '小明' },
+      { enabled: false, internet: false, url: null, lan: false, boards: [], defaultName: '小明' },
       { search: `?dialog=${dialog}` },
     );
     assert.equal(page.dialog.open, true, `${dialog} dialog opens once`);
@@ -306,6 +320,7 @@ test('macOS in-app Shared space loads only the loopback boards page', () => {
   assert.match(swift, /url\.host == "127\.0\.0\.1"/);
   assert.match(swift, /url\.path == "\/boards"/);
   assert.match(swift, /if let entry = webEntryURL/);
+  assert.match(swift, /webEntryURL != nil, navigationAction\.sourceFrame\.isMainFrame,[\s\S]*?navigationAction\.navigationType == \.linkActivated[\s\S]*?spaceAction\(\["type": "external"/);
   assert.match(swift, /url\.host == entry\.host, url\.port == entry\.port/);
   assert.match(swift, /static func setTheme/);
   assert.match(swift, /pupu-theme/);

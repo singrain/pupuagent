@@ -2,6 +2,10 @@
 
 The x64 desktop preview supports local model setup, memory, chat, switching sessions with per-session drafts, scheduled reminders and network queries. Each session opens on the latest 100 messages. Load older messages on demand or use Ctrl+F to search titles and message text. Select a result to jump to the matching message, then return to the latest conversation. Ctrl+N starts a chat. The window menu opens tasks, spaces, WeChat and WeCom binding, web pairing and the multi-device hub. Each PC owns its data and credentials.
 
+During a text turn, press Enter to queue another message. Edit, remove or insert queued text into the current turn. Stop cancels pending Pupu approvals and returns unsent queue text to the composer. Interrupted foreground text can be restored as a draft on restart. Review it before sending. Queued messages and attachment bytes are held in memory only.
+
+Use Manage models to switch saved profiles, forget a noncurrent profile or choose a helper model. Credentials stay in the Windows credential store. Dreams use the shared daily activity schedule and appear in chat. Use the paired web ability settings to turn them off.
+
 Import a folder containing index.html to use a space. The Windows package opens the sandboxed loopback renderer in a separate WebView2 window with a dedicated profile under `%LOCALAPPDATA%\Pupu\SpaceWebView`. Top-level navigation stays on the launch page. User-initiated HTTPS popups open in the default browser. If the SDK was omitted at build time or the runtime cannot initialize, the default browser receives the unused launch link. A one-time launch link (60 seconds) opens just that space for up to 24 hours. Reopen it from the menu after a browser reload or an app restart. Changes to space storage are saved in the app profile. Paired browsers can view saved data. Local viewing works with remote access disabled.
 
 ## Chat attachments

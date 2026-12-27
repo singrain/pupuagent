@@ -105,7 +105,7 @@ La página solo escucha en loopback y no pide cuenta. No puede alcanzar nada sal
 - Canales de WeChat y WeCom: vincula un WeChat personal escaneando un código QR, o un bot inteligente de WeCom con su Bot ID y secreto, y chatea desde el teléfono — texto, voz (transcrita), imágenes y archivos — y manda allí los recordatorios de tareas.
 - Edición Linux independiente: el mismo harness corre sin ventana con Docker Compose o Node.js 24, con emparejamiento en el navegador, configuración del modelo en la web, carpeta de trabajo, subida de documentos, Espacios y los mismos canales.
 
-Esta es la versión para macOS (también hay una [edición Linux](#linux) independiente). La móvil está en planes; el tiempo de ejecución nativo del escritorio no se puede trasladar tal cual al teléfono.
+Pupu funciona de forma independiente en macOS, [Windows x64 (versión preliminar)](docs/WINDOWS.md) y [Linux](#linux). Cada dispositivo guarda sus conversaciones, credenciales y tareas. Está previsto un cliente móvil nativo.
 
 La versión de prueba actual es para **Apple Silicon, macOS 15 o posterior**. Los equipos Intel no ejecutan el tiempo de ejecución incluido. La versión de prueba tiene firma temporal y no está notarizada: la instalación y sus límites están en la [guía de la versión de prueba](docs/PILOT-GUIDE.md). Que compile no significa que se haya probado en una máquina limpia.
 
@@ -245,7 +245,9 @@ Aunque se conozca la dirección, el emparejamiento es obligatorio. El servidor u
 
 La admisión de tareas se escribe en disco antes de despachar. Un request id repetido devuelve el acuse original; reconectar no reenvía tareas ni llamadas a herramientas. Las peticiones pendientes del navegador conservan su identificador. Tras reiniciar el harness, una admisión sin terminar se considera interrumpida y no se reproduce. El teléfono solo puede detener la ejecución que inició, sin afectar otro turno en el Mac.
 
-**Límites**: el Mac debe estar encendido, sin dormir y con Pupu en ejecución. Los permisos del sistema de macOS (accesibilidad, grabación de pantalla, el primer diálogo del llavero) se dan en el Mac; una confirmación web no sustituye el consentimiento de Apple. El control del escritorio puede requerir que la sesión gráfica esté desbloqueada. Esta vista previa continúa sesiones existentes y admite Markdown básico, pero no es una transmisión de pantalla, y aún no hay subida de adjuntos ni configuración de modelo o claves en la web. Las tareas largas en el harness compartido serializan las siguientes, aunque el historial sigue siendo legible.
+Vincula un navegador para chatear, subir adjuntos y consultar tareas y memoria. Usa **+** en Espacios para crear un tablero compartido o unirte a uno. Las tarjetas y respuestas admiten Markdown. El acceso independiente aparece cuando hay un tablero.
+
+Mantén el equipo conectado y Pupu en ejecución. Concede los permisos de macOS en el Mac y selecciona las carpetas de Windows en el propio PC. En Linux, el administrador puede configurar modelos y elegir otro para los asistentes desde el navegador.
 
 ## Chatear desde WeChat
 

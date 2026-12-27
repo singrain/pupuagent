@@ -180,7 +180,9 @@ test('a custom endpoint keeps the protocol the user chose', async t => {
       baseUrl: 'https://relay.example/anthropic/v1', api,
     }, 'test-key');
     assert.equal(model.api, api);
-    assert.equal(model.baseUrl, 'https://relay.example/anthropic/v1');
+    // The Anthropic client appends /v1/messages; other clients keep the version in their base.
+    assert.equal(model.baseUrl, api === 'anthropic-messages'
+      ? 'https://relay.example/anthropic' : 'https://relay.example/anthropic/v1');
   }
 });
 

@@ -787,7 +787,7 @@ extension PupuSpaceView: WKNavigationDelegate {
     needsLayout = true
   }
 
-  /// Browser handoff is reserved for a gesture handled by the injected adapter.
+  /// Shared boards render links directly. Other spaces use the injected gesture adapter.
   func webView(
     _ webView: WKWebView,
     decidePolicyFor navigationAction: WKNavigationAction,
@@ -798,7 +798,12 @@ extension PupuSpaceView: WKNavigationDelegate {
       return
     }
     if navigationAction.targetFrame == nil {
-      // target=_blank: intercept, no new window.
+      if webEntryURL != nil, navigationAction.sourceFrame.isMainFrame,
+         navigationAction.navigationType == .linkActivated,
+         ["https", "http"].contains(url.scheme ?? ""), url.host != nil,
+         url.user == nil, url.password == nil {
+        spaceAction(["type": "external", "url": url.absoluteString])
+      }
       decisionHandler(.cancel)
       return
     }

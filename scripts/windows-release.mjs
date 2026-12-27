@@ -42,7 +42,13 @@ async function inventory(root, desktop = false) {
 
 export async function seal(root, version) {
   if (!versionPattern.test(version)) throw Error('Invalid version');
-  await writeFile(join(root,manifest),JSON.stringify({format:2,version,files:await inventory(root,true)}));
+  const files = await inventory(root,true);
+  // Older format-2 bundles predate the shared renderer and must remain valid rollback targets.
+  for (const asset of ['markdown.js','boards.js','boards.html','boards.css','boards-theme.js']) {
+    const name = 'runtime/harness/remote/remote-web/' + asset;
+    if (!files[name]) throw Error('Missing ' + name);
+  }
+  await writeFile(join(root,manifest),JSON.stringify({format:2,version,files}));
 }
 
 export async function verify(root) {

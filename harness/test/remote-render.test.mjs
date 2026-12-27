@@ -4,12 +4,7 @@ import { test } from 'node:test';
 
 // The phone page is a plain browser script with no build step, so the only honest way to test
 // it here is to run the shipped source itself against a tiny DOM stub.
-const source = readFileSync(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
-const start = source.indexOf('function inline(parent, source)');
-const end = source.indexOf('function bubble(');
-assert.ok(start > 0 && end > start, 'render helpers must be found in app.js');
-const helpers = source.slice(start, end);
-
+const helpers = readFileSync(new URL('../remote/remote-web/markdown.js', import.meta.url), 'utf8');
 class Node {
   constructor(tag) {
     this.tagName = tag; this.children = []; this.dataset = {}; this.text = '';
@@ -27,7 +22,7 @@ class Node {
 globalThis.document = { createElement: tag => new Node(tag) };
 // The slice has no tr (depends on runtime language); only structure is checked, raw text returned.
 globalThis.tr = source => source;
-const { render } = new Function(`${helpers}; return { render };`)();
+const { render } = new Function(`${helpers}; return pupuMarkdown(tr);`)();
 const draw = text => { const el = new Node('div'); render(el, text); return el; };
 
 test('a markdown table becomes a real table with inline formatting inside cells', () => {

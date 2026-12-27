@@ -488,20 +488,21 @@ export class RemoteBridge {
       try { return this.json(res,200,await this.boards.receive(await this.body(req,maxBody),true)); }
       catch { throw failure('BOARD_DENIED',403); }
     }
-    const boardPage = this.boards && ['/boards','/boards.js','/boards-theme.js','/boards.css','/localization.json','/pupu-ink.png','/pupu-paper.png'].includes(url.pathname);
+    const boardPage = this.boards && ['/boards','/markdown.js','/boards.js','/boards-theme.js','/boards.css','/localization.json','/pupu-ink.png','/pupu-paper.png'].includes(url.pathname);
     const boardControl = this.boards && url.pathname === '/api/boards';
     const hubRoute = url.pathname === '/hub' || url.pathname === '/hub.js'
       || url.pathname === '/style.css' || url.pathname === '/toast.js'
       || url.pathname === '/pupu-idle.png' || url.pathname === '/pupu-working.png'
       || url.pathname.startsWith('/api/hub');
-    const localSpace = this.localSpaces && onLoopback && ['/local-space','/api/local-space','/app.js','/icons.svg','/space-frame','/localization.json','/pupu.png','/pupu-ink.png','/favicon-32.png','/manifest.webmanifest'].includes(url.pathname);
+    const localSpace = this.localSpaces && onLoopback && ['/local-space','/api/local-space','/markdown.js','/app.js','/icons.svg','/space-frame','/localization.json','/pupu.png','/pupu-ink.png','/favicon-32.png','/manifest.webmanifest'].includes(url.pathname);
     if (!this.enabled && !localSpace && !(onLoopback && (hubRoute || boardPage || boardControl))) throw failure('REMOTE_DISABLED', 503);
     const origins = [local, this.publicURL].filter(Boolean);
     // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
     const expected = origins.find(origin => new URL(origin).host === req.headers.host);
     if (!expected) throw failure('INVALID_HOST', 403);
     if (req.method === 'POST' && req.headers.origin !== expected) throw failure('INVALID_ORIGIN', 403);
-    if (boardControl && !this.headless) {
+    const pairedBoard = this.headless || !onLoopback || url.searchParams.get('paired') === '1';
+    if (boardControl && !pairedBoard) {
       if (!onLoopback || req.socket.remoteAddress !== '127.0.0.1' || req.headers['cf-ray'] ||
           req.headers.forwarded || req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'] ||
           req.method !== 'POST') throw failure('BOARD_DENIED',403);
@@ -529,6 +530,7 @@ export class RemoteBridge {
     }
     // Only the public shell and approved icon assets are available before pairing.
     const staticFiles = {
+      '/markdown.js': ['markdown.js','text/javascript; charset=utf-8'],
       '/boards': ['boards.html','text/html; charset=utf-8'],
       '/boards.js': ['boards.js','text/javascript; charset=utf-8'],
       '/boards-theme.js': ['boards-theme.js','text/javascript; charset=utf-8'],
@@ -558,8 +560,12 @@ export class RemoteBridge {
       const [name, type] = asset;
       res.writeHead(200, { 'Content-Type': type });
       const bytes = await readFile(new URL(`./remote-web/${name}`, import.meta.url));
-      res.end(this.headless && ['index.html','boards.html'].includes(name)
-        ? bytes.toString().replace('<html ', '<html data-host="linux" ') : bytes); return;
+      if (['index.html', 'boards.html'].includes(name)) {
+        const host = this.headless ? 'linux' : this.localSpaces ? 'windows' : 'mac';
+        const paired = name === 'boards.html' && pairedBoard ? ' data-paired="1"' : '';
+        res.end(bytes.toString().replace('<html ', `<html data-host="${host}"${paired} `));
+      } else res.end(bytes);
+      return;
     }
     if (url.pathname.startsWith('/api/hub')) return this.handleHub(req, res, url);
     // Other machines exchange a hub token for a cookie; no token falls back to normal
@@ -623,11 +629,11 @@ export class RemoteBridge {
         'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
       res.end(bytes); return;
     }
-    if (req.method === 'POST' && req.headers['x-pupu-csrf'] !== device.csrf) throw failure('CSRF_INVALID', 403);
+    if (req.method === 'POST' && (!device.csrf || req.headers['x-pupu-csrf'] !== device.csrf)) throw failure('CSRF_INVALID', 403);
     if (boardControl) {
       // Shared boards are a collaboration surface for every paired device on this host,
       // not a host-administration action. CSRF and an active device session are still required.
-      if (!this.headless || !this.linuxSettings) throw failure('BOARD_DENIED',403);
+      if (!this.enabled || (this.headless && !this.linuxSettings)) throw failure('BOARD_DENIED',403);
       if (req.method === 'GET') return this.json(res,200,{csrf:device.csrf});
       if (req.method !== 'POST') throw failure('BOARD_DENIED',403);
       const input=await this.body(req,24000);
@@ -716,13 +722,19 @@ export class RemoteBridge {
         }
         return;
       }
+      if (body.action === 'discover') {
+        const result = await this.linuxSettings.discover(body);
+        if (!authorized()) throw failure('ADMIN_REQUIRED',403);
+        this.json(res, 200, result);
+        return;
+      }
       if (body.action === 'diagnostics') {
         const result = await this.linuxSettings.diagnostics();
         if (!authorized()) throw failure('ADMIN_REQUIRED',403);
         this.json(res,200,result);
         return;
       }
-      if (['configure','test','switch','remove'].includes(body.action)) {
+      if (['configure','test','switch','remove','helper'].includes(body.action)) {
         await this.linuxSettings.configure(body, authorized);
       } else if (body.action === 'revoke') {
         if (!body.id || body.id === device.id || !this.deviceById(body.id)) throw failure('INVALID_DEVICE');
@@ -757,6 +769,7 @@ export class RemoteBridge {
       this.json(res, 200, { ok: true }); return;
     }
     if (url.pathname === '/api/permissions') {
+      if (this.headless || this.localSpaces) throw failure('HOST_UNSUPPORTED',400);
       if (!['list', 'revoke'].includes(body.action) || (body.action === 'revoke' && !/^[a-f0-9]{64}$/.test(body.id || ''))) throw failure('INVALID_PERMISSION_ACTION');
       const context = this.newContext(device, null, resolveLocale(body.locale));
       try {

@@ -10,6 +10,15 @@ const tr = (s,args=[]) => {
   for(const [i,arg] of args.entries()) out=out.replaceAll(`{${i}}`,String(arg));
   return out;
 };
+const markdown = pupuMarkdown(tr);
+function formatted(text, cls) {
+  const box = document.createElement('div');
+  box.className = 'markdown ' + cls;
+  markdown.render(box, text);
+  return box;
+}
+const paired = document.documentElement.dataset.paired === '1' || document.documentElement.dataset.host === 'linux';
+const endpoint = paired && document.documentElement.dataset.host !== 'linux' ? '/api/boards?paired=1' : '/api/boards';
 let data, csrf='', current, loading=false, noticeTimer;
 const expanded=new Set();
 const REPLY_PREVIEW=3;
@@ -80,7 +89,7 @@ function modal(title,description,ok,submit,okClass='primary') {
     if(!submit || save.disabled) return;
     save.disabled=true;
     try { if(await submit()) dialog.close(); }
-    catch { error.textContent=tr('操作失败，请检查连接、邀请码或卡片版本。'); }
+    catch (e) { error.textContent=failureMessage(e); }
     finally { save.disabled=false; }
   };
   dialog.showModal();
@@ -109,10 +118,13 @@ function modal(title,description,ok,submit,okClass='primary') {
   field.add=el=>{ place(el); return el; };
   return field;
 }
+function failureMessage(error) {
+  return error?.message === 'BOARD_DENIED' ? tr('没有执行此操作的权限。') : tr('操作失败，请检查连接、邀请码或卡片版本。');
+}
 async function api(action,args={}) {
-  const r=await fetch('/api/boards',{method:'POST',headers:{'Content-Type':'application/json','X-Pupu-CSRF':csrf},
+  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Pupu-CSRF':csrf},
     body:JSON.stringify({action,...args})});
-  if(!r.ok) throw Error();
+  if(!r.ok) { if(r.status===401 || r.status===403) { csrf=''; throw Error('BOARD_DENIED'); } throw Error(); }
   return r.json();
 }
 async function change(action,args={}) {
@@ -126,7 +138,7 @@ async function change(action,args={}) {
   } finally {loading=false;}
 }
 function perform(fn) {
-  return async()=>{try { await fn(); } catch { notify(tr('操作失败，请检查连接、邀请码或卡片版本。')); }};
+  return async()=>{try { await fn(); } catch (e) { notify(failureMessage(e)); }};
 }
 function statusLine() {
   return !data.enabled?tr('同步已暂停'):[data.lan?tr('局域网'):'',data.url?'Cloudflare':data.internet?'Cloudflare · '+tr('等待重连'):''].filter(Boolean).join(' + ')||tr('等待重连');
@@ -141,15 +153,15 @@ function settings() {
   if(data.url) field(tr('本机协作地址'),'text',data.url,200).readOnly=true;
 }
 function create(join) {
-  if(join && !data.enabled) return settings();
   let name,value,participating;
   const field=modal(join?tr('加入看板'):tr('新建看板'),
     join?tr('只接受可信同事的邀请。请当面或通过其他渠道核对确认码。'):tr('与另一台 Pupu 共享卡片和讨论，离线也能编辑。'),
     join?tr('申请加入'):tr('创建'),()=>change(join?'join':'create',{
       name:name.value.trim(),[join?'invitation':'title']:value.value,agent:participating.checked,
     }));
+  if (join && !data.internet) field.note(tr('加入时会开启局域网同步；邀请中包含跨网地址时也会开启 Cloudflare 同步。'));
   name=field(tr('我的显示名'),'text',data.defaultName||'',48);
-  value=join?field(tr('邀请码'),'area','',4096):field(tr('看板名称'),'text','',80);
+  value=join?field(tr('邀请码'),'area','',8192):field(tr('看板名称'),'text','',80);
   participating=field(tr('我的 Pupu 参与'),'check',true);
   field.note(tr('读取双方卡片并直接发布留言；本侧 Pupu 发出的卡片无需审核。对方能否使用 Pupu 由对方决定。'));
   name.focus();
@@ -383,7 +395,7 @@ function render() {
     box.append(node('strong',tr('Pupu 草稿')+' · '+tr('等待确认')));
     const target=draft.reply && byId.get(draft.reply);
     if(target && target.id!==root.id) box.append(node('p',tr('回复')+' '+authorName(target),'reply-to'));
-    box.append(node('p',draft.body),
+    box.append(formatted(draft.body,'body'),
       btn(tr('确认发布'),perform(()=>change('publish',{id:b.id,draft:draft.id})),'primary'),
       btn(tr('丢弃'),perform(()=>change('discard',{id:b.id,draft:draft.id}))));
     return box;
@@ -413,7 +425,7 @@ function render() {
     box.append(meta);
     const rootMentions=mentionLine(b,c.mentions);
     if(rootMentions) box.append(rootMentions);
-    box.append(node('div',c.body,'body'));
+    box.append(formatted(c.body,'body'));
     const threadDrafts=draftsByRoot.get(c.id)||[];
     if(thread.replies.length || threadDrafts.length) {
       const list=node('div','','thread-replies');
@@ -440,7 +452,7 @@ function render() {
         item.append(rmeta);
         const replyMentions=mentionLine(b,r.mentions);
         if(replyMentions) item.append(replyMentions);
-        item.append(node('div',r.body,'reply-body'));
+        item.append(formatted(r.body,'reply-body'));
         list.append(item);
       }
       for(const draft of threadDrafts) list.append(draftNode(draft,'thread-draft',c));
@@ -463,18 +475,22 @@ for(const [id,label,fn] of [['create',tr('新建看板'),()=>create(false)],['jo
 async function refresh() {
   if(loading || dialog.open) return;
   try {
-    if(document.documentElement.dataset.host==='linux' && !csrf) csrf=(await (await fetch('/api/boards')).json()).csrf;
+    if(paired && !csrf) {
+      const auth=await fetch(endpoint);
+      if(auth.status===401 || auth.status===403) throw Error('BOARD_DENIED');
+      if(!auth.ok || !(csrf=(await auth.json()).csrf)) throw Error();
+    }
     const next=await api('list');
     if(!loading && !dialog.open && JSON.stringify(next)!==JSON.stringify(data)) { data=next; render(); }
-  } catch { notify(tr('操作失败，请检查连接、邀请码或卡片版本。')); }
+  } catch (e) { notify(failureMessage(e)); }
 }
 await refresh();
 const requestedQuery=typeof location==='undefined' ? null : new URLSearchParams(location.search);
 const requestedDialog=requestedQuery?.get('dialog') || '';
 if (requestedQuery && (requestedQuery.has('dialog') || requestedQuery.has('theme'))) {
-  try { history.replaceState(null,'',location.pathname); } catch {}
+  try { history.replaceState(null,'',location.pathname + (requestedQuery.get('paired')==='1' ? '?paired=1' : '')); } catch {}
 }
-if (requestedDialog==='create' || requestedDialog==='join') {
+if (data && (requestedDialog==='create' || requestedDialog==='join')) {
   create(requestedDialog==='join');
 }
 setInterval(refresh,3000);

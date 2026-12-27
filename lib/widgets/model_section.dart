@@ -20,7 +20,13 @@ import 'model_setup_dialog.dart';
 /// The key is read from the system keychain at tap time and never kept here. A setup that was
 /// remembered but whose key is gone says so, instead of failing later against the service.
 class ModelSection extends StatefulWidget {
-  const ModelSection({super.key, required this.harness, this.onAdd});
+  const ModelSection({
+    super.key,
+    required this.harness,
+    this.onAdd,
+    this.windows = false,
+  });
+  final bool windows;
   final CompanionHarness harness;
 
   /// "+ Connect a new model" at the end of the list.
@@ -162,7 +168,7 @@ class _ModelSectionState extends State<ModelSection> {
       builder: (context) => AlertDialog(
         title: Text(tr("删掉这个模型设置？")),
         content: Text(
-          tr("只会从列表里拿掉“{0}”，系统钥匙串里的密钥不动。下次要用得重新填一遍。", [model.isEmpty ? tr("未命名模型") : model]),
+          widget.windows ? model : tr("只会从列表里拿掉“{0}”，系统钥匙串里的密钥不动。下次要用得重新填一遍。", [model.isEmpty ? tr("未命名模型") : model]),
         ),
         actions: [
           TextButton(
@@ -279,15 +285,17 @@ class _ModelSectionState extends State<ModelSection> {
           ),
           onTap: _pickHelperModel,
         ),
-        Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: colors.border),
-        PupuNavigationTile(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          leading: const PupuIcon(PupuSymbol.mic, size: 17),
-          title: Text(tr("Live 用的模型"), style: PupuType.label(context)),
-          subtitle: Text(_liveModelLabel, style: PupuType.hint(context)),
-          onTap: _pickLiveModel,
-        ),
-        if (_profiles.isNotEmpty)
+        if (!widget.windows) ...[
+          Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: colors.border),
+          PupuNavigationTile(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            leading: const PupuIcon(PupuSymbol.mic, size: 17),
+            title: Text(tr("Live 用的模型"), style: PupuType.label(context)),
+            subtitle: Text(_liveModelLabel, style: PupuType.hint(context)),
+            onTap: _pickLiveModel,
+          ),
+        ],
+        if (!widget.windows && _profiles.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
             child: Text(

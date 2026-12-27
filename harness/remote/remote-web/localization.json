@@ -10830,5 +10830,117 @@
     "pt": "O último envio foi interrompido. O texto voltou ao campo de mensagem sem ser reenviado.",
     "ja": "前回の送信が中断されました。入力欄に戻し、再送信はしていません。",
     "ko": "전송이 중단되어 입력란에 복원했어요. 자동으로 다시 보내지 않았어요."
+  },
+  "接口协议": {
+    "en": "API protocol",
+    "es": "Protocolo de API",
+    "pt": "Protocolo de API",
+    "ja": "API プロトコル",
+    "ko": "API 프로토콜",
+    "zh-Hant": "介面協定"
+  },
+  "可粘贴完整接口地址。填写密钥后会向该服务查询可用模型。": {
+    "en": "Paste a full endpoint or base URL. Entering a key fetches models from that service.",
+    "es": "Pega la URL completa o base. Al introducir la clave se consultan los modelos disponibles.",
+    "pt": "Cole o endereço completo ou a URL base. Ao inserir a chave, os modelos disponíveis serão consultados.",
+    "ja": "完全なエンドポイントまたはベース URL を貼り付けます。キーを入力すると利用可能なモデルを取得します。",
+    "ko": "전체 엔드포인트 또는 기본 URL을 붙여넣으세요. 키를 입력하면 해당 서비스에서 모델을 조회합니다.",
+    "zh-Hant": "可貼上完整介面地址。填寫金鑰後會向該服務查詢可用模型。"
+  },
+  "获取模型列表": {
+    "en": "Fetch models",
+    "es": "Obtener modelos",
+    "pt": "Buscar modelos",
+    "ja": "モデル一覧を取得",
+    "ko": "모델 목록 가져오기",
+    "zh-Hant": "取得模型列表"
+  },
+  "正在获取模型列表…": {
+    "en": "Fetching models…",
+    "es": "Obteniendo modelos…",
+    "pt": "Buscando modelos…",
+    "ja": "モデル一覧を取得中…",
+    "ko": "모델 목록 가져오는 중…",
+    "zh-Hant": "正在取得模型列表…"
+  },
+  "选择模型": {
+    "en": "Select a model",
+    "es": "Seleccionar modelo",
+    "pt": "Selecionar modelo",
+    "ja": "モデルを選択",
+    "ko": "모델 선택",
+    "zh-Hant": "選擇模型"
+  },
+  "未获取到模型列表，可手动填写模型名。": {
+    "en": "No model list available. Enter a model name manually.",
+    "es": "Lista no disponible. Escribe el nombre del modelo manualmente.",
+    "pt": "Lista indisponível. Digite o nome do modelo manualmente.",
+    "ja": "一覧を取得できません。モデル名を手入力できます。",
+    "ko": "목록을 가져올 수 없습니다. 모델 이름을 직접 입력하세요.",
+    "zh-Hant": "未取得模型列表，可手動填寫模型名稱。"
+  },
+  "请求过于频繁，请稍后重试。": {
+    "en": "Too many requests. Try again later.",
+    "es": "Demasiadas solicitudes. Inténtalo más tarde.",
+    "pt": "Muitas solicitações. Tente novamente mais tarde.",
+    "ja": "リクエストが多すぎます。しばらくしてから再試行してください。",
+    "ko": "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+    "zh-Hant": "請求過於頻繁，請稍後重試。"
+  },
+  "接口与协议不匹配，请检查地址和协议。": {
+    "en": "The endpoint and protocol may not match. Check both settings.",
+    "es": "Revisa la dirección y el protocolo. Es posible que no sean compatibles.",
+    "pt": "Verifique o endereço e o protocolo. Eles podem ser incompatíveis.",
+    "ja": "エンドポイントとプロトコルが一致していない可能性があります。両方を確認してください。",
+    "ko": "주소와 프로토콜이 일치하는지 확인하세요.",
+    "zh-Hant": "介面與協定不符，請檢查地址和協定。"
+  },
+  "已获取 {0} 个模型，可选择或手动填写。": {
+    "en": "Found {0} models. Select one or type a name.",
+    "es": "Se encontraron {0} modelos. Elige uno o escribe un nombre.",
+    "pt": "{0} modelos encontrados. Escolha um ou digite um nome.",
+    "ja": "{0} 件のモデルを取得しました。選択するか名前を入力してください。",
+    "ko": "모델 {0}개를 찾았습니다. 선택하거나 이름을 입력하세요.",
+    "zh-Hant": "已取得 {0} 個模型，可選擇或手動填寫。"
+  },
+  "当前设备不支持此操作。": {
+    "en": "This device does not support this action.",
+    "es": "Este dispositivo no admite esta acción.",
+    "pt": "Este dispositivo não permite esta ação.",
+    "ja": "この端末ではこの操作はできません。",
+    "ko": "이 기기는 이 작업을 지원하지 않습니다.",
+    "zh-Hant": "目前裝置不支援此操作。"
+  },
+  "没有执行此操作的权限。": {
+    "en": "You do not have permission to do this.",
+    "es": "No tienes permiso para esta acción.",
+    "pt": "Você não tem permissão para esta ação.",
+    "ja": "この操作の権限がありません。",
+    "ko": "이 작업을 수행할 권한이 없습니다.",
+    "zh-Hant": "沒有執行此操作的權限。"
+  },
+  "插入": {
+    "en": "Insert",
+    "es": "Insertar",
+    "pt": "Inserir",
+    "ja": "挿入",
+    "ko": "삽입",
+    "zh-Hant": "插入"
+  },
+  "管理模型": {
+    "en": "Manage models",
+    "es": "Gestionar modelos",
+    "pt": "Gerenciar modelos",
+    "ja": "モデルの管理",
+    "ko": "모델 관리",
+    "zh-Hant": "管理模型"
+  },
+  "加入时会开启局域网同步；邀请中包含跨网地址时也会开启 Cloudflare 同步。": {
+    "en": "Joining enables LAN sync and, if the invitation includes an internet address, Cloudflare sync.",
+    "es": "Al unirte se activa la sincronización por red local y, si la invitación incluye una dirección de internet, por Cloudflare.",
+    "pt": "Ao entrar, a sincronização pela rede local é ativada. Se o convite incluir um endereço de internet, a sincronização pelo Cloudflare também será ativada.",
+    "ja": "参加すると LAN 同期が有効になります。招待に外部アドレスが含まれる場合は Cloudflare 同期も有効になります。",
+    "ko": "참여하면 LAN 동기화가 켜집니다. 초대에 외부 주소가 있으면 Cloudflare 동기화도 켜집니다.",
+    "zh-Hant": "加入時會開啟區域網路同步，邀請中包含跨網位址時也會開啟 Cloudflare 同步。"
   }
 }

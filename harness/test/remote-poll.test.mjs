@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// The phone page is shipped as a single browser script. To test its real poll loop and its real
+// To test the phone page poll loop and its real
 // composer we run that exact source (everything before the bootstrap call) against a tiny DOM and a
 // scripted fetch, so these regressions are about behaviour, not about a copy of the logic.
-const source = readFileSync(new URL('../remote/remote-web/toast.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../remote/remote-web/markdown.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../remote/remote-web/toast.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../remote/remote-web/app.js', import.meta.url), 'utf8');
 const slice = source.slice(0, source.indexOf('// BROWSER_BOOTSTRAP'));
 assert.ok(slice.includes('async function poll()') && slice.includes("$('composer').onsubmit"), 'poll and composer must be present in app.js');
 
@@ -308,6 +308,22 @@ async function page(t) {
   await client.poll();
   return Object.assign(fixture, client);
 }
+
+for (const host of ['linux','windows','mac']) test(host+' shows shared creation before the first board and only usable permissions', async t => {
+  document.documentElement = {dataset:{host}};
+  t.after(()=>{ delete document.documentElement; });
+  const f = await page(t);
+  f.state = {...base(),sharedSpace:{boards:0,total:0},linux:host==='linux'?{admin:false}:undefined};
+  await f.poll();
+  assert.equal(f.el('boardOpen').hidden,true);
+  assert.equal(f.el('addSpace').hidden,false);
+  assert.equal(f.el('mobileAddSpace').hidden,false);
+  assert.equal(f.el('foldersButton').hidden,host==='windows');
+  assert.equal(f.el('permissionsButton').hidden,host!=='mac');
+  f.state.sharedSpace={boards:1,total:1};
+  await f.poll();
+  assert.equal(f.el('boardOpen').hidden,false);
+});
 
 test('new chat selects the created id and switching restores the full independent draft', async t => {
   const f = await page(t);

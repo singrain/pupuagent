@@ -896,6 +896,13 @@ abstract class CompanionHarness {
     String? id,
   }) async => {'current': null, 'profiles': <dynamic>[]};
 
+  Future<Map<String, dynamic>> discoverModels({
+    required String provider,
+    required String baseUrl,
+    required String key,
+    String? api,
+  }) async => {'models': <String>[]};
+
   /// Forget a remembered model profile.
   ///
   /// Only the record goes, not the Keychain key (shared per service).
@@ -923,6 +930,7 @@ abstract class CompanionHarness {
   String get initialReply => '嗨，我是 pupu。点点我，或者跟我说句话。';
   String get label => '本地互动预览';
   bool get sensitiveInput => false;
+  bool get configuringModel => sensitiveInput;
 
   /// Per-item delivery of the attachments of the last send, as decided by the backend that
   /// actually built the request: `name`, `delivered`, and a `reason` when it was not. The UI must

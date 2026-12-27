@@ -1,3 +1,5 @@
+import { modelEndpoint } from './api-style.mjs';
+
 /// Fetch the model list from the provider.
 ///
 /// Three protocols, three list shapes and auth schemes, dispatched by api:
@@ -36,6 +38,7 @@ export async function fetchModelList({ baseUrl, api, key }, { fetchImpl = fetch 
   let response;
   try {
     response = await fetchImpl(`${root}/models`, {
+      redirect: 'error',
       headers: { ...authHeaders(api, key), 'User-Agent': 'pupu' },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -44,6 +47,7 @@ export async function fetchModelList({ baseUrl, api, key }, { fetchImpl = fetch 
   }
   if (!response.ok) throw new Error(`MODEL_LIST_HTTP_${response.status}`);
 
+  if (Number(response.headers?.get('content-length')) > 4194304) throw Error('MODEL_LIST_BAD_JSON');
   let payload;
   try { payload = await response.json(); } catch { throw new Error('MODEL_LIST_BAD_JSON'); }
   // OpenAI and Anthropic use data; Gemini uses models.
@@ -58,4 +62,21 @@ export async function fetchModelList({ baseUrl, api, key }, { fetchImpl = fetch 
   const unique = [...new Set(ids)];
   if (!unique.length) throw new Error('MODEL_LIST_EMPTY');
   return unique.sort((a, b) => a.localeCompare(b));
+}
+
+// Discovery never reads a saved key and never activates or persists the candidate.
+export async function discoverModels(request, options = {}) {
+  const endpoint = modelEndpoint(request, options);
+  const key = typeof request.key === 'string' ? request.key.trim() : '';
+  if (!key || key.length > 8192 || /[\r\n]/.test(key)) throw Error('MODEL_KEY_MISSING');
+  try {
+    const names = await fetchModelList({ ...endpoint, key }, options);
+    return { api: endpoint.api, models: names.filter(id => id.length <= 256 && !/[\x00-\x1f]/.test(id) && !id.includes(key)).slice(0, 2000) };
+  } catch (error) {
+    const reason = error.message;
+    const code = /^MODEL_LIST_HTTP_40[13]$/.test(reason) ? 'MODEL_AUTH'
+      : reason === 'MODEL_LIST_HTTP_429' ? 'MODEL_RATE_LIMIT'
+      : reason === 'MODEL_LIST_UNREACHABLE' ? 'MODEL_ADDRESS' : 'MODEL_LIST_UNAVAILABLE';
+    return { api: endpoint.api, models: [], error: code };
+  }
 }
