@@ -47,6 +47,23 @@ test('a long table with a shared prompt prefix is not mistaken for a repetition 
   assert.equal(feed(guard, header + rows, 7), false);
 });
 
+test('a wide Markdown table delimiter row is structure, not a repetition loop', () => {
+  const header = '12-25 至 12-27 数据\n\n| 包 | 日期 | 活跃用户 | 新增用户 | 新增订阅 | 订阅收入 | 广告收入 | 人均广告收入 | 日消耗 | CPI | 近30天消耗 | 次日留存 |\n';
+  for (const cell of ['----', '---', ':---:', ' --- ']) {
+    const separator = `|${Array(12).fill(cell).join('|')}|\n`;
+    const rows = Array.from({ length: 4 }, (_, index) => `| pkg | 12-${25 + index} | 100 | 5 | 1 | 20 | 30 | 4 | 50 | 8 | 900 | 31% |\n`).join('');
+    for (const size of [1, 7, 23]) {
+      const guard = createRepetitionGuard();
+      assert.equal(feed(guard, header + separator + rows, size), false, `cell=${JSON.stringify(cell)} chunk=${size}`);
+    }
+  }
+});
+
+test('repeating whole separator lines is still caught as a loop', () => {
+  const guard = createRepetitionGuard();
+  assert.equal(feed(guard, '|---|---|---|---|---|\n'.repeat(10), 7), true);
+});
+
 test('the window only keeps the tail, so a long healthy answer stays cheap', () => {
   const guard = createRepetitionGuard({ window: 400 });
   const long = '这是一段正常的长回答，内容在推进，没有原地打转。'.repeat(20);

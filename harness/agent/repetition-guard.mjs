@@ -4,6 +4,23 @@ export const WINDOW_CHARS = 3000;
 export const SAMPLE_CHARS = 24;
 export const REPEAT_LIMIT = 6;
 export const MAX_PERIOD_CHARS = 500;
+const MAX_TABLE_SEPARATOR_CHARS = 1000;
+
+/// A wide GFM table's delimiter row is naturally repeated punctuation:
+/// `|----|----|----|----|----|----`. It is structure, not a decoding loop.
+/// Only exempt a repeated tail entirely inside one reasonable separator line;
+/// repeated whole lines (with newlines) and runaway separator lines still stop.
+function isMarkdownTableSeparatorTail(value, span) {
+  if (value.slice(-span).includes('\n')) return false;
+  const line = value.slice(value.lastIndexOf('\n') + 1);
+  if (line.length > MAX_TABLE_SEPARATOR_CHARS) return false;
+  let pipes = 0;
+  for (const char of line) {
+    if (char === '|') pipes += 1;
+    else if (char !== ' ' && char !== '\t' && char !== ':' && char !== '-' && char !== '\r') return false;
+  }
+  return pipes >= 2 && line.includes('-');
+}
 
 /// Detect real decoding loops, not repeated cells in structured output.
 ///
@@ -24,7 +41,10 @@ function isRepeatedTail(value, { limit, maxPeriod }) {
     for (let i = value.length - 1; i >= value.length - span; i -= 1) {
       if (value[i] !== value[i - period]) { repeated = false; break; }
     }
-    if (repeated) return true;
+    if (repeated) {
+      if (isMarkdownTableSeparatorTail(value, period * limit)) continue;
+      return true;
+    }
   }
   return false;
 }
