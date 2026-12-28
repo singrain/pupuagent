@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'local_path_links.dart';
 import 'pupu_icon.dart';
 import '../ui/pupu_ui.dart';
 
@@ -119,10 +120,18 @@ class MessageMarkdown extends StatefulWidget {
     required this.data,
     this.onOpenLink,
     this.onQuote,
+    this.localPathLinks = false,
+    this.windowsLocalPaths = false,
   });
 
   final String data;
   final Future<void> Function(String url)? onOpenLink;
+
+  /// Desktop only: turn absolute local paths in prose into file-manager links.
+  final bool localPathLinks;
+
+  /// On Windows, also recognize `C:\...` paths instead of Mac `/...` paths.
+  final bool windowsLocalPaths;
 
   /// Called with the selected text when the user taps the quote affordance that
   /// appears next to a selection. Null keeps the message read-only.
@@ -234,6 +243,9 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
               : (anchor.dy - 30)
                     .clamp(0.0, math.max(0.0, size.height - 26))
                     .toDouble());
+    final data = widget.localPathLinks
+        ? linkLocalPathsIn(widget.data, windows: widget.windowsLocalPaths)
+        : widget.data;
     return Listener(
       onPointerUp: _trackPointer,
       child: Stack(
@@ -246,7 +258,7 @@ class _MessageMarkdownState extends State<MessageMarkdown> {
             key: ValueKey(_selectionEpoch),
             onSelectionChanged: _onSelectionChanged,
             child: MarkdownBody(
-              data: widget.data,
+              data: data,
               selectable: false,
               builders: {'pre': _CodeBlockBuilder()},
               styleSheet: _sheetFor(Theme.of(context), body),

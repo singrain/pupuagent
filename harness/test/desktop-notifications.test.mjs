@@ -47,9 +47,33 @@ test('原生 case 必须挂在 pupu/desktop 通道上', async () => {
   assert.ok(desktopAt > 0, '找不到 pupu/desktop 通道');
   // The channel is defined near the top, handlers at the end: slice from definition to end.
   const desktopHandler = swift.slice(desktopAt);
-  for (const method of ['requestNotificationAuth', 'showNotification', 'setUiLocale']) {
+  for (const method of ['requestNotificationAuth', 'showNotification', 'setUiLocale', 'openLocalPath']) {
     assert.ok(desktopHandler.includes(`case "${method}"`), `${method} 没挂在 pupu/desktop 上`);
   }
+});
+
+test('客户端消息里的本机路径在访达中打开或定位', async () => {
+  const swift = await read('macos/Runner/MainFlutterWindow.swift');
+  assert.match(swift, /case "openLocalPath":/);
+  assert.match(swift, /NSWorkspace\.shared\.activateFileViewerSelecting/);
+  const main = await read('lib/main.dart');
+  assert.match(main, /_desktop\.invokeMethod<void>\('openLocalPath'/);
+  assert.match(main, /uri\.host == 'local-path'/);
+  assert.match(main, /localPathLinks: true/);
+  const markdown = await read('lib/widgets/message_markdown.dart');
+  assert.match(markdown, /linkLocalPathsIn/);
+});
+
+test('Windows 客户端本机路径经桌面宿主在资源管理器定位', async () => {
+  const cpp = await read('windows/runner/desktop_host.cpp');
+  assert.match(cpp, /method == "openLocalPath"/);
+  assert.match(cpp, /SHOpenFolderAndSelectItems/);
+  assert.match(cpp, /FILE_NOT_FOUND/);
+  const shell = await read('lib/agent/windows_shell.dart');
+  assert.match(shell, /invokeMethod<void>\('openLocalPath'/);
+  const chat = await read('lib/widgets/windows_chat.dart');
+  assert.match(chat, /WindowsShell\.openLocalPath/);
+  assert.match(chat, /windowsLocalPaths: true/);
 });
 
 test('单实例的锁抢在 NSApplicationMain 之前', async () => {

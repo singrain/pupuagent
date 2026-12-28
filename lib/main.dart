@@ -1419,9 +1419,31 @@ class _CompanionDesktopState extends State<CompanionDesktop>
     if (isInAppLink(url)) {
       final uri = Uri.parse(url);
       if (uri.host == 'model-setup') await _openModelSetupForm();
+      if (uri.host == 'local-path') {
+        final path = uri.queryParameters['path'] ?? '';
+        if (path.isNotEmpty) await _openLocalPath(path);
+      }
       return;
     }
     await _native('openExternalLink', url);
+  }
+
+  Future<void> _openLocalPath(String path) async {
+    try {
+      await _desktop.invokeMethod<void>('openLocalPath', {'path': path});
+    } on MissingPluginException {
+      _toast(tr("这个版本不支持打开文件夹。"));
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      final message = error.message;
+      _toast(
+        message != null && message.isNotEmpty
+            ? message
+            : tr("没能打开这个目录，可能在访达里被移走了。"),
+      );
+    } catch (_) {
+      if (mounted) _toast(tr("没能打开这个目录，可能在访达里被移走了。"));
+    }
   }
 
   Future<void> _openModelSetupForm() async {
@@ -6768,6 +6790,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
                         data: message.text,
                         onOpenLink: _openPupuLink,
                         onQuote: _addQuote,
+                        localPathLinks: true,
                       ),
                     // The reaction sits below the user message: no message slot, no text, one
                     // emoji; indented with the bubble.
@@ -6862,6 +6885,7 @@ class _CompanionDesktopState extends State<CompanionDesktop>
               data: current,
               onOpenLink: _openPupuLink,
               onQuote: _addQuote,
+              localPathLinks: true,
             ),
         ],
       ),

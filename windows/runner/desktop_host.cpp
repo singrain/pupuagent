@@ -189,6 +189,31 @@ void ShellCall(const flutter::MethodCall<Value>& call, std::unique_ptr<Result> r
       return result->Error("OPEN_FAILED");
     return result->Success();
   }
+  if (method == "openLocalPath") {
+    const auto* args = call.arguments() ? std::get_if<Map>(call.arguments()) : nullptr;
+    const auto* path = args ? Field(*args, "path") : nullptr;
+    if (!path || path->empty() || path->find('\0') != std::string::npos)
+      return result->Error("INVALID_PATH");
+    const auto wide = fs::u8path(*path).wstring();
+    const bool drive = wide.size() >= 3 &&
+      ((wide[0] >= L'A' && wide[0] <= L'Z') || (wide[0] >= L'a' && wide[0] <= L'z')) &&
+      wide[1] == L':' && (wide[2] == L'\\' || wide[2] == L'/');
+    const bool unc = wide.size() >= 3 && wide[0] == L'\\' && wide[1] == L'\\';
+    if (!drive && !unc) return result->Error("INVALID_PATH");
+    const DWORD attrs = GetFileAttributesW(wide.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) return result->Error("FILE_NOT_FOUND");
+    if (attrs & FILE_ATTRIBUTE_DIRECTORY) {
+      const auto opened = ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOW);
+      if (reinterpret_cast<INT_PTR>(opened) <= 32) return result->Error("OPEN_FAILED");
+    } else {
+      PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(wide.c_str());
+      if (!pidl) return result->Error("OPEN_FAILED");
+      const HRESULT opened = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
+      ILFree(pidl);
+      if (FAILED(opened)) return result->Error("OPEN_FAILED");
+    }
+    return result->Success();
+  }
   if (method == "petBusy") {
     const auto* busy = std::get_if<bool>(call.arguments());
     if (!busy) return result->Error("INVALID_STATE");

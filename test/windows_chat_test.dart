@@ -186,6 +186,16 @@ class _Chat extends CompanionHarness {
   void dispose() => closed = true;
 }
 
+class _PathChat extends _Chat {
+  static const path = r'C:\Users\a27\Downloads\pupu\report.xlsx';
+
+  @override
+  Future<List<CompanionMessage>> openSession(
+    String id, {
+    bool activate = false,
+  }) async => const [CompanionMessage('assistant', path)];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
@@ -277,6 +287,27 @@ void main() {
     }
     expect(changes, [true, false]);
   });
+  testWidgets('Windows chat opens a local path in Explorer', (tester) async {
+    const channel = MethodChannel('pupu/windows');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final chat = _PathChat()..secret = false;
+    await tester.pumpWidget(MaterialApp(home: WindowsChat(harness: chat)));
+    await tester.pumpAndSettle();
+    expect(find.text(_PathChat.path), findsOneWidget);
+    await tester.tap(find.text(_PathChat.path));
+    await tester.pumpAndSettle();
+    final open = calls.where((call) => call.method == 'openLocalPath');
+    expect(open, hasLength(1));
+    expect((open.single.arguments as Map)['path'], _PathChat.path);
+  });
+
   testWidgets('Shared space row shows unread dot in the Windows spaces panel', (
     tester,
   ) async {
@@ -394,6 +425,29 @@ void main() {
       if (refuse) expect(chat.selected, isNull);
     }
     expect(clicks, 1);
+  });
+  test('Windows local paths open through the native shell', () async {
+    const channel = MethodChannel('pupu/windows');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    const path = r'C:\Users\a27\Downloads\pupu\report.xlsx';
+    await WindowsShell.openLocalPath(path);
+    expect(calls.single.method, 'openLocalPath');
+    expect((calls.single.arguments as Map)['path'], path);
+    await expectLater(
+      WindowsShell.openLocalPath('https://example.com/file'),
+      throwsFormatException,
+    );
+    await expectLater(
+      WindowsShell.openLocalPath(r'relative\file.txt'),
+      throwsFormatException,
+    );
   });
   test(
     'Space tickets use WebView2 first, falling back only before navigation',

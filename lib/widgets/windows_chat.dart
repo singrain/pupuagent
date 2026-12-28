@@ -1305,10 +1305,27 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                                               )
                                             : MessageMarkdown(
                                                 data: m.text,
+                                                localPathLinks: true,
+                                                windowsLocalPaths: true,
                                                 onOpenLink: (url) async {
                                                   try {
+                                                    final uri = Uri.tryParse(url);
+                                                    if (uri != null && uri.scheme == 'pupu' && uri.host == 'local-path') {
+                                                      final path = uri.queryParameters['path'] ?? '';
+                                                      if (path.isNotEmpty) {
+                                                        await WindowsShell.openLocalPath(path);
+                                                      }
+                                                      return;
+                                                    }
                                                     await WindowsShell.open(
                                                       url,
+                                                    );
+                                                  } on PlatformException catch (error) {
+                                                    final message = error.message;
+                                                    notify(
+                                                      message != null && message.isNotEmpty
+                                                          ? message
+                                                          : tr('无法打开这个链接'),
                                                     );
                                                   } catch (_) {
                                                     notify(tr('无法打开这个链接'));

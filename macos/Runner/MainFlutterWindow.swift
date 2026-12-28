@@ -1972,6 +1972,29 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
         result(nil)
+      // Reveal a local path the assistant mentioned in Finder. Only the user's
+      // click reaches here; files open their containing folder with the item selected.
+      case "openLocalPath":
+        guard let args = call.arguments as? [String: Any],
+              let raw = args["path"] as? String,
+              !raw.isEmpty, !raw.utf8.contains(0) else {
+          result(FlutterError(code: "BAD_PATH", message: PupuNative.text("路径不对。"), details: nil)); return
+        }
+        let path = (raw as NSString).expandingTildeInPath
+        guard path.hasPrefix("/") else {
+          result(FlutterError(code: "BAD_PATH", message: PupuNative.text("路径不对。"), details: nil)); return
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
+          result(FlutterError(code: "NOT_FOUND", message: PupuNative.text("这个目录不在了。"), details: nil)); return
+        }
+        let url = URL(fileURLWithPath: path, isDirectory: isDir.boolValue)
+        if isDir.boolValue {
+          NSWorkspace.shared.open(url)
+        } else {
+          NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        result(nil)
       // Trash the whole space directory.
       //
       // Use recycle (recoverable) even after confirmation.

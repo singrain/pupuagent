@@ -40,6 +40,13 @@ class WindowsShell {
     }
   }
 
+  static Future<void> openLocalPath(String path) async {
+    if (path.isEmpty || !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path)) {
+      throw const FormatException('Invalid local path');
+    }
+    await _shell.invokeMethod<void>('openLocalPath', {'path': path});
+  }
+
   static Future<void> open(String address) async {
     final url = Uri.parse(address);
     if (url.host.isEmpty ||
