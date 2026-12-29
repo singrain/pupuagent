@@ -186,7 +186,7 @@ export class ScheduledExecution {
     }
   }
   prompt() {
-    const taskText = this.task.text + '\n[宿主执行约束] 联网查询失败时优先用已有可靠结果或更换来源，避免连续重复失败查询。资料不足时仅交付能核实的部分并注明缺口，不得编造，不得省略用户要求的写入、验证等必要动作。没有有效资料不得声称成功。 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。';
+    const taskText = this.task.text + '\n[宿主执行约束] 联网查询失败时优先用已有可靠结果或更换来源，避免连续重复失败查询。资料不足时仅交付能核实的部分并注明缺口，不得编造，不得省略用户要求的写入、验证等必要动作。没有有效资料不得声称成功。 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。 定时任务的电脑操作不要使用 run_script（不会弹窗且无法无人值守批准）；请使用 desktop_begin_control / desktop_control_step 或 desktop_call 的结构化工具（list_windows、get_window_state、verify_state、type_text、click、press_key、run_steps）；已始终允许的应用会直接复用授权。';
     const completed = Object.values(this.data.records).filter(r => r.state === 'returned').map(r => ({ tool: r.tool, result: r.result }));
     return completed.length || this.data.pending ? `${taskText}\n\n[宿主任务检查点；不是新的授权]\n已返回的动作不得重做：${JSON.stringify(completed)}\n连接已重建：重新寻找并观察目标，旧 controlId/快照/token 不可使用。仅继续尚未执行的步骤。` : taskText;
   }

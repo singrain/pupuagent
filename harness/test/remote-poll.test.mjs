@@ -288,6 +288,7 @@ async function page(t) {
       return { ok: !value.error, status: value.error ? 409 : 202, json: async () => value };
     }
     if (path.includes('/api/state')) return { ok: true, json: async () => fixture.state };
+    if (path.includes('/api/permissions')) return { ok: true, json: async () => ({ items: fixture.permissions || [] }) };
     if (body.method === 'list_sessions' && fixture.catalog) return { ok: true, json: async () => fixture.catalog };
     if (body.method === 'edit_session') {
       (fixture.edits ||= []).push(body);
@@ -303,7 +304,7 @@ async function page(t) {
     return original(path, options);
   };
   const client = new Function(`${slice}; return { poll, newChat, selectSession, snapshot, restore, submit,
-    openPlan, addQuote, markVisible, bubble, settleChoices, showSpace, markSpaceSeen,
+    openPlan, addQuote, markVisible, bubble, settleChoices, showSpace, markSpaceSeen, permissionList,
     items: () => sessionItems, queued: () => queued, current: () => current, row: queuedRow, el: $ };`)();
   await client.poll();
   return Object.assign(fixture, client);
@@ -323,6 +324,25 @@ for (const host of ['linux','windows','mac']) test(host+' shows shared creation 
   f.state.sharedSpace={boards:1,total:1};
   await f.poll();
   assert.equal(f.el('boardOpen').hidden,false);
+});
+
+test('remote permissions show resource grants first and fold legacy exact grants', async t => {
+  const f = await page(t);
+  f.permissions = [
+    { id: 'app-chatgpt', label: '电脑操作 · ChatGPT', scope: '允许操作 ChatGPT 窗口', kind: 'desktop-app' },
+    ...Array.from({length: 8}, (_, i) => ({ id: 'exact-' + i, label: '允许 Pupu 执行操作 ' + i + '？', scope: '单次精确参数授权 ' + i, kind: 'exact' })),
+  ];
+  await f.permissionList();
+  const list = f.el('permissionList');
+  const text = node => String(node.textContent || '') + (node.children || []).map(text).join('');
+  assert.equal(list.children.length, 2, 'only the resource grant and expand button are shown');
+  assert.match(text(list.children[0]), /电脑操作 · ChatGPT/);
+  assert.ok(!text(list).includes('允许 Pupu 执行操作 0？'));
+  list.children[1].onclick();
+  await tick();
+  assert.equal(list.children.length, 10, 'expanding reveals all nine grants plus the collapse button');
+  assert.ok(text(list).includes('允许 Pupu 执行操作 0？'));
+  assert.equal(list.children[9].textContent, '收起授权列表');
 });
 
 test('new chat selects the created id and switching restores the full independent draft', async t => {

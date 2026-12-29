@@ -72,7 +72,13 @@ assert(PupuPersistentGrant.matchingProjects("/fixture/b", roots: ["/fixture/b"],
 let visual = PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/A.app", provider: "fixture", images: true)
 assert(PupuPersistentGrant.saved(app, in: [visual.key: visual.metadata]) != nil)
 assert(PupuPersistentGrant.saved(visual, in: [app.key: app.metadata]) == nil)
+let otherProvider = PupuPersistentGrant.application(bundle: "example.a", path: "/Applications/A.app", provider: "other", images: true)
+assert(PupuPersistentGrant.saved(otherProvider, in: [visual.key: visual.metadata]) != nil)
+assert(PupuPersistentGrant.saved(app, in: [otherProvider.key: otherProvider.metadata]) != nil)
+assert(PupuPersistentGrant.saved(otherProvider, in: [app.key: app.metadata]) == nil)
 assert(PupuPersistentGrant.routine("run_steps", ["steps": [["click": ["pid": 42]], ["tool": "type_text", "args": ["pid": 42, "text": "PUBLIC"]]]]))
+assert(PupuPersistentGrant.routine("run_steps", ["steps": [["tool": "get_window_state", "args": ["pid": 42]], ["tool": "verify_state", "args": ["pid": 42]]]]))
+assert(!PupuPersistentGrant.routine("run_steps", ["steps": [["tool": "run_script", "args": ["script": "return 1"]]]]))
 for tool in ["run_script", "install_extension", "kill_app", "clipboard_read", "page"] {
   assert(!PupuPersistentGrant.routine(tool, ["pid": 42]))
   assert(!PupuPersistentGrant.routine("run_steps", ["steps": [[tool: ["pid": 42]]]]))

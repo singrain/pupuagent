@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { catalog, catalogArguments, discover, SanitizingJsonSchemaValidator } from '../computer/computer-catalog.mjs';
 import { CatalogDriver, FullComputerUse, guardComputerPaths, bindApprovedApps, desktopPermissionStopped } from '../computer/computer-full.mjs';
+import { scheduledContext } from '../scheduler/scheduled-execution.mjs';
 function sample(s) {
   if(s.enum)return s.enum[0];if(s.const!==undefined)return s.const;
   if(s.anyOf||s.oneOf)return sample((s.anyOf||s.oneOf)[0]);
@@ -176,6 +177,28 @@ test('localized native denial stops all tool paths using stable codes, while val
     assert.equal(hostCalls, 1);
   }
   assert.equal(desktopPermissionStopped(new Error('No click action on this element')), false);
+});
+
+test('ending a legacy control session does not leave later desktop_call operations aborted', async t => {
+  const f = await fixture(t);
+  await f.call.execute('before-control', { name: 'list_windows', arguments: { pid: 42 }, goal: 'PUBLIC before control' });
+  await f.access.closeControl();
+  await f.call.execute('after-control', { name: 'list_windows', arguments: { pid: 42 }, goal: 'PUBLIC after control' });
+  assert.equal(f.events.filter(e => e.name === 'dispatch' && e.tool === 'list_windows').length, 2);
+});
+
+test('scheduled tasks redirect opaque run_script to structured tools without approval or dispatch', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pupu-scheduled-script-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let hostCalls = 0, launches = 0;
+  const access = new FullComputerUse(root, async () => { hostCalls++; throw Error('must not ask approval'); }, () => { launches++; throw Error('must not launch'); });
+  const call = access.tools('fixture', { files: { guard: async p => p }, imagesSupported: false }).find(tool => tool.name === 'desktop_call');
+  const result = await scheduledContext.run({}, () => call.execute('script', { name: 'run_script', arguments: { script: 'return 1' }, goal: 'PUBLIC scheduled read' }));
+  const value = JSON.parse(result.content[0].text);
+  assert.equal(value.status, 'structured_tools_required');
+  assert.equal(value.actionPerformed, false);
+  assert.match(value.next, /desktop_begin_control|run_steps/);
+  assert.equal(hostCalls, 0); assert.equal(launches, 0); assert.equal(access.state().phase, 'ready');
 });
 
 test('pre-dispatch target resolution failures retain actionable cause and never launch a driver', async t => {

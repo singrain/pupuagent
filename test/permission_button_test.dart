@@ -46,4 +46,61 @@ void main() {
 
     expect(tapped, 1, reason: '点了就应该调用一次');
   });
+
+  testWidgets('resource grants are shown first and legacy exact grants stay folded', (tester) async {
+    final items = <Map<String, dynamic>>[
+      {
+        'id': 'app-chatgpt',
+        'label': '电脑操作 · ChatGPT',
+        'scope': '允许读取和操作 ChatGPT 窗口：点击、输入、滚动等。',
+        'kind': 'desktop-app',
+      },
+      for (var i = 0; i < 8; i++)
+        {
+          'id': 'exact-$i',
+          'label': '允许 Pupu 执行操作 $i？',
+          'scope': '单次精确参数授权 $i',
+          'kind': 'exact',
+        },
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PupuSettings(
+            displayMode: 'desktop',
+            onDisplayMode: (_) {},
+            shortcut: 'control',
+            longPress: true,
+            onShortcut: (_) {},
+            onLongPress: (_) {},
+            onAction: (_) {},
+            onKeyboardSettings: () {},
+            folders: const [],
+            foldersBusy: false,
+            foldersError: null,
+            onReloadFolders: () {},
+            onAddFolders: () {},
+            onRemoveFolder: (_) {},
+            trustedOperations: items,
+            onRevokeOperationTrust: (_) {},
+            onRequestScreenPermission: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('权限与数据'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('权限与数据'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('电脑操作 · ChatGPT'), findsOneWidget);
+    expect(find.text('允许 Pupu 执行操作 0？'), findsNothing);
+    final expand = find.text('查看全部 9 项授权');
+    await tester.ensureVisible(expand);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(find.text('允许 Pupu 执行操作 0？'), findsOneWidget);
+    expect(find.text('电脑操作 · ChatGPT'), findsOneWidget);
+  });
 }

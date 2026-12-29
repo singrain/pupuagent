@@ -536,13 +536,20 @@ struct PupuPersistentGrant {
     }
     return nil
   }
-  // Only the image-enabled grant may cover a text-only request, never the reverse.
+  // An app grant belongs to the application identity, not the model provider it was
+  // first approved for. Only an image-enabled grant may cover a screenshot request;
+  // a text-only grant still covers text-only work with the same app.
   static func saved(_ grant: PupuPersistentGrant, in grants: [String: [String: Any]]) -> [String: Any]? {
     if let exact = grants[grant.key] { return exact }
-    guard grant.metadata["kind"] as? String == "desktop-app", grant.metadata["images"] as? Bool == false,
-          let bundle = grant.metadata["bundle"] as? String, let path = grant.metadata["path"] as? String,
-          let provider = grant.metadata["provider"] as? String else { return nil }
-    return grants[application(bundle: bundle, path: path, provider: provider, images: true).key]
+    guard grant.metadata["kind"] as? String == "desktop-app",
+          let bundle = grant.metadata["bundle"] as? String, let path = grant.metadata["path"] as? String else { return nil }
+    let wantsImages = grant.metadata["images"] as? Bool == true
+    return grants.values.first { saved in
+      guard saved["kind"] as? String == "desktop-app",
+            saved["bundle"] as? String == bundle, saved["path"] as? String == path,
+            let availableImages = saved["images"] as? Bool else { return false }
+      return !wantsImages || availableImages
+    }
   }
   static func routine(_ name: String, _ parameters: [String: Any]) -> Bool {
     // Batches are still approved and target-validated step by step by the harness.
@@ -558,7 +565,7 @@ struct PupuPersistentGrant {
     if name == "list_windows", parameters["pid"] == nil && parameters["app"] == nil { return false }
     if ordinary.contains(name) { return true }
     guard name == "run_steps", let steps = parameters["steps"] as? [[String: Any]], !steps.isEmpty else { return false }
-    let actions: Set<String> = ["click", "double_click", "right_click", "set_value", "type_text", "press_key", "hotkey", "scroll", "drag"]
+    let actions: Set<String> = ["click", "double_click", "right_click", "set_value", "type_text", "press_key", "hotkey", "scroll", "drag", "get_window_state", "verify_state", "zoom", "list_windows"]
     return steps.allSatisfy { step in
       if let tool = step["tool"] as? String {
         return actions.contains(tool) && Set(step.keys).isSubset(of: ["tool", "args", "wait_for", "expect", "timeout_ms"])
@@ -1632,13 +1639,27 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         self.pruneCommandTrust()
         guard let args = call.arguments as? [String: Any], let action = args["action"] as? String else { result(FlutterError(code: "permissions", message: PupuNative.text("授权请求不正确。", locale: uiLocale), details: nil)); return }
         if action == "revoke", let id = args["id"] as? String {
-          var grants = self.operationTrust; grants.removeValue(forKey: id); self.operationTrust = grants
+          var grants = self.operationTrust
+          if let saved = grants[id], saved["kind"] as? String == "desktop-app",
+             let bundle = saved["bundle"] as? String, let path = saved["path"] as? String {
+            // Older builds stored one copy per provider/image mode; revoking the app
+            // must remove every copy so another duplicate cannot silently keep it.
+            grants = grants.filter { key, value in
+              key == id || !(value["kind"] as? String == "desktop-app" && value["bundle"] as? String == bundle && value["path"] as? String == path)
+            }
+          } else { grants.removeValue(forKey: id) }
+          self.operationTrust = grants
         } else if action != "list" { result(FlutterError(code: "permissions", message: PupuNative.text("授权操作不正确。", locale: uiLocale), details: nil)); return }
-        result(self.operationTrust.keys.sorted().map { id -> [String: Any] in
+        var seenApps = Set<String>()
+        result(self.operationTrust.keys.sorted().compactMap { id -> [String: Any]? in
           let saved = self.operationTrust[id] ?? [:]
+          let kind = saved["kind"] as? String ?? "exact"
+          if kind == "desktop-app", let bundle = saved["bundle"] as? String, let path = saved["path"] as? String {
+            if !seenApps.insert(bundle + "\u{0}" + path).inserted { return nil }
+          }
           let view = PupuPersistentGrant(key: id, label: saved["label"] as? String ?? PupuNative.text("已允许的操作", locale: uiLocale),
             button: "", detail: saved["scope"] as? String ?? "", metadata: saved).localized(uiLocale)
-          return ["id": id, "label": view.label, "scope": view.detail]
+          return ["id": id, "label": view.label, "scope": view.detail, "kind": kind]
         })
       case "commandTrust":
         // Before asking in chat, check folder trust; sandbox-external commands always

@@ -1403,11 +1403,17 @@ $('folderForm').onsubmit = async e => { e.preventDefault(); try { await api('fol
 
 
 let permissionExpanded = false;
+const resourcePermissionKinds = new Set(['desktop-app', 'host-project', 'host-folders', 'desktop-inventory']);
+const isResourcePermission = item => resourcePermissionKinds.has(item?.kind);
 async function permissionList() {
   const result = await api('permissions', { action: 'list' });
   $('permissionList').replaceChildren();
-  if (!result.items?.length) $('permissionList').textContent = tr("还没有始终允许的操作。");
-  for (const item of (permissionExpanded ? result.items || [] : (result.items || []).slice(0, 5))) {
+  const items = result.items || [];
+  if (!items.length) $('permissionList').textContent = tr("还没有始终允许的操作。");
+  const resources = items.filter(isResourcePermission);
+  const ordered = resources.length ? [...resources, ...items.filter(item => !isResourcePermission(item))] : items;
+  const shown = permissionExpanded ? ordered : (resources.length ? resources : ordered.slice(0, 5));
+  for (const item of shown) {
     const row = document.createElement('article');
     const details = document.createElement('details');
     const label = document.createElement('summary'); label.textContent = item.label;
@@ -1416,8 +1422,8 @@ async function permissionList() {
     revoke.onclick = async () => { revoke.disabled = true; try { await api('permissions', { action: 'revoke', id: item.id }); await permissionList(); } catch (e) { error(e.message); revoke.disabled = false; } };
     details.append(label, detail, revoke); row.append(details); $('permissionList').append(row);
   }
-  if ((result.items || []).length > 5) {
-    const more = document.createElement('button'); more.textContent = permissionExpanded ? tr("收起授权列表") : tr("查看全部 {0} 项授权", [result.items.length]);
+  if (permissionExpanded || shown.length < ordered.length) {
+    const more = document.createElement('button'); more.textContent = permissionExpanded ? tr("收起授权列表") : tr("查看全部 {0} 项授权", [items.length]);
     more.onclick = () => { permissionExpanded = !permissionExpanded; permissionList().catch(e => error(e.message)); }; $('permissionList').append(more);
   }
 }

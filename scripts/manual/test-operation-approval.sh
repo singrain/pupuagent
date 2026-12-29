@@ -115,7 +115,8 @@ cat >> "$fixture" <<'SWIFT'
     assert(approve(.project("/another-project")) == .cancel); assert(asked == broadCount + 1)
     operationTrust.removeValue(forKey: project.key)
     assert(approve(project) == .cancel); assert(asked == broadCount + 2)
-    // App trust covers changing routine parameters, process and windows, but not other apps/providers.
+    // App trust covers changing routine parameters, process and windows, but not other apps.
+    // The same app identity stays trusted when the active model provider changes.
     operationTrust = [:]
     let app = PupuPersistentGrant.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "fixture", images: false)
     request = ["requestId": "app-one", "_remoteContext": "phone", "name": "click", "arguments": ["pid": 1, "window_id": 2, "element_token": "old"]]
@@ -128,8 +129,9 @@ cat >> "$fixture" <<'SWIFT'
     answer = ["approved": false]
     assert(approve() == .cancel); assert(asked == appCount + 1) // no descriptor = still exact, e.g. scripts
     assert(approve(.application(bundle: "example.other", path: "/Applications/Other.app", provider: "fixture", images: false)) == .cancel)
-    assert(approve(.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "other", images: false)) == .cancel)
-    assert(asked == appCount + 3)
+    assert(asked == appCount + 2)
+    assert(approve(.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "other", images: false)) == .alertSecondButtonReturn)
+    assert(asked == appCount + 2)
     // The phone offers the exact same immutable folder snapshot and revocation key.
     operationTrust = [:]
     let group = PupuPersistentGrant.projects(["/fixture/a", "/fixture/b"])
@@ -142,7 +144,7 @@ cat >> "$fixture" <<'SWIFT'
     operationTrust.removeValue(forKey: group.key)
     answer = ["approved": false]
     assert(approve(group) == .cancel); assert(asked == groupCount + 1)
-    // Image consent is a superset of text consent only for the same app/path/provider.
+    // Image consent is a superset of text consent for the same app identity.
     let visual = PupuPersistentGrant.application(bundle: "example.fixture", path: "/Applications/Fixture.app", provider: "fixture", images: true)
     operationTrust = [visual.key: visual.metadata]
     let imageCount = asked

@@ -950,6 +950,14 @@ class _OperationGrants extends StatefulWidget {
 
 class _OperationGrantsState extends State<_OperationGrants> {
   bool _expanded = false;
+  static const _resourceKinds = {
+    'desktop-app',
+    'host-project',
+    'host-folders',
+    'desktop-inventory',
+  };
+  static bool _isResource(Map<String, dynamic> item) =>
+      _resourceKinds.contains(item['kind']);
   Future<void> _details(Map<String, dynamic> item) async {
     await showDialog<void>(
       context: context,
@@ -984,41 +992,54 @@ class _OperationGrantsState extends State<_OperationGrants> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final item in (_expanded ? widget.items : widget.items.take(5)))
-        PupuNavigationTile(
-          leading: const PupuIcon(PupuSymbol.check, size: 15),
-          title: Text(
-            item['label'] as String? ?? tr("已允许的操作"),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: PupuType.label(context),
+  Widget build(BuildContext context) {
+    final resources = widget.items.where(_isResource).toList();
+    final ordered = resources.isEmpty
+        ? widget.items
+        : [
+            ...resources,
+            ...widget.items.where((item) => !_isResource(item)),
+          ];
+    final shown = _expanded
+        ? ordered
+        : (resources.isEmpty ? ordered.take(5) : resources);
+    final hasHidden = shown.length < ordered.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final item in shown)
+          PupuNavigationTile(
+            leading: const PupuIcon(PupuSymbol.check, size: 15),
+            title: Text(
+              item['label'] as String? ?? tr("已允许的操作"),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PupuType.label(context),
+            ),
+            subtitle: Text(
+              (item['scope'] as String? ?? '').split('\n').first,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PupuType.caption(context),
+            ),
+            trailing: const PupuIcon(PupuSymbol.chevronRight, size: 14),
+            onTap: () => _details(item),
           ),
-          subtitle: Text(
-            (item['scope'] as String? ?? '').split('\n').first,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: PupuType.caption(context),
-          ),
-          trailing: const PupuIcon(PupuSymbol.chevronRight, size: 14),
-          onTap: () => _details(item),
-        ),
-      if (widget.items.length > 5)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            onPressed: () => setState(() => _expanded = !_expanded),
-            child: Text(
-              _expanded
-                  ? tr("收起授权列表")
-                  : tr("查看全部 {0} 项授权", [widget.items.length]),
+        if (_expanded || hasHidden)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              child: Text(
+                _expanded
+                    ? tr("收起授权列表")
+                    : tr("查看全部 {0} 项授权", [widget.items.length]),
+              ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// Rarely changed settings collapse by default; a summary beside the title says what

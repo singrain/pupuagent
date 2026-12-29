@@ -192,3 +192,23 @@ test('a pending effect cannot be reported as a completed occurrence',async t=>{
   assert.equal(f.task.dueAt,due);
   assert.equal(f.scheduler.events.length,0);
 });
+
+test('waiting approval emits a visible notice instead of pausing silently', async t => {
+  const f = await fixture(t), notices = [], recorded = [];
+  f.task.status = 'pending';
+  f.scheduler.recordEvent = async (task, event) => { recorded.push(event); return null; };
+  f.scheduler.notify = event => notices.push(event);
+  f.scheduler.execute = async task => {
+    const r = f.runtime();
+    try {
+      return await r.tool(tool, 'wait', { command: 'fixture' }, () => r.host('runCommand', {}, async () => ({ taskDeferred: payload() })));
+    } finally { await r.finishSlice(); }
+  };
+  await f.scheduler.runDue();
+  assert.equal(f.task.status, 'waiting_approval');
+  assert.equal(f.task.result, 'fixture · 等待授权');
+  assert.equal(f.scheduler.events.length, 1);
+  assert.equal(f.scheduler.events[0].completed, false);
+  assert.equal(f.scheduler.events[0].text, 'fixture · 等待授权');
+  assert.equal(notices.length, 1); assert.equal(recorded.length, 1);
+});
