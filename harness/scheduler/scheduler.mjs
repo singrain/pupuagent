@@ -487,11 +487,20 @@ export class Scheduler {
             task.status = paused.taskSuspended.kind;
             task.lastRunStatus = task.status;
             // Waiting is durable and releases the engine; never manufacture completion.
-            // Tell the user instead of leaving an approval or environment wait silent.
+            // Tell the user instead of leaving an approval, environment wait or unconfirmed tool result silent.
             recordAttempt(task, this.now());
-            if (task.status === 'waiting_approval' || task.status === 'waiting_environment') {
-              const label = task.status === 'waiting_approval' ? tr('等待授权') : tr('等待环境');
-              task.result = `${task.title} · ${label}`;
+            const waiting = task.status === 'waiting_approval' || task.status === 'waiting_environment';
+            if (waiting || task.status === 'needs_verification') {
+              if (waiting) {
+                const label = task.status === 'waiting_approval' ? tr('等待授权') : tr('等待环境');
+                task.result = `${task.title} · ${label}`;
+              } else {
+                const last = task.execution?.lastFailure;
+                const detail = String(paused.detail || last?.message || '').trim();
+                task.result = detail
+                  ? `${task.title} · ${detail.slice(0, 2000)}`
+                  : `${task.title} · ${tr('上次执行被中断，未自动重做。你可以重新安排。')}`;
+              }
               const event = this.event(task, task.result);
               let recorded = null;
               try { recorded = await this.recordEvent?.(task, event); } catch { recorded = null; }

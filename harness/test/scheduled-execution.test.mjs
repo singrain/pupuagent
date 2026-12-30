@@ -190,7 +190,9 @@ test('a pending effect cannot be reported as a completed occurrence',async t=>{
   await f.scheduler.runDue();
   assert.equal(f.task.status,'needs_verification');
   assert.equal(f.task.dueAt,due);
-  assert.equal(f.scheduler.events.length,0);
+  assert.equal(f.scheduler.events.length,1);
+  assert.equal(f.scheduler.events[0].completed,false);
+  assert.match(f.task.result,/未自动重做/);
 });
 
 test('waiting approval emits a visible notice instead of pausing silently', async t => {
@@ -211,4 +213,36 @@ test('waiting approval emits a visible notice instead of pausing silently', asyn
   assert.equal(f.scheduler.events[0].completed, false);
   assert.equal(f.scheduler.events[0].text, 'fixture · 等待授权');
   assert.equal(notices.length, 1); assert.equal(recorded.length, 1);
+});
+
+test('an unverified tool failure keeps the real error and emits a visible notice', async t => {
+  const f = await fixture(t), notices = [], recorded = [];
+  f.task.status = 'pending';
+  f.task.title = '给 ChatGPT 发送继续';
+  const detail = 'run_steps: step 1 of 1 failed; 0 step(s) ran before it\nhotkey ERROR (action): hotkey: the requested element did not take focus, so its menu command was not run.';
+  f.scheduler.recordEvent = async (task, event) => { recorded.push(event); return null; };
+  f.scheduler.notify = event => notices.push(event);
+  f.scheduler.execute = async task => {
+    const r = f.runtime();
+    try {
+      return await r.tool({ name: 'desktop_call' }, 'desktop-failure', { name: 'run_steps' }, async () => ({
+        isError: true, content: [{ type: 'text', text: detail }],
+      }));
+    } finally { await r.finishSlice(); }
+  };
+  await f.scheduler.runDue();
+  assert.equal(f.task.status, 'needs_verification');
+  assert.match(f.task.result, /给 ChatGPT 发送继续/);
+  assert.match(f.task.result, /requested element did not take focus/);
+  assert.equal(f.scheduler.events.length, 1);
+  assert.match(f.scheduler.events[0].text, /requested element did not take focus/);
+  assert.equal(notices.length, 1); assert.equal(recorded.length, 1);
+  assert.deepEqual(f.task.execution.lastFailure, { tool: 'desktop_call', message: detail });
+});
+
+test('scheduled prompt warns against using hotkey to focus or clear web inputs', async t => {
+  const f = await fixture(t);
+  const prompt = f.runtime().prompt();
+  assert.match(prompt, /hotkey/);
+  assert.match(prompt, /desktop_begin_control/);
 });

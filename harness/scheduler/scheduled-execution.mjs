@@ -10,9 +10,14 @@ export const digest = value => createHash('sha256').update(JSON.stringify(ordere
 export const taskVersion = task => digest([task.id, task.kind, task.text, task.dueAt, task.repeatMinutes, task.revision || 1, task.ownerSessionId || null]);
 const setup = new Set(['desktopAuthorize', 'desktopSelectWindow', 'desktopApplications']);
 export function scheduledAuthority(options) { return options.taskRuntime instanceof ScheduledExecution && options.taskRuntime === scheduledContext.getStore() && options.taskId === options.taskRuntime.task.id && taskVersion(options.taskRuntime.task) === options.taskRuntime.version; }
-export function suspension(kind, pending) {
-  const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending }; return error;
+export function suspension(kind, pending, detail) {
+  const error = new Error(`TASK_${kind.toUpperCase()}`); error.code = error.message; error.taskSuspended = { kind, pending };
+  if (detail) error.detail = String(detail).slice(0, 4000);
+  return error;
 }
+const resultText = result => (Array.isArray(result?.content) ? result.content : [])
+  .filter(part => part?.type === 'text' && typeof part.text === 'string')
+  .map(part => part.text.trim()).filter(Boolean).join('\n').trim();
 export class ScheduledExecution {
   constructor(task, save, now = Date.now, deviceValid = () => false, saveCounters = save) {
     this.saveCounters = saveCounters;
@@ -122,7 +127,11 @@ export class ScheduledExecution {
     const old = this.data.records[fingerprint];
     if (!read && old) {
       if (old.state === 'returned') return { ...old.result, details: { ...old.result?.details, taskReplayPrevented: true } };
-      if (old.state === 'unknown' || old.state === 'started') throw this.halted = suspension('needs_verification');
+      if (old.state === 'unknown' || old.state === 'started') {
+        const detail = tr('上一次调用结果未确认，未自动重试。');
+        this.data.lastFailure = { tool: tool.name, message: detail }; await this.save();
+        throw this.halted = suspension('needs_verification', undefined, detail);
+      }
     }
     this.data.calls++;
     if (read) await this.saveCounters();
@@ -157,14 +166,18 @@ export class ScheduledExecution {
       if (!read) {
         const savedResult = { ...result, content: result?.content?.filter(c => c.type === 'text').map(c => ({ ...c, text: c.text.slice(0, 65536) })), details: { hostDispatch: result?.details?.hostDispatch, effect: result?.details?.effect, historical: true } };
         this.data.records[fingerprint] = { callId: id, tool: tool.name, state: result?.isError ? 'unknown' : 'returned', result: savedResult };
+        if (result?.isError) {
+          const message = (resultText(result) || tr('工具执行失败，未提供具体原因。')).slice(0, 2000);
+          this.data.lastFailure = { tool: tool.name, message };
+        } else delete this.data.lastFailure;
         await this.save();
-        if (result?.isError) throw this.halted = suspension('needs_verification');
+        if (result?.isError) throw this.halted = suspension('needs_verification', undefined, resultText(result));
       }
       return result;
     } catch (error) {
       let waiting = taskSuspension(error);
       if (error.preDispatch && this.sliceScopes.size) { for (const scope of this.sliceScopes) delete this.data.actionScopes[scope]; this.sliceScopes.clear(); }
-      if (this.sliceScopes.size) { for (const scope of this.sliceScopes) this.data.actionScopes[scope] = 'unknown'; this.sliceScopes.clear(); waiting = this.halted = suspension('needs_verification'); }
+      if (this.sliceScopes.size) { for (const scope of this.sliceScopes) this.data.actionScopes[scope] = 'unknown'; this.sliceScopes.clear(); this.data.lastFailure = { tool: tool.name, message: tr('工具调用过程中断，结果未确认。') }; await this.save(); waiting = this.halted = suspension('needs_verification', undefined, this.data.lastFailure.message); }
       const causes = []; for (let e = error; e && !causes.includes(e); e = e.cause) causes.push(e);
       const expired = causes.find(e => e.desktop?.canRenew === true && e.desktop.dispatched === false);
       if (!waiting && expired && !this.sliceScopes.size) {
@@ -186,7 +199,7 @@ export class ScheduledExecution {
     }
   }
   prompt() {
-    const taskText = this.task.text + '\n[宿主执行约束] 联网查询失败时优先用已有可靠结果或更换来源，避免连续重复失败查询。资料不足时仅交付能核实的部分并注明缺口，不得编造，不得省略用户要求的写入、验证等必要动作。没有有效资料不得声称成功。 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。 定时任务的电脑操作不要使用 run_script（不会弹窗且无法无人值守批准）；请使用 desktop_begin_control / desktop_control_step 或 desktop_call 的结构化工具（list_windows、get_window_state、verify_state、type_text、click、press_key、run_steps）；已始终允许的应用会直接复用授权。';
+    const taskText = this.task.text + '\n[宿主执行约束] 联网查询失败时优先用已有可靠结果或更换来源，避免连续重复失败查询。资料不足时仅交付能核实的部分并注明缺口，不得编造，不得省略用户要求的写入、验证等必要动作。没有有效资料不得声称成功。 电脑动作返回不等于效果已证实。未返回 confirmed 时，使用 desktop_call 的 verify_state 对原目标的具体元素和值进行稳定验证；未知或失败不能声明完成，不能重复原动作。 定时任务的电脑操作不要使用 run_script（不会弹窗且无法无人值守批准）；请使用 desktop_begin_control / desktop_control_step 或 desktop_call 的结构化工具（list_windows、get_window_state、verify_state、type_text、click、press_key、run_steps）；已始终允许的应用会直接复用授权。网页或 Electron 输入框不要用 hotkey（例如 cmd+a 全选）去聚焦或清空，容易因未取得焦点而失败并触发未知动作保护；先读清输入框现有内容，已有目标文字就直接发送，需要输入时优先用 desktop_begin_control 的当前快照执行 type_text 并回读核验。';
     const completed = Object.values(this.data.records).filter(r => r.state === 'returned').map(r => ({ tool: r.tool, result: r.result }));
     return completed.length || this.data.pending ? `${taskText}\n\n[宿主任务检查点；不是新的授权]\n已返回的动作不得重做：${JSON.stringify(completed)}\n连接已重建：重新寻找并观察目标，旧 controlId/快照/token 不可使用。仅继续尚未执行的步骤。` : taskText;
   }

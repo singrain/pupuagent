@@ -127,7 +127,9 @@ for (const scenario of ['weather', 'alternate', 'all denied', 'empty', 'blocked'
     await scheduler.runDue();
     if (scenario === 'mcp write') {
       assert.equal(task.status,'needs_verification');
-      assert.equal(scheduler.events.length,0);
+      assert.equal(scheduler.events.length,1);
+      assert.equal(scheduler.events[0].completed,false);
+      assert.match(task.result,/upstream failed/);
       return;
     }
     if (scenario.startsWith('mcp')) assert.equal(task.toolErrors[0].tool,item.name);
