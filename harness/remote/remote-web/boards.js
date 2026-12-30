@@ -221,6 +221,17 @@ async function invite(b) {
     try { await navigator.clipboard.writeText(code.value); dialog.close(); notify(tr('已复制')); } catch { code.focus(); }
   },'primary'));
 }
+async function historyPage(b,index=0) {
+  const {entry,total}=await api('history',{id:b.id,index});
+  if(dialog.open) dialog.close();
+  const field=modal(tr('本机归档'),(index+1)+' / '+total,null,()=>true);
+  for(const card of entry.cards) {
+    field.note((card.mine?b.name:b.peer)+(card.agent?' · Pupu':'')+' · '+new Date(card.at).toLocaleString());
+    field.add(formatted(card.body,'body'));
+  }
+  if(index>0) field.add(btn('←',perform(()=>historyPage(b,index-1))));
+  if(index+1<total) field.add(btn('→',perform(()=>historyPage(b,index+1))));
+}
 function manage(b) {
   const linked=b.state==='linked';
   let name,allow,route,peerMentions;
@@ -231,6 +242,12 @@ function manage(b) {
     if(peerMentions && peerMentions.checked!==(b.allowPeerMentions===true) && !await change('mention-policy',{id:b.id,auto:peerMentions.checked})) return false;
     return true;
   });
+  if(b.capacity) {
+    field.section(tr('本方用量'));
+    field.note(b.capacity.cards+' / 300 · '+Math.ceil(b.capacity.bytes/1000)+' / 300 KB');
+    if (b.capacity.threads) field.add(btn(tr('本机归档')+' ('+b.capacity.threads+')',perform(()=>historyPage(b))));
+    if(linked) field.add(btn(tr('立即同步'),perform(async()=>{await change('sync',{id:b.id});dialog.close();})));
+  }
   field.section(tr('参与成员'));
   name=field(tr('我的显示名'),'text',b.name,48);
   if(b.state!=='archived') allow=field(tr('我的 Pupu 参与'),'check',b.agent===true);
@@ -423,6 +440,8 @@ function render() {
     meta.append(node('time',new Date(c.at).toLocaleString()));
     if(b.state!=='archived') {
       if(mine) meta.append(btn(tr('编辑'),()=>edit(b,c)));
+      if(mine && b.capacity) meta.append(btn(tr('归档'),()=>modal(tr('归档'),tr('整条讨论将从双方看板移除，副本仅保存在本机。'),tr('归档'),
+        ()=>change('archive',{id:b.id,cardId:c.id,rev:b.mine.rev,peerRev:b.other.rev}))));
       meta.append(btn(tr('回复'),()=>edit(b,null,c)));
     }
     box.append(meta);
@@ -499,4 +518,9 @@ if (requestedQuery && (requestedQuery.has('dialog') || requestedQuery.has('theme
 if (data && (requestedDialog==='create' || requestedDialog==='join')) {
   create(requestedDialog==='join');
 }
+globalThis.addEventListener?.('online',()=>{
+  if(!loading && !dialog.open && data?.boards.some(b=>b.id===current && b.state==='linked')) {
+    change('sync',{id:current}).catch(()=>{});
+  } else refresh();
+});
 setInterval(refresh,3000);

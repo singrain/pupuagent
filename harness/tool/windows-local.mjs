@@ -76,6 +76,7 @@ export function windowsLocalTools(options) {
       }
     },
   }));
-  if (options.protectedRoot) tools.push(windowsCodex(options.windowsAction,options.protectedRoot));
+  if (options.protectedRoot) tools.push(windowsCodex(options.windowsAction,options.protectedRoot,{jobs:options.windowsJobs,session:options.sessionId}));
+  if(options.windowsJobs && options.sessionId) tools.push(options.windowsJobs.tool(options.sessionId));
   return [...tools, ...workspaceTools(options.windowsAction,options.protectedRoot,inspectSelection)];
 }

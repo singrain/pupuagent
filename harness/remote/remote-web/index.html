@@ -59,7 +59,7 @@
 
   <section id="pair">
     <h1><span data-l10n="把 Pupu 带在身边">把 Pupu 带在身边</span></h1>
-    <p><span data-linux-l10n="输入 Linux 服务器生成的一次性配对码，即可连接这台 Pupu。" data-l10n="在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。">在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。</span></p>
+    <p><span data-linux-l10n="配对后可管理这台 Pupu 的模型、文件授权和已登录设备。请只在自己的设备上配对。" data-l10n="在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。">在 Mac 的 Pupu 设置中开启远程连接，输入一次性配对码。配对后可访问这台 Mac 上的对话与工具。</span></p>
     <form id="pairForm">
       <label><span data-l10n="配对码">配对码</span><input id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="20" required placeholder="12 位数字" data-l10n-placeholder="12 位数字"></label>
       <label><span data-l10n="保持登录">保持登录</span><select id="lifetime"><option value="permanent" selected data-l10n="永久（直到主动撤销）">永久（直到主动撤销）</option><option value="24h" data-l10n="24 小时">24 小时</option></select></label>
@@ -340,7 +340,7 @@
 <dialog id="folders">
   <h2><span data-linux-l10n="已授权文件夹" data-l10n="这台 Mac 的授权文件夹">这台 Mac 的授权文件夹</span></h2>
   <div id="folderList"></div>
-  <p><span data-linux-l10n="管理员可创建目录或授权已挂载的项目。移除授权会同时撤销命令权限，不会删除文件。" data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
+  <p><span data-linux-l10n="可创建目录或授权已挂载的项目。移除授权会同时撤销命令权限，不会删除文件。" data-l10n="输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。">输入 Mac 上的绝对路径，Pupu 会在当前网页向你确认授权。手机文件路径不能用在这里。</span></p>
   <form id="folderForm">
     <label><span data-linux-l10n="新目录名称或已挂载的绝对路径" data-l10n="Mac 文件夹路径">Mac 文件夹路径</span><input id="folderPath" placeholder="/Users/your-name/Projects" required></label>
     <button><span data-l10n="添加授权">添加授权</span></button>

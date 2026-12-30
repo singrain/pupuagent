@@ -422,6 +422,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
       'codexProject' => tr('选择交给 Codex 的项目文件夹'),
       'codexTask' =>
         detail?['edit'] == true ? tr('允许 Codex 修改项目？') : tr('请 Codex 只读检查项目？'),
+      'createFolder' => tr('创建文件夹？'),
       'workspace' => tr('本轮允许读取所选文件夹？'),
       'saveText' => detail?['previous'] == null ? tr('新建文本文件？') : tr('替换文件内容？'),
       'list' => tr('列出所选文件夹的前 100 项'),
@@ -437,11 +438,15 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
     if (title == null) return null;
     picking = true;
     try {
-      if (operation == 'extension' || operation.startsWith('codex')) {
+      if (operation == 'extension' ||
+          operation == 'createFolder' ||
+          operation.startsWith('codex')) {
         final extension = operation == 'extension';
         final chooseBinary = operation == 'codexBinary';
         final chooseProject = operation == 'codexProject';
-        final review = extension
+        final review = operation == 'createFolder'
+            ? (detail?['path'])
+            : extension
             ? (detail?['detail'])
             : chooseBinary
             ? tr('未找到 Codex CLI。请只选择你信任的 codex.exe。')
@@ -449,6 +454,7 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                 detail?['binary'],
                 if (!chooseProject) detail?['cwd'],
                 detail?['message'],
+                if (detail?['background'] == true) tr('将在后台运行，可在任务中查看或停止。'),
                 if (!chooseProject)
                   tr('任务将交给本机已登录的 Codex，结果会返回当前聊天并发送给 Pupu 的模型。'),
               ].join('\n\n');
@@ -1309,21 +1315,34 @@ class _WindowsChatState extends State<WindowsChat> with WidgetsBindingObserver {
                                                 windowsLocalPaths: true,
                                                 onOpenLink: (url) async {
                                                   try {
-                                                    final uri = Uri.tryParse(url);
-                                                    if (uri != null && uri.scheme == 'pupu' && uri.host == 'local-path') {
-                                                      final path = uri.queryParameters['path'] ?? '';
+                                                    final uri = Uri.tryParse(
+                                                      url,
+                                                    );
+                                                    if (uri != null &&
+                                                        uri.scheme == 'pupu' &&
+                                                        uri.host ==
+                                                            'local-path') {
+                                                      final path =
+                                                          uri.queryParameters['path'] ??
+                                                          '';
                                                       if (path.isNotEmpty) {
-                                                        await WindowsShell.openLocalPath(path);
+                                                        await WindowsShell.openLocalPath(
+                                                          path,
+                                                        );
                                                       }
                                                       return;
                                                     }
                                                     await WindowsShell.open(
                                                       url,
                                                     );
-                                                  } on PlatformException catch (error) {
-                                                    final message = error.message;
+                                                  } on PlatformException catch (
+                                                    error
+                                                  ) {
+                                                    final message =
+                                                        error.message;
                                                     notify(
-                                                      message != null && message.isNotEmpty
+                                                      message != null &&
+                                                              message.isNotEmpty
                                                           ? message
                                                           : tr('无法打开这个链接'),
                                                     );

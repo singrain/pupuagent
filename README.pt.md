@@ -247,7 +247,7 @@ A admissão de tarefas é gravada em disco antes do despacho. Um request id repe
 
 Vincule um navegador para conversar, enviar anexos e consultar tarefas e memória. Use **+** em Espaços para criar ou entrar em um quadro compartilhado. Cartões e respostas aceitam Markdown. O acesso separado aparece após o primeiro quadro.
 
-Mantenha o computador online com o Pupu em execução. Conceda as permissões do macOS no Mac e selecione pastas do Windows no próprio PC. No Linux, o administrador pode configurar modelos e escolher um modelo para assistentes no navegador.
+Mantenha o computador online com o Pupu em execução. Conceda as permissões do macOS no Mac e selecione pastas do Windows no próprio PC. No Linux, cada dispositivo pareado pode configurar modelos e escolher um modelo para assistentes no navegador.
 
 ## Conversa pelo WeChat
 
@@ -257,7 +257,7 @@ Os canais são opcionais e independentes: cada um tem a própria conversa, mas c
 
 ## Linux
 
-O harness do Pupu também roda sozinho no Linux, com interface no navegador em vez de janela: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) ou Node.js 24, pareado pelo navegador com um código de administrador, modelo configurado na web, além de pasta de trabalho, envio de documentos, Espaços, canais WeCom e WeChat e comandos somente leitura com confirmação por comando. Cada instância Linux tem as próprias sessões, memória e tarefas e não sincroniza com um Mac. Instalação, notas de segurança e a lista completa de operações suportadas estão em [linux/README.md](linux/README.md).
+O harness do Pupu também roda sozinho no Linux, com interface no navegador em vez de janela: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) ou Node.js 24, pareado pelo navegador com um código de uso único, modelo configurado na web, além de pasta de trabalho, envio de documentos, Espaços, canais WeCom e WeChat e comandos somente leitura com confirmação por comando. Cada instância Linux tem as próprias sessões, memória e tarefas e não sincroniza com um Mac. Instalação, notas de segurança e a lista completa de operações suportadas estão em [linux/README.md](linux/README.md).
 
 ## Higiene do repositório
 

@@ -1469,7 +1469,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       case "remoteSpaceStorage":
         guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
               let id = args["spaceId"] as? String, let keys = args["keys"] as? [String] else { result(nil); return }
-        PupuSpaceStorageReader().read(id: id, keys: keys, completion: result)
+        PupuSpaceStorageReader().read(id: id, keys: keys, previous: args["previous"] as? [[String]],
+                                      storage: args["storage"] as? [[String]], completion: result)
       case "remoteSpaceSnapshot":
         guard let args = call.arguments as? [String: Any], args["_remoteContext"] is String,
               let id = args["spaceId"] as? String else { result(nil); return }

@@ -254,7 +254,7 @@ A task admission is saved before it is dispatched. Repeated request IDs return t
 
 Pair a browser to chat, upload attachments and view tasks and memory. Use **+** in Spaces to create or join a shared board. Cards and replies support Markdown. The separate shared entry appears after the first board is created or joined.
 
-Keep the host running and online. Grant macOS system permissions on the Mac. Windows folder selection requires the local app. On Linux, an administrator can configure models and choose a separate helper model in the browser.
+Keep the host running and online. Grant macOS system permissions on the Mac. Windows folder selection requires the local app. On Linux, every paired device can configure models and choose a separate helper model in the browser.
 
 ## Chat from WeChat
 
@@ -264,7 +264,7 @@ Channels are optional and independent of each other: each one has its own conver
 
 ## Linux
 
-Pupu's harness also runs on its own on Linux, with a browser interface instead of a desktop window: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) or Node.js 24, paired from a browser with an admin code, the model configured in the browser, plus a workspace, document uploads, Spaces, WeCom and WeChat channels, and read-only commands with per-command approval. Each Linux instance keeps its own sessions, memory and tasks and does not sync with a Mac. Setup, security notes and the full list of supported operations are in [linux/README.md](linux/README.md).
+Pupu's harness also runs on its own on Linux, with a browser interface instead of a desktop window: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) or Node.js 24, paired from a browser with a single-use pairing code, the model configured in the browser, plus a workspace, document uploads, Spaces, WeCom and WeChat channels, and read-only commands with per-command approval. Each Linux instance keeps its own sessions, memory and tasks and does not sync with a Mac. Setup, security notes and the full list of supported operations are in [linux/README.md](linux/README.md).
 
 ## Repository hygiene
 

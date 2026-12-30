@@ -114,7 +114,7 @@ export class OwnerChannels {
   }
   async manage(body, device, authorized) {
     const id = body.channelId;
-    if (!authorized()) throw Error('ADMIN_REQUIRED');
+    if (!authorized()) throw Error('ACCESS_REVOKED');
     if (body.action === 'list') return { channels:this.state() };
     if (!this.ids.includes(id)) throw Error('CHANNEL_INVALID');
     if (body.action === 'cancel' && id === 'weixin') {

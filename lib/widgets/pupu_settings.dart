@@ -7,6 +7,7 @@ import 'dart:io';
 import 'project_dialog.dart';
 import 'pupu_channel_binding.dart';
 import 'weixin_binding.dart';
+import 'portable_backup.dart';
 import 'pupu_icon.dart';
 import 'update_row.dart';
 import 'model_section.dart';
@@ -195,7 +196,10 @@ class PupuSettings extends StatelessWidget {
               ),
               // Manual update check sits at the top like the other rows: someone looking for
               // am I current should not scroll the whole page.
-              _section([const UpdateRow()], compact: true),
+              _section([
+                const UpdateRow(),
+                if (harness != null) PortableBackup(harness!),
+              ], compact: true),
               _GroupLabel(tr("外观与显示")),
               _SettingsGroup([
                 _SettingRow(

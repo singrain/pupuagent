@@ -1411,11 +1411,25 @@ class PiHarness extends CompanionHarness {
     String? taskId,
     Map<String, dynamic>? decision,
   }) async {
-    await _request('task_approval', {
+    final result = await _request('task_approval', {
       'action': action,
       'taskId': taskId,
       'decision': decision,
     });
+    if (action == 'manual' || action == 'resend') {
+      if (result['ok'] != true) throw StateError('TASK_CHANGED');
+      if (result['delivered'] == false) throw StateError('DELIVERY_FAILED');
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> windowsJobs({String? stop}) async {
+    await initialize();
+    final result = await _request('windows_jobs', {'stop': ?stop});
+    return (result['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList();
   }
 
   @override
@@ -1651,6 +1665,26 @@ class PiHarness extends CompanionHarness {
       'scope': 'body',
     });
     return CompanionSearchResult.fromJson(result);
+  }
+
+  @override
+  Future<String?> pickBackupFolder() =>
+      host == DesktopHost.windows ? WindowsShell.pickSpace() : pickFolder();
+
+  @override
+  Future<Map<String, dynamic>> portableBackup(
+    String folder,
+    String vault,
+    bool restore, {
+    List<String> include = const [],
+  }) async {
+    await initialize();
+    return _request('portable_backup', {
+      'folder': folder,
+      'vault': vault,
+      'include': include,
+      'restore': restore,
+    });
   }
 
   @override

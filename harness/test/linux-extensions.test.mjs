@@ -69,7 +69,7 @@ test('chat cannot self-approve, revoked access and stale Web previews cannot cha
   const denied = await ext.tools({}).find(tool => tool.name === 'extension_manage').execute('1', input);
   assert.match(denied.content[0].text, /EXT_DENIED/);
   let valid = true;
-  await assert.rejects(ext.request(input, null, () => valid, async () => { valid = false; return true; }), /ADMIN_REQUIRED/);
+  await assert.rejects(ext.request(input, null, () => valid, async () => { valid = false; return true; }), /ACCESS_REVOKED/);
   const {token} = await ext.request(input, 'a', () => true);
   const apply = owner => ext.request({action:'apply', token}, owner, () => true);
   await assert.rejects(apply('b'), /EXT_CHANGED/);

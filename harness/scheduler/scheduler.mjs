@@ -78,7 +78,7 @@ export class Scheduler {
   }
   // In-memory projection only. Never save/prune/execute while answering a UI query.
   listTasks(options) {
-    return taskPage(this.tasks, this.now(), this.headless ? task => this.canTrigger(task) : null, options);
+    return taskPage(this.tasks, this.now(), task => this.canTrigger(task), options);
   }
   async prune() {
     const cutoff = this.now() - NOTICE_MAX_AGE_DAYS * 86400000;
@@ -167,6 +167,7 @@ export class Scheduler {
   async cancel(id) {
     const task = this.tasks.find(t => t.id === id);
     if (!task || !['pending', 'waiting_approval', 'waiting_environment', 'needs_verification', 'budget_exhausted'].includes(task.status)) throw new Error('没有找到待执行任务；正在执行的任务请用停止按钮中止。');
+    delete task.undelivered;
     if (task.outbound) { delete task.outbound; task.deliveryStatus = 'failed'; }
     task.status = 'cancelled'; if (task.execution) task.execution.stopped = true; await this.save(); return task;
   }
@@ -218,6 +219,40 @@ export class Scheduler {
   /// A channel target is pushed to (single chat uses userid as chatid). If the push
   /// fails, fall back to a local reminder that says where it was meant to go and why it
   /// failed — never a silent downgrade.
+  rememberDelivery(task, target, text, result) {
+    task.deliveryStatus = result?.ok ? 'received' : 'failed';
+    // A missing acknowledgement can mean the message already reached the user.
+    if (!result?.ok && ['CHANNEL_OFFLINE','NO_BINDING'].includes(result?.reason) && target.chatKey) {
+      task.undelivered = {target:{...target},text};
+    }
+  }
+
+  async resend(id, runs, dueAt) {
+    const task = this.tasks.find(t => t.id === id);
+    const mail = task?.undelivered;
+    if (!mail || !this.canRun(task) || runs !== (task.runs || 0) || dueAt !== task.dueAt ||
+        !['completed','pending'].includes(task.status) || task.deliveryStatus !== 'failed' ||
+        mail.target.channelId !== task.target?.channelId || mail.target.chatKey !== task.target?.chatKey ||
+        !this.sendToChat || this._triggering?.has(id)) return {ok:false};
+    // Consume before dispatch. A restart during delivery must never replay the message.
+    delete task.undelivered;
+    await this.save();
+    if (task.runs !== runs || task.dueAt !== dueAt || task.status === 'running' || task.status === 'cancelled' ||
+        mail.target.channelId !== task.target?.channelId || mail.target.chatKey !== task.target?.chatKey) return {ok:false};
+    let result;
+    try { result = await this.sendToChat({...mail.target,content:mail.text}); }
+    catch { result = {ok:false}; }
+    const entry = task.history?.find(row => row.run === runs);
+    if (entry) entry.delivery = result?.ok ? 'received' : 'failed';
+    if (task.runs === runs && task.status !== 'cancelled' && mail.target.channelId === task.target?.channelId &&
+        mail.target.chatKey === task.target?.chatKey) {
+      this.rememberDelivery(task,mail.target,mail.text,result);
+      if (result?.ok) task.result = mail.text;
+    }
+    await this.save();
+    return {ok:true, delivered:!!result?.ok};
+  }
+
   async deliverReminder(task) {
     const text = tr("到时间啦：{0}", [task.text]);
     const target = task.target || { channelId: 'local' };
@@ -229,6 +264,7 @@ export class Scheduler {
     } catch (error) {
       outcome = { ok: false, reason: 'SEND_FAILED' };
     }
+    this.rememberDelivery(task, target, text, outcome);
     if (outcome?.ok) return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
     return tr("{0}\n\n（原定发到{1}，没发出去：{2}，改在本机提醒。）", [text, channelLabel(target.channelId), failureText(outcome?.reason)]);
   }
@@ -247,6 +283,7 @@ export class Scheduler {
     } catch (error) {
       outcome = { ok: false, reason: 'SEND_FAILED' };
     }
+    this.rememberDelivery(task, target, text, outcome);
     if (outcome?.ok) {
       task.deliveryStatus = 'received';
       return tr("{0}\n\n（已发到{1}）", [text, channelLabel(target.channelId)]);
@@ -314,7 +351,7 @@ export class Scheduler {
 
   async manualRun(id, runs, dueAt) {
     const task = this.tasks.find(t => t.id === id);
-    if (!this.headless || !task || !this.canTrigger(task) || runs !== (task.runs || 0) || dueAt !== task.dueAt)
+    if (!task || !this.canTrigger(task) || runs !== (task.runs || 0) || dueAt !== task.dueAt)
       return {ok:false};
     // A manual retry is still the same occurrence, even after automatic backoff ended.
     if (task.status === 'failed') task.status = 'pending';
@@ -343,7 +380,7 @@ export class Scheduler {
       await this.save();
       return false;
     }
-    task.deliveryStatus = result?.ok ? 'received' : 'failed';
+    this.rememberDelivery(task, mail.target, mail.text, result);
     task.status = mail.status;
     task.result = result?.ok ? tr("{0}\n\n（已发到{1}）", [mail.text,channelLabel(mail.target.channelId)])
       : mail.text + '\n\n' + tr('没有确认送达');
@@ -359,14 +396,14 @@ export class Scheduler {
     if (!task) return { ok: false, error: 'NOT_FOUND' };
     if (task.status === 'running') return { ok: false, error: 'ALREADY_RUNNING' };
     if (!['pending', 'scheduled'].includes(task.status)) return { ok: false, error: 'NOT_TRIGGERABLE', status: task.status };
-    if (this.headless && !this.canTrigger(task)) return {ok:false,error:'NOT_TRIGGERABLE'};
+    if (task.manual || (this.headless && !this.canTrigger(task))) return {ok:false,error:'NOT_TRIGGERABLE'};
     // Two clicks landing together: only one may say started. runDue's lock alone is not
     // enough — both calls would return ok and show two triggered notices.
     this._triggering ??= new Set();
     if (this._triggering.has(id)) return { ok: false, error: 'ALREADY_RUNNING' };
     this._triggering.add(id);
     try {
-      if (this.headless) task.manual = true;
+      task.manual = true;
       task.nextAttemptAt = new Date(this.now()).toISOString();
       await this.save();
       await this.runDue({ directOnly: true });
@@ -397,7 +434,8 @@ export class Scheduler {
     const resumingDelivery = this.headless && task.outbound;
     if (!resumingDelivery) {
       if (isAction || this.headless) delete task.deliveryStatus;
-      if (this.headless) delete task.safeRetry;
+      delete task.safeRetry;
+      delete task.undelivered;
       task.status = 'running'; task.attempts = (task.attempts || 0) + 1; task.runs = (task.runs || 0) + 1; delete task.nextAttemptAt;
       if (isAction) {
         // Migrate old repeating tasks whose completed journal survived into the next day.
@@ -468,7 +506,7 @@ export class Scheduler {
             await this.save(); return;
           }
           task.lastError = taskFailure(error);
-          if (this.headless) task.safeRetry = error.retrySafe === true && !task.checkpoint?.sideEffectStarted &&
+          task.safeRetry = error.retrySafe === true && !task.checkpoint?.sideEffectStarted &&
             !task.execution?.stopped && !task.execution?.pending &&
             !Object.keys(task.execution?.records || {}).length && !Object.keys(task.execution?.actionScopes || {}).length;
           const retryable = task.kind === 'codex_notify'

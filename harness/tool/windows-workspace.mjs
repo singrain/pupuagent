@@ -1,4 +1,4 @@
-import { link, lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises';
+import { link, mkdir, lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, parse, relative, resolve } from 'node:path';
 import { Type } from '@earendil-works/pi-ai';
@@ -7,7 +7,7 @@ import { documentMime } from '../store/inbound-attachments.mjs';
 import { jsonToolResult } from '../tool-result.mjs';
 
 const maxText = 128 * 1024;
-const operations = ['list', 'read', 'find', 'lines', 'sha256'];
+const operations = ['list', 'read', 'find', 'lines', 'sha256', 'stat', 'tree', 'head', 'tail'];
 const pathField = Type.String({maxLength: 512});
 const failure = error => ({...jsonToolResult({error}), isError:true});
 const same = (a,b) => a.dev === b.dev && a.ino === b.ino;
@@ -102,6 +102,28 @@ async function save(grant, parts, content, ask, signal) {
 async function query(grant, parts, args, signal, inspect) {
   const {operation,query} = args;
   const entry = await target(grant,parts);
+  if (operation === 'stat') return {directory:entry.stat.isDirectory(),bytes:entry.stat.size,modified:entry.stat.mtime};
+  if (operation === 'tree') {
+    if (!entry.stat.isDirectory()) throw Error();
+    const queue=[parts], entries=[];
+    let visited=0;
+    while (queue.length) {
+      const parent=queue.shift();
+      const dir=await target(grant,parent);
+      for await (const child of await opendir(dir.path)) {
+        signal?.throwIfAborted();
+        if (++visited>1000 || entries.length>=200) return {entries,truncated:true};
+        const path=[...parent,child.name];
+        try {
+          partsOf(path.join('/'));
+          const info=await target(grant,path);
+          entries.push({path:path.join('/'),directory:info.stat.isDirectory()});
+          if(info.stat.isDirectory()) queue.push(path);
+        } catch { /* Omit links, private files and inaccessible children. */ }
+      }
+    }
+    return {entries,truncated:false};
+  }
   if (operation === 'list') {
     if (!entry.stat.isDirectory()) throw Error();
     const entries = [];
@@ -117,6 +139,10 @@ async function query(grant, parts, args, signal, inspect) {
   if (operation === 'lines' || operation === 'sha256') return inspect(operation,entry.path,signal);
   const text = await textAt(entry);
   if (operation === 'read') return {text};
+  if (operation === 'head' || operation === 'tail') {
+    const lines=text.split(/\r?\n/);
+    return {lines:operation==='head'?lines.slice(0,20):lines.slice(-20),truncated:lines.length>20};
+  }
   const matches = [];
   for (const [i,line] of text.split(/\r?\n/).entries()) {
     const index = line.indexOf(query);
@@ -138,7 +164,9 @@ export function workspaceTools(ask, protectedRoot, inspect) {
       try {
         signal?.throwIfAborted();
         const parts = partsOf(args.path);
-        if (writing) {
+        if (writing==='directory') {
+          if(!parts.length) return failure('INVALID_DIRECTORY');
+        } else if (writing) {
           if (!parts.length || !/\.(txt|md|markdown|csv|tsv|jsonl?)$/i.test(args.path) ||
               typeof args.content !== 'string' || args.content.includes('\0') ||
               Buffer.byteLength(args.content)>maxText) return failure('INVALID_TEXT');
@@ -148,6 +176,16 @@ export function workspaceTools(ask, protectedRoot, inspect) {
         const folder = await grant;
         signal?.throwIfAborted();
         if (!folder) return failure('USER_DECLINED');
+        if (writing==='directory') {
+          const dest=await target(folder,parts,true);
+          if (dest.stat) return failure('ALREADY_EXISTS');
+          if (await ask('createFolder',{path:dest.path})!==true) return failure('USER_DECLINED');
+          const checked=await target(folder,parts,true);
+          signal?.throwIfAborted();
+          if (checked.stat || checked.path!==dest.path) return failure('TARGET_CHANGED');
+          await mkdir(checked.path);
+          return jsonToolResult({created:true});
+        }
         if (writing) return await save(folder,parts,args.content,ask,signal);
         return jsonToolResult(await query(folder,parts,args,signal,inspect));
       } catch {
@@ -157,9 +195,10 @@ export function workspaceTools(ask, protectedRoot, inspect) {
     },
   });
   return [
-    tool('file_workspace','用户本轮选择的文件夹内只读操作。用 / 分隔相对路径，根目录用 .。list 列前100项；read 读 UTF-8 文本（128 KiB）；find 用 query 在单个文本文件内查找原文；lines 和 sha256 限64 MiB。拒绝后不要重试。',{
+    tool('file_workspace','用户本轮选择的文件夹内只读操作。用 / 分隔相对路径，根目录用 .。list 列前100项；tree 递归列出200项；stat 查看大小与修改时间；head/tail 读取前后20行；read 读 UTF-8 文本（128 KiB）；find 用 query 在单个文本文件内查找原文；lines 和 sha256 限64 MiB。拒绝后不要重试。',{
       operation:Type.Union(operations.map(value=>Type.Literal(value))),query:Type.Optional(Type.String({maxLength:256})),
     },false),
+    tool('file_create_folder','经用户确认在本轮工作目录下创建单个子目录，使用 / 分隔相对路径，父目录必须存在。',{},'directory'),
     tool('file_save_text','在本轮文件夹内新建或替换文本，用户逐次预览确认。用 / 分隔相对路径，父目录必须存在。仅 txt、md、markdown、csv、tsv、json、jsonl，完整内容最多128 KiB。先读取再修改，保留其他内容。',{
       content:Type.String({maxLength:maxText}),
     },true),

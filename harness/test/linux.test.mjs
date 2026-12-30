@@ -113,25 +113,26 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   assert.match(code, /^\d{12}$/);
   await api('pair', {code});
   await api('pair', {code}, 403);
-  const regular = {cookie, csrf};
-  await api('task',trigger,403);
-  assert.equal((await api('query',{method:'list_tasks'})).items[0].canTrigger,false);
-  await api('linux', {action:'list'}, 403);
-  await api('linux', {...candidate, admin:true}, 403);
-  for (const action of ['diagnostics','test','switch','remove','helper']) await api('linux',{action,admin:true},403);
-  await api('linux/channels', {action:'list'}, 403);
-  await api('linux/extensions', {action:'install', kind:'mcp', admin:true}, 403);
-  await api('linux',{action:'discover',key,baseUrl:candidate.baseUrl},403);
-  await api('linux/spaces',{action:'create',admin:true},403);
-  await api('linux/workspace', {action:'add', path:'private', admin:true},403);
+  const first = {cookie, csrf};
+  assert.equal((await api('query',{method:'list_tasks'})).items[0].canTrigger,true);
+  await api('linux', {action:'list'});
+  await api('linux/channels',{action:'list'});
+  await api('linux/workspace',{action:'list'});
+  await api('linux/extensions',{action:'grants'});
   await api('abilities', {action:'set', abilityId:'mcp:news', enabled:true}, 403);
-  await api('linux/channels', {action:'connect',channelId:'wecom',admin:true}, 403);
+  csrf = 'invalid';
+  for (const [path,body] of [
+    ['task',trigger],['linux',candidate],['linux',{action:'diagnostics'}],
+    ['linux/extensions',{action:'install',kind:'mcp'}],['linux/channels',{action:'list'}],
+    ['linux/spaces',{action:'create'}],['linux/workspace',{action:'add',path:'private'}],
+  ]) assert.equal((await api(path,{...body,admin:true},403)).error,'CSRF_INVALID');
+  csrf = first.csrf;
   assert.equal((await api('state')).linux.configured, managed);
   await api('pair', {code:await control('admin')});
-  const admin = {cookie, csrf};
+  const legacy = {cookie, csrf};
   csrf = 'invalid';
   await api('linux', {action:'list'}, 403);
-  csrf = admin.csrf;
+  csrf = legacy.csrf;
   const info = await api('linux', {action:'list'});
   const {channels} = await api('linux/channels', {action:'list'});
   assert.deepEqual(channels.map(c => c.id), ['wecom','weixin']);
@@ -139,12 +140,13 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   await api('linux/channels', {action:'connect',channelId:'wecom',botId:'bot',secret:key}, 400);
   assert.equal(info.managed, managed);
   assert.equal(info.devices.length, 2);
-  assert.ok(info.devices.find(d => d.current).admin);
+  assert.ok(info.devices.every(d => !('admin' in d)));
   await api('linux', {action:'revoke', id:info.devices.find(d => d.current).id}, 400);
   await api('linux', {action:'revoke', id:info.devices.find(d => !d.current).id});
-  cookie = regular.cookie;
+  cookie = first.cookie;
   await api('state', null, 401);
-  cookie = admin.cookie;
+  await api('linux',{action:'list'},401);
+  cookie = legacy.cookie;
   if (managed) {
     assert.equal((await api('linux', candidate, 400)).error, 'MODEL_MANAGED');
     const id=info.profiles[0].id;
@@ -264,8 +266,13 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   for (const name of ['file_write','file_read','send_image','run_command','spaces_import','extension_manage','extension_search'])
     assert.ok(requests[0].body.tools.some(t => t.function.name === name),name);
   await stop();
+  const sessionsPath = join(root,'remote-access.json');
+  const sessions = JSON.parse(await readFile(sessionsPath,'utf8'));
+  sessions.devices[0][1].admin = managed;
+  await writeFile(sessionsPath,JSON.stringify(sessions));
   assert.equal(await start(), 1);
   assert.equal((await api('state')).csrf, csrf);
+  await api('linux',{action:'list'});
   assert.deepEqual((await api('query',bundle)).storage,save.storage);
   await api('linux/spaces',{action:'remove',spaceId});
   await api('query',bundle,404);
@@ -313,8 +320,8 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   const shared = await api('linux/spaces',{action:'create',title:'Shared board',html:'<h1>Hub test</h1>'});
   await api('linux/spaces',{...save,spaceId:shared.spaceId});
   await api('pair', {code:await control('pair'), admin:true});
-  assert.equal((await api('state')).linux.admin, false);
-  await api('linux', {action:'list'}, 403);
+  assert.ok(!('admin' in (await api('state')).linux));
+  await api('linux', {action:'list'});
   await control('revoke-all');
   await api('state', null, 401);
   // The desktop hub and the target must have independent trust stores.
@@ -336,12 +343,14 @@ for (const managed of [true, false]) test('headless service pairs, chats and sur
   assert.equal(new URL(adopt.headers.get('location'),base).searchParams.get('hub'),origin + '/hub');
   cookie = adopt.headers.get('set-cookie').split(';')[0];
   const hubState = await api('state');
-  assert.equal(hubState.linux.admin,false);
+  assert.ok(!('admin' in hubState.linux));
   csrf = hubState.csrf;
   assert.ok((await api('query',{method:'list_spaces'})).items.some(item => item.id === shared.spaceId));
   const page = await api('query',{method:'space_bundle',spaceId:shared.spaceId});
   assert.deepEqual(page.storage,save.storage);
-  await api('linux/spaces',{action:'remove',spaceId:shared.spaceId},403);
+  await api('linux',{action:'list'});
+  await api('linux/channels',{action:'list'});
+  await api('linux/spaces',{action:'remove',spaceId:shared.spaceId});
   assert.ok(!logs.includes(key) && !logs.includes(code) && !logs.includes('linux test message'));
   for (const file of managed ? ['model.json','models.json','remote-access.json'] : ['remote-access.json']) {
     assert.ok(!(await readFile(join(root, file), 'utf8')).includes(key));

@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readJson, writeJson } from '../store.mjs';
 
+const storageVersion = (keys, pairs) => {
+  const values = new Map(pairs);
+  return createHash('sha256').update(JSON.stringify(keys.map(k=>[k,values.get(k)]))).digest('hex');
+};
 const hash = value => createHash('sha256').update(value).digest();
 const equal = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 const deviceValid = (device, now) => device.expires === null || Number.isFinite(device.expires) && device.expires > now;
@@ -68,8 +72,8 @@ export class RemoteBridge {
   admissions = new Map();
   steering = new WeakMap();
   events = []; sequence = 0; attempts = []; enabled = false; publicURL = null;
-  constructor({ collaboration = false, localSpaces, linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
-    Object.assign(this, { localSpaces, linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
+  constructor({ collaboration = false, localSpaces, desktopSpaces, linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
+    Object.assign(this, { localSpaces, desktopSpaces, linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
     if (collaboration && root) this.boards = new Boards(root,{
       publicURL:()=>this.tunnelURL,
       network:()=>this.boardNetwork(),
@@ -126,6 +130,8 @@ export class RemoteBridge {
     }
     if (!saved) return;
     this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
+    // Existing sessions keep their identity, expiration and device-scoped grants.
+    if (this.headless) for (const device of this.devices.values()) delete device.admin;
     this.operations = new Map((saved.operations || []).map(([key, op]) => [key, { ...op, ended: true }]));
     // Linux uses the operator's current origin and starts only after restoring devices.
     if (this.headless) return;
@@ -173,8 +179,7 @@ export class RemoteBridge {
     await this.persist();
     return this.status();
   }
-  pairing(admin = false) {
-    this.adminCode = this.headless && admin === true;
+  pairing() {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
     this.code = String(randomInt(0, 1000000000)).padStart(9, '0') + String(randomInt(0, 1000)).padStart(3, '0');
     this.codeExpires = this.clock() + 300000;
@@ -468,6 +473,29 @@ export class RemoteBridge {
     this.localTickets.set(ticket, {id, expires:this.clock() + 60000});
     return {url:`http://127.0.0.1:${this.port}/local-space#${ticket}`};
   }
+  async saveMacSpace(body,device,authorized) {
+    const {spaceId, storage, storageRevision} = body;
+    const registry = this.desktopSpaces;
+    const item = await registry.target(spaceId,authorized);
+    const {storageKeys:keys} = await registry.spaces.bundle(spaceId);
+    if (!keys?.length || !Array.isArray(storage) || storage.length > keys.length ||
+        !storage.every(pair=>Array.isArray(pair) && pair.length===2 && keys.includes(pair[0]) && typeof pair[1]==='string') ||
+        new Map(storage).size!==storage.length || Buffer.byteLength(JSON.stringify(storage))>160*1024) throw Error('SPACE_QUOTA');
+    const context = this.newContext(device,null,resolveLocale(body.locale));
+    try {
+      const access = extra => this.context.run(context,()=>this.host('remoteSpaceStorage',{spaceId,keys,...extra}));
+      const pairs = await access({});
+      if (!Array.isArray(pairs)) throw Error('SPACE_UNAVAILABLE');
+      const previous = pairs.filter(pair=>keys.includes(pair[0]));
+      const revision = storageVersion(keys,previous);
+      const next = storageVersion(keys,storage);
+      if (await registry.target(spaceId,authorized)!==item) throw Error('SPACE_UNAVAILABLE');
+      if (body.retry === true && revision===next) return {storageRevision:next};
+      if (revision!==storageRevision || await access({previous,storage})!==true) throw Error('SPACE_CONFLICT');
+      return {storageRevision:next};
+    } finally { this.cancelContext(context); }
+  }
+
   async localQuery(req, res) {
     const body = await this.body(req);
     const grant = this.localTickets.get(body.ticket);
@@ -622,7 +650,6 @@ export class RemoteBridge {
       const token = randomBytes(32).toString('base64url');
       const now = this.clock();
       const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: now, lastSeen: now, expires: lifetime === '24h' ? now + 86400000 : null, label: deviceLabel(req.headers['user-agent']) };
-      if (this.headless && this.adminCode) device.admin = true;
       this.devices.set(hash(token).toString('hex'), device); this.code = null;
       await this.persist();
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${device.expires === null ? 34560000 : 86400}${expected.startsWith('https:') ? '; Secure' : ''}`);
@@ -683,8 +710,7 @@ export class RemoteBridge {
       const available = !remoteBusy && this.available();
       const progress = live ? { runId: live.runId, round: live.round, total: live.total, timings: live.timings,
         helpers: live.helpers, replying: live.replying, seconds: Math.max(0, Math.floor((this.clock() - (live.roundStartedAt ?? live.startedAt)) / 1000)) } : null;
-      this.json(res, 200, { ...(this.linuxSettings && { linux: { admin:device.admin === true,
-          configured:this.linuxSettings.snapshot().configured } }), progress, busySource: remoteBusy ? 'remote' : !available && !live ? this.busySource() : null,
+      this.json(res, 200, { ...(this.linuxSettings && { linux: { configured:this.linuxSettings.snapshot().configured } }), progress, busySource: remoteBusy ? 'remote' : !available && !live ? this.busySource() : null,
         showReasoning: this.showReasoning(), deviceId: device.id, csrf: device.csrf, cursor: this.sequence, catalogVersion: this.catalogVersion,
         activeSession: live?.sessionId || null,
         session, gap: after > this.sequence || after > 0 && after < (this.events[0]?.seq || 0) - 1, events: this.events.filter(e => e.deviceId === device.id && e.seq > after).map(({ deviceId, ...e }) => e), approvals, scheduledTasks: this.pendingTaskCards(device),
@@ -692,18 +718,20 @@ export class RemoteBridge {
     }
     if (req.method !== 'POST') throw failure('NOT_FOUND', 404);
     const body = await this.body(req, url.pathname === '/api/send' ? MAX_SEND_BODY : 240000);
-    if (this.linuxSettings && url.pathname === '/api/linux/spaces') {
-      const authorized = () => {
-        const current = this.deviceById(device.id);
-        return !!current && (body.action === 'save' || current.admin === true);
-      };
-      if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+    // Reading the body and waiting for user confirmation can outlive the pairing.
+    const authorized = () => this.deviceById(device.id) === device;
+    if (!authorized()) throw failure('PAIR_REQUIRED', 401);
+    const desktopAction = this.desktopSpaces && url.pathname === '/api/space-action';
+    if (desktopAction || (this.linuxSettings && url.pathname === '/api/linux/spaces')) {
       try {
-        const result = await this.linuxSettings.spaces.request(body, authorized);
-        if (!authorized()) throw Error('ADMIN_REQUIRED');
+        if (desktopAction && !['save','trigger'].includes(body.action)) throw Error('SPACE_TASK_DENIED');
+        const result = desktopAction && !this.localSpaces && body.action === 'save'
+          ? await this.saveMacSpace(body,device,authorized)
+          : await (desktopAction ? this.desktopSpaces : this.linuxSettings.spaces).request(body,authorized);
+        if (!authorized()) throw Error('ACCESS_REVOKED');
         this.json(res, 200, result);
       } catch (e) {
-        if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+        if (!authorized()) throw failure('PAIR_REQUIRED', 401);
         if (e.message === 'SPACE_CONFLICT') throw failure(e.message, 409);
         throw failure(['SPACE_TASK_DENIED','SPACE_QUOTA','DUPLICATE','NO_ENTRY'].includes(e.message)
           ? e.message : 'SPACE_UNAVAILABLE', 400);
@@ -711,15 +739,13 @@ export class RemoteBridge {
       return;
     }
     if (this.linuxSettings && ['/api/linux','/api/linux/channels','/api/linux/extensions','/api/linux/workspace'].includes(url.pathname)) {
-      const authorized = () => this.deviceById(device.id)?.admin === true;
-      if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
       if (url.pathname === '/api/linux/workspace') {
         try {
           const result = await this.linuxSettings.workspace(body, authorized);
-          if (!authorized()) throw Error('ADMIN_REQUIRED');
+          if (!authorized()) throw Error('ACCESS_REVOKED');
           this.json(res, 200, result);
         } catch (e) {
-          if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+          if (!authorized()) throw failure('PAIR_REQUIRED', 401);
           throw failure(e.message === 'WORKSPACE_BUSY' ? 'WORKSPACE_BUSY' : 'WORKSPACE_INVALID', 400);
         }
         return;
@@ -727,10 +753,10 @@ export class RemoteBridge {
       if (url.pathname === '/api/linux/extensions') {
         try {
           const result = await this.linuxSettings.extensions(body, device.id, authorized);
-          if (!authorized()) throw Error('ADMIN_REQUIRED');
+          if (!authorized()) throw Error('ACCESS_REVOKED');
           this.json(res, 200, result);
         } catch (e) {
-          if (!authorized()) throw failure('ADMIN_REQUIRED', 403);
+          if (!authorized()) throw failure('PAIR_REQUIRED', 401);
           throw failure(/^(EXT_|SEARCH_|SKILL_)[A-Z_0-9]+$/.test(e.message) ? e.message : 'EXT_FAILED', 400);
         }
         return;
@@ -738,9 +764,10 @@ export class RemoteBridge {
       if (url.pathname === '/api/linux/channels') {
         try {
           const data = await this.linuxSettings.channels(body, device.id, authorized);
-          if (!authorized()) throw Error('ADMIN_REQUIRED');
+          if (!authorized()) throw Error('ACCESS_REVOKED');
           this.json(res, 200, data);
         } catch (e) {
+          if (!authorized()) throw failure('PAIR_REQUIRED',401);
           const safe = ['CHANNEL_BUSY','MODEL_NOT_CONFIGURED','CHANNEL_QR_EXPIRED'].includes(e.message);
           throw failure(safe ? e.message : 'CHANNEL_FAILED', 400);
         }
@@ -748,13 +775,13 @@ export class RemoteBridge {
       }
       if (body.action === 'discover') {
         const result = await this.linuxSettings.discover(body);
-        if (!authorized()) throw failure('ADMIN_REQUIRED',403);
+        if (!authorized()) throw failure('PAIR_REQUIRED',401);
         this.json(res, 200, result);
         return;
       }
       if (body.action === 'diagnostics') {
         const result = await this.linuxSettings.diagnostics();
-        if (!authorized()) throw failure('ADMIN_REQUIRED',403);
+        if (!authorized()) throw failure('PAIR_REQUIRED',401);
         this.json(res,200,result);
         return;
       }
@@ -764,19 +791,21 @@ export class RemoteBridge {
         if (!body.id || body.id === device.id || !this.deviceById(body.id)) throw failure('INVALID_DEVICE');
         await this.revoke(body.id);
       } else if (body.action !== 'list') throw failure('INVALID_ACTION');
-      if (!authorized()) throw failure('ADMIN_REQUIRED',403);
+      if (!authorized()) throw failure('PAIR_REQUIRED',401);
       const devices = this.status().devices.filter(d => this.deviceById(d.id)).map(d => ({
-        ...d, current:d.id === device.id, admin:this.deviceById(d.id).admin === true,
+        ...d, current:d.id === device.id,
       }));
       this.json(res, 200, { ...this.linuxSettings.snapshot(), devices });
       return;
     }
     if (url.pathname === '/api/task') {
       if (!this.tasks) throw failure('METHOD_NOT_ALLOWED');
-      if (this.headless && body.action === 'trigger') {
-        if (!device.admin) throw failure('ADMIN_REQUIRED', 403);
+      if (['trigger','resend'].includes(body.action)) {
         if (body.confirmed !== true || typeof body.taskId !== 'string') throw failure('INVALID_TASK_ACTION');
-        const result = await this.tasks.manualRun(body.taskId, body.runs, body.dueAt);
+        const result = body.action === 'resend'
+          ? await this.tasks.resend(body.taskId, body.runs, body.dueAt)
+          : await this.tasks.manualRun(body.taskId, body.runs, body.dueAt);
+        if (result.delivered === false) throw failure('DELIVERY_FAILED',409);
         if (!result.ok) throw failure('TASK_CHANGED',409);
       } else if (body.action === 'channel') {
         if (body.confirmed !== true || typeof body.taskId !== 'string' || typeof body.destination !== 'string') throw failure('INVALID_TASK_ACTION');
@@ -840,7 +869,7 @@ export class RemoteBridge {
         try { bundle = await this.dispatch({ method: 'space_bundle', spaceId: body.spaceId }, true); }
         catch { throw failure('SPACE_UNAVAILABLE', 404); }
         const { storageKeys, taskIds, ...page } = bundle;
-        if (this.linuxSettings && device.admin && taskIds) page.taskIds = taskIds;
+        if (taskIds) page.taskIds = taskIds;
         if (!this.headless && !this.localSpaces && storageKeys?.length) {
           const context = this.newContext(device, null, resolveLocale(body.locale));
           try {
@@ -848,6 +877,9 @@ export class RemoteBridge {
               { spaceId:body.spaceId, keys:storageKeys })).catch(() => null);
             page.storage = Array.isArray(pairs) ? pairs.filter(pair => Array.isArray(pair) &&
               storageKeys.includes(pair[0]) && typeof pair[1] === 'string') : null;
+            if (this.desktopSpaces && page.storage && Buffer.byteLength(JSON.stringify(page.storage)) <= 160*1024) {
+              page.storageRevision = storageVersion(storageKeys,page.storage);
+            }
           } finally { this.cancelContext(context); }
         }
         if (!this.deviceById(device.id)) throw failure('REMOTE_AUTH_EXPIRED', 401);
@@ -942,8 +974,8 @@ export class RemoteBridge {
         this.json(res, 200, { total: page.total, nextOffset: page.nextOffset ?? null,
           options: options.map(o => ({ id: destinationId(o), label: o.label })),
           items: page.tasks.map(({ id, title, text, kind, dueAt, status, repeatMinutes, target, result,
-            resultTruncated, lastRunStatus, nextAttemptAt, attempts, runs, deliveryStatus, history, canTrigger }) => ({
-            history, ...(this.headless && {canTrigger:!!device.admin && canTrigger}),
+            resultTruncated, lastRunStatus, nextAttemptAt, attempts, runs, deliveryStatus, history, canTrigger, canResend }) => ({
+            history, canTrigger, canResend,
             id, title, text, kind, dueAt, status, repeatMinutes, result, resultTruncated, lastRunStatus,
             nextAttemptAt, attempts, runs, deliveryStatus, destination: destinationId(target || {}), channel: target?.channelId || 'local',
           })) });

@@ -205,3 +205,66 @@ test('Windows control actions accept no model targets and distinguish an unconfi
   decision = true;
   assert.deepEqual(JSON.parse((await run('pressButton')).content[0].text),{accepted:true});
 });
+
+test('scoped Windows commands recheck creation and skip private descendants',async t=>{
+  const {root,query,options,calls}=await fixture(t);
+  const tool=windowsLocalTools(options).find(tool=>tool.name==='file_create_folder');
+  assert.equal(JSON.parse((await tool.execute('',{path:'reports'})).content[0].text).created,true);
+  assert.equal(calls.at(-1).detail.path,join(root,'reports'));
+  assert.equal((await tool.execute('',{path:'../other'})).isError,true);
+  assert.equal((await query('stat','reports')).directory,true);
+  assert.deepEqual((await query('tree','.')).entries.map(i=>i.path).sort(),['note.txt','reports']);
+  assert.equal((await query('head','note.txt')).lines[1],'你好');
+  assert.equal((await query('tail','note.txt')).lines[2],'b');
+});
+
+test('background Codex approval, isolation, cancellation and recovery never replay a turn',async t=>{
+  const {WindowsJobs}=await import('../tool/windows-jobs.mjs');
+  const {windowsCodex}=await import('../tool/windows-codex.mjs');
+  const {base,root}=await fixture(t);
+  const binary=join(base,'codex.exe'),project=join(base,'project');
+  await writeFile(binary,'fixture'); await mkdir(project);
+  const jobs=new WindowsJobs(root);
+  await jobs.init();
+  let calls=0,interrupts=0,release;
+  const waiting=new Promise(resolve=>{release=resolve;});
+  const tool=windowsCodex(async(op,detail)=>{
+    if(op==='codexProject') return project;
+    assert.equal(detail.background,true);
+    return true;
+  },root,{jobs,session:'chat',find:async()=>binary,client:()=>({
+    connect:async()=>{},close:async()=>{},
+    request:async method=>{
+      if(method==='thread/start') return {thread:{id:'thread'}};
+      if(method==='turn/interrupt') {interrupts++;return;}
+      calls++; return {turn:{id:'turn'}};
+    },
+    waitTurn:async(_,__,signal)=>{
+      if(calls===1) {
+        release();
+        await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('stop'))));
+      }
+      return {status:'completed',items:[{type:'agentMessage',text:'reviewed'}]};
+    },
+  })});
+  const submit=async()=>JSON.parse((await tool.execute('',{message:'review',background:true})).content[0].text);
+  const first=await submit();
+  assert.ok(first.id);
+  await waiting;
+  assert.deepEqual(jobs.list('other'),[]);
+  assert.equal(jobs.stop(first.id,'other'),false);
+  assert.equal((await submit()).error,'CODEX_BUSY');
+  const interrupted=new WindowsJobs(root);
+  await interrupted.init();
+  assert.equal(interrupted.list()[0].status,'unknown');
+  const done=jobs.active.done;
+  assert.equal(jobs.stop(first.id,'chat'),true);
+  await done;
+  assert.equal(interrupts,1);
+  assert.equal(jobs.list()[0].status,'stopped');
+  const second=await submit();
+  await jobs.active.done;
+  assert.equal(jobs.list()[0].output,'reviewed');
+  assert.equal(JSON.parse((await jobs.tool('other').execute('',{id:second.id})).content[0].text).error,'NOT_FOUND');
+  assert.equal(calls,2);
+});

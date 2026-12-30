@@ -891,8 +891,9 @@ final class PupuSpaceStorageReader: NSObject, WKURLSchemeHandler, WKNavigationDe
   private var webView: WKWebView?
   private var completion: ((Any?) -> Void)?
   private var keys: [String] = []
+  private var change: [String: Any] = [:]
 
-  func read(id: String, keys: [String], store: WKWebsiteDataStore = .default(),
+  func read(id: String, keys: [String], previous: [[String]]? = nil, storage: [[String]]? = nil, store: WKWebsiteDataStore = .default(),
             completion: @escaping (Any?) -> Void) {
     guard UUID(uuidString: id) != nil, !keys.isEmpty, keys.count <= 32,
           keys.allSatisfy({ $0.utf8.count <= 512 }),
@@ -900,6 +901,13 @@ final class PupuSpaceStorageReader: NSObject, WKURLSchemeHandler, WKNavigationDe
     else { completion(nil); return }
     self.completion = completion
     self.keys = keys
+    if let storage, let previous {
+      guard (storage + previous).allSatisfy({ $0.count == 2 && keys.contains($0[0]) }) else {
+        finish(nil)
+        return
+      }
+      change = ["previous": previous, "storage": storage]
+    }
     let config = WKWebViewConfiguration()
     config.websiteDataStore = store
     config.setURLSchemeHandler(self, forURLScheme: "pupu-space")
@@ -940,8 +948,17 @@ final class PupuSpaceStorageReader: NSObject, WKURLSchemeHandler, WKNavigationDe
         if (size > 2000000) return null;
         values.push([key, value]);
       }
-      return values;
-      """, arguments: ["keys": keys], in: nil, in: .defaultClient) { [weak self] response in
+      if (!change.storage) return values;
+      // Compare inside WebKit so a local edit during the native round trip wins.
+      if (JSON.stringify(values) !== JSON.stringify(change.previous)) return false;
+      function replace(pairs) {
+        const map = new Map(pairs);
+        for (const k of keys) if (!map.has(k)) localStorage.removeItem(k);
+        for (const [k,v] of map) localStorage.setItem(k,v);
+      }
+      try { replace(change.storage); return true; }
+      catch { replace(values); return false; }
+      """, arguments: ["keys": keys, "change": change], in: nil, in: .defaultClient) { [weak self] response in
         self?.finish(try? response.get())
       }
   }

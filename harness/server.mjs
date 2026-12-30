@@ -46,6 +46,8 @@ import { Dreamer } from './dream.mjs';
 import { recordFailure, recordLiveLog } from './failure-log.mjs';
 import { UiPrefs } from './store/ui-prefs.mjs';
 import { fetchSkillBundle } from './skills-registry.mjs';
+import { WindowsJobs } from './tool/windows-jobs.mjs';
+import { backupWorker, scheduleBackups } from './portable-backup.mjs';
 import { claimHarnessProcess } from './process-lock.mjs';
 const linux = process.argv[2] === '--headless'
   ? await (await import('./linux.mjs')).createLinuxHost() : null;
@@ -60,6 +62,8 @@ if (!linux) {
   // before doing any other work so a newly opened app gets its boards/hub back.
   try { await claimHarnessProcess(root); } catch {}
 }
+const windowsJobs = windows ? new WindowsJobs(root) : null;
+await windowsJobs?.init();
 const store = new AppStore(root); await store.init();
 const unsupported = windows
   ? new Set([...builtinIds].filter(id => !['memory','network','scheduler','spaces','files','mcp','skills','codex','dream','helper'].includes(id)))
@@ -278,7 +282,7 @@ if (linux) {
     const context = remote.context.getStore();
     if (!context) return null;
     return {
-      authorized:() => remote.deviceById(remote.contexts.get(context)?.deviceId)?.admin === true,
+      authorized:() => !!remote.deviceById(remote.contexts.get(context)?.deviceId),
       owner:remote.contexts.get(context)?.deviceId,
       confirm:async (title, detail, canTrust, trustLabel = tr('始终允许此扩展')) => {
         const result = await remote.prompt({ context, title, detail, canTrust, trustLabel });
@@ -651,6 +655,7 @@ async function initialize({ locale, roots = [], timeZone = 'Asia/Shanghai', apiK
     });
     await desktopChannelStart;
   }
+  scheduleBackups(root);
   if (linux) await remote.restore();
   else await remote.restore().catch(() => {});
   boardAgent?.pump();
@@ -671,7 +676,7 @@ function liveErrorText(error) {
 const windowsMethods = new Set([
   'init', 'ping', 'abort', 'send', 'list_sessions', 'open_session', 'new_session', 'rename_session',
   'mark_session_read', 'channel_state', 'channel_connect', 'channel_disconnect', 'channel_weixin',
-  'remote_control', 'remote_send', 'list_tasks', 'task_approval', 'ack_notice', 'delivery_options',
+  'portable_backup', 'windows_jobs', 'remote_control', 'remote_send', 'list_tasks', 'task_approval', 'ack_notice', 'delivery_options',
   'set_task_channel', 'list_spaces', 'shared_space_status', 'add_space', 'touch_space', 'remove_space', 'windows_space',
   'message_image', 'document_text', 'search_sessions', 'steer', 'set_helper_profile',
 ]);
@@ -831,8 +836,23 @@ function handleLocalizedRequest(request) {
     return;
   }
   if (request.method === 'task_environment') { scheduler.resumeUnlocked().then(result => output({ id: request.id, result })).catch(error => output({ id: request.id, error: error.message })); return; }
+  if (!linux && request.method === 'portable_backup') {
+    backupWorker('desktop',root,request).then(result=>output({id:request.id,result}))
+      .catch(()=>output({id:request.id,error:'BACKUP_FAILED'}));
+    return;
+  }
+  if (windowsJobs && request.method === 'windows_jobs') {
+    if (request.stop) windowsJobs.stop(request.stop);
+    output({id:request.id,result:{items:windowsJobs.list()}});
+    return;
+  }
   if (request.method === 'task_approval') {
     Promise.resolve().then(async () => {
+      if (['manual','resend'].includes(request.action)) {
+        const {runs,dueAt} = request.decision || {};
+        return request.action === 'resend' ? scheduler.resend(request.taskId,runs,dueAt)
+          : scheduler.manualRun(request.taskId,runs,dueAt);
+      }
       if (request.action === 'decide') return scheduler.decision(request.decision);
       if (request.action === 'cancel') return scheduler.cancel(request.taskId);
       if (request.action === 'refresh') return scheduler.refreshApproval(request.taskId);
@@ -1236,6 +1256,7 @@ function handleLocalizedRequest(request) {
             toolLog,
             isCancelled: () => cancelled.has(request.id),
             ...(windows && request.method === 'send' && !remoteSession && steerable && {
+              windowsJobs,
               windowsAction: (operation, detail) => requestHostDirect('windowsAction', {operation, detail, requestId: request.id}),
             }),
             // Reasoning gets its own channel. The client only shows it when enabled,
@@ -1354,7 +1375,7 @@ async function editRemoteSession(request) {
   return { ok: true };
 }
 
-// Windows imports only through the native picker. The registry is the grant.
+// Desktop imports use the host's own picker. Remote browsers cannot edit the registry.
 class RegisteredSpaces extends LinuxSpaces {
   check(authorized) {
     if (!authorized() || abilityCenter.changing || !abilityCenter.enabled('spaces')) throw Error('SPACE_UNAVAILABLE');
@@ -1367,7 +1388,8 @@ class RegisteredSpaces extends LinuxSpaces {
     return item;
   }
 }
-const localSpaces = windows ? new RegisteredSpaces(spaces, abilityCenter, scheduler) : null;
+const desktopSpaces = !linux && new RegisteredSpaces(spaces, abilityCenter, scheduler);
+const localSpaces = windows ? desktopSpaces : null;
 const linuxSpaces = linux && new LinuxSpaces(spaces, abilityCenter, scheduler);
 let loadingResources = 0;
 async function spaceResource({spaceId, url, domain, imageOnly, embed}) {
@@ -1380,7 +1402,7 @@ async function spaceResource({spaceId, url, domain, imageOnly, embed}) {
   } finally { loadingResources--; }
 }
 remote = new RemoteBridge({
-  collaboration:true, localSpaces,
+  collaboration:true, localSpaces, desktopSpaces,
   tasks: scheduler,
   headless: !!linux, bind: linux?.bind,
   linuxSettings: linux && {
@@ -1451,7 +1473,14 @@ remote = new RemoteBridge({
       switch (request.method) {
         case 'list_spaces': return spaces.remoteList().then(items => ({ items }));
         case 'space_resource': return spaceResource(request);
-        case 'space_bundle': return (linuxSpaces || localSpaces || spaces).bundle(request.spaceId);
+        case 'space_bundle': {
+          if (!macDesktop) return (linuxSpaces || localSpaces).bundle(request.spaceId);
+          return desktopSpaces.target(request.spaceId, () => true).then(async item => {
+            const page = await spaces.bundle(item.id);
+            const manifest = await spaces.manifest(item.path);
+            return {...page,taskIds:manifest?.tasks || []};
+          });
+        }
         case 'preview_space': return (linuxSpaces || spaces).preview(request.spaceId);
         // Seen remotely counts as seen: record the fingerprint like the Mac, clearing the badge.
         // Reply ok only — an item would carry local paths.
@@ -1569,6 +1598,10 @@ async function shutdown() {
   boardAgent?.close();
   clearInterval(timer); clearInterval(dreamTimer); clearInterval(heartbeat); remote.close();
   const force = setTimeout(() => process.exit(0), 5000);
+  if (windowsJobs?.active) {
+    windowsJobs.active.controller.abort();
+    await windowsJobs.active.done;
+  }
   try {
     await ownerChannels.close();
     await codexTasks.close(); await engine.abort(); closeControl?.(); if (engine.extensions) await engine.extensions.close();

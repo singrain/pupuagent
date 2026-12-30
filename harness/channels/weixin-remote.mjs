@@ -58,8 +58,8 @@ export function weixinRemote(remote) {
         if (creating) await remote.temporaryURL();
         if (!current() || !remote.publicURL) return;
         const url = remote.publicURL;
-        code = issued = remote.pairing(false).code;
-        delivered = await send([url, tr('普通配对码 {0}，5 分钟内有效，仅可使用一次。请勿转发。', [code]),
+        code = issued = remote.pairing().code;
+        delivered = await send([url, tr('配对码 {0}，5 分钟内有效，仅可使用一次。配对后可管理这台 Pupu，请勿转发。', [code]),
           ...(remote.temporary ? [tr('这是临时公网地址。发送「关闭临时连接」可关闭。')] : [])].join('\n'));
       } finally {
         if (!delivered) {
