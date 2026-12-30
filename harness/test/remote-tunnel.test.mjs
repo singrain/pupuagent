@@ -222,3 +222,63 @@ test('a new link can outlive negative DNS caching without publishing early',asyn
   t.mock.timers.tick(15000);
   assert.equal(await first,'https://warming.trycloudflare.com');
 });
+
+test('desktop settings remain usable while DNS lags and a real pairing confirms the registered host',async t=>{
+  const bridge=new RemoteBridge({port:0});
+  t.after(()=>bridge.close());
+  const {localURL,code}=await bridge.enable();
+  const child=new EventEmitter();
+  child.stderr=new EventEmitter();
+  child.kill=()=>{};
+  bridge.tunnel.spawnProcess=()=>child;
+  bridge.tunnel.probe=async()=>'unreachable';
+  const state=await bridge.desktopTunnel();
+  assert.equal(state.reconnecting,true);
+  const origin='https://preview.trycloudflare.com';
+  child.stderr.emit('data',origin);
+  assert.equal(bridge.status().checkingURL,null);
+  child.stderr.emit('data','\nINF Registered tunnel connection connIndex=0');
+  assert.equal(bridge.status().checkingURL,origin);
+  assert.equal(bridge.status().publicURL,null);
+  const {request}=await import('node:http');
+  const pair=(host,code)=>new Promise((resolve,reject)=>{
+    const req=request(localURL+'/api/pair',{method:'POST',headers:{host:new URL(host).host,origin:host,'content-type':'application/json'}},res=>{
+      res.resume();resolve(res.statusCode);
+    });
+    req.on('error',reject);
+    req.end(JSON.stringify({code}));
+  });
+  assert.equal(await pair('https://other.trycloudflare.com',code),403);
+  assert.equal(await pair(origin,'wrong'),403);
+  assert.equal(bridge.status().publicURL,null);
+  assert.equal(await pair(origin,code),200);
+  assert.equal(bridge.status().publicURL,origin);
+  assert.equal(bridge.status().reconnecting,false);
+  bridge.setURL('https://fixed.example');
+  assert.equal(bridge.checkingURL,null);
+  assert.equal(bridge.tunnel.registeredURL,null);
+});
+
+test('desktop retains a registered address past the old timeout and stops on disable',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const bridge=new RemoteBridge({});
+  bridge.enabled=true;
+  t.after(()=>bridge.close());
+  const child=new EventEmitter();
+  child.stderr=new EventEmitter();
+  child.kill=()=>{child.killed=true;};
+  bridge.tunnel.spawnProcess=()=>child;
+  bridge.tunnel.probe=async()=>'unreachable';
+  await bridge.desktopTunnel();
+  const origin='https://waiting.trycloudflare.com';
+  child.stderr.emit('data',origin+'\nINF Registered tunnel connection');
+  for(let i=0;i<10;i++){
+    t.mock.timers.tick(15000);
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.equal(bridge.status().checkingURL,origin);
+  assert.equal(child.killed,undefined);
+  await bridge.disable();
+  assert.equal(child.killed,true);
+  assert.equal(bridge.status().checkingURL,null);
+});

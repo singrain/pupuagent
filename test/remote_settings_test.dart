@@ -13,7 +13,7 @@ class RemoteFake extends PreviewHarness {
   bool failTunnel = false;
   bool reconnecting = false;
   bool temporary = false;
-  String? address;
+  String? address, checkingURL;
   int? expires;
   @override
   Future<Map<String, dynamic>> remoteControl(
@@ -56,6 +56,7 @@ class RemoteFake extends PreviewHarness {
       'codeExpires': expires,
       'temporary': temporary,
       'reconnecting': reconnecting,
+      'checkingURL': checkingURL,
       'publicURL': address,
     };
   }
@@ -93,7 +94,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('https://dead.example'), findsNothing);
       expect(find.text('正在检查公网连接，恢复后会自动显示可用地址。'), findsOneWidget);
+      harness.checkingURL = 'https://registered.example';
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('https://registered.example'), findsOneWidget);
+      expect(find.textContaining('公网访问尚未验证'), findsOneWidget);
+      expect(find.text('https://dead.example'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       harness
+        ..checkingURL = null
         ..address = 'https://live.example'
         ..reconnecting = false;
       await tester.pump(const Duration(seconds: 5));

@@ -39,9 +39,9 @@ export class TemporaryTunnel {
   constructor(onURL, {
     binary = fileURLToPath(new URL(platform === 'win32' ? '../../cloudflared.exe' : '../../pupu-runtime/cloudflared', import.meta.url)),
     spawnProcess = guardedSpawn, probe = probeTunnel, heartbeat = 45000, delays = [2000,5000,10000,15000],
-    grace = 1500, startup = 85000,
+    grace = 1500, startup = 85000, allowPreview = () => false,
   } = {}) {
-    Object.assign(this,{onURL,binary,spawnProcess,probe,heartbeat,delays,grace,startup});
+    Object.assign(this,{onURL,binary,spawnProcess,probe,heartbeat,delays,grace,startup,allowPreview});
   }
 
   respond(req,res) {
@@ -53,7 +53,7 @@ export class TemporaryTunnel {
   }
 
   start(port, {renew=false}={}) {
-    if (this.pending && (!renew || !this.ready)) return this.pending;
+    if (this.pending && (!renew || (!this.ready && !this.registeredURL))) return this.pending;
     if (renew) this.stop();
     let child;
     try {
@@ -74,14 +74,14 @@ export class TemporaryTunnel {
       child.once('exit',()=>process.off('exit',force));
     }
     this.pending = new Promise((resolve,reject)=>{
-      const deadline=setTimeout(()=>fail('TUNNEL_UNAVAILABLE'),this.startup);
+      let deadline=setTimeout(()=>fail('TUNNEL_UNAVAILABLE'),this.startup);
       deadline.unref();
       const fail=(reason,exited=false)=>{
         if (!current()) return;
         clearTimeout(deadline);
         clearTimeout(timer);
         controller.abort();
-        this.process=this.pending=this.cancel=this.check=null;
+        this.process=this.pending=this.cancel=this.check=this.registeredURL=this.confirmAccess=null;
         this.ready=false;
         reject(Error(reason || 'TUNNEL_UNAVAILABLE'));
         if (!exited) this.terminate(child,force);
@@ -89,6 +89,23 @@ export class TemporaryTunnel {
         this.onURL(null,reason);
       };
       this.cancel=()=>fail(null);
+      let lastAccess=0;
+      const confirm=()=>{
+        failures=0;
+        this.unverified=false;
+        if (!this.ready) {
+          clearTimeout(deadline);
+          this.ready=true;
+          this.onURL(candidate);
+          resolve(candidate);
+        }
+      };
+      // A paired client can reach the address even if the host's own DNS cannot.
+      this.confirmAccess=origin=>{
+        if (!current() || !candidate || origin!==candidate) return;
+        lastAccess=Date.now();
+        confirm();
+      };
       const inspect=async()=>{
         const check=this.check={url:candidate,path:'/.well-known/pupu-check/'+nonce(),answer:nonce()};
         let result;
@@ -97,36 +114,42 @@ export class TemporaryTunnel {
         if (!current()) return;
         this.check=null;
         let delay=this.heartbeat;
-        this.unverified=result!=='ok';
-        if (result==='ok') {
-          failures=0;
-          if (!this.ready) {
-            clearTimeout(deadline);
-            this.ready=true;
-            this.onURL(candidate);
-            resolve(candidate);
-          }
+        if (result==='ok' || (lastAccess && Date.now()-lastAccess<120000)) {
+          confirm();
         } else if (result==='offline') {
+          this.unverified=true;
           failures=0;
           delay=this.ready ? 15000 : 2000;
         } else {
+          this.unverified=true;
           // A first lookup can cache a negative answer for a minute while
           // Quick Tunnel publishes its DNS record. Give that cache time to expire.
           const delays=this.ready ? this.delays : [2000,5000,10000,15000,20000,15000];
-          if (failures>=delays.length) return fail('TUNNEL_UNREACHABLE');
-          delay=delays[failures++];
+          if (failures>=delays.length && (this.ready || !this.registeredURL)) return fail('TUNNEL_UNREACHABLE');
+          delay=delays[Math.min(failures++,delays.length-1)];
         }
         timer=setTimeout(inspect,delay);
         timer.unref();
       };
       child.stderr.on('data',chunk=>{
-        if (!current() || candidate) return;
+        if (!current() || this.registeredURL) return;
         buffer=(buffer+chunk.toString()).slice(-16000);
         if (/status 429\b/.test(buffer)) return fail('TUNNEL_RATE_LIMITED');
         const match=buffer.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b/);
-        if (!match || !originPattern.test(match[0])) return;
-        candidate=match[0];
-        void inspect();
+        if (!candidate && match && originPattern.test(match[0])) {
+          candidate=match[0];
+          void inspect();
+        }
+        // Registration confirms the edge route. DNS on this computer may lag
+        // behind other clients, so let the same hostname settle before rotating.
+        if (candidate && /Registered tunnel connection\b/.test(buffer)) {
+          this.registeredURL=candidate;
+          if (!this.ready && this.allowPreview()) {
+            clearTimeout(deadline);
+            deadline=setTimeout(()=>fail('TUNNEL_UNREACHABLE'),300000);
+            deadline.unref();
+          }
+        }
       });
       child.once('error',()=>fail('TUNNEL_UNAVAILABLE'));
       child.once('exit',()=>fail('TUNNEL_UNAVAILABLE',true));
