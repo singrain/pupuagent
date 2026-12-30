@@ -474,6 +474,13 @@ test('shared space page has dark and light themes and follows the client', () =>
   assert.doesNotMatch(style, /brightness\(0\) invert\(1\)/, 'mark keeps its dark eyes visible');
 });
 
+test('cards flow in independent columns so a tall thread never leaves a blank row', () => {
+  assert.match(style, /\.cards-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:18px;align-items:start\}/);
+  assert.match(style, /\.cards-column\{display:flex;flex-direction:column;gap:18px;min-width:0\}/);
+  assert.match(style, /@media\(max-width:980px\)\{[\s\S]*?\.cards-grid\{display:flex;flex-direction:column;gap:18px\}[\s\S]*?\.cards-column\{display:contents\}/);
+  assert.match(source, /box\.style\.order=String\(index\)/, 'mobile columns must restore card order');
+});
+
 test('shared space theme script follows query, system changes, and client events', async () => {
   let dark = true, mediaChange, themeEvent;
   const root = { dataset: {}, style: {} };

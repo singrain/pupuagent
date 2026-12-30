@@ -408,11 +408,14 @@ function render() {
     main.append(node('p',tr('写下团队共识、安全边界，或一个待讨论的问题。'),'empty-note'));
   }
   const grid=node('div','','cards-grid');
+  const columns=[node('div','','cards-column'),node('div','','cards-column')];
   ordered.forEach((thread,index)=>{
     const c=thread.root;
     const mine=mineIds.has(c.id);
     const box=node('article','','card'+(c.pin?' pinned':'')+(highlightCard===c.id?' highlight':''));
     box.dataset.cardId=c.id;
+    box.dataset.tone=String(index%4);
+    box.style.order=String(index);
     const meta=node('div','','meta');
     meta.append(node('span',String(index+1).padStart(2,'0'),'card-index'));
     meta.append(node('strong',authorName(c),'byline'));
@@ -459,9 +462,12 @@ function render() {
       if(collapsible && expanded.has(key)) list.append(btn(tr('收起回复'),()=>{expanded.delete(key);render();},'thread-toggle'));
       box.append(list);
     }
-    grid.append(box);
+    columns[index%2].append(box);
   });
-  if(ordered.length) main.append(grid);
+  if(ordered.length) {
+    for(const column of columns) if(column.children.length) grid.append(column);
+    main.append(grid);
+  }
 }
 document.title=tr('共享空间')+' · Pupu';
 $('#title').textContent=tr('共享空间');
