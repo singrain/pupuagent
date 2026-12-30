@@ -183,3 +183,28 @@ test('two failed occurrences stay silent across restart and a recovered result i
   assert.match(sent[0],/Verified/);
   assert.doesNotMatch(sent[0],/web_search|private-query/);
 });
+
+for (const headless of [true,false]) test('manual resend is scoped to the latest undelivered occurrence '+headless,async t=>{
+  let calls=0,online=false,sends=0;
+  const {s,start,create,advance}=await fixture(t,{headless,execute:async()=>{calls++;return 'fixture';},
+    sendToChat:async payload=>{
+      assert.equal(payload.chatKey,chat.channel.chatKey);
+      assert.match(payload.content,/fixture/);
+      sends++;
+      return online ? {ok:true} : {ok:false,reason:'CHANNEL_OFFLINE'};
+    }});
+  const task=await create({},chat);
+  await s.runDue();
+  for (const delay of [30000,120000,600000]) { advance(delay);await s.runDue(); }
+  const restarted=await start();
+  const before=sends;
+  const row=restarted.listTasks().tasks[0];
+  assert.equal(row.canResend,true);
+  online=true;
+  assert.equal((await restarted.resend(task.id,task.runs+1,task.dueAt)).ok,false);
+  const retry=()=>restarted.resend(task.id,task.runs,task.dueAt);
+  assert.equal((await Promise.all([retry(),retry()])).filter(r=>r.delivered).length,1);
+  assert.equal(sends,before+1);
+  assert.equal(calls,1);
+  assert.equal(restarted.listTasks().tasks[0].deliveryStatus,'received');
+});

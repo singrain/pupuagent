@@ -150,8 +150,8 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   const turn = requests.find(body => body.tools?.some(tool => tool.function.name === 'remember_fact'));
   assert.ok(turn);
   const names = turn.tools.map(tool => tool.function.name);
-  for (const name of ['spawn_helper','shared_board','web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text','extension_list','extension_manage','extension_search','capability_help','codex_consult']) assert.ok(names.includes(name), names);
-  assert.ok(!names.some(name => /^(file_(?!workspace$|save_text$)|run_command|codex(?!_consult$)|spaces_import|desktop|mcp__)/.test(name)));
+  for (const name of ['spawn_helper','shared_board','web_search','web_read','schedule_task','spaces_list','windows_inspect','windows_window','file_workspace','file_save_text','file_create_folder','codex_background','extension_list','extension_manage','extension_search','capability_help','codex_consult']) assert.ok(names.includes(name), names);
+  assert.ok(!names.some(name => /^(file_(?!workspace$|save_text$|create_folder$)|run_command|codex(?!_consult$|_background$)|spaces_import|desktop|mcp__)/.test(name)));
   assert.match(JSON.stringify(turn.messages), /Windows/);
   await writeFile(join(root,'picked.txt'),'private content\nsecond line\n');
   pending.push(['windows_inspect',{operation:'lines'}]);
@@ -220,6 +220,10 @@ test('Windows chat host scopes credentials and restores conversation after EOF',
   assert.equal((await control('boards?paired=1')).status,200);
   const abilities=await (await control('abilities')).json();
   for (const id of ['dream','helper']) assert.ok(abilities.items.some(item=>item.id===id && item.enabled));
+  const saveState = storageRevision=>fetch(restored.localURL+'/api/space-action',{method:'POST',headers,
+    body:JSON.stringify({action:'save',storageRevision,spaceId:item.id,storage:[['a','updated']]})});
+  assert.equal((await saveState(0)).status,409);
+  assert.equal((await saveState(1)).status,200);
   const request = {requestId:'windows_remote_turn_1', sessionId:activeId, message:'A message from the phone'};
   const response = await fetch(restored.localURL+'/api/send',{method:'POST',headers,body:JSON.stringify(request)});
   assert.equal(response.status,202);

@@ -90,7 +90,7 @@ export async function createLinuxHost() {
     async configure(body, probe, authorized) {
       const {action,id} = body;
       if (managed && !(action === 'test' && id)) throw Error('MODEL_MANAGED');
-      if (!authorized()) throw Error('ADMIN_REQUIRED');
+      if (!authorized()) throw Error('ACCESS_REVOKED');
       if (body.revision !== undefined && body.revision !== revision()) throw Error('MODEL_CHANGED');
       const stored = profiles.find(item => item.id === id);
       if ((id || ['switch','remove'].includes(action)) && !stored) throw Error('MODEL_CHANGED');
@@ -108,7 +108,7 @@ export async function createLinuxHost() {
         if (action !== 'test' && remaining.length >= 20) throw Error('MODEL_LIMIT');
         try { await probe(candidate.model,candidate.key); }
         catch (error) { throw Error(modelErrorCode(error)); }
-        if (!authorized()) throw Error('ADMIN_REQUIRED');
+        if (!authorized()) throw Error('ACCESS_REVOKED');
         if (action === 'test') return;
         next = [candidate,...remaining];
       }
@@ -118,7 +118,7 @@ export async function createLinuxHost() {
         const wanted = action === 'helper' ? id : helperProfileId;
         const selected = next.some(p => p.id === wanted) ? wanted : '';
         await writeFile(tmp, JSON.stringify({...active,others,helperProfileId:selected}), {flag:'wx',mode:0o600});
-        if (!authorized()) throw Error('ADMIN_REQUIRED');
+        if (!authorized()) throw Error('ACCESS_REVOKED');
         await rename(tmp,secretPath);
         profiles = next;
         helperProfileId = selected;
@@ -140,7 +140,7 @@ export async function createLinuxHost() {
         connection.on('end', async () => {
           try {
             if (!actions.includes(action)) return connection.end('INVALID_ACTION');
-            if (['pair','admin'].includes(action)) return connection.end(remote.pairing(action === 'admin').code);
+            if (['pair','admin'].includes(action)) return connection.end(remote.pairing().code);
             if (action === 'revoke-all') {
               remote.code = null;
               await remote.revoke();
@@ -162,7 +162,7 @@ export async function createLinuxHost() {
 if (import.meta.main) {
   const action = process.argv[2] || 'status';
   if (!actions.includes(action)) {
-    console.error('Usage: node linux.mjs [status|pair|admin|revoke-all]');
+    console.error('Usage: node linux.mjs [status|pair|revoke-all]');
     process.exitCode = 1;
   } else {
     const client = createConnection(socketPath);

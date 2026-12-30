@@ -247,7 +247,7 @@ La admisión de tareas se escribe en disco antes de despachar. Un request id rep
 
 Vincula un navegador para chatear, subir adjuntos y consultar tareas y memoria. Usa **+** en Espacios para crear un tablero compartido o unirte a uno. Las tarjetas y respuestas admiten Markdown. El acceso independiente aparece cuando hay un tablero.
 
-Mantén el equipo conectado y Pupu en ejecución. Concede los permisos de macOS en el Mac y selecciona las carpetas de Windows en el propio PC. En Linux, el administrador puede configurar modelos y elegir otro para los asistentes desde el navegador.
+Mantén el equipo conectado y Pupu en ejecución. Concede los permisos de macOS en el Mac y selecciona las carpetas de Windows en el propio PC. En Linux, cada dispositivo vinculado puede configurar modelos y elegir otro para los asistentes desde el navegador.
 
 ## Chatear desde WeChat
 
@@ -257,7 +257,7 @@ Los canales son opcionales e independientes entre sí: cada uno tiene su convers
 
 ## Linux
 
-El harness de Pupu también funciona por su cuenta en Linux, con interfaz de navegador en lugar de ventana de escritorio: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) o Node.js 24, emparejado desde el navegador con un código de administrador, modelo configurado en la web, y carpeta de trabajo, subida de documentos, Espacios, canales de WeCom y WeChat y comandos de solo lectura con confirmación por comando. Cada instancia Linux tiene sus propias sesiones, memoria y tareas y no se sincroniza con un Mac. La instalación, las notas de seguridad y la lista completa de operaciones soportadas están en [linux/README.md](linux/README.md).
+El harness de Pupu también funciona por su cuenta en Linux, con interfaz de navegador en lugar de ventana de escritorio: Docker Compose ([`linux/compose.yaml`](linux/compose.yaml)) o Node.js 24, emparejado desde el navegador con un código de un solo uso, modelo configurado en la web, y carpeta de trabajo, subida de documentos, Espacios, canales de WeCom y WeChat y comandos de solo lectura con confirmación por comando. Cada instancia Linux tiene sus propias sesiones, memoria y tareas y no se sincroniza con un Mac. La instalación, las notas de seguridad y la lista completa de operaciones soportadas están en [linux/README.md](linux/README.md).
 
 ## Higiene del repositorio
 

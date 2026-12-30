@@ -85,3 +85,11 @@ Enable login startup, sign out and back in, and check that the chat stays hidden
 Also check pet hover and dragging across displays, Explorer restart and tray recovery, switching chats with unsent drafts, a minimized reminder, and a recurring task after restart. Import a space, edit it, reopen it, and check the saved data from a paired phone. Test both tunnel and fixed URL connections, revoke the device, then check the local hub. With test accounts, verify WeChat and WeCom binding, inbound messages and scheduled delivery before and after reboot.
 
 On a clean machine, test both denial and approval for each picker. Change or close a target before confirming. Verify that no action is applied to a replacement window. Test cancellation during preview, voice input, stopping playback and a one-frame question with an image-capable model. Install a second build, restart, roll back and confirm the model, sessions and bindings survive.
+
+## Additional local controls
+
+A foreground folder grant also supports a bounded recursive listing, file size and modification time, and previews of the first or last 20 lines. Creating a subdirectory requires confirmation of the exact path and an existing parent. No shell is involved.
+
+For an explicitly requested background Codex review, approve the background flag in the local task dialog. The host waits up to 15 minutes and keeps the latest 20 entries. Reopen Tasks to check results or request cancellation. The originating conversation can retrieve its own results. A stop request cannot undo writes. An interrupted host marks unfinished work as unverified on startup and never submits it again. This does not attach to existing Codex Desktop threads.
+
+See [portable backups](PORTABLE-BACKUP.md) for migration and recovery.

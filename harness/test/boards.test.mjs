@@ -466,3 +466,49 @@ test('status reports how many shared boards exist so the entry can stay hidden',
   await boards.action({ action: 'remove', id });
   assert.equal(boards.status().boards, 0);
 });
+
+test('archive requires both revisions and keeps discussion out of active snapshots after restart',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'boards-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const left=new Boards(root,{lan:lan(1)});
+  t.after(()=>left.close());
+  const {boards:[{id}]}=await left.action({action:'create',title:'Weekly',name:'Alice'});
+  await left.action({action:'write',id,body:'first'});
+  const cardId=left.view().boards[0].mine.cards[0].id;
+  const request={action:'archive',id,cardId,rev:1,peerRev:0};
+  await left.action({action:'write',id,body:'second',reply:cardId});
+  await assert.rejects(left.action(request));
+  const {boards:[b]}=await left.action({...request,rev:2});
+  assert.equal(b.capacity.cards,0);
+  assert.equal(b.capacity.threads,1);
+  assert.ok(!JSON.stringify(b).includes('second'));
+  left.close();
+  const restored=new Boards(root,{lan:lan(1)});
+  t.after(()=>restored.close());
+  await restored.restore();
+  assert.deepEqual((await restored.action({action:'history',id})).entry.cards.map(c=>c.body),['first','second']);
+});
+
+test('reconnection bypasses idle backoff and archived copies stay local', async t=>{
+  const {left,right,id,approve,online}=await fixture(t);
+  await approve();
+  const cardId=left.view().boards[0].mine.cards[0].id;
+  await right.action({action:'write',id,reply:cardId,body:'peer response'});
+  await right.sync(id);
+  const board=left.view().boards[0];
+  await assert.rejects(right.action({action:'archive',id,cardId,rev:1,peerRev:1}));
+  online(false);
+  await left.action({action:'archive',id,cardId,rev:board.mine.rev,peerRev:board.other.rev});
+  await left.sync(id);
+  assert.equal(left.retry.get(id).delay,12000);
+  await left.sync(id);
+  assert.equal(left.retry.get(id).delay,24000);
+  online(true);
+  await left.action({action:'sync',id});
+  assert.equal(left.retry.has(id),false);
+  assert.equal(right.view().boards[0].other.cards.length,0);
+  assert.equal(right.view().boards[0].mine.cards.length,0);
+  await assert.rejects(right.action({action:'history',id}));
+  const {entry}=await left.action({action:'history',id});
+  assert.equal(entry.cards.find(c=>!c.mine).body,'peer response');
+});

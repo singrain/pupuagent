@@ -314,13 +314,16 @@ for (const host of ['linux','windows','mac']) test(host+' shows shared creation 
   document.documentElement = {dataset:{host}};
   t.after(()=>{ delete document.documentElement; });
   const f = await page(t);
-  f.state = {...base(),sharedSpace:{boards:0,total:0},linux:host==='linux'?{admin:false}:undefined};
+  f.state = {...base(),sharedSpace:{boards:0,total:0},linux:host==='linux'?{configured:true}:undefined};
   await f.poll();
   assert.equal(f.el('boardOpen').hidden,true);
   assert.equal(f.el('addSpace').hidden,false);
   assert.equal(f.el('mobileAddSpace').hidden,false);
   assert.equal(f.el('foldersButton').hidden,host==='windows');
   assert.equal(f.el('permissionsButton').hidden,host!=='mac');
+  if (host==='linux') for (const id of ['linuxManage','linuxHealthOpen','channelOpen','localSpaceAdd','extensions','folderForm']) {
+    assert.equal(f.el(id).hidden,false,id);
+  }
   f.state.sharedSpace={boards:1,total:1};
   await f.poll();
   assert.equal(f.el('boardOpen').hidden,false);
@@ -617,6 +620,7 @@ test('space permissions bind to one pairing, space and declared task, and reject
     setItem: (key,value) => saved.set(key,value),
     removeItem: key => saved.delete(key),
   };
+  document.documentElement = {dataset:{host:'linux'}};
   const access = new Function('localStorage', `${slice}
     const panel = {taskIds:['daily','news'],querySelector:()=>null};
     return {
@@ -629,7 +633,7 @@ test('space permissions bind to one pairing, space and declared task, and reject
       read: () => accessChoices(selectedSpace),
     };
   `)(storage);
-  element('linuxManage').hidden = false;
+  delete document.documentElement;
   element('spacesDialog').open = true;
   const answer = id => element('spaceAccessButtons').children.find(button=>button.id === id).onclick();
   access.select('phone','one');
@@ -678,8 +682,7 @@ test('space permissions bind to one pairing, space and declared task, and reject
   assert.equal(await stale,false);
   assert.deepEqual(access.read(),{});
   access.select('phone','one');
-  element('linuxManage').hidden = true;
-  assert.equal(access.request('task:daily'),false);
+  assert.equal(access.request('task:not-listed'),false);
   element('spacesDialog').close();
 });
 

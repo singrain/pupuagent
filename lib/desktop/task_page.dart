@@ -287,6 +287,47 @@ extension _TaskPage on _CompanionDesktopState {
     }
   }
 
+  Future<void> _manualTask(
+    CompanionTask task,
+    String action,
+    String label,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(label),
+        content: Text(task.title ?? task.text ?? task.id),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(label),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await _harness.taskAction(
+        action,
+        taskId: task.id,
+        decision: task.occurrence,
+      );
+    } catch (error) {
+      if (mounted) {
+        _toast(
+          error.toString().contains('DELIVERY_FAILED')
+              ? tr('没有确认送达')
+              : tr('确认已过期，请刷新任务列表。'),
+        );
+      }
+    }
+    if (mounted) await _loadTasks();
+  }
+
   Widget _taskCard(CompanionTask task) {
     final title = (task.title ?? task.text ?? '').trim();
     final meta = <String>[
@@ -358,6 +399,20 @@ extension _TaskPage on _CompanionDesktopState {
               padding: const EdgeInsets.only(top: 5),
               child: Text(meta.join(' · '), style: PupuType.hint(context)),
             ),
+          if (task.canResend)
+            TextButton(
+              onPressed: () => _manualTask(task, 'resend', tr('仅补发结果')),
+              child: Text(tr('仅补发结果')),
+            ),
+          if (task.canTrigger)
+            TextButton(
+              onPressed: () => _manualTask(
+                task,
+                'manual',
+                task.status == 'failed' ? tr('重试') : tr('立即执行'),
+              ),
+              child: Text(task.status == 'failed' ? tr('重试') : tr('立即执行')),
+            ),
           if (task.status == 'waiting_approval' && task.approval != null)
             TextButton(
               onPressed: _approvalExpired(task)
@@ -404,6 +459,7 @@ extension _TaskPage on _CompanionDesktopState {
             ),
           if (task.history.isNotEmpty)
             ExpansionTile(
+              key: PageStorageKey('pupu-task-history-${task.id}'),
               tilePadding: EdgeInsets.zero,
               dense: true,
               title: Text(tr('任务记录 · {0}', [task.history.length])),

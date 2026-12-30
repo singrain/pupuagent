@@ -14,7 +14,7 @@ function fixture(t,responses) {
   if(name==='desktopValidateTool'&&args._desktopRecovery){if(!valid||args.authorizationRevision!==revision)throw Object.assign(Error('invalid recovery'),{code:'desktop_target'});return{recoveryValid:true};}
   return true;
  },()=>({start:async()=>{},close:async()=>{},call:async(name,args)=>{
-  events.push({driver:name,args});if(name==='run_steps')return responses.shift();
+  events.push({driver:name,args,signal:access.catalogController?.signal});if(name==='run_steps')return responses.shift();
   if(readFails&&name!=='run_steps')return{isError:true,content:[{type:'text',text:'No content produced (neither AX tree nor screenshot succeeded)'}],structuredContent:{}};
   return{content:[{type:'text',text:'PUBLIC fresh observation'}],structuredContent:{snapshot_id:'s'+(++snapshot).toString(16).padStart(8,'0')}};
  }}));access.audit=async()=>{};t.after(()=>access.closeControl());
@@ -100,7 +100,7 @@ test('declining a recovery read prevents dispatch and stops all alternative writ
 test('opaque returned action is terminal needs_user_review, not an infinite observation loop',async t=>{
  const f=fixture(t,[failed('expect','unexpected_state')]);
  const result=await f.call.execute('opaque-expect',batch({click:{pid:42,window_id:7,element_token:'s00000001:1'},expect:[{name:'PUBLIC'}]}));
- assert.equal(f.access.state().phase,'needs_user_review');assert.equal(f.access.state().canRenew,false);assert.equal(f.access.catalogDrivers.size,0);assert.equal(f.access.catalogController.signal.aborted,true);
+ assert.equal(f.access.state().phase,'needs_user_review');assert.equal(f.access.state().canRenew,false);assert.equal(f.access.catalogDrivers.size,0);assert.equal(f.events.find(e=>e.driver).signal.aborted,true);assert.equal(f.access.catalogController,null);
  assert.equal(f.access.state().outcome.action,'returned');assert.equal(f.access.state().outcome.nextStep,'request_user_review');
  assert.doesNotMatch(JSON.stringify(result),/observe_original_target/);
  for(let i=0;i<3;i++)await assert.rejects(f.call.execute('read-'+i,{name:'get_window_state',arguments:{pid:42,window_id:7},goal:'PUBLIC'}),e=>e.desktop.phase==='needs_user_review');

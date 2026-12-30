@@ -209,6 +209,8 @@ export class Boards {
   queue = Promise.resolve();
   busy = new Set();
   recent = new Map();
+  retry = new Map();
+  preferred = new Map();
   last = new Map();
   constructor(root,{publicURL=()=>null,transport=exchange,lan,network=async()=>{}}={}) {
     this.file=join(root,'shared-boards.json');
@@ -283,6 +285,7 @@ export class Boards {
         const inbox=mentionInbox(b);
         return {
           id:b.id,title:b.title,name:b.name,peer:b.peer,side:b.side,state:b.state,agent:b.agent,peerAgent:b.peerAgent===true,
+          capacity:{cards:b.mine.cards.length,bytes:Buffer.byteLength(JSON.stringify(b.mine)),threads:b.history?.length||0},
           mine:{...b.mine,cards:live.mine},other:{...b.other,cards:live.other},drafts:b.drafts,ack:b.ack||0,last:this.last.get(b.id)||0,
           code:b.candidate ? fingerprint(b.candidate.key) : b.state==='joining' ? fingerprint(b.key) : null,
           candidate:b.candidate?.name,expires:b.invite?.expires || b.ticket?.expires,
@@ -303,6 +306,12 @@ export class Boards {
   }
   async action(a) {
     if (a.action==='list') return this.view();
+    if (a.action==='history') {
+      const history=this.find(this.data,a.id).history || [];
+      const index=a.index ?? 0;
+      check(Number.isSafeInteger(index) && index>=0 && index<history.length);
+      return {entry:history[index],total:history.length};
+    }
     if (a.action==='settings') {
       await this.change(d=>{
         d.enabled=a.enabled===true;
@@ -374,7 +383,7 @@ export class Boards {
           const next=text(a.name,48);
           b.name=next; d.displayName=next; break;
         }
-        case 'delete': {
+        case 'archive': case 'delete': {
           const target=b.mine.cards.find(c=>c.id===a.cardId);
           check(target);
           const all=[...b.mine.cards,...b.other.cards];
@@ -388,6 +397,13 @@ export class Boards {
                 grew=true;
               }
             }
+          }
+          if (a.action==='archive') {
+            check(!target.reply && b.mine.rev===a.rev && b.other.rev===a.peerRev);
+            const entry={at:Date.now(),cards:all.filter(c=>removed.has(c.id)).map(c=>({...c,mine:b.mine.cards.includes(c)}))};
+            b.history ||= [];
+            check(Buffer.byteLength(JSON.stringify([entry,...b.history]))<=4000000);
+            b.history.unshift(entry);
           }
           const cards=b.mine.cards.filter(c=>!removed.has(c.id));
           check(cards.length < b.mine.cards.length);
@@ -429,6 +445,7 @@ export class Boards {
       }
     });
     if (configure) { this.configure(); await this.network(); }
+    if (a.action==='route') this.retry.delete(a.id);
     this.tick();
     return {...this.view(),invitation};
   }
@@ -457,7 +474,7 @@ export class Boards {
       merge(current,msg);
       return seal(packet(current,msg.nonce,true,this.url()),key);
     });
-    if (!p.join) this.last.set(p.id,Date.now());
+    if (!p.join) { this.last.set(p.id,Date.now()); this.retry.delete(p.id); }
     return {box:answer};
   }
   async discover(p,address) {
@@ -482,7 +499,7 @@ export class Boards {
           if(this.data.enabled && !this.closed) this.lan.announce({id:b.id,box});
         }).catch(()=>{});
       }
-      if (['joining','linked'].includes(b.state)) this.sync(b.id).catch(()=>{});
+      if (['joining','linked'].includes(b.state) && !(this.retry.get(b.id)?.until>Date.now())) this.sync(b.id).catch(()=>{});
     }
   }
   async sync(id) {
@@ -491,7 +508,8 @@ export class Boards {
     try {
       const b=this.find(this.data,id);
       if(!['linked','joining'].includes(b.state)) return;
-      const routes=endpoints(b.routes).sort((x,y)=>Number(cloud(x))-Number(cloud(y)));
+      const rank=url=>url===this.preferred.get(id) ? -1 : Number(cloud(url));
+      const routes=endpoints(b.routes).sort((x,y)=>rank(x)-rank(y));
       const joining=b.state==='joining';
       for(const base of routes) {
         if (cloud(base) && !this.internet) continue;
@@ -509,6 +527,8 @@ export class Boards {
             merge(current,msg);
             current.state='linked'; delete current.ticket;
           });
+          this.preferred.set(id,base);
+          this.retry.delete(id);
           this.last.set(id,Date.now());
           return;
         } catch {
@@ -522,6 +542,11 @@ export class Boards {
             if(ack.pending && ack.nonce===nonce) return;
           } catch { /* Try the next route without exposing any board content. */ }
         }
+      }
+      this.preferred.delete(id);
+      if (!joining) {
+        const delay=Math.min(60000,(this.retry.get(id)?.delay||6000)*2);
+        this.retry.set(id,{delay,until:Date.now()+delay});
       }
     } finally { this.busy.delete(id); }
   }

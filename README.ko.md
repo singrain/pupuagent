@@ -246,7 +246,7 @@ Pupu는 **같은 Mac의 harness 프로세스**에서 휴대폰용 웹 채팅을 
 
 브라우저를 페어링하면 대화, 첨부 파일 업로드, 작업 및 기억 확인이 가능합니다. 공간 옆의 **+** 버튼으로 공유 보드를 만들거나 참여하세요. 카드와 답글은 Markdown을 지원합니다. 보드가 생기면 별도 메뉴가 표시됩니다.
 
-호스트가 온라인 상태에서 Pupu를 실행하고 있어야 합니다. macOS 권한은 Mac에서 승인하고 Windows 폴더는 PC에서 직접 선택하세요. Linux 관리자는 브라우저에서 모델을 설정하고 별도의 보조 모델을 선택할 수 있습니다.
+호스트가 온라인 상태에서 Pupu를 실행하고 있어야 합니다. macOS 권한은 Mac에서 승인하고 Windows 폴더는 PC에서 직접 선택하세요. Linux에서는 페어링한 모든 기기의 브라우저에서 모델을 설정하고 별도의 보조 모델을 선택할 수 있습니다.
 
 ## WeChat에서 대화하기
 
@@ -256,7 +256,7 @@ Pupu는 **같은 Mac의 harness 프로세스**에서 휴대폰용 웹 채팅을 
 
 ## Linux
 
-Pupu의 harness는 Linux에서도 데스크톱 창 대신 브라우저 화면으로 따로 돌아갑니다. Docker Compose([`linux/compose.yaml`](linux/compose.yaml)) 또는 Node.js 24로 띄우고, 관리자 페어링 코드로 브라우저에서 연결하며 모델은 웹에서 설정합니다. 작업 폴더, 문서 업로드, 스페이스, WeCom·WeChat 채널, 한 번씩 확인하는 읽기 전용 명령도 있습니다. Linux 인스턴스마다 세션·기억·작업이 따로 있고 Mac과 동기화하지 않습니다. 설치, 보안 주의, 지원하는 작업 전체 목록은 [linux/README.md](linux/README.md)에 있습니다.
+Pupu의 harness는 Linux에서도 데스크톱 창 대신 브라우저 화면으로 따로 돌아갑니다. Docker Compose([`linux/compose.yaml`](linux/compose.yaml)) 또는 Node.js 24로 띄우고, 일회용 페어링 코드로 브라우저에서 연결하며 모델은 웹에서 설정합니다. 작업 폴더, 문서 업로드, 스페이스, WeCom·WeChat 채널, 한 번씩 확인하는 읽기 전용 명령도 있습니다. Linux 인스턴스마다 세션·기억·작업이 따로 있고 Mac과 동기화하지 않습니다. 설치, 보안 주의, 지원하는 작업 전체 목록은 [linux/README.md](linux/README.md)에 있습니다.
 
 ## 저장소 위생
 

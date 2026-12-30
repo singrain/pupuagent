@@ -246,7 +246,7 @@ Pupu 可以从**同一个 Mac harness 进程**提供手机端网页聊天，共�
 
 浏览器配对后可聊天、上传附件、查看任务和记忆。点击空间旁的「+」创建或加入共享空间。卡片和回复支持 Markdown。有了第一个共享空间后，才会显示独立入口。
 
-请保持宿主在线并运行 Pupu。macOS 系统权限需要在 Mac 上授予，Windows 文件夹需要在本机选择。Linux 管理员可在浏览器中配置模型，并单独选择分身模型。
+请保持宿主在线并运行 Pupu。macOS 系统权限需要在 Mac 上授予，Windows 文件夹需要在本机选择。Linux 上每台已配对的设备都可在浏览器中配置模型，并单独选择分身模型。
 
 ## 在微信里聊
 
@@ -256,7 +256,7 @@ Pupu 可以从**同一个 Mac harness 进程**提供手机端网页聊天，共�
 
 ## Linux 版
 
-Pupu 的 harness 也能自己在 Linux 上跑，界面换成浏览器：Docker Compose（[`linux/compose.yaml`](linux/compose.yaml)）或 Node.js 24，用管理员配对码在浏览器里配对、在网页里配置模型，带工作目录、文档上传、空间、企业微信和微信渠道，以及逐次确认的只读命令。每个 Linux 实例的会话、记忆和任务都是自己的，不和 Mac 同步。安装、安全说明和完整支持的操作见 [linux/README.md](linux/README.md)。
+Pupu 的 harness 也能自己在 Linux 上跑，界面换成浏览器：Docker Compose（[`linux/compose.yaml`](linux/compose.yaml)）或 Node.js 24，用一次性配对码在浏览器里配对、在网页里配置模型，带工作目录、文档上传、空间、企业微信和微信渠道，以及逐次确认的只读命令。每个 Linux 实例的会话、记忆和任务都是自己的，不和 Mac 同步。安装、安全说明和完整支持的操作见 [linux/README.md](linux/README.md)。
 
 ## 仓库卫生
 

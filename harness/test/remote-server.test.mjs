@@ -13,6 +13,7 @@ test('real shared server: mobile session, private native prompt round trip, cont
   const base = await mkdtemp(join(tmpdir(), 'pupu-remote-server-'));
   const root = join(base, 'app'), project = join(base, 'fixture-project'); await mkdir(root); await mkdir(project);
   await writeFile(join(root, 'tasks.json'), JSON.stringify({ tasks: [{ id: 'fixture-task', kind: 'reminder', title: 'Future fixture', text: 'fixture only', dueAt: '2099-01-01T00:00:00Z', status: 'pending', checkpoint: { private: true } }], events: [] }));
+  await writeFile(join(project, 'pupu.json'),JSON.stringify({tasks:['fixture-task']}));
   await writeFile(join(project, 'index.html'), '<h1>Quarterly report</h1><script>const KEY="stats";localStorage.getItem(KEY);privateScript()</script><table><tr><td>17</td></tr></table>');
   let requests = 0, firstSystem, receivedDocument = false;
   const provider = createServer(async (req, res) => {
@@ -67,7 +68,11 @@ test('real shared server: mobile session, private native prompt round trip, cont
       if (event.method === 'remoteSpaceStorage') {
         assert.ok(event.args._remoteContext);
         assert.deepEqual(event.args.keys, ['stats']);
-        send({ hostId: event.hostId, value: [['stats', '42'], ['other', 'unrelated']] });
+        if (event.args.storage) {
+          assert.deepEqual(event.args.previous,[['stats','42']]);
+          assert.deepEqual(event.args.storage,[['stats','43']]);
+          send({hostId:event.hostId,value:true});
+        } else send({ hostId: event.hostId, value: [['stats', '42'], ['other', 'unrelated']] });
       } else if (event.method === 'remoteSpaceSnapshot') {
         assert.ok(event.args._remoteContext);
         send({ hostId: event.hostId, value: 'jpeg-fixture' });
@@ -108,6 +113,15 @@ test('real shared server: mobile session, private native prompt round trip, cont
   await api('query', { method: 'space_bundle', spaceId: '../unknown' }, 404);
   const bundle = await api('query', { method: 'space_bundle', spaceId: spaces.items[0].id, path: '../model.json', keys: ['other'] });
   assert.deepEqual(bundle.storage, [['stats', '42']]);
+  assert.deepEqual(bundle.taskIds,['fixture-task']);
+  const trigger = {action:'trigger',spaceId:spaces.items[0].id,taskId:'fixture-task',confirmed:true};
+  await api('space-action',{...trigger,taskId:'another'},400);
+  await api('space-action',{...trigger,confirmed:false},400);
+  const save = {action:'save',spaceId:spaces.items[0].id,storageRevision:bundle.storageRevision,storage:[['stats','43']]};
+  await api('space-action',{...save,storage:[['other','evil']]},400);
+  await api('space-action',{...save,storageRevision:'stale'},409);
+  await api('space-action',{...save,action:'remove'},400);
+  assert.notEqual((await api('space-action',save)).storageRevision,save.storageRevision);
   for (const resource of [
     {spaceId:'unknown',url:'https://example.org/data',domain:'example.org'},
     {spaceId:spaces.items[0].id,url:'https://127.0.0.1/private',domain:'127.0.0.1'},
@@ -254,5 +268,8 @@ test('real shared server: mobile session, private native prompt round trip, cont
   assert.equal(JSON.stringify(state).includes(nativeContext), false);
   assert.equal(JSON.stringify(state).includes('fixture-only'), false);
   await api('send', { requestId: 'integrated_request_01', sessionId: mobile.id, message: 'Run the fixture command once.', attachments });
+  assert.equal((await api('space-action',trigger)).ok,true);
+  assert.equal((await rpc('list_tasks')).tasks[0].runs,1);
+  await api('space-action',trigger,400);
   assert.equal(commands, 1);
 });

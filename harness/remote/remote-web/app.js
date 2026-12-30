@@ -94,7 +94,7 @@ function errorLabels() { return {
   REMOTE_AUTH_EXPIRED:tr('没有执行此操作的权限。'),
   HOST_UNSUPPORTED:tr('当前设备不支持此操作。'),
   BOARD_DENIED:tr('没有执行此操作的权限。'),
-  ADMIN_REQUIRED:tr('没有执行此操作的权限。'),
+  ACCESS_REVOKED:tr('没有执行此操作的权限。'),
   MODEL_AUTH:tr('服务说密钥不对。检查一下有没有复制完整。'),
   MODEL_ADDRESS:tr('连不上这个地址，检查网络或接口地址。'),
   MODEL_NOT_FOUND:tr('这个模型名在服务上找不到，核对一下拼写。'),
@@ -114,6 +114,7 @@ function errorLabels() { return {
   SESSION_NOT_FOUND: tr('来源对话已删除或不可用'),
   PROJECT_ROOT_INVALID: tr('文件夹授权已取消或路径变化。'),
   INVALID_CHANNEL: tr('暂时读不到可用的提醒渠道。'),
+  DELIVERY_FAILED:tr('没有确认送达'),
   TASK_CHANGED: tr('确认已过期，请刷新任务列表。'),
   MEMORY_CHANGED: tr('这条记忆已更新，请刷新后再修改。'),
   MEMORY_UNAVAILABLE: tr("记忆暂时没读到，请重试。"),
@@ -707,7 +708,7 @@ function progressStatus(state) {
     parts.push(browsing() ? tr('浏览中 · 任务继续运行') : tr('可排队发送'));
   } else if (state.busySource) {
     parts.push(state.busySource === 'remote' ? tr('另一台设备正在使用 Pupu') : state.busySource === 'scheduler' ? tr('定时任务') : state.busySource === 'approval'
-      ? tr('等待你的确认') : state.busySource === 'setup' ? tr(linuxHost ? '请用管理员配对码登录并配置模型。' : '请在 Mac 上检查模型设置') : tr('Mac 正在工作'), tr('可只读浏览'));
+      ? tr('等待你的确认') : state.busySource === 'setup' ? tr(linuxHost ? '请在「模型与设备」中配置模型。' : '请在 Mac 上检查模型设置') : tr('Mac 正在工作'), tr('可只读浏览'));
   }
   line.hidden = !parts.length;
   line.textContent = parts.join(' · ');
@@ -731,21 +732,17 @@ async function poll() {
     const wasPaired = $('chat').hidden; $('pair').hidden = true; $('chat').hidden = false; $('abilitiesButton').hidden = false;
     $('foldersButton').hidden = windowsHost;
     $('permissionsButton').hidden = linuxHost || windowsHost;
-    $('addSpace').hidden = $('mobileAddSpace').hidden = !state.sharedSpace && !state.linux?.admin;
+    $('addSpace').hidden = $('mobileAddSpace').hidden = !state.sharedSpace && !linuxHost;
     $('boardOpen').hidden = !hasSharedBoards;
     $('boardOpen').onclick = () => window.open('/boards?paired=1','_blank','noopener,noreferrer');
     if (linuxHost) {
-      $('channelOpen').hidden = !state.linux?.admin || !state.linux.configured;
-      $('localSpaceAdd').hidden = $('manageSpace').hidden = !state.linux?.admin;
-      $('linuxHealthOpen').hidden = $('linuxManage').hidden = !state.linux?.admin;
+      $('channelOpen').hidden = !state.linux?.configured;
+      $('localSpaceAdd').hidden = $('manageSpace').hidden = false;
+      $('linuxHealthOpen').hidden = $('linuxManage').hidden = false;
       $('settingsMemory').hidden = $('settingsTasks').hidden = false;
-      $('folderForm').hidden = !state.linux?.admin;
-      if (!state.linux?.admin) {
-        $('workspaceAccess').replaceChildren();
-        $('workspaceAccess').hidden = true;
-      }
-      $('extensions').hidden = !state.linux?.admin;
-      if (wasPaired && state.linux?.admin && !state.linux.configured) void openLinuxSettings();
+      $('folderForm').hidden = false;
+      $('extensions').hidden = false;
+      if (wasPaired && state.linux && !state.linux.configured) void openLinuxSettings();
     }
     $('pairHeader').hidden = true;
     if ((wasPaired || Date.now() - lastSpaceList > 60000) &&
@@ -782,7 +779,7 @@ async function poll() {
     progressStatus(state);
     approvals(state.approvals);
     roots = state.folders;
-    if (!linuxHost || !state.linux?.admin) $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
+    if (!linuxHost) $('folderList').replaceChildren(...state.folders.map(path => { const p = document.createElement('p'); p.textContent = path; return p; }));
     const stick = atBottom();
     for (const event of state.events) {
       if (viewed !== current || (event.sessionId && event.sessionId !== current)) continue;
@@ -1558,7 +1555,6 @@ async function abilityList() {
     if (linuxHost && item.removable) {
       const [kind, id] = item.id.split(':');
       const manage = action => changeExtension({ action, kind, id });
-      toggle.disabled = $('extensions').hidden;
       toggle.onclick = () => manage(item.enabled ? 'disable' : 'enable');
       if (item.enabled && item.toolCount != null) status.textContent = tr('已连接') + ' · MCP · ' + item.toolCount;
       if (!toggle.disabled) {
@@ -1874,7 +1870,7 @@ function renderLinuxDevices(devices) {
   list.replaceChildren();
   for (const d of devices) {
     const row = node('div', 'device-row'), profile = node('div', 'profile-row');
-    const name = [d.label || 'Web', d.current && tr('当前设备'), d.admin && tr('管理员')].filter(Boolean).join(' · ');
+    const name = [d.label || 'Web', d.current && tr('当前设备')].filter(Boolean).join(' · ');
     profile.append(node('strong', '', name), node('small', '', tr('最近访问 {0}', [new Date(d.lastSeen).toLocaleString(uiLocale)])));
     row.append(profile);
     if (!d.current) {
@@ -1995,7 +1991,7 @@ async function openSettings() {
         [item.provider, item.current && tr('使用中'), item.current && data.imageInput && tr('图片')].filter(Boolean).join(' · ')));
       models.append(row);
     }
-    if (!items.length) models.textContent = tr(linuxHost ? '请用管理员配对码登录并配置模型。' : '请在 Mac 上检查模型设置');
+    if (!items.length) models.textContent = tr(linuxHost ? '请在「模型与设备」中配置模型。' : '请在 Mac 上检查模型设置');
   } catch { models.textContent = tr('模型列表暂时没读到，请重试。'); }
 }
 $('uiLanguage').onchange = async () => {
@@ -2188,7 +2184,7 @@ function spaceRights(panel, choices, key) {
     if (name?.startsWith('embed:')) rights.set(name,tr('嵌入 {0}',[name.slice(6)]));
     if (name?.startsWith('network:')) rights.set(name,tr('访问 {0}',[name.slice(8)]));
   }
-  if (!$('linuxManage').hidden) {
+  if (!localTicket) {
     for (const id of panel.taskIds || []) rights.set('task:' + id, tr('运行任务 {0}', [id]));
   }
   return rights;
@@ -2394,7 +2390,7 @@ function spaceBridge(panel, space, bundle, port) {
       const replay = !!failed;
       if (!replay) queued = null;
       try {
-        const result = await api('linux/spaces',{action:'save',spaceId:space.id,storageRevision:revision,storage,retry:replay});
+        const result = await api(linuxHost || localTicket ? 'linux/spaces' : 'space-action',{action:'save',spaceId:space.id,storageRevision:revision,storage,retry:replay});
         failed = null;
         revision = result.storageRevision;
         bundle.storageRevision = revision;
@@ -2432,11 +2428,11 @@ function spaceBridge(panel, space, bundle, port) {
     }
     if (data.type === 'context') panel.context = data.state;
     if (selectedSpace !== space.id || !$('spacesDialog').open) return;
-    if (data.type === 'task' && !$('linuxManage').hidden && typeof data.taskId === 'string' &&
+    if (data.type === 'task' && !localTicket && typeof data.taskId === 'string' &&
         /^[A-Za-z0-9_-]{1,64}$/.test(data.taskId) && Date.now() - lastTask > 3000) {
       lastTask = Date.now();
       if (panel.taskIds?.includes(data.taskId)) {
-        void api('linux/spaces',{action:'trigger',confirmed:true,spaceId:space.id,taskId:data.taskId})
+        void api(linuxHost ? 'linux/spaces' : 'space-action',{action:'trigger',confirmed:true,spaceId:space.id,taskId:data.taskId})
           .then(() => error(tr('已触发'))).catch(e => error(e.message));
       }
     }
@@ -2643,7 +2639,8 @@ function mountSpace(panel, space, bundle, pages, session = []) {
     frame.referrerPolicy = 'no-referrer';
     const channel = new MessageChannel();
     panel.taskIds = Array.isArray(bundle.taskIds) ? bundle.taskIds : [];
-    const persistent = (linuxHost || !!localTicket) && Number.isSafeInteger(bundle.storageRevision);
+    const persistent = Number.isSafeInteger(bundle.storageRevision) ||
+      (typeof bundle.storageRevision === 'string' && /^[a-f0-9]{64}$/.test(bundle.storageRevision));
     panel.pages = pages;
     const finish = ok => {
       clearTimeout(timer);
@@ -2661,7 +2658,7 @@ function mountSpace(panel, space, bundle, pages, session = []) {
       back.onclick = () => channel.port1.postMessage({type:'back'});
       panel.prepend(back);
     }
-    if (persistent) spaceBridge(panel, space, bundle, channel.port1);
+    if (persistent || panel.taskIds.length) spaceBridge(panel, space, bundle, channel.port1);
     const bridge = channel.port1.onmessage;
     let navigating = false;
     const active = () => frame.isConnected && spacePanels.get(space.id) === panel &&
@@ -2700,7 +2697,7 @@ function mountSpace(panel, space, bundle, pages, session = []) {
             if (data.type === 'copy') channel.port1.postMessage({type:'copied',id:data.id,ok:false});
             return;
           }
-          if (data.type === 'task' && persistent) return bridge(event);
+          if (data.type === 'task' && !localTicket && panel.taskIds.length) return bridge(event);
         }
         if (data.type === 'external') spaceLink(panel, data.url);
         if (data.type === 'unavailable') error(tr('无法打开这个链接'));
@@ -2730,8 +2727,8 @@ function mountSpace(panel, space, bundle, pages, session = []) {
     };
     frame.onload = () => {
       frame.onload = () => panel.stopDevices?.();
-      const admin = persistent && !$('linuxManage').hidden;
-      const sdk = {spaceId:space.id, persistent, context:admin, tasks:admin ? panel.taskIds : [],
+      const interactive = !localTicket && (persistent || panel.taskIds.length > 0);
+      const sdk = {spaceId:space.id, persistent, context:interactive, tasks:interactive ? panel.taskIds : [],
         location:!!(window.isSecureContext && navigator.geolocation),
         media:!!(window.isSecureContext && navigator.mediaDevices?.getUserMedia)};
       frame.contentWindow.postMessage({files:bundle.files, storage:bundle.storage, page:pages.at(-1), session, sdk}, '*', [channel.port2]);
@@ -3100,7 +3097,11 @@ function taskCard(item, options) {
     }
     card.append(history);
   }
-  if (linuxHost && item.canTrigger) {
+  if (item.canResend) {
+    const label = tr('仅补发结果');
+    actions.append(actionButton(label, () => apply('resend',label,{runs:item.runs || 0,dueAt:item.dueAt}),feedback));
+  }
+  if (item.canTrigger) {
     const label = item.status === 'failed' ? tr('重试') : tr('立即执行');
     actions.append(actionButton(label, () => apply('trigger',label,{runs:item.runs || 0,dueAt:item.dueAt}),feedback));
   }

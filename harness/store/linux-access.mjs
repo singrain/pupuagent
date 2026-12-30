@@ -43,7 +43,7 @@ export class LinuxAccess {
 
   manage(body, authorized) {
     return this.serialize(async () => {
-      if (!authorized()) throw Error('ADMIN_REQUIRED');
+      if (!authorized()) throw Error('ACCESS_REVOKED');
       const { action, id, path } = body;
       if (action === 'list') return this.snapshot();
       if (action === 'revoke') {
@@ -64,7 +64,7 @@ export class LinuxAccess {
 
   async execute({root, mode, cwd, command, reason}, signal, run) {
     const access = this.authority();
-    if (!access?.authorized() || !access.owner) throw Error('ADMIN_REQUIRED');
+    if (!access?.authorized() || !access.owner) throw Error('ACCESS_REVOKED');
     const owner = digest(access.owner);
     const identity = this.files.identities.get(root);
     const channel = access.channel || 'web';
@@ -98,7 +98,7 @@ export class LinuxAccess {
     });
     let exitCode = -1;
     try {
-      if (!access.authorized()) throw Error('ADMIN_REQUIRED');
+      if (!access.authorized()) throw Error('ACCESS_REVOKED');
       const result = await run(combined);
       exitCode = result.exitCode;
       return result;

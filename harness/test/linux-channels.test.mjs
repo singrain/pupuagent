@@ -212,11 +212,13 @@ test('WeCom reconnects a silent owner socket without accepting events from the r
   assert.equal(f.turns.length,1);
 });
 
-test('only a direct owner text gets a regular fixed-origin code, outside model history', async t => {
-  const remote = new RemoteBridge({headless:true});
+test('only a direct owner text gets a single-use fixed-origin code, outside model history', async t => {
+  const remote = new RemoteBridge({headless:true,port:0,linuxSettings:{snapshot:()=>({configured:true})}});
+  t.after(()=>remote.close());
+  await remote.listen();
   remote.enabled = true;
   remote.setURL('https://pupu.example.org');
-  remote.pairing(true);
+  const previousCode = remote.pairing().code;
   const f = await fixture(t,remote);
   const msg = {message_id:'4',message_type:1,from_user_id:'wx-owner',context_token:'owner-context',
     item_list:[{type:1,text_item:{text:'给我远程连接的地址和匹配码'}}]};
@@ -233,8 +235,25 @@ test('only a direct owner text gets a regular fixed-origin code, outside model h
   assert.match(reply.item_list[0].text_item.text,/^https:\/\/pupu\.example\.org\n/);
   assert.match(remote.code,/^\d{12}$/);
   assert.ok(reply.item_list[0].text_item.text.includes(remote.code));
-  assert.equal(remote.adminCode,false);
+  assert.notEqual(remote.code,previousCode);
+  assert.ok(!('adminCode' in remote));
+  assert.doesNotMatch(reply.item_list[0].text_item.text,/普通配对码/);
   assert.ok(remote.codeExpires <= Date.now()+300000);
+  const origin = remote.status().localURL;
+  const headers = {origin,'content-type':'application/json'};
+  const post = (path,body) => fetch(origin+'/api/'+path,{method:'POST',headers,body:JSON.stringify(body)});
+  const code = remote.code;
+  const paired = await post('pair',{code});
+  assert.equal(paired.status,200);
+  headers.cookie = paired.headers.get('set-cookie').split(';')[0];
+  headers['x-pupu-csrf'] = (await paired.json()).csrf;
+  assert.equal((await post('pair',{code})).status,403);
+  const list = await post('linux',{action:'list'});
+  assert.equal(list.status,200);
+  const [current] = (await list.json()).devices;
+  assert.equal(current.current,true);
+  await remote.revoke(current.id);
+  assert.equal((await post('linux',{action:'list'})).status,401);
   assert.equal(f.turns.length,0);
   assert.equal(remote.tunnel.process,null);
 });

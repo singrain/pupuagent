@@ -144,7 +144,7 @@ def install():
             HOME.rename(stage)
             raise
     print(status)
-    print('Run sudo pupu admin to pair the first browser.')
+    print('Run sudo pupu pair to connect your browser.')
 
 
 def managed():

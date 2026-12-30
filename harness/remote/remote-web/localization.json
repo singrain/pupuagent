@@ -543,13 +543,13 @@
     "ko": "임시 연결을 닫았습니다. 기기 페어링은 유지됩니다.",
     "zh-Hant": "已關閉臨時連線。已配對的裝置仍保留。"
   },
-  "普通配对码 {0}，5 分钟内有效，仅可使用一次。请勿转发。": {
-    "en": "Standard pairing code {0}. Valid once for 5 minutes. Do not share.",
-    "es": "Código estándar {0}. Un solo uso durante 5 minutos. No lo compartas.",
-    "pt": "Código padrão {0}. Uso único em 5 minutos. Não compartilhe.",
-    "ja": "一般用ペアリングコード {0}。5 分以内に一度だけ使用できます。転送しないでください。",
-    "ko": "일반 페어링 코드 {0}. 5분 내 한 번만 사용 가능하며 공유하지 마세요.",
-    "zh-Hant": "普通配對碼 {0}，5 分鐘內有效，僅可使用一次。請勿轉發。"
+  "配对码 {0}，5 分钟内有效，仅可使用一次。配对后可管理这台 Pupu，请勿转发。": {
+    "en": "Pairing code {0} is valid once for 5 minutes. It grants management access to this Pupu. Do not forward it.",
+    "es": "El código {0} es de un solo uso y caduca en 5 minutos. Permite gestionar este Pupu. No lo reenvíes.",
+    "pt": "O código {0} vale por 5 minutos e só pode ser usado uma vez. Ele permite gerenciar este Pupu. Não encaminhe.",
+    "ja": "ペアリングコード {0} は5分以内に1回だけ使えます。この Pupu を管理できるようになるため、転送しないでください。",
+    "ko": "페어링 코드 {0}은 5분 동안 한 번만 사용할 수 있습니다. 이 Pupu를 관리할 수 있으므로 전달하지 마세요.",
+    "zh-Hant": "配對碼 {0}，5 分鐘內有效，僅可使用一次。配對後可管理這台 Pupu，請勿轉發。"
   },
   "这是临时公网地址。发送「关闭临时连接」可关闭。": {
     "en": "Temporary public address. Send /remote off to close it.",
@@ -919,13 +919,13 @@
     "ko": "모든 연결에서 이 폴더를 읽고 쓸 수 있습니다.",
     "zh-Hant": "授權後，所有連線均可讀寫此目錄。"
   },
-  "管理员可创建目录或授权已挂载的项目。移除授权会同时撤销命令权限，不会删除文件。": {
-    "en": "Admins can create folders or grant access to mounted projects. Removing access also revokes command permissions and keeps the files.",
-    "es": "Los administradores pueden crear carpetas o autorizar proyectos montados. Retirar el acceso revoca los permisos de comandos y conserva los archivos.",
-    "pt": "Administradores podem criar pastas ou autorizar projetos montados. Revogar o acesso também revoga permissões de comandos e mantém os arquivos.",
-    "ja": "管理者はフォルダを作成したり、マウントしたプロジェクトを許可できます。解除するとコマンド権限も取り消され、ファイルは残ります。",
-    "ko": "관리자는 폴더를 만들거나 마운트된 프로젝트를 허용할 수 있습니다. 권한을 취소하면 명령 권한도 취소되며 파일은 보존됩니다.",
-    "zh-Hant": "管理員可建立目錄或授權已掛載的專案。移除授權會同時撤銷命令權限，不會刪除檔案。"
+  "可创建目录或授权已挂载的项目。移除授权会同时撤销命令权限，不会删除文件。": {
+    "en": "Create folders or grant access to mounted projects. Removing access also revokes command permissions and keeps the files.",
+    "es": "Puedes crear carpetas o autorizar proyectos montados. Retirar el acceso revoca los permisos de comandos y conserva los archivos.",
+    "pt": "Você pode criar pastas ou autorizar projetos montados. Revogar o acesso também revoga permissões de comandos e mantém os arquivos.",
+    "ja": "フォルダの作成やマウント済みプロジェクトの許可ができます。解除するとコマンド権限も取り消され、ファイルは残ります。",
+    "ko": "폴더를 만들거나 마운트된 프로젝트를 허용할 수 있습니다. 권한을 취소하면 명령 권한도 취소되며 파일은 보존됩니다.",
+    "zh-Hant": "可建立目錄或授權已掛載的專案。移除授權會同時撤銷命令權限，不會刪除檔案。"
   },
   "仅本次联网下载依赖，不执行安装脚本。": {
     "en": "Download dependencies online once. Installation scripts will not run.",
@@ -1263,14 +1263,6 @@
     "pt": "Este dispositivo",
     "zh-Hant": "目前裝置"
   },
-  "管理员": {
-    "en": "Admin",
-    "es": "Administrador",
-    "ja": "管理者",
-    "ko": "관리자",
-    "pt": "Administrador",
-    "zh-Hant": "管理員"
-  },
   "最近访问 {0}": {
     "en": "Last seen {0}",
     "es": "Último acceso {0}",
@@ -1303,21 +1295,21 @@
     "pt": "Insira um endereço HTTPS válido.",
     "zh-Hant": "請填寫有效的 HTTPS 服務位址。"
   },
-  "请用管理员配对码登录并配置模型。": {
-    "en": "Use an admin pairing code to sign in and configure a model.",
-    "es": "Usa un código de administrador para iniciar sesión y configurar el modelo.",
-    "ja": "管理者用ペアリングコードでログインし、モデルを設定してください。",
-    "ko": "관리자 페어링 코드로 로그인하여 모델을 설정하세요.",
-    "pt": "Entre com um código de administrador e configure o modelo.",
-    "zh-Hant": "請使用管理員配對碼登入並設定模型。"
+  "请在「模型与设备」中配置模型。": {
+    "en": "Set up a model in Model & devices.",
+    "es": "Configura un modelo en Modelo y dispositivos.",
+    "pt": "Configure um modelo em Modelo e dispositivos.",
+    "ja": "「モデルとデバイス」でモデルを設定してください。",
+    "ko": "모델 및 기기에서 모델을 설정하세요.",
+    "zh-Hant": "請在「模型與裝置」中設定模型。"
   },
-  "输入 Linux 服务器生成的一次性配对码，即可连接这台 Pupu。": {
-    "en": "Enter the one-time code generated on the Linux server to connect to this Pupu.",
-    "es": "Introduce el código de un solo uso generado en el servidor Linux para conectar con este Pupu.",
-    "ja": "Linux サーバーで生成したワンタイムコードを入力して、この Pupu に接続します。",
-    "ko": "Linux 서버에서 생성한 일회용 코드를 입력해 이 Pupu에 연결하세요.",
-    "pt": "Digite o código de uso único gerado no servidor Linux para conectar a este Pupu.",
-    "zh-Hant": "輸入 Linux 伺服器產生的一次性配對碼，即可連接這台 Pupu。"
+  "配对后可管理这台 Pupu 的模型、文件授权和已登录设备。请只在自己的设备上配对。": {
+    "en": "Pair only your own devices. Each can manage models, folder access and signed-in devices for this Pupu.",
+    "es": "Vincula solo tus dispositivos. Cada uno podrá gestionar modelos, acceso a carpetas y dispositivos conectados a este Pupu.",
+    "pt": "Pareie apenas seus dispositivos. Cada um poderá gerenciar modelos, acesso a pastas e dispositivos conectados a este Pupu.",
+    "ja": "自分の端末だけをペアリングしてください。各端末からこの Pupu のモデル、フォルダの権限、ログイン中の端末を管理できます。",
+    "ko": "본인 기기만 페어링하세요. 각 기기에서 이 Pupu의 모델, 폴더 접근 권한 및 로그인한 기기를 관리할 수 있습니다.",
+    "zh-Hant": "配對後可管理這台 Pupu 的模型、檔案授權和已登入裝置。請只在自己的裝置上配對。"
   },
   "配对码 5 分钟内有效，仅可使用一次。可在服务器上撤销登录。": {
     "en": "The code works once within 5 minutes. You can revoke access on the server.",
@@ -10942,5 +10934,181 @@
     "ja": "参加すると LAN 同期が有効になります。招待に外部アドレスが含まれる場合は Cloudflare 同期も有効になります。",
     "ko": "참여하면 LAN 동기화가 켜집니다. 초대에 외부 주소가 있으면 Cloudflare 동기화도 켜집니다.",
     "zh-Hant": "加入時會開啟區域網路同步，邀請中包含跨網位址時也會開啟 Cloudflare 同步。"
+  },
+  "仅补发结果": {
+    "en": "Resend result only",
+    "es": "Reenviar solo el resultado",
+    "pt": "Reenviar apenas o resultado",
+    "ja": "結果のみ再送信",
+    "ko": "결과만 다시 보내기",
+    "zh-Hant": "僅補發結果"
+  },
+  "本机归档": {
+    "en": "Local archive",
+    "es": "Archivo local",
+    "pt": "Arquivo local",
+    "ja": "ローカルアーカイブ",
+    "ko": "로컬 보관함",
+    "zh-Hant": "本機封存"
+  },
+  "本方用量": {
+    "en": "Your usage",
+    "es": "Tu uso",
+    "pt": "Seu uso",
+    "ja": "自分の使用量",
+    "ko": "내 사용량",
+    "zh-Hant": "我方用量"
+  },
+  "归档": {
+    "en": "Archive",
+    "es": "Archivar",
+    "pt": "Arquivar",
+    "ja": "アーカイブ",
+    "ko": "보관",
+    "zh-Hant": "封存"
+  },
+  "立即同步": {
+    "en": "Sync now",
+    "es": "Sincronizar ahora",
+    "pt": "Sincronizar agora",
+    "ja": "今すぐ同期",
+    "ko": "지금 동기화",
+    "zh-Hant": "立即同步"
+  },
+  "整条讨论将从双方看板移除，副本仅保存在本机。": {
+    "en": "This thread will leave both boards. A copy will stay on this device only.",
+    "es": "El hilo se quitará de ambos tableros. Solo se guardará una copia local.",
+    "pt": "A conversa sairá dos dois quadros. Uma cópia ficará apenas neste dispositivo.",
+    "ja": "双方のボードからスレッドを削除し、この端末にのみコピーを保存します。",
+    "ko": "양쪽 보드에서 대화가 사라지고 이 기기에만 사본이 남습니다.",
+    "zh-Hant": "整條討論將從雙方看板移除，副本僅儲存在本機。"
+  },
+  "创建文件夹？": {
+    "en": "Create folder?",
+    "es": "¿Crear carpeta?",
+    "pt": "Criar pasta?",
+    "ja": "フォルダを作成しますか？",
+    "ko": "폴더를 만들까요?",
+    "zh-Hant": "建立資料夾？"
+  },
+  "将在后台运行，可在任务中查看或停止。": {
+    "en": "Runs in the background. View or stop it in Tasks.",
+    "es": "Se ejecutará en segundo plano. Consulta o detén la ejecución en Tareas.",
+    "pt": "Será executado em segundo plano. Veja ou pare em Tarefas.",
+    "ja": "バックグラウンドで実行します。タスクで確認・停止できます。",
+    "ko": "백그라운드에서 실행합니다. 작업에서 확인하거나 중지할 수 있습니다.",
+    "zh-Hant": "將在背景執行，可在任務中查看或停止。"
+  },
+  "已请求停止": {
+    "en": "Stop requested",
+    "es": "Detención solicitada",
+    "pt": "Parada solicitada",
+    "ja": "停止を要求しました",
+    "ko": "중지 요청됨",
+    "zh-Hant": "已要求停止"
+  },
+  "结果待核实，请勿重复派发": {
+    "en": "Result unverified. Do not resubmit.",
+    "es": "Resultado sin verificar. No lo vuelvas a enviar.",
+    "pt": "Resultado não verificado. Não reenvie.",
+    "ja": "結果は未確認です。再送しないでください。",
+    "ko": "결과 확인이 필요합니다. 다시 요청하지 마세요.",
+    "zh-Hant": "結果待核實，請勿重複派發"
+  },
+  "备份与迁移": {
+    "en": "Backup and migration",
+    "es": "Copia y migración",
+    "pt": "Backup e migração",
+    "ja": "バックアップと移行",
+    "ko": "백업 및 이전",
+    "zh-Hant": "備份與移轉"
+  },
+  "创建加密备份": {
+    "en": "Create encrypted backup",
+    "es": "Crear copia cifrada",
+    "pt": "Criar backup criptografado",
+    "ja": "暗号化バックアップを作成",
+    "ko": "암호화 백업 만들기",
+    "zh-Hant": "建立加密備份"
+  },
+  "恢复到新目录": {
+    "en": "Restore to a new folder",
+    "es": "Restaurar en una carpeta nueva",
+    "pt": "Restaurar em nova pasta",
+    "ja": "新しいフォルダに復元",
+    "ko": "새 폴더에 복원",
+    "zh-Hant": "還原至新資料夾"
+  },
+  "操作失败，请检查目录、密钥和备份大小。": {
+    "en": "Check the folders, key and backup size, then try again.",
+    "es": "Comprueba las carpetas, la clave y el tamaño de la copia.",
+    "pt": "Confira as pastas, a chave e o tamanho do backup.",
+    "ja": "フォルダ、鍵、バックアップサイズを確認してください。",
+    "ko": "폴더, 키, 백업 크기를 확인하세요.",
+    "zh-Hant": "操作失敗，請檢查資料夾、金鑰與備份大小。"
+  },
+  "选择对应的备份和密钥目录。恢复到备份旁的新目录，不切换当前账号，不自动运行任务。": {
+    "en": "Choose matching backup and key folders. Recovery creates a new folder beside the backup data. Your active profile stays in place and tasks stay inactive.",
+    "es": "Selecciona las carpetas de copia y clave correspondientes. Se creará una carpeta nueva junto a los datos sin cambiar el perfil ni ejecutar tareas.",
+    "pt": "Selecione as pastas de backup e chave correspondentes. Os dados vão para uma nova pasta ao lado do backup, sem mudar de perfil nem executar tarefas.",
+    "ja": "対応するバックアップと鍵のフォルダを選択してください。バックアップの隣に新しいフォルダを作成します。プロファイルは切り替わらず、タスクは実行されません。",
+    "ko": "일치하는 백업 및 키 폴더를 선택하세요. 백업 옆에 새 폴더를 만듭니다. 프로필은 그대로 유지되며 작업은 실행되지 않습니다.",
+    "zh-Hant": "選擇對應的備份與金鑰資料夾。還原至備份旁的新資料夾，不切換目前帳號，也不自動執行任務。"
+  },
+  "分别选择两个独立目录，妥善保管密钥。最多 64 MiB，不含登录凭据，外部空间需另选。": {
+    "en": "Choose separate folders and keep the key safe. Up to 64 MiB. Excludes sign-in credentials. Select external Spaces separately.",
+    "es": "Elige carpetas separadas y protege la clave. Máximo 64 MiB. Excluye credenciales. Selecciona los espacios externos por separado.",
+    "pt": "Escolha pastas separadas e guarde a chave. Até 64 MiB. Exclui credenciais. Selecione espaços externos à parte.",
+    "ja": "別々のフォルダを選択し、鍵を保管してください。上限 64 MiB。ログイン情報は除外されます。外部スペースは別途選択してください。",
+    "ko": "별도 폴더를 선택하고 키를 안전하게 보관하세요. 최대 64 MiB로 로그인 정보는 제외됩니다. 외부 공간은 따로 선택하세요.",
+    "zh-Hant": "分別選擇兩個獨立資料夾，妥善保管金鑰。最多 64 MiB，不含登入憑證，外部空間需另外選擇。"
+  },
+  "密钥目录": {
+    "en": "Key folder",
+    "es": "Carpeta de clave",
+    "pt": "Pasta da chave",
+    "ja": "鍵のフォルダ",
+    "ko": "키 폴더",
+    "zh-Hant": "金鑰資料夾"
+  },
+  "备份目录": {
+    "en": "Backup folder",
+    "es": "Carpeta de copia",
+    "pt": "Pasta de backup",
+    "ja": "バックアップフォルダ",
+    "ko": "백업 폴더",
+    "zh-Hant": "備份資料夾"
+  },
+  "未包含的空间：{0}": {
+    "en": "Excluded Spaces: {0}",
+    "es": "Espacios excluidos: {0}",
+    "pt": "Espaços excluídos: {0}",
+    "ja": "除外したスペース：{0}",
+    "ko": "제외된 공간: {0}",
+    "zh-Hant": "未包含的空間：{0}"
+  },
+  "选择要额外备份的空间目录": {
+    "en": "Include additional Space folders",
+    "es": "Incluir otras carpetas de espacios",
+    "pt": "Incluir outras pastas de espaços",
+    "ja": "追加するスペースのフォルダを選択",
+    "ko": "추가할 공간 폴더 선택",
+    "zh-Hant": "選擇要額外備份的空間資料夾"
+  },
+  "选中后将包含目录下的全部文件，请先核对路径。": {
+    "en": "Check each path. Every file in selected folders will be included.",
+    "es": "Verifica las rutas. Se incluirán todos los archivos de las carpetas seleccionadas.",
+    "pt": "Confira os caminhos. Todos os arquivos das pastas selecionadas serão incluídos.",
+    "ja": "選択したフォルダの全ファイルを含めます。パスをご確認ください。",
+    "ko": "선택한 폴더의 모든 파일이 포함됩니다. 경로를 확인하세요.",
+    "zh-Hant": "勾選後將包含資料夾內的所有檔案，請先核對路徑。"
+  },
+  "暂无空间": {
+    "en": "No Spaces yet",
+    "es": "Aún no hay espacios",
+    "pt": "Ainda não há espaços",
+    "ja": "スペースはまだありません",
+    "ko": "아직 공간 없음",
+    "zh-Hant": "尚無空間"
   }
 }

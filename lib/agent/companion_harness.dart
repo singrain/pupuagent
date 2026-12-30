@@ -612,6 +612,9 @@ class CompanionTask {
     this.runs,
     this.lastRunStatus,
     this.history = const [],
+    this.canTrigger = false,
+    this.canResend = false,
+    this.dueRevision,
     this.nextAttemptAt,
     this.result,
     this.resultTruncated = false,
@@ -637,6 +640,12 @@ class CompanionTask {
       deliveryStatus;
   final DateTime? dueAt, nextAttemptAt;
   final int? repeatMinutes, attempts, runs;
+  final bool canTrigger, canResend;
+  final String? dueRevision;
+  Map<String, dynamic> get occurrence => {
+    'runs': runs ?? 0,
+    'dueAt': dueRevision ?? dueAt?.toUtc().toIso8601String(),
+  };
   final bool resultTruncated;
   final List<Map<String, dynamic>> history;
 
@@ -665,6 +674,9 @@ class CompanionTask {
     kind: data['kind'] as String?,
     title: data['title'] as String?,
     text: data['text'] as String?,
+    canTrigger: data['canTrigger'] == true,
+    canResend: data['canResend'] == true,
+    dueRevision: data['dueAt'] is String ? data['dueAt'] as String : null,
     dueAt: _taskTime(data['dueAt']),
     repeatMinutes: _taskInt(data['repeatMinutes']),
     status: data['status'] as String?,
@@ -1116,6 +1128,9 @@ abstract class CompanionHarness {
     String? taskId,
     Map<String, dynamic>? decision,
   }) async => throw UnimplementedError('task_approval');
+  Future<List<Map<String, dynamic>>> windowsJobs({String? stop}) async =>
+      const [];
+
   Future<CompanionTaskPage> listTasks({int offset = 0, int limit = 50}) async =>
       throw UnimplementedError('list_tasks');
 
@@ -1191,6 +1206,13 @@ abstract class CompanionHarness {
       CompanionSearchResult.empty;
 
   /// Pick a directory: for the path only, not a global grant.
+  Future<String?> pickBackupFolder() => pickFolder();
+  Future<Map<String, dynamic>> portableBackup(
+    String folder,
+    String vault,
+    bool restore, {
+    List<String> include = const [],
+  }) async => throw UnsupportedError('backup');
   Future<String?> pickFolder() async => null;
   Future<void> restoreSession(String id) async {}
   void dispose() {}

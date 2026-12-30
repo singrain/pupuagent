@@ -26,7 +26,8 @@ export function taskPage(source, now, canTrigger, { offset = 0, limit = 50, atte
       if (task.execution?.pending) projected.approval = { ...task.execution.pending };
       if (!attentionOnly && task.history?.length) projected.history = task.history;
       if (canTrigger && !attentionOnly) {
-        projected.canTrigger = canTrigger(task);
+        if (canTrigger(task)) projected.canTrigger = true;
+        if (task.undelivered && task.deliveryStatus === 'failed' && ['pending','completed'].includes(task.status)) projected.canResend = true;
       }
       return projected;
     }),

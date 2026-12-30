@@ -80,7 +80,7 @@ export class LinuxFiles extends FileAccess {
   }
 
   async change(action, path, authorized) {
-    if (!authorized()) throw Error('ADMIN_REQUIRED');
+    if (!authorized()) throw Error('ACCESS_REVOKED');
     const before = [...this.roots];
     const ids = new Map(this.identities);
     try {
@@ -89,7 +89,7 @@ export class LinuxFiles extends FileAccess {
         this.roots = this.roots.filter(root => root !== path);
         this.identities.delete(path);
       } else throw Error('WORKSPACE_INVALID');
-      if (!authorized()) throw Error('ADMIN_REQUIRED');
+      if (!authorized()) throw Error('ACCESS_REVOKED');
       await writeJson(this.path, this.roots.slice(1).map(path => ({ path, identity:this.identities.get(path) })));
       return path;
     } catch (error) {

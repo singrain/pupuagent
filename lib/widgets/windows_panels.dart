@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../agent/companion_harness.dart';
@@ -5,6 +7,7 @@ import '../agent/windows_shell.dart';
 import '../l10n/pupu_localizations.dart';
 import 'pupu_channel_binding.dart';
 import 'weixin_binding.dart';
+import 'portable_backup.dart';
 
 enum WindowsPanel {
   tasks('查看任务', Icons.alarm_outlined),
@@ -37,9 +40,11 @@ class WindowsPanelDialog extends StatefulWidget {
 class _PanelState extends State<WindowsPanelDialog> {
   CompanionHarness get h => widget.harness;
   List<CompanionTask> tasks = [];
+  List<Map<String, dynamic>> jobs = [];
   List<CompanionSpace> spaces = [];
   Map<String, dynamic>? channels;
   bool busy = false, refreshPending = false;
+  Timer? jobRefresh;
   String? error;
   int? loginStart;
   int sharedAttention = 0;
@@ -55,6 +60,7 @@ class _PanelState extends State<WindowsPanelDialog> {
 
   @override
   void dispose() {
+    jobRefresh?.cancel();
     if (widget.panel == WindowsPanel.channels) h.onChannelStatus = null;
     if (widget.panel == WindowsPanel.spaces) h.onSharedSpace = null;
     super.dispose();
@@ -65,6 +71,7 @@ class _PanelState extends State<WindowsPanelDialog> {
       refreshPending = true;
       return;
     }
+    jobRefresh?.cancel();
     setState(() {
       busy = true;
       error = null;
@@ -86,6 +93,7 @@ class _PanelState extends State<WindowsPanelDialog> {
             offset = next;
           }
           tasks = items;
+          jobs = await h.windowsJobs();
         case WindowsPanel.spaces:
           spaces = await h.listSpaces();
           try {
@@ -101,16 +109,22 @@ class _PanelState extends State<WindowsPanelDialog> {
         default:
           break;
       }
-    } catch (_) {
-      error = widget.panel == WindowsPanel.system
-          ? tr('设置没能保存，请重试。')
-          : tr('连接未就绪');
+    } catch (e) {
+      error = switch (e.toString()) {
+        final s when s.contains('DELIVERY_FAILED') => tr('没有确认送达'),
+        final s when s.contains('TASK_CHANGED') => tr('确认已过期，请刷新任务列表。'),
+        _ =>
+          widget.panel == WindowsPanel.system ? tr('设置没能保存，请重试。') : tr('连接未就绪'),
+      };
     } finally {
       if (mounted) {
         setState(() => busy = false);
         if (refreshPending) {
           refreshPending = false;
           refresh();
+        } else if (jobs.any((job) => job['status'] == 'running') &&
+            error == null) {
+          jobRefresh = Timer(const Duration(seconds: 4), refresh);
         }
       }
     }
@@ -159,10 +173,30 @@ class _PanelState extends State<WindowsPanelDialog> {
       ) ??
       false;
 
+  Widget runButton(CompanionTask task, String action, String label) =>
+      TextButton(
+        onPressed: busy
+            ? null
+            : () async {
+                if (await confirm(label, task.title ?? task.text ?? task.id) &&
+                    mounted) {
+                  await refresh(
+                    () => h.taskAction(
+                      action,
+                      taskId: task.id,
+                      decision: task.occurrence,
+                    ),
+                  );
+                }
+              },
+        child: Text(label),
+      );
+
   List<Widget> content() {
     switch (widget.panel) {
       case WindowsPanel.system:
         return [
+          PortableBackup(h),
           SwitchListTile(
             title: Text(tr('登录 Windows 时启动 Pupu')),
             subtitle: Text(
@@ -180,33 +214,121 @@ class _PanelState extends State<WindowsPanelDialog> {
         ];
       case WindowsPanel.tasks:
         return [
-          if (!busy && tasks.isEmpty && error == null)
+          for (final job in jobs)
+            ExpansionTile(
+              key: PageStorageKey('pupu-job-${job['id']}'),
+              title: Text('Codex · ${job['title']}'),
+              subtitle: Text(switch (job['status']) {
+                'running' => tr('运行中'),
+                'completed' => tr('已完成'),
+                'stopped' => tr('已请求停止'),
+                _ => tr('结果待核实，请勿重复派发'),
+              }),
+              children: [
+                if (job['output'] is String)
+                  SelectableText(job['output'] as String),
+                if (job['status'] == 'running')
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            if (await confirm(
+                                  tr('停止任务'),
+                                  job['title'] as String,
+                                ) &&
+                                mounted) {
+                              await refresh(() async {
+                                await h.windowsJobs(stop: job['id'] as String);
+                              });
+                            }
+                          },
+                    child: Text(tr('停止任务')),
+                  ),
+              ],
+            ),
+          if (!busy && tasks.isEmpty && jobs.isEmpty && error == null)
             Text(tr('当前没有定时任务。直接跟我说要提醒什么就行。')),
-          for (final task in tasks)
+          for (final task in tasks) ...[
             ListTile(
               title: Text(task.title ?? task.text ?? task.id),
               subtitle: Text(
                 [
                   if (task.dueAt != null)
                     task.dueAt!.toLocal().toString().split('.').first,
+                  if (task.status == 'running') tr('运行中'),
                   ?task.result,
                 ].join('\n'),
               ),
-              trailing: TextButton(
-                onPressed: () async {
-                  if (await confirm(
-                        tr('取消任务'),
-                        task.title ?? task.text ?? task.id,
-                      ) &&
-                      mounted) {
-                    await refresh(
-                      () => h.taskAction('cancel', taskId: task.id),
-                    );
-                  }
-                },
-                child: Text(tr('取消任务')),
-              ),
+              trailing:
+                  [
+                    'running',
+                    'completed',
+                    'cancelled',
+                    'failed',
+                  ].contains(task.status)
+                  ? null
+                  : TextButton(
+                      onPressed: () async {
+                        if (await confirm(
+                              tr('取消任务'),
+                              task.title ?? task.text ?? task.id,
+                            ) &&
+                            mounted) {
+                          await refresh(
+                            () => h.taskAction('cancel', taskId: task.id),
+                          );
+                        }
+                      },
+                      child: Text(tr('取消任务')),
+                    ),
             ),
+            if (task.canTrigger || task.canResend)
+              Wrap(
+                children: [
+                  if (task.canResend) runButton(task, 'resend', tr('仅补发结果')),
+                  if (task.canTrigger)
+                    runButton(
+                      task,
+                      'manual',
+                      task.status == 'failed' ? tr('重试') : tr('立即执行'),
+                    ),
+                ],
+              ),
+            if (task.history.isNotEmpty)
+              ExpansionTile(
+                key: PageStorageKey('pupu-task-history-${task.id}'),
+                title: Text(tr('任务记录 · {0}', [task.history.length])),
+                children: [
+                  for (final entry in task.history)
+                    ListTile(
+                      title: Text(
+                        [
+                          if (DateTime.tryParse(entry['at'] ?? '')
+                              case final at?)
+                            at.toLocal().toString().split('.').first,
+                          switch (entry['status']) {
+                            'completed' => tr('已完成'),
+                            'failed' => tr('失败'),
+                            'retrying' => tr('正在重试'),
+                            'needs_verification' => tr('需要核对结果'),
+                            'waiting_environment' => tr('等待环境恢复'),
+                            'waiting_approval' => tr('等待授权'),
+                            'budget_exhausted' => tr('任务额度已用完'),
+                            _ => tr('未知'),
+                          },
+                          if (entry['delivery'] == 'failed') tr('没有确认送达'),
+                        ].whereType<String>().join(' · '),
+                      ),
+                      subtitle: Text(
+                        [
+                          if (entry['reason'] is String) tr(entry['reason']),
+                          ...?entry['issues'] as List?,
+                        ].whereType<String>().join(' · '),
+                      ),
+                    ),
+                ],
+              ),
+          ],
         ];
       case WindowsPanel.spaces:
         return [
@@ -235,16 +357,16 @@ class _PanelState extends State<WindowsPanelDialog> {
             leading: const Icon(Icons.add_box_outlined),
             title: Text(tr('创建共享空间')),
             onTap: () => refresh(
-              () async => WindowsShell.openSpace(
-                await boardsUrl(dialog: 'create'),
-              ),
+              () async =>
+                  WindowsShell.openSpace(await boardsUrl(dialog: 'create')),
             ),
           ),
           ListTile(
             leading: const Icon(Icons.login_outlined),
             title: Text(tr('加入共享空间')),
             onTap: () => refresh(
-              () async => WindowsShell.openSpace(await boardsUrl(dialog: 'join')),
+              () async =>
+                  WindowsShell.openSpace(await boardsUrl(dialog: 'join')),
             ),
           ),
           const Divider(),
