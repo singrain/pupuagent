@@ -137,13 +137,16 @@ test('权限说明框不会给自己留一个“始终允许”', async () => {
   assert.match(swift, /if key != nil && !isNotice \{ alert\.addButton/);
 });
 
-test('“去授权”不清理已有系统授权，直接叫系统框并打开设置', async () => {
+test('“去授权”会先清掉旧授权，再叫系统框、开设置', async () => {
   const swift = await read('macos/Runner/MainFlutterWindow.swift');
   const block = swift.slice(swift.indexOf('private func presentPermissionHelp'), swift.indexOf('private func showDesktopAlert'));
-  // Resetting TCC records here turns an already-granted permission off and makes the
-  // user enable it again. Missing grants are requested directly; the user keeps control.
-  assert.ok(!block.includes('resetGrant'), '权限提示不应重置系统授权');
-  assert.ok(!swift.includes('/usr/bin/tccutil'), '原生代码不应调用 tccutil');
+  // Ad-hoc builds change identity: stale records make the system think it's granted while
+  // the toggle doesn't match this binary.
+  assert.match(block, /resetGrant/);
+  // Clear both: screen recording sticks to old records too; only Accessibility leaves
+  // screenshot failures silent.
+  assert.match(block, /resetGrant\("Accessibility"/);
+  assert.match(block, /resetGrant\("ScreenCapture"/);
   assert.match(block, /AXIsProcessTrustedWithOptions/);
   assert.match(block, /NSWorkspace\.shared\.open/);
   // Reading trees, clicking and typing need Accessibility only; asking for screen
