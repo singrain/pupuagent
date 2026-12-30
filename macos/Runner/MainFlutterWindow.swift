@@ -636,17 +636,6 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private var flutterMessenger: FlutterBinaryMessenger?
   private let fileAccess = PupuFileAccess()
 
-  /// Clear old permission records for this bundle.
-  ///
-  /// Each ad-hoc build is a new identity; old records make the system think it
-  /// was already granted.
-  private static func resetGrant(_ service: String, _ bundleId: String) {
-    let reset = Process()
-    reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-    reset.arguments = ["reset", service, bundleId]
-    try? reset.run()
-    reset.waitUntilExit()
-  }
   private func pruneCommandTrust() {
     let folders = UserDefaults.standard.stringArray(forKey: "pupu.commandTrustedFolders") ?? []
     UserDefaults.standard.set(folders.filter { fileAccess.paths.contains($0) }, forKey: "pupu.commandTrustedFolders")
@@ -743,14 +732,14 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         // The dialog callback is off the main thread; the system prompt must be
         // requested on it, or it silently does nothing.
         DispatchQueue.main.async {
-          // Clear both: screen recording also sticks to old records.
-          if let bundleId = Bundle.main.bundleIdentifier {
-            if !AXIsProcessTrusted() { Self.resetGrant("Accessibility", bundleId) }
-            if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() { Self.resetGrant("ScreenCapture", bundleId) }
-          }
           let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
           _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-          if #available(macOS 10.15, *) { _ = CGRequestScreenCaptureAccess() }
+          // Only ask for Screen Recording when the preflight says it is missing.
+          // Never reset TCC records here: doing so turns off a permission the user
+          // already granted and forces them to open it again.
+          if #available(macOS 10.15, *), !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+          }
           // The system prompt may not lead there; open Settings yourself too.
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
