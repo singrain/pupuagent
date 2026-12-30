@@ -198,3 +198,19 @@ test('a forged host cannot reach the hub endpoints', async t => {  const f = awa
   // Remote off gives 503, on gives 403; either way not allowed.
   assert.ok(status >= 400, `expected a refusal, got ${status}`);
 });
+
+test('pairing explains unreachable quick links, timeouts, throttling and invalid codes separately',async()=>{
+  const bridge=new RemoteBridge({});
+  const run=request=>bridge.pairWith('https://test.trycloudflare.com','fixture',request);
+  for (const [expected,reply] of [
+    ['HUB_TUNNEL_UNREACHABLE',()=>new Response('Origin DNS error',{status:530})],
+    ['HUB_TUNNEL_UNREACHABLE',()=>{throw new TypeError('fetch failed');}],
+    ['HUB_TUNNEL_UNREACHABLE',()=>new Response('Access denied',{status:403})],
+    ['HUB_TIMEOUT',()=>{throw new DOMException('timeout','TimeoutError');}],
+    ['HUB_PAIR_RATE_LIMIT',()=>new Response(null,{status:429})],
+    ['HUB_PAIR_FAILED',()=>Response.json({error:'PAIR_CODE_INVALID'},{status:403})],
+  ]) await assert.rejects(run(async(url,init)=>{
+    assert.equal(init.redirect,'manual');
+    return reply();
+  }),e=>e.message===expected && !!e.hubHint && !e.hubHint.includes('fixture'));
+});

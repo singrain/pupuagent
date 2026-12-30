@@ -1596,7 +1596,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return; shuttingDown = true;
   boardAgent?.close();
-  clearInterval(timer); clearInterval(dreamTimer); clearInterval(heartbeat); remote.close();
+  clearInterval(timer); clearInterval(dreamTimer); clearInterval(heartbeat); const stopped=remote.close();
   const force = setTimeout(() => process.exit(0), 5000);
   if (windowsJobs?.active) {
     windowsJobs.active.controller.abort();
@@ -1608,6 +1608,7 @@ async function shutdown() {
   } catch {
     // Best effort: the app is already closing; the fixed port must be released.
   }
+  await stopped;
   clearTimeout(force);
   process.exit(0);
 }

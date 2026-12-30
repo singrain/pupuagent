@@ -1,40 +1,159 @@
+import { fetchExternal } from './remote-http.mjs';
 import { platform } from 'node:process';
-import { spawn } from 'node:child_process';
+import { fork } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+function guardedSpawn(binary,args) {
+  return fork(new URL('./tunnel-guardian.mjs',import.meta.url),[binary,...args],{
+    execArgv:[],windowsHide:true,stdio:['ignore','ignore','pipe','ipc'],
+  });
+}
+
+const originPattern = /^https:\/\/[a-z0-9-]{1,63}\.trycloudflare\.com$/;
+const nonce = () => randomBytes(24).toString('hex');
+
+// A logged URL and a live edge connection don't prove the public hostname resolves.
+// Only a fresh round trip to this particular harness can publish the URL.
+export async function probeTunnel(check, signal, request = fetchExternal) {
+  try {
+    const res = await request(check.url + check.path, {
+      redirect:'manual', cache:'no-store', signal:AbortSignal.any([signal,AbortSignal.timeout(5000)]),
+    });
+    void res.body?.cancel().catch(()=>{});
+    if (res.status === 204 && res.headers.get('x-pupu-check') === check.answer) return 'ok';
+  } catch { /* A local outage should not rotate a working hostname. */ }
+  if (signal.aborted) return 'offline';
+  try {
+    const control = await request('https://trycloudflare.com/', {
+      method:'HEAD', redirect:'manual', signal:AbortSignal.any([signal,AbortSignal.timeout(3000)]),
+    });
+    return control.status < 500 && control.status !== 429 ? 'unreachable' : 'offline';
+  } catch { return 'offline'; }
+}
+
 export class TemporaryTunnel {
-  constructor(onURL, { binary = fileURLToPath(new URL(platform === 'win32' ? '../../cloudflared.exe' : '../../pupu-runtime/cloudflared', import.meta.url)), spawnProcess = spawn } = {}) { Object.assign(this, { onURL, binary, spawnProcess }); }
-  start(port, { renew = false } = {}) {
-    // Share in-flight starts, but an explicit renewal must replace a live tunnel.
+  process = null;
+  ready = false;
+  retiring = new Set();
+  constructor(onURL, {
+    binary = fileURLToPath(new URL(platform === 'win32' ? '../../cloudflared.exe' : '../../pupu-runtime/cloudflared', import.meta.url)),
+    spawnProcess = guardedSpawn, probe = probeTunnel, heartbeat = 45000, delays = [2000,5000,10000,15000],
+    grace = 1500, startup = 85000,
+  } = {}) {
+    Object.assign(this,{onURL,binary,spawnProcess,probe,heartbeat,delays,grace,startup});
+  }
+
+  respond(req,res) {
+    const check=this.check;
+    if (!check || req.method!=='GET' || req.url!==check.path || req.headers.host!==new URL(check.url).host) return false;
+    res.writeHead(204,{'cache-control':'no-store','x-pupu-check':check.answer});
+    res.end();
+    return true;
+  }
+
+  start(port, {renew=false}={}) {
     if (this.pending && (!renew || !this.ready)) return this.pending;
     if (renew) this.stop();
-    const process = this.spawnProcess(this.binary, ['tunnel', '--config', platform === 'win32' ? 'NUL' : '/dev/null', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`, '--protocol', 'http2'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-    this.process = process;
-    this.pending = new Promise((resolve, reject) => {
-      let buffer = '', settled = false;
-      const fail = (reason = 'TUNNEL_UNAVAILABLE') => {
+    let child;
+    try {
+      child=this.spawnProcess(this.binary,['tunnel','--config',platform==='win32'?'NUL':'/dev/null','--no-autoupdate','--url',
+        'http://127.0.0.1:'+port,'--protocol','http2'],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+    } catch {
+      this.onURL(null,'TUNNEL_UNAVAILABLE');
+      return Promise.reject(Error('TUNNEL_UNAVAILABLE'));
+    }
+    this.process=child;
+    this.unverified=false;
+    const controller=new AbortController();
+    let buffer='', candidate, timer, failures=0;
+    const current=()=>this.process===child && !controller.signal.aborted;
+    const force=()=>{ if (child.pid && child.exitCode==null && child.signalCode==null) child.kill('SIGKILL'); };
+    if (!child.disconnect) {
+      process.once('exit',force);
+      child.once('exit',()=>process.off('exit',force));
+    }
+    this.pending = new Promise((resolve,reject)=>{
+      const deadline=setTimeout(()=>fail('TUNNEL_UNAVAILABLE'),this.startup);
+      deadline.unref();
+      const fail=(reason,exited=false)=>{
+        if (!current()) return;
+        clearTimeout(deadline);
         clearTimeout(timer);
-        if (!settled) { settled = true; reject(new Error(reason)); }
-        if (this.process === process) { this.process = null; this.pending = null; this.ready = false; this.cancel = null; this.onURL(null); }
+        controller.abort();
+        this.process=this.pending=this.cancel=this.check=null;
+        this.ready=false;
+        reject(Error(reason || 'TUNNEL_UNAVAILABLE'));
+        if (!exited) this.terminate(child,force);
+        if (exited || !child.pid) process.off('exit',force);
+        this.onURL(null,reason);
       };
-      this.cancel = fail;
-      const timer = setTimeout(() => { fail(); process.kill(); }, 45000); timer.unref();
-      process.stderr.on('data', chunk => {
-        buffer = (buffer + chunk.toString()).slice(-16000);
-        // Cloudflare rate-limits unauthenticated quick tunnels with 429. Say so separately,
-        // or the UI only shows failed.
-        if (!settled && /status 429\b/.test(buffer)) { fail('TUNNEL_RATE_LIMITED'); process.kill(); return; }
-        const match = buffer.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/);
-        if (match && !settled && this.process === process) { settled = true; this.ready = true; clearTimeout(timer); this.onURL(match[0]); resolve(match[0]); }
+      this.cancel=()=>fail(null);
+      const inspect=async()=>{
+        const check=this.check={url:candidate,path:'/.well-known/pupu-check/'+nonce(),answer:nonce()};
+        let result;
+        try { result=await this.probe(check,controller.signal); }
+        catch { result='offline'; }
+        if (!current()) return;
+        this.check=null;
+        let delay=this.heartbeat;
+        this.unverified=result!=='ok';
+        if (result==='ok') {
+          failures=0;
+          if (!this.ready) {
+            clearTimeout(deadline);
+            this.ready=true;
+            this.onURL(candidate);
+            resolve(candidate);
+          }
+        } else if (result==='offline') {
+          failures=0;
+          delay=this.ready ? 15000 : 2000;
+        } else {
+          // A first lookup can cache a negative answer for a minute while
+          // Quick Tunnel publishes its DNS record. Give that cache time to expire.
+          const delays=this.ready ? this.delays : [2000,5000,10000,15000,20000,15000];
+          if (failures>=delays.length) return fail('TUNNEL_UNREACHABLE');
+          delay=delays[failures++];
+        }
+        timer=setTimeout(inspect,delay);
+        timer.unref();
+      };
+      child.stderr.on('data',chunk=>{
+        if (!current() || candidate) return;
+        buffer=(buffer+chunk.toString()).slice(-16000);
+        if (/status 429\b/.test(buffer)) return fail('TUNNEL_RATE_LIMITED');
+        const match=buffer.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b/);
+        if (!match || !originPattern.test(match[0])) return;
+        candidate=match[0];
+        void inspect();
       });
-      process.once('error', () => fail()); process.once('exit', () => fail());
+      child.once('error',()=>fail('TUNNEL_UNAVAILABLE'));
+      child.once('exit',()=>fail('TUNNEL_UNAVAILABLE',true));
     });
     return this.pending;
   }
+
+  terminate(child,force) {
+    // killed only indicates that a signal was sent. Wait for actual exit before
+    // dropping the forced-shutdown fallback, including during address changes.
+    if (!child.pid) { child.kill(); return; }
+    const done=new Promise(resolve=>{
+      const timer=setTimeout(()=>{
+        if (!child.disconnect) force();
+        resolve();
+      },child.disconnect ? 3000 : this.grace);
+      child.once('exit',()=>{ clearTimeout(timer); resolve(); });
+      if (child.disconnect) {
+        if (child.connected) child.disconnect();
+      } else child.kill();
+    });
+    this.retiring.add(done);
+    void done.then(()=>this.retiring.delete(done));
+  }
+
   stop() {
-    const process = this.process;
     this.cancel?.();
-    this.process = null; this.pending = null; this.ready = false; this.cancel = null;
-    process?.kill(); this.onURL(null);
+    return Promise.all(this.retiring);
   }
 }

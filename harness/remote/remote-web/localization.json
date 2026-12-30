@@ -11110,5 +11110,45 @@
     "ja": "スペースはまだありません",
     "ko": "아직 공간 없음",
     "zh-Hant": "尚無空間"
+  },
+  "临时地址无法访问，请在对方 Pupu 确认最新地址后重试。": {
+    "en": "Temporary link unreachable. Check the latest address on the other Pupu and try again.",
+    "es": "El enlace temporal no responde. Comprueba la dirección actual en el otro Pupu.",
+    "pt": "Link temporário inacessível. Confira o endereço atual no outro Pupu.",
+    "ja": "一時リンクに接続できません。相手の Pupu で最新のアドレスを確認してください。",
+    "ko": "임시 주소에 연결할 수 없습니다. 상대 Pupu에서 최신 주소를 확인하세요.",
+    "zh-Hant": "暫時無法連上臨時網址，請在對方 Pupu 確認最新網址後重試。"
+  },
+  "无法连接这台 Pupu，请检查地址、网络和远程连接设置。": {
+    "en": "Cannot reach Pupu. Check the address, network and remote access settings.",
+    "es": "No se pudo conectar a Pupu. Revisa la dirección, la red y el acceso remoto.",
+    "pt": "Não foi possível acessar o Pupu. Confira o endereço, a rede e o acesso remoto.",
+    "ja": "Pupu に接続できません。アドレス、ネットワーク、リモート接続設定を確認してください。",
+    "ko": "Pupu에 연결할 수 없습니다. 주소, 네트워크 및 원격 연결 설정을 확인하세요.",
+    "zh-Hant": "無法連上這台 Pupu，請檢查網址、網路與遠端連線設定。"
+  },
+  "连接超时，请检查网络后重试。": {
+    "en": "Connection timed out. Check your network and try again.",
+    "es": "La conexión agotó el tiempo de espera. Comprueba la red e inténtalo de nuevo.",
+    "pt": "Tempo de conexão esgotado. Confira a rede e tente novamente.",
+    "ja": "接続がタイムアウトしました。ネットワークを確認して再試行してください。",
+    "ko": "연결 시간이 초과되었습니다. 네트워크를 확인하고 다시 시도하세요.",
+    "zh-Hant": "連線逾時，請檢查網路後重試。"
+  },
+  "配对码不正确或已过期，请重新生成。": {
+    "en": "The pairing code is incorrect or expired. Generate a new one.",
+    "es": "El código de vinculación es incorrecto o ha caducado. Genera otro.",
+    "pt": "Código de pareamento incorreto ou expirado. Gere outro.",
+    "ja": "ペアリングコードが無効か期限切れです。再発行してください。",
+    "ko": "페어링 코드가 잘못되었거나 만료되었습니다. 새로 생성하세요.",
+    "zh-Hant": "配對碼不正確或已過期，請重新產生。"
+  },
+  "正在检查公网连接，恢复后会自动显示可用地址。": {
+    "en": "Checking public access. A working address will appear automatically.",
+    "es": "Comprobando el acceso público. Se mostrará una dirección disponible automáticamente.",
+    "pt": "Verificando o acesso público. Um endereço disponível aparecerá automaticamente.",
+    "ja": "外部接続を確認中です。接続可能なアドレスが自動的に表示されます。",
+    "ko": "외부 연결 확인 중입니다. 사용 가능한 주소가 자동으로 표시됩니다.",
+    "zh-Hant": "正在檢查外部連線，恢復後會自動顯示可用網址。"
   }
 }

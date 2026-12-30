@@ -1,6 +1,6 @@
 import { absoluteHostPath } from '../store/host-path.mjs';
 import { inboundAttachments, MAX_SEND_BODY } from '../store/inbound-attachments.mjs';
-import { resolveLocale, withLocale } from '../localization.mjs';
+import { resolveLocale, withLocale, tr } from '../localization.mjs';
 import { Boards } from './boards.mjs';
 import { path as boardPath, maxBody } from './board-link.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
@@ -75,31 +75,46 @@ export class RemoteBridge {
   constructor({ collaboration = false, localSpaces, desktopSpaces, linuxSettings, headless = false, bind = '127.0.0.1', dispatch, host, folders, available, showReasoning = () => false, busySource = () => 'mac', revision = () => null, livePlan = () => null, root = null, port = 39431, clock = Date.now, abilities, tasks }) {
     Object.assign(this, { localSpaces, desktopSpaces, linuxSettings, headless, bind, dispatch, host, folders, available, showReasoning, busySource, revision, livePlan, root, port, clock, abilities, tasks });
     if (collaboration && root) this.boards = new Boards(root,{
-      publicURL:()=>this.tunnelURL,
+      publicURL:()=>this.tunnel?.unverified ? null : this.tunnelURL,
       network:()=>this.boardNetwork(),
     });
-    this.tunnel = new TemporaryTunnel(url => {
-      // TemporaryTunnel.stop() also notifies on an idle tunnel. It must never
-      // erase a fixed reverse-proxy origin, including during a failed switch.
+    this.routeVersion=0;
+    this.tunnel = new TemporaryTunnel((url,reason) => {
       this.tunnelURL = url;
       if (this.temporary) this.publicURL = url;
-      clearTimeout(this.boardRetry);
-      if (!this.boards?.internet || this.boards.closed) return;
-      if (url) this.boards.tick();
-      else {
-        this.boardRetry = setTimeout(() => {
-          if (this.boards.internet && !this.boards.closed) void this.boardNetwork().catch(() => {});
-        }, 60000);
-        this.boardRetry.unref();
-      }
+      clearTimeout(this.tunnelRetry);
+      if (url) {
+        this.retryDelay=0;
+        if (this.boards?.internet && !this.boards.closed) this.boards.tick();
+      } else if (reason) this.scheduleRecovery(reason);
     }, headless ? {binary:process.env.PUPU_CLOUDFLARED || fileURLToPath(new URL('../bin/cloudflared', import.meta.url))} : {});
   }
+  wantsTunnel() {
+    return !this.closed && ((this.enabled && this.temporary) || (this.boards?.internet && !this.boards.closed));
+  }
+  scheduleRecovery(reason) {
+    if (!this.wantsTunnel()) return;
+    clearTimeout(this.tunnelRetry);
+    this.retryDelay=Math.min(300000,Math.max(reason==='TUNNEL_RATE_LIMITED'?180000:10000,(this.retryDelay||0)*2));
+    this.tunnelRetry=setTimeout(async()=>{
+      if (!this.wantsTunnel()) return;
+      try { await this.listen(); }
+      catch { this.scheduleRecovery(); return; }
+      if (this.wantsTunnel()) void this.tunnel.start(this.port).then(()=>{
+        if (this.enabled && this.temporary) return this.persist();
+      }).catch(()=>{});
+    },this.retryDelay);
+    this.tunnelRetry.unref();
+  }
   async boardNetwork() {
-    clearTimeout(this.boardRetry);
     if (this.boards?.internet) {
-      await this.listen();
-      await this.tunnel.start(this.port);
-    } else if (!this.temporary) this.tunnel.stop();
+      try { await this.listen(); }
+      catch (error) { this.scheduleRecovery(); throw error; }
+      if (this.boards.internet && !this.closed) await this.tunnel.start(this.port);
+    } else if (!this.temporary) {
+      clearTimeout(this.tunnelRetry);
+      this.tunnel.stop();
+    }
   }
   async persist() {
     if (this.root) await writeJson(join(this.root, 'remote-access.json'), { enabled: this.enabled, temporary: this.temporary === true, publicURL: this.temporary ? null : this.publicURL, devices: [...this.devices], operations: [...this.operations].map(([key, op]) => [key, { ...op, context: undefined }]) });
@@ -126,7 +141,7 @@ export class RemoteBridge {
     }
     if (this.boards) {
       await this.boards.restore();
-      if (this.boards.internet) void this.boardNetwork().catch(()=>{ this.tunnelError=true; });
+      if (this.boards.internet) void this.boardNetwork().catch(()=>{});
     }
     if (!saved) return;
     this.devices = new Map((saved.devices || []).filter(([, d]) => deviceValid(d, this.clock())));
@@ -138,13 +153,16 @@ export class RemoteBridge {
     this.publicURL = saved.publicURL || null;
     if (saved.enabled) {
       this.enabled = true;
-      if (saved.temporary) void this.temporaryURL().catch(() => { this.tunnelError = true; });
+      if (saved.temporary) void this.temporaryURL().catch(() => {});
     }
   }
   async listen(attempt = 0) {
     if (this.server) return;
     this.server = createServer((req, res) => this.handle(req, res).catch(error => {
-      if (!res.headersSent) this.json(res, error.status || 400, { error: error.message?.match(/^[A-Z_]+$/) ? error.message : 'REQUEST_FAILED' });
+      if (!res.headersSent) this.json(res, error.status || 400, {
+        error: error.message?.match(/^[A-Z_]+$/) ? error.message : 'REQUEST_FAILED',
+        ...(error.hubHint && {hint:error.hubHint}),
+      });
       else res.end();
     }));
     try {
@@ -172,8 +190,14 @@ export class RemoteBridge {
   }
   async temporaryURL({ renew = false } = {}) {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
-    const url = await this.tunnel.start(this.port, { renew: renew && (this.temporary === true || !this.boards?.internet) });
-    if (!this.enabled) throw failure('REMOTE_DISABLED');
+    const version=this.routeVersion;
+    // A first desktop request expresses ongoing intent. An undelivered WeChat
+    // invitation or failed switch from a fixed origin must not enable exposure.
+    const replace=renew && (this.temporary===true || !this.boards?.internet);
+    if (!this.headless && !this.publicURL) this.temporary=true;
+    clearTimeout(this.tunnelRetry);
+    const url = await this.tunnel.start(this.port, { renew: replace });
+    if (!this.enabled || this.closed || version!==this.routeVersion) throw failure('REMOTE_DISABLED');
     this.publicURL = this.tunnelURL || url || this.publicURL;
     this.temporary = true;
     await this.persist();
@@ -198,32 +222,38 @@ export class RemoteBridge {
     if (path) await writeJson(path, { machines: data.machines });
   }
   /// Exchange a pairing code for a cookie; holding it lets the hub probe online state.
-  async pairWith(base, code) {
-    let response;
+  async pairWith(base, code, request = hubFetch) {
+    const temporary=new URL(base).hostname.endsWith('.trycloudflare.com');
+    const issue=(name,status,hint)=>Object.assign(failure(name,status),{hubHint:hint});
+    const unreachable=()=>temporary
+      ? issue('HUB_TUNNEL_UNREACHABLE',502,tr('临时地址无法访问，请在对方 Pupu 确认最新地址后重试。'))
+      : issue('HUB_UNREACHABLE',502,tr('无法连接这台 Pupu，请检查地址、网络和远程连接设置。'));
+    let response,value;
     try {
-      response = await hubFetch(`${base}/api/pair`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: base },
-        body: JSON.stringify({ code }),
+      response=await request(base+'/api/pair',{
+        method:'POST', redirect:'manual',
+        headers:{'Content-Type':'application/json',Origin:base},
+        body:JSON.stringify({code}),
       }, { timeout: 20000, attempts: 2 });
-    } catch { throw failure('HUB_UNREACHABLE', 503); }
-    if (!response.ok) {
-      let error = 'HUB_PAIR_FAILED';
-      try {
-        const value = await response.json();
-        if (value?.error === 'PAIR_RATE_LIMIT') error = 'HUB_PAIR_RATE_LIMIT';
-      } catch { /* Keep the generic pairing failure. */ }
-      throw failure(error, 403);
+      if (response.status===403 || response.ok) value=await response.json();
+      else await response.body?.cancel();
+    } catch (error) {
+      if (error.name==='TimeoutError' || ['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT'].includes(error.cause?.code))
+        throw issue('HUB_TIMEOUT',504,tr('连接超时，请检查网络后重试。'));
+      throw unreachable();
     }
+    if (response.status===429) throw issue('HUB_PAIR_RATE_LIMIT',429,tr('请求过于频繁，请稍后重试。'));
+    if (response.status===403 && value?.error==='PAIR_CODE_INVALID')
+      throw issue('HUB_PAIR_FAILED',403,tr('配对码不正确或已过期，请重新生成。'));
+    if (!response.ok) throw unreachable();
     // Cloudflare or another proxy may prepend its own cookie; find ours among all
     // Set-Cookie headers instead of assuming it is the first one.
     const cookies = typeof response.headers.getSetCookie === 'function'
       ? response.headers.getSetCookie()
       : [response.headers.get('set-cookie') || ''];
     const token = cookies.map(value => /(?:^|[;,]\s*)pupu_remote=([^;]+)/.exec(value)?.[1]).find(Boolean);
-    if (!token) throw failure('HUB_PAIR_FAILED', 403);
-    const value = await response.json().catch(() => ({}));
-    return { token, csrf: value.csrf || '' };
+    if (!token || !value?.csrf) throw unreachable();
+    return {token,csrf:value.csrf};
   }
   /// Probe = online: no answer is offline, 401 means the peer forgot us. Also check
   /// whether a turn is running, for the card's busy/idle state.
@@ -231,10 +261,11 @@ export class RemoteBridge {
     const base = { id: machine.id, name: machine.name, url: machine.url, checkedAt: this.clock() };
     try {
       const response = await hubFetch(`${machine.url}/api/state`, {
+        redirect:'manual',
         headers: machine.token ? { Cookie: `pupu_remote=${machine.token}` } : {},
       }, { timeout: 5000, attempts: 1 });
       if (!response.ok) return { ...base, online: false, busy: false, needsPair: response.status === 401 };
-      const value = await response.json().catch(() => ({}));
+      const value = await response.json();
       const busy = Array.isArray(value.active) && value.active.length > 0;
       return { ...base, online: true, busy, needsPair: false };
     } catch {
@@ -304,8 +335,10 @@ export class RemoteBridge {
   }
   status() {
     this.pruneIdleDevices();
-    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: this.publicURL,
+    const reconnecting=!!(this.temporary && (!this.publicURL || this.tunnel.unverified));
+    return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: reconnecting ? null : this.publicURL,
       temporary: this.temporary === true,
+      reconnecting,
       codeExpires: this.code && this.codeExpires > this.clock() ? this.codeExpires : null,
       devices: [...this.devices.values()].map(d => ({ id: d.id, label: d.label || '', createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
   }
@@ -319,7 +352,11 @@ export class RemoteBridge {
       if (url.port || !url.hostname || url.hostname.endsWith('.trycloudflare.com')) throw failure('INVALID_PUBLIC_URL');
       origin = url.origin;
     }
-    if (!this.boards?.internet) this.tunnel.stop();
+    this.routeVersion++;
+    if (!this.boards?.internet) {
+      clearTimeout(this.tunnelRetry);
+      this.tunnel.stop();
+    }
     this.publicURL = origin;
     this.temporary = false;
     return this.status();
@@ -333,7 +370,11 @@ export class RemoteBridge {
   }
   async disable() {
     this.enabled = false; this.code = null;
-    if (!this.boards?.internet) this.tunnel.stop();
+    this.routeVersion++;
+    if (!this.boards?.internet) {
+      clearTimeout(this.tunnelRetry);
+      this.tunnel.stop();
+    }
     if (this.temporary) this.publicURL = null;
     this.temporary = false;
     // Keep the loopback renderer and hub available while remote routes are off.
@@ -344,7 +385,17 @@ export class RemoteBridge {
     try { await this.revoke(); } finally { await new Promise(resolve => this.server ? this.server.close(resolve) : resolve()); this.server = null; }
     return this.status();
   }
-  close() { clearTimeout(this.boardRetry); clearInterval(this.retryLocal); this.retryLocal = null; this.boards?.close(); this.tunnel.stop(); this.cancelActive(); this.server?.close(); }
+  close() {
+    this.closed=true;
+    clearTimeout(this.tunnelRetry);
+    clearInterval(this.retryLocal);
+    this.retryLocal=null;
+    this.boards?.close();
+    const stopped=this.tunnel.stop();
+    this.cancelActive();
+    this.server?.close();
+    return stopped;
+  }
   deviceById(id) { return [...this.devices.values()].find(d => d.id === id && deviceValid(d, this.clock())); }
   /// Device active: record this heartbeat and prune stale ones.
   touchDevice(id) {
@@ -533,6 +584,8 @@ export class RemoteBridge {
     // The desktop hub trusts a local operator. A container port must not expose it.
     if (this.headless && (url.pathname === '/hub' || url.pathname === '/hub.js' ||
         url.pathname.startsWith('/api/hub'))) throw failure('NOT_FOUND', 404);
+    // Before verification, only the one-time challenge is reachable on the candidate host.
+    if (this.tunnel.respond?.(req,res)) return;
     const onLoopback = req.headers.host === new URL(local).host;
     if (this.boards && url.pathname === boardPath) {
       if (req.method !== 'POST' || req.headers.origin || !this.boards.internet ||

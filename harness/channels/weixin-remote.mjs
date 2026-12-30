@@ -45,13 +45,13 @@ export function weixinRemote(remote) {
       if (!current()) return;
       if (close) {
         if (!remote.temporary) return send(tr('当前没有临时连接。固定地址不受影响。'));
-        remote.tunnel.stop();
-        remote.temporary = false;
+        remote.setURL('');
         if (issued && remote.code === issued) remote.code = null;
         await remote.persist();
         return send(tr('已关闭临时连接。已配对的设备仍保留。'));
       }
-      const creating = !remote.publicURL;
+      const creating = !remote.publicURL && !remote.temporary;
+      if (remote.status().reconnecting) return send(tr('远程连接暂时不可用，请稍后重试或检查 cloudflared。'));
       let delivered = false;
       let code;
       try {
@@ -65,8 +65,7 @@ export function weixinRemote(remote) {
         if (!delivered) {
           if (code && remote.code === code) remote.code = null;
           if (creating && remote.temporary) {
-            remote.tunnel.stop();
-            remote.temporary = false;
+            remote.setURL('');
             await remote.persist();
           }
         }

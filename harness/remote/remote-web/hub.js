@@ -70,7 +70,7 @@ async function post(path, body) {
   });
   if (!response.ok) {
     const value = await response.json().catch(() => ({}));
-    throw new Error(value.error || String(response.status));
+    throw Object.assign(new Error(value.error || String(response.status)), {hint:value.hint});
   }
   return response.json().catch(() => ({}));
 }
@@ -107,7 +107,7 @@ form.addEventListener('submit', async event => {
         : error.message === 'HUB_DUPLICATE'
           ? '这台机器已经在列表里了。'
           : `操作失败（${error.message}）。`;
-    addErr.textContent = message;
+    addErr.textContent = error.hint || message;
     addErr.hidden = false;
   }
 });

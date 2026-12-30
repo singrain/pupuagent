@@ -11,6 +11,7 @@ class RemoteFake extends PreviewHarness {
   final devices = <Map<String, dynamic>>[];
   bool enabled = false;
   bool failTunnel = false;
+  bool reconnecting = false;
   bool temporary = false;
   String? address;
   int? expires;
@@ -54,6 +55,7 @@ class RemoteFake extends PreviewHarness {
       if (action == 'enable' || action == 'pair') 'code': '123456789012',
       'codeExpires': expires,
       'temporary': temporary,
+      'reconnecting': reconnecting,
       'publicURL': address,
     };
   }
@@ -71,6 +73,34 @@ Future<void> confirm(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'unverified URLs are hidden and the recovered address appears on refresh',
+    (tester) async {
+      final harness = RemoteFake()
+        ..enabled = true
+        ..temporary = true
+        ..reconnecting = true
+        ..address = 'https://dead.example';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RemoteSettings(harness: harness),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('https://dead.example'), findsNothing);
+      expect(find.text('正在检查公网连接，恢复后会自动显示可用地址。'), findsOneWidget);
+      harness
+        ..address = 'https://live.example'
+        ..reconnecting = false;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('https://live.example'), findsOneWidget);
+    },
+  );
   testWidgets(
     'pair code survives link generation and is cleared when remote access is disabled',
     (tester) async {

@@ -275,6 +275,7 @@ test('Weixin reuses temporary access, closes it and cleans up undelivered creden
   remote.enabled = true;
   t.after(()=>remote.close());
   const children = [];
+  remote.tunnel.probe=async()=>'ok';
   remote.tunnel.spawnProcess = () => {
     const child = new EventEmitter();
     child.stderr = new EventEmitter();

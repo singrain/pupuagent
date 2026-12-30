@@ -83,7 +83,10 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       final value = await widget.harness.remoteControl('status');
       if (mounted && generation == _generation) {
         setState(() {
-          if (_address != value['publicURL']) _notice = null;
+          if (_address != value['publicURL']) {
+            _notice = null;
+            if (value['publicURL'] != null) _error = null;
+          }
           _accept(value);
         });
       }
@@ -300,7 +303,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
 
   Widget _addressPanel() {
     final hint = PupuType.hint(context);
-    final current = _address;
+    final reconnecting = _state['reconnecting'] == true;
+    final current = reconnecting ? null : _address;
     final local = _state['localURL'] as String?;
     final remaining = _remaining;
     final code = remaining == 0 ? null : _state['code'] as String?;
@@ -378,7 +382,9 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ] else ...[
             const SizedBox(height: 4),
             Text(
-              _fixed
+              reconnecting
+                  ? tr("正在检查公网连接，恢复后会自动显示可用地址。")
+                  : _fixed
                   ? Platform.isWindows ? tr("已保存，请打开网页检查转发。") : tr("已保存。请打开网页检查域名是否已转发到这台 Mac。")
                   : tr("临时链接可能在重启后变化。用浏览器打开链接，再输入配对码。"),
               style: hint,
