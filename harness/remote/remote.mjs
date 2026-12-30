@@ -81,13 +81,14 @@ export class RemoteBridge {
     this.routeVersion=0;
     this.tunnel = new TemporaryTunnel((url,reason) => {
       this.tunnelURL = url;
+      this.tunnelError = reason;
       if (this.temporary) this.publicURL = url;
       clearTimeout(this.tunnelRetry);
       if (url) {
         this.retryDelay=0;
         if (this.boards?.internet && !this.boards.closed) this.boards.tick();
       } else if (reason) this.scheduleRecovery(reason);
-    }, headless ? {binary:process.env.PUPU_CLOUDFLARED || fileURLToPath(new URL('../bin/cloudflared', import.meta.url))} : {});
+    }, headless ? {binary:process.env.PUPU_CLOUDFLARED || fileURLToPath(new URL('../bin/cloudflared', import.meta.url))} : {allowPreview:()=>this.previewTemporary && this.temporary});
   }
   wantsTunnel() {
     return !this.closed && ((this.enabled && this.temporary) || (this.boards?.internet && !this.boards.closed));
@@ -153,7 +154,10 @@ export class RemoteBridge {
     this.publicURL = saved.publicURL || null;
     if (saved.enabled) {
       this.enabled = true;
-      if (saved.temporary) void this.temporaryURL().catch(() => {});
+      if (saved.temporary) {
+        this.previewTemporary=true;
+        void this.temporaryURL().catch(() => {});
+      }
     }
   }
   async listen(attempt = 0) {
@@ -187,6 +191,20 @@ export class RemoteBridge {
     await this.listen();
     this.enabled = true;
     await this.persist(); return this.pairing();
+  }
+  async desktopTunnel() {
+    if (!this.enabled) throw failure('REMOTE_DISABLED');
+    // Keep a fixed origin active until a replacement has passed verification.
+    if (this.headless || (this.publicURL && !this.temporary)) return this.temporaryURL({renew:true});
+    this.previewTemporary=true;
+    this.tunnelError=null;
+    void this.temporaryURL({renew:true}).catch(()=>{});
+    await this.persist();
+    return this.status();
+  }
+  get checkingURL() {
+    return this.previewTemporary && this.enabled && this.temporary && !this.closed
+      ? this.tunnel.registeredURL || null : null;
   }
   async temporaryURL({ renew = false } = {}) {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
@@ -339,6 +357,8 @@ export class RemoteBridge {
     return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: reconnecting ? null : this.publicURL,
       temporary: this.temporary === true,
       reconnecting,
+      checkingURL: reconnecting ? this.checkingURL : null,
+      rateLimited: reconnecting && this.tunnelError==='TUNNEL_RATE_LIMITED',
       codeExpires: this.code && this.codeExpires > this.clock() ? this.codeExpires : null,
       devices: [...this.devices.values()].map(d => ({ id: d.id, label: d.label || '', createdAt: d.createdAt, expires: d.expires, lastSeen: d.lastSeen ?? d.createdAt })) };
   }
@@ -358,6 +378,7 @@ export class RemoteBridge {
       this.tunnel.stop();
     }
     this.publicURL = origin;
+    this.previewTemporary=false;
     this.temporary = false;
     return this.status();
   }
@@ -376,6 +397,7 @@ export class RemoteBridge {
       this.tunnel.stop();
     }
     if (this.temporary) this.publicURL = null;
+    this.previewTemporary=false;
     this.temporary = false;
     // Keep the loopback renderer and hub available while remote routes are off.
     if (this.localSpaces || this.boards) {
@@ -584,7 +606,7 @@ export class RemoteBridge {
     // The desktop hub trusts a local operator. A container port must not expose it.
     if (this.headless && (url.pathname === '/hub' || url.pathname === '/hub.js' ||
         url.pathname.startsWith('/api/hub'))) throw failure('NOT_FOUND', 404);
-    // Before verification, only the one-time challenge is reachable on the candidate host.
+    // A probe may arrive before registration or while only board sync is active.
     if (this.tunnel.respond?.(req,res)) return;
     const onLoopback = req.headers.host === new URL(local).host;
     if (this.boards && url.pathname === boardPath) {
@@ -601,7 +623,7 @@ export class RemoteBridge {
       || url.pathname.startsWith('/api/hub');
     const localSpace = this.localSpaces && onLoopback && ['/local-space','/api/local-space','/markdown.js','/app.js','/icons.svg','/space-frame','/localization.json','/pupu.png','/pupu-ink.png','/favicon-32.png','/manifest.webmanifest'].includes(url.pathname);
     if (!this.enabled && !localSpace && !(onLoopback && (hubRoute || boardPage || boardControl))) throw failure('REMOTE_DISABLED', 503);
-    const origins = [local, this.publicURL].filter(Boolean);
+    const origins = [local, this.publicURL, this.checkingURL].filter(Boolean);
     // Ignore X-Forwarded-Host/Origin. Only a locally configured exact public hostname is accepted.
     const expected = origins.find(origin => new URL(origin).host === req.headers.host);
     if (!expected) throw failure('INVALID_HOST', 403);
@@ -704,6 +726,7 @@ export class RemoteBridge {
       const now = this.clock();
       const device = { id: randomBytes(16).toString('hex'), csrf: randomBytes(24).toString('hex'), createdAt: now, lastSeen: now, expires: lifetime === '24h' ? now + 86400000 : null, label: deviceLabel(req.headers['user-agent']) };
       this.devices.set(hash(token).toString('hex'), device); this.code = null;
+      this.tunnel.confirmAccess?.(expected);
       await this.persist();
       res.setHeader('Set-Cookie', `pupu_remote=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${device.expires === null ? 34560000 : 86400}${expected.startsWith('https:') ? '; Secure' : ''}`);
       this.json(res, 200, { csrf: device.csrf }); return;
@@ -711,6 +734,7 @@ export class RemoteBridge {
     const token = /(?:^|;\s*)pupu_remote=([^;]+)/.exec(req.headers.cookie || '')?.[1] || '';
     const device = this.devices.get(hash(token).toString('hex'));
     if (!device || !deviceValid(device, this.clock())) throw failure('PAIR_REQUIRED', 401);
+    this.tunnel.confirmAccess?.(expected);
     // Phone image fetch: images stay out of the message list (near 1MB each). Fetched by
     // session + message + index. Args are id-shaped only, no paths; missing -> 404.
     if (req.method === 'GET' && url.pathname === '/api/image') {

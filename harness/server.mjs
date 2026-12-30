@@ -913,7 +913,7 @@ function handleLocalizedRequest(request) {
   if (request.method === 'remote_control') {
     Promise.resolve().then(async () => {
       if (request.action === 'enable') return remote.enable();
-      if (request.action === 'tunnel') return remote.temporaryURL({ renew: true });
+      if (request.action === 'tunnel') return remote.desktopTunnel();
       if (request.action === 'pair') return remote.pairing();
       if (request.action === 'disable') return remote.disable();
       if (request.action === 'url') { const status = remote.setURL(request.url); await remote.persist(); return status; }

@@ -30,7 +30,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
   int _generation = 0;
 
   bool get _enabled => _state['enabled'] == true;
-  String? get _address => _state['publicURL'] as String?;
+  String? get _address => (_state['publicURL'] ?? _state['checkingURL']) as String?;
   bool get _fixed => _address != null && _state['temporary'] == false;
   List get _devices => (_state['devices'] as List?) ?? [];
   int? get _remaining {
@@ -83,7 +83,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       final value = await widget.harness.remoteControl('status');
       if (mounted && generation == _generation) {
         setState(() {
-          if (_address != value['publicURL']) {
+          if (_address != (value['publicURL'] ?? value['checkingURL']) ||
+              _state['reconnecting'] != value['reconnecting']) {
             _notice = null;
             if (value['publicURL'] != null) _error = null;
           }
@@ -113,7 +114,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       if (!mounted) return;
       setState(() {
         _accept(value);
-        if (action == 'tunnel') _notice = tr("新的连接地址已生成，请复制到浏览器打开。");
+        if (action == 'tunnel' && value['publicURL'] != null) _notice = tr("新的连接地址已生成，请复制到浏览器打开。");
         if (action == 'url' || action == 'disable' || action == 'tunnel') {
           _editing = false;
           _url.clear();
@@ -304,7 +305,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
   Widget _addressPanel() {
     final hint = PupuType.hint(context);
     final reconnecting = _state['reconnecting'] == true;
-    final current = reconnecting ? null : _address;
+    final current = reconnecting ? _state['checkingURL'] as String? : _address;
     final local = _state['localURL'] as String?;
     final remaining = _remaining;
     final code = remaining == 0 ? null : _state['code'] as String?;
@@ -382,7 +383,11 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ] else ...[
             const SizedBox(height: 4),
             Text(
-              reconnecting
+              _state['rateLimited'] == true
+                  ? tr("Cloudflare 的临时隧道被限流了，过几分钟再试。")
+                  : reconnecting && current != null
+                  ? tr("临时地址已生成，公网访问尚未验证。可以先在另一台设备上试用。")
+                  : reconnecting
                   ? tr("正在检查公网连接，恢复后会自动显示可用地址。")
                   : _fixed
                   ? Platform.isWindows ? tr("已保存，请打开网页检查转发。") : tr("已保存。请打开网页检查域名是否已转发到这台 Mac。")

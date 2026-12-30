@@ -11150,5 +11150,13 @@
     "ja": "外部接続を確認中です。接続可能なアドレスが自動的に表示されます。",
     "ko": "외부 연결 확인 중입니다. 사용 가능한 주소가 자동으로 표시됩니다.",
     "zh-Hant": "正在檢查外部連線，恢復後會自動顯示可用網址。"
+  },
+  "临时地址已生成，公网访问尚未验证。可以先在另一台设备上试用。": {
+    "en": "Temporary address created. Public access is still unverified. You can try it on another device.",
+    "es": "Dirección temporal creada. El acceso público aún no se ha verificado. Puedes probarla en otro dispositivo.",
+    "pt": "Endereço temporário criado. O acesso público ainda não foi verificado. Você pode testar em outro dispositivo.",
+    "ja": "一時アドレスを作成しました。外部からのアクセスは未確認です。別の端末で試せます。",
+    "ko": "임시 주소가 생성되었습니다. 외부 접속은 아직 확인되지 않았습니다. 다른 기기에서 시도해 보세요.",
+    "zh-Hant": "臨時位址已產生，尚未驗證外部連線。可以先在另一台裝置上試用。"
   }
 }
