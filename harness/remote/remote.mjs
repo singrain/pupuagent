@@ -4,6 +4,7 @@ import { resolveLocale, withLocale } from '../localization.mjs';
 import { Boards } from './boards.mjs';
 import { path as boardPath, maxBody } from './board-link.mjs';
 import { TemporaryTunnel } from './remote-tunnel.mjs';
+import { fetchExternal } from './remote-http.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -42,6 +43,17 @@ const DEVICE_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 // lastSeen is only for display and pruning; no need to persist every request.
 const LAST_SEEN_PERSIST_MS = 60 * 60 * 1000;
 const failure = (code, status = 400) => Object.assign(new Error(code), { status });
+async function hubFetch(url, options = {}, { timeout = 15000, attempts = 1 } = {}) {
+  let last;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try { return await fetchExternal(url, { ...options, signal: AbortSignal.timeout(timeout) }); }
+    catch (error) {
+      last = error;
+      if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 800));
+    }
+  }
+  throw last;
+}
 
 /// How many messages the phone fetches at once; the window was always this — just cut after projecting.
 const PAGE = 60;
@@ -182,15 +194,28 @@ export class RemoteBridge {
   }
   /// Exchange a pairing code for a cookie; holding it lets the hub probe online state.
   async pairWith(base, code) {
-    const response = await fetch(`${base}/api/pair`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: base },
-      body: JSON.stringify({ code }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw failure('HUB_PAIR_FAILED', 403);
-    const setCookie = response.headers.getSetCookie ? response.headers.getSetCookie()[0] : response.headers.get('set-cookie') || '';
-    const token = /pupu_remote=([^;]+)/.exec(setCookie)?.[1];
+    let response;
+    try {
+      response = await hubFetch(`${base}/api/pair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: base },
+        body: JSON.stringify({ code }),
+      }, { timeout: 20000, attempts: 2 });
+    } catch { throw failure('HUB_UNREACHABLE', 503); }
+    if (!response.ok) {
+      let error = 'HUB_PAIR_FAILED';
+      try {
+        const value = await response.json();
+        if (value?.error === 'PAIR_RATE_LIMIT') error = 'HUB_PAIR_RATE_LIMIT';
+      } catch { /* Keep the generic pairing failure. */ }
+      throw failure(error, 403);
+    }
+    // Cloudflare or another proxy may prepend its own cookie; find ours among all
+    // Set-Cookie headers instead of assuming it is the first one.
+    const cookies = typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [response.headers.get('set-cookie') || ''];
+    const token = cookies.map(value => /(?:^|[;,]\s*)pupu_remote=([^;]+)/.exec(value)?.[1]).find(Boolean);
     if (!token) throw failure('HUB_PAIR_FAILED', 403);
     const value = await response.json().catch(() => ({}));
     return { token, csrf: value.csrf || '' };
@@ -200,10 +225,9 @@ export class RemoteBridge {
   async probe(machine) {
     const base = { id: machine.id, name: machine.name, url: machine.url, checkedAt: this.clock() };
     try {
-      const response = await fetch(`${machine.url}/api/state`, {
+      const response = await hubFetch(`${machine.url}/api/state`, {
         headers: machine.token ? { Cookie: `pupu_remote=${machine.token}` } : {},
-        signal: AbortSignal.timeout(3000),
-      });
+      }, { timeout: 5000, attempts: 1 });
       if (!response.ok) return { ...base, online: false, busy: false, needsPair: response.status === 401 };
       const value = await response.json().catch(() => ({}));
       const busy = Array.isArray(value.active) && value.active.length > 0;

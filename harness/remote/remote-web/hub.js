@@ -98,6 +98,10 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     const message = error.message === 'HUB_PAIR_FAILED'
       ? '配对失败：配对码过期或地址不对，去那台机器重新生成一次。'
+      : error.message === 'HUB_PAIR_RATE_LIMIT'
+        ? '配对尝试太多了，等几分钟再生成新的配对码试一次。'
+      : error.message === 'HUB_UNREACHABLE'
+        ? '连不上这台机器：请确认地址正确、那台机器醒着并开着随身连接，然后再试一次。'
       : error.message === 'HUB_URL_INVALID'
         ? '地址不对，要 https:// 开头的完整网址。'
         : error.message === 'HUB_DUPLICATE'

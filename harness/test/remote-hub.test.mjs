@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, createServer } from 'node:http';
 import { test } from 'node:test';
 import { writeJson } from '../store.mjs';
 import { RemoteBridge } from '../remote/remote.mjs';
+import { parseSystemProxy, shouldUseProxy } from '../remote/remote-http.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'pupu-hub-'));
@@ -122,10 +123,67 @@ test('reconnecting swaps the address and token without touching the entry', asyn
     machines: [{ id: 'a1', name: '书房那台', url: 'http://127.0.0.1:1', token: 'old', addedAt: 1 }],
   });
   // Target is unreachable: pairing fails but the record must not be deleted or corrupted.
-  const bad = await f.call('/api/hub/reconnect', { id: 'a1', url: 'https://nope.invalid', code: '123' });
-  assert.ok(bad.status >= 400);
+  const bad = await f.call('/api/hub/reconnect', { id: 'a1', url: 'http://127.0.0.1:1', code: '123' });
+  assert.equal(bad.value.error, 'HUB_UNREACHABLE');
   const [machine] = (await f.call('/api/hub')).value.machines;
   assert.equal(machine.url, 'http://127.0.0.1:1');
+});
+
+test('hub reconnect pairs through a live target and immediately probes it online', async t => {
+  const targetRoot = await mkdtemp(join(tmpdir(), 'pupu-hub-target-'));
+  t.after(() => rm(targetRoot, { recursive: true, force: true }));
+  const target = new RemoteBridge({ root: targetRoot, port: 0, available: () => true, folders: () => [], revision: () => null, dispatch: () => undefined });
+  await target.listen(); await target.enable();
+  t.after(() => target.close());
+  const pair = target.pairing();
+  const f = await fixture(t);
+  await writeJson(join(f.root, 'hub.json'), {
+    machines: [{ id: 'a1', name: '书房那台', url: 'http://127.0.0.1:1', token: 'old', addedAt: 1 }],
+  });
+  const base = `http://127.0.0.1:${target.port}`;
+  const result = await f.call('/api/hub/reconnect', { id: 'a1', url: base + '/', code: pair.code });
+  assert.equal(result.status, 200);
+  assert.equal(target.devices.size, 1);
+  const saved = JSON.parse(await readFile(join(f.root, 'hub.json'), 'utf8'));
+  assert.equal(saved.machines[0].url, base);
+  assert.notEqual(saved.machines[0].token, 'old');
+  const hub = (await f.call('/api/hub')).value.machines[0];
+  assert.equal(hub.online, true);
+  assert.equal(hub.needsPair, false);
+});
+
+test('pairing finds pupu_remote even when Cloudflare sends its own cookie first', async t => {
+  const server = createServer((req, res) => {
+    res.setHeader('Set-Cookie', ['__cf_bm=fixture-first; Path=/; HttpOnly', 'pupu_remote=fixture-token; Path=/; HttpOnly; Secure']);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ csrf: 'fixture-csrf' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const f = await fixture(t);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const paired = await f.bridge.pairWith(base, '123456789012');
+  assert.deepEqual(paired, { token: 'fixture-token', csrf: 'fixture-csrf' });
+});
+
+test('hub external requests follow macOS system proxy settings', () => {
+  const scutil = `<dictionary> {
+  ExceptionsList : <array> {
+    0 : 192.168.0.0/16
+  }
+  HTTPEnable : 1
+  HTTPPort : 1082
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 1082
+  HTTPSProxy : 127.0.0.1
+}`;
+  assert.equal(parseSystemProxy(scutil), 'http://127.0.0.1:1082');
+  assert.equal(parseSystemProxy('HTTPEnable : 0\nHTTPSEnable : 0'), null);
+  assert.equal(parseSystemProxy('HTTPSEnable : 1\nHTTPSProxy : 127.0.0.1\nHTTPSPort : 7890'), 'http://127.0.0.1:7890');
+  assert.equal(shouldUseProxy('https://abc.trycloudflare.com/api/pair'), true);
+  assert.equal(shouldUseProxy('http://127.0.0.1:39431/api/hub'), false);
+  assert.equal(shouldUseProxy('http://192.168.1.5:39431'), false);
 });
 
 test('a forged host cannot reach the hub endpoints', async t => {  const f = await fixture(t);
