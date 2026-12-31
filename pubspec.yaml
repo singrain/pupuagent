@@ -1,7 +1,7 @@
 name: pupu
 description: A quiet little personal companion for your desktop.
 publish_to: none
-version: 0.1.46+47
+version: 0.1.47+48
 environment:
   sdk: ^3.13.0
 dependencies:
