@@ -11182,5 +11182,21 @@
     "ja": "一時アドレスを作成しました。外部からのアクセスは未確認です。別の端末で試せます。",
     "ko": "임시 주소가 생성되었습니다. 외부 접속은 아직 확인되지 않았습니다. 다른 기기에서 시도해 보세요.",
     "zh-Hant": "臨時位址已產生，尚未驗證外部連線。可以先在另一台裝置上試用。"
+  },
+  "正在申请临时链接…已等待 {0} 秒": {
+    "en": "Requesting a temporary link… {0}s elapsed",
+    "es": "Solicitando un enlace temporal… {0} s de espera",
+    "pt": "Solicitando um link temporário… {0} s de espera",
+    "ja": "一時リンクを申請中…{0} 秒経過",
+    "ko": "임시 링크 요청 중… {0}초 경과",
+    "zh-Hant": "正在申請臨時連結…已等待 {0} 秒"
+  },
+  "临时链接生成失败，正在等待自动重试。": {
+    "en": "Couldn’t create a temporary link. Waiting to retry automatically.",
+    "es": "No se pudo crear el enlace temporal. Se volverá a intentar automáticamente.",
+    "pt": "Não foi possível criar o link temporário. Uma nova tentativa será feita automaticamente.",
+    "ja": "一時リンクを作成できませんでした。自動再試行を待っています。",
+    "ko": "임시 링크를 만들지 못했습니다. 자동 재시도를 기다리는 중입니다.",
+    "zh-Hant": "臨時連結產生失敗，正在等待自動重試。"
   }
 }

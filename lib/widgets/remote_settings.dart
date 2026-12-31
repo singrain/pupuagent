@@ -28,6 +28,8 @@ class _RemoteSettingsState extends State<RemoteSettings> {
   bool _busy = false, _editing = false, _checking = false;
   Timer? _ticker, _copyTimer;
   int _generation = 0;
+  int _elapsed = 0;
+  bool get _generating => _state['generating'] == true;
 
   bool get _enabled => _state['enabled'] == true;
   String? get _address => (_state['publicURL'] ?? _state['checkingURL']) as String?;
@@ -47,8 +49,12 @@ class _RemoteSettingsState extends State<RemoteSettings> {
     _load('status');
     _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!_enabled) return;
-      if (_state['code'] != null && _remaining != null) setState(() {});
-      if (timer.tick % 5 == 0 && !_busy && !_checking) {
+      if (_generating) {
+        setState(() => _elapsed++);
+      } else if (_state['code'] != null && _remaining != null) {
+        setState(() {});
+      }
+      if ((_generating || timer.tick % 5 == 0) && !_busy && !_checking) {
         unawaited(_checkStatus());
       }
     });
@@ -70,6 +76,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         (!value.containsKey('codeExpires') ||
             value['codeExpires'] != null &&
                 value['codeExpires'] == _state['codeExpires']);
+    if (!_generating || value['generating'] != true) _elapsed = 0;
     _state = {
       ...value,
       if (keep && value['code'] == null) 'code': _state['code'],
@@ -103,6 +110,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
     ++_generation;
     setState(() {
       _busy = true;
+      if (action == 'tunnel') _elapsed = 0;
       _error = _notice = _urlError = null;
     });
     try {
@@ -114,7 +122,9 @@ class _RemoteSettingsState extends State<RemoteSettings> {
       if (!mounted) return;
       setState(() {
         _accept(value);
-        if (action == 'tunnel' && value['publicURL'] != null) _notice = tr("新的连接地址已生成，请复制到浏览器打开。");
+        if (action == 'tunnel' && value['publicURL'] != null) {
+          _notice = tr("新的连接地址已生成，请复制到浏览器打开。");
+        }
         if (action == 'url' || action == 'disable' || action == 'tunnel') {
           _editing = false;
           _url.clear();
@@ -383,8 +393,12 @@ class _RemoteSettingsState extends State<RemoteSettings> {
           ] else ...[
             const SizedBox(height: 4),
             Text(
-              _state['rateLimited'] == true
+              _generating
+                  ? tr("正在申请临时链接…已等待 {0} 秒", [_elapsed.toString()])
+                  : _state['rateLimited'] == true
                   ? tr("Cloudflare 的临时隧道被限流了，过几分钟再试。")
+                  : _state['generationFailed'] == true
+                  ? tr("临时链接生成失败，正在等待自动重试。")
                   : reconnecting && current != null
                   ? tr("临时地址已生成，公网访问尚未验证。可以先在另一台设备上试用。")
                   : reconnecting
@@ -402,7 +416,11 @@ class _RemoteSettingsState extends State<RemoteSettings> {
                 if (current == null)
                   FilledButton(
                     onPressed: _busy ? null : () => _changeAddress(null),
-                    child: Text(tr("生成临时链接")),
+                    child: Text(
+                      _generating || _state['generationFailed'] == true
+                          ? tr("重试")
+                          : tr("生成临时链接"),
+                    ),
                   ),
                 TextButton(
                   onPressed: _busy
@@ -596,7 +614,7 @@ class _RemoteSettingsState extends State<RemoteSettings> {
         header,
         SizedBox(
           height: 2,
-          child: _busy ? const LinearProgressIndicator() : null,
+          child: _busy || _generating ? const LinearProgressIndicator() : null,
         ),
         const SizedBox(height: 10),
         if (widget._dialog)

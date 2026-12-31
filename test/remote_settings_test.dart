@@ -11,6 +11,7 @@ class RemoteFake extends PreviewHarness {
   final devices = <Map<String, dynamic>>[];
   bool enabled = false;
   bool failTunnel = false;
+  bool delayTunnel = false;
   bool reconnecting = false;
   bool temporary = false;
   String? address, checkingURL;
@@ -28,8 +29,10 @@ class RemoteFake extends PreviewHarness {
         throw StateError('fixture failure');
       }
       temporary = true;
-      address =
-          'https://fixture-${calls.where((call) => call == 'tunnel').length}.example';
+      reconnecting = delayTunnel;
+      address = delayTunnel
+          ? null
+          : 'https://fixture-${calls.where((call) => call == 'tunnel').length}.example';
     }
     if (action == 'url') {
       temporary = false;
@@ -56,6 +59,7 @@ class RemoteFake extends PreviewHarness {
       'codeExpires': expires,
       'temporary': temporary,
       'reconnecting': reconnecting,
+      'generating': delayTunnel && reconnecting && checkingURL == null,
       'checkingURL': checkingURL,
       'publicURL': address,
     };
@@ -74,6 +78,33 @@ Future<void> confirm(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('dialog shows progress immediately and retries before DNS settles', (tester) async {
+    final harness = RemoteFake()
+      ..enabled = true
+      ..delayTunnel = true;
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: RemoteSettings.dialog(harness: harness))),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('生成临时链接'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('正在申请临时链接'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('已等待 1 秒'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    await tester.pump();
+    expect(harness.calls.where((call) => call == 'tunnel'), hasLength(2));
+    expect(find.textContaining('已等待 0 秒'), findsOneWidget);
+    harness.checkingURL = 'https://second.example';
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('https://second.example'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
   testWidgets(
     'unverified URLs are hidden and the recovered address appears on refresh',
     (tester) async {

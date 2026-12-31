@@ -282,3 +282,32 @@ test('desktop retains a registered address past the old timeout and stops on dis
   assert.equal(child.killed,true);
   assert.equal(bridge.status().checkingURL,null);
 });
+
+test('retry replaces a pending desktop request and ignores late events from the previous attempt',async t=>{
+  const bridge=new RemoteBridge({});
+  bridge.enabled=true;
+  t.after(()=>bridge.close());
+  const children=[];
+  bridge.tunnel.spawnProcess=()=>{
+    const child=new EventEmitter();
+    child.stderr=new EventEmitter();
+    child.kill=()=>{child.killed=true;};
+    children.push(child);
+    return child;
+  };
+  bridge.tunnel.probe=async()=>'offline';
+  assert.equal((await bridge.desktopTunnel()).generating,true);
+  assert.equal((await bridge.desktopTunnel()).generating,true);
+  assert.equal(children.length,2);
+  assert.equal(children[0].killed,true);
+  children[0].emit('exit',1);
+  assert.equal(bridge.status().generating,true);
+  children[1].emit('exit',1);
+  assert.equal(bridge.status().generationFailed,true);
+  assert.equal(bridge.status().generating,false);
+  assert.equal((await bridge.desktopTunnel()).generationFailed,false);
+  const origin='https://retry.trycloudflare.com';
+  children[2].stderr.emit('data',origin+'\nINF Registered tunnel connection');
+  assert.equal(bridge.status().checkingURL,origin);
+  assert.equal(bridge.status().generating,false);
+});

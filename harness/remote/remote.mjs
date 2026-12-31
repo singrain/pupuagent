@@ -196,6 +196,12 @@ export class RemoteBridge {
     if (!this.enabled) throw failure('REMOTE_DISABLED');
     // Keep a fixed origin active until a replacement has passed verification.
     if (this.headless || (this.publicURL && !this.temporary)) return this.temporaryURL({renew:true});
+    // Manual retries should replace a stalled request, without interrupting
+    // a shared board that still needs the same tunnel.
+    if (this.temporary && this.tunnel.pending && !this.tunnel.ready &&
+        !this.tunnel.registeredURL && !this.boards?.internet) {
+      void this.tunnel.stop();
+    }
     this.previewTemporary=true;
     this.tunnelError=null;
     void this.temporaryURL({renew:true}).catch(()=>{});
@@ -357,6 +363,8 @@ export class RemoteBridge {
     return { enabled: this.enabled, localURL: `http://127.0.0.1:${this.port}`, publicURL: reconnecting ? null : this.publicURL,
       temporary: this.temporary === true,
       reconnecting,
+      generating: reconnecting && !!this.tunnel.process && !this.checkingURL && !this.publicURL,
+      generationFailed: reconnecting && !this.tunnel.process && !!this.tunnelError,
       checkingURL: reconnecting ? this.checkingURL : null,
       rateLimited: reconnecting && this.tunnelError==='TUNNEL_RATE_LIMITED',
       codeExpires: this.code && this.codeExpires > this.clock() ? this.codeExpires : null,
